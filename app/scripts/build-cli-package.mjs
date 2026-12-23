@@ -1,10 +1,11 @@
 // Build the standalone CLI package that CI installs, so a pipeline does not
 // need a checkout of this repository or its build toolchain. The desktop app's
 // package is private and pulls Electron; this package contains only the
-// bundled CLI, its worker, the migrations and the two runtime dependencies the
+// bundled CLI, its worker, the migrations and the runtime dependencies the
 // bundle actually requires.
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -12,6 +13,7 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const appPackage = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"))
 const cliDir = path.join(appDir, "dist", "cli")
 const packageDir = path.join(appDir, "dist", "cli-package")
+const cliDependencies = createRequire(import.meta.url)("./cli-runtime-dependencies.cjs")
 
 const entry = path.join(cliDir, "apiweave.cjs")
 if (!fs.existsSync(entry)) {
@@ -35,10 +37,13 @@ const packageJson = {
   bin: { apiweave: "dist/cli/apiweave.cjs" },
   files: ["dist/cli", "README.md", "LICENSE"],
   engines: { node: ">=22.12.0" },
-  dependencies: {
-    "better-sqlite3": appPackage.dependencies["better-sqlite3"],
-    zod: appPackage.dependencies["zod"],
-  },
+  dependencies: Object.fromEntries(
+    cliDependencies.map((name) => {
+      const version = appPackage.dependencies[name]
+      if (!version) throw new Error(`CLI dependency ${name} is missing from app/package.json`)
+      return [name, version]
+    }),
+  ),
   repository: {
     type: "git",
     url: "git+https://github.com/Kaysharp42/apiweave.git",
@@ -66,8 +71,15 @@ See the [CI guide](https://github.com/Kaysharp42/apiweave/blob/main/docs/guides/
 `,
 )
 
-const npm = process.platform === "win32" ? "npm.cmd" : "npm"
-const packed = execFileSync(npm, ["pack", "--pack-destination", path.join(appDir, "dist")], {
+// Run the npm that launched this script through Node itself. Spawning
+// `npm.cmd` directly is refused on Windows (EINVAL) since Node's .cmd/.bat
+// hardening, and a shell would split the destination path at its spaces.
+const npmCli = process.env.npm_execpath
+if (!npmCli) {
+  console.error("run this through `npm run build:cli:package`")
+  process.exit(1)
+}
+const packed = execFileSync(process.execPath, [npmCli, "pack", "--pack-destination", path.join(appDir, "dist")], {
   cwd: packageDir,
   encoding: "utf8",
 })

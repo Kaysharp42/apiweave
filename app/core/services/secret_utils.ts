@@ -1,6 +1,5 @@
 /**
- * Secret detection + export sanitization — ported from the export-relevant subset
- * of `backend/app/services/secret_utils.py` and `project_export_service.py`.
+ * Secret detection + export sanitization.
  *
  * Only what export/import needs lives here: key-name secret detection, variable
  * sanitization (`<SECRET>` placeholder) and `{{secrets.NAME}}` reference
@@ -13,7 +12,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import { containsCredentialMaterial, isSecretKey, REF_SPAN_RE } from "@shared/credentials/credentials"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
-/** Placeholder written in place of a redacted secret value (byte-compat with Python). */
+/** Placeholder written in place of a redacted secret value. */
 export const SECRET_PLACEHOLDER = "<SECRET>"
 
 /**
@@ -30,7 +29,7 @@ export const SECRET_PLACEHOLDER = "<SECRET>"
 export type SanitizeMode = "export" | "agent-read"
 
 /**
- * Value-level secret heuristic — ported from Python `SECRET_PATTERNS`. Used by
+ * Value-level secret heuristic. Used by
  * import parsers to decide whether a header value, cookie, or body string looks
  * like it contains a secret and should be replaced with `[FILTERED]`. Intentionally
  * broader than `isSecretKey` (which is key-name-only for export sanitization).
@@ -385,6 +384,11 @@ function sanitizeExportVariableValue(value: JsonValue, key: string | null): Json
  */
 const ABSOLUTE_URL_START_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 
+/** Whether a string begins with a URL scheme and `//`: an absolute address. */
+export function isAbsoluteUrl(value: string): boolean {
+  return ABSOLUTE_URL_START_RE.test(value)
+}
+
 // Under a secret-named key, a URL-shaped value survives export only as a
 // credential-free reference; a literal one is withheld whole rather than
 // exported (the surgical URL redaction below handles the non-secret-key case).
@@ -401,7 +405,7 @@ function sanitizeExportVariableString(value: string, key: string | null): JsonVa
   // "reference". The URL walk is itself reference-aware, and running it before
   // the plain reference check is what stops a reference elsewhere in the URL
   // from laundering a literal secret query value (`?password=abc1234`).
-  if (ABSOLUTE_URL_START_RE.test(value) || isTemplatedUrl(value)) {
+  if (isAbsoluteUrl(value) || isTemplatedUrl(value)) {
     if (isLiteralSecretKeyUrl(value, key)) {
       return SECRET_PLACEHOLDER
     }
@@ -599,12 +603,18 @@ function sanitizeBodyForAgentRead(body: string): string {
 }
 
 /**
- * Strip credentials and tokens embedded in a URL: userinfo, secret-looking query
- * params, and the fragment (OAuth implicit-flow tokens live in `#access_token=`).
- * `{{...}}` references are preserved byte-for-byte (see
- * {@link sanitizeUrlWithReferences}).
+ * Strip credentials and tokens embedded in a URL: userinfo, the fragment (OAuth
+ * implicit-flow tokens live in `#access_token=`), a path segment that looks
+ * like a credential, and the value of every query parameter whose name is
+ * secret-like or whose value looks like a credential. Other parameters are
+ * kept. `{{...}}` references are preserved byte-for-byte (see
+ * {@link sanitizeUrlWithReferences}). A value that does not parse as a URL is
+ * withheld whole only when it carries credential material.
+ *
+ * Applied to every field named `url` in an export and in an agent read, and to
+ * a browser step's address-valued evidence in an agent read (`run_evidence.ts`).
  */
-function sanitizeUrlForExport(value: string): string {
+export function sanitizeUrlForExport(value: string): string {
   return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, isSecretKey)
 }
 
@@ -740,6 +750,26 @@ function redactUrlQueryParams(
   return queryChanged
 }
 
+/** A URL's scheme and authority up to its last `@`: the userinfo a URL can embed. */
+const URL_USERINFO_RE = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
+
+/**
+ * A URL as run history keeps it — what every captured evidence URL (a browser
+ * step's page, an inspected page, a request's metadata) goes through, after
+ * the run's own secret-value masker.
+ *
+ * Only embedded userinfo (`user:password@`) is dropped: it is credential
+ * syntax by definition. The path, query and fragment are kept exactly as
+ * visited, because they are what says which page it was and which filters
+ * were applied. A value a server puts in an address — a sign-in code, a signed
+ * link, a session id — is therefore stored as it was; the run's own
+ * `{{secrets.*}}` values are masked wherever they appear. The tutorial and
+ * the MCP guide say so where testers and agents read run history.
+ */
+export function redactUrlForRunHistory(value: string): string {
+  return value.replace(URL_USERINFO_RE, "$1")
+}
+
 /**
  * Deep export/read sanitizer for arbitrary workflow-shaped JSON (node configs,
  * `nodeTemplates`, full workflow/project payloads). Unlike {@link sanitizeVariablesForExport}
@@ -800,6 +830,13 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
     const sanitized = sanitizeValue(value, mode) as Record<string, JsonValue>
     const variables = FIELD_SANITIZERS["body"]!(value["variables"] ?? "", mode)
     return variables === undefined ? sanitized : { ...sanitized, variables }
+  },
+  // A JSON-RPC request's params are JSON text (object or array), redacted the way a body is.
+  jsonrpc: (value, mode) => {
+    if (!isRecord(value)) return undefined
+    const sanitized = sanitizeValue(value, mode) as Record<string, JsonValue>
+    const params = FIELD_SANITIZERS["body"]!(value["params"] ?? "", mode)
+    return params === undefined ? sanitized : { ...sanitized, params }
   },
 }
 
@@ -866,8 +903,8 @@ export interface SecretReference {
 
 /**
  * Walk a JSON-like structure collecting every `{{secrets.NAME}}` reference into
- * `into`, deduped by (name, scopeType, scopeId) via `seen`. Covers Python's
- * `_collect_refs` + `_collect_refs_from_config` (dicts, lists, nested strings).
+ * `into`, deduped by (name, scopeType, scopeId) via `seen`. Descends through
+ * objects, arrays and nested strings.
  */
 export function collectSecretRefs(
   data: JsonValue,

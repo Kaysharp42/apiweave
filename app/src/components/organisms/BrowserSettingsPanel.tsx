@@ -1,0 +1,171 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Card } from "../molecules/Card";
+import { Button } from "../atoms/Button";
+import { SettingsLoadingCard } from "./SettingsLoadingCard";
+import { Notice } from "../molecules/Notice";
+import { SettingRow } from "../molecules/SettingRow";
+import { SwitchRow } from "../molecules/SwitchRow";
+import ButtonSelect from "../ButtonSelect";
+import { browser } from "../../utils/apiweaveClient";
+import type { BrowserChannel } from "@shared/types/BrowserChannel";
+import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { SelectOption } from "../../types";
+
+const CHANNELS: readonly {
+  readonly value: BrowserChannel;
+  readonly label: string;
+}[] = [
+  { value: "chrome", label: "Google Chrome" },
+  { value: "msedge", label: "Microsoft Edge" },
+  { value: "chromium", label: "Playwright Chromium" },
+];
+
+const NOT_INSTALLED_WARNING =
+  "This browser did not start on this machine, so browser steps will fail. Choose another one, or Automatic.";
+const NONE_FOUND_WARNING =
+  "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
+
+function message(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * Settings > Browser: which installed browser runs browser steps, and whether
+ * its window shows. Per machine, saved as soon as it changes, through a
+ * privileged bridge no agent can reach.
+ */
+export function BrowserSettingsPanel() {
+  const [settings, setSettings] = useState<BrowserSettings | null>(null);
+  // Null while the check runs: it starts each browser once, which takes a moment.
+  const [installed, setInstalled] = useState<readonly BrowserChannel[] | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const check = (force: boolean): void => {
+    setInstalled(null);
+    void browser
+      .listInstalled(force)
+      .then(setInstalled, () => setInstalled([]));
+  };
+
+  useEffect(() => {
+    void browser
+      .getSettings()
+      .then(setSettings, (cause: unknown) => setError(message(cause)));
+    void browser.listInstalled().then(setInstalled, () => setInstalled([]));
+  }, []);
+
+  if (settings === null) {
+    return (
+      <SettingsLoadingCard
+        title="Browser steps"
+        label="Reading browser settings…"
+        error={error}
+      />
+    );
+  }
+
+  const save = (next: BrowserSettings): void => {
+    const previous = settings;
+    setSettings(next);
+    void browser.setSettings(next).then(
+      (saved) => {
+        setSettings(saved);
+        toast.success("Browser settings saved");
+      },
+      (cause: unknown) => {
+        setSettings(previous);
+        toast.error(`Could not save browser settings — ${message(cause)}`);
+      },
+    );
+  };
+
+  const firstInstalled =
+    installed === null
+      ? null
+      : CHANNELS.find((channel) => installed.includes(channel.value));
+  const automatic =
+    installed === null
+      ? "Automatic (checking which browsers are installed…)"
+      : `Automatic${firstInstalled ? ` (${firstInstalled.label})` : " (none found)"}`;
+  const chosenMissing =
+    settings.channel !== undefined &&
+    installed !== null &&
+    !installed.includes(settings.channel);
+  const warning =
+    installed !== null && installed.length === 0
+      ? NONE_FOUND_WARNING
+      : chosenMissing
+        ? NOT_INSTALLED_WARNING
+        : null;
+
+  const browserOptions: SelectOption[] = [
+    { value: "", label: automatic },
+    ...CHANNELS.map((channel) => ({
+      value: channel.value,
+      label: `${channel.label}${
+        installed !== null && !installed.includes(channel.value)
+          ? " (not found)"
+          : ""
+      }`,
+    })),
+  ];
+
+  return (
+    <Card
+      title="Browser steps"
+      flush
+      footer={
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={installed === null}
+          loading={installed === null}
+          onClick={() => check(true)}
+        >
+          Check again
+        </Button>
+      }
+    >
+      <div className="divide-y divide-border">
+        <SettingRow
+          title="Browser"
+          description="Runs use a fresh, empty profile: your own browsing data, logins and extensions are never touched."
+          control={
+            <ButtonSelect
+              label="Browser"
+              options={browserOptions}
+              value={settings.channel ?? ""}
+              onChange={(value: string) => {
+                const channel = CHANNELS.find(
+                  (entry) => entry.value === value,
+                )?.value;
+                save(
+                  channel === undefined
+                    ? { showBrowser: settings.showBrowser }
+                    : { ...settings, channel },
+                );
+              }}
+              containerClass="w-96"
+            />
+          }
+        />
+
+        {warning !== null && (
+          <div className="px-4 py-3">
+            <Notice tone="warning">{warning}</Notice>
+          </div>
+        )}
+
+        <SwitchRow
+          title="Show the browser during runs"
+          description="Runs you start from the app open a visible window, so you can watch the steps. Runs an agent starts always stay hidden."
+          checked={settings.showBrowser}
+          onChange={(next) => save({ ...settings, showBrowser: next })}
+        />
+      </div>
+    </Card>
+  );
+}

@@ -45,7 +45,16 @@ export function Tooltip({
   const childRef = (children.props as { ref?: Ref<Element> }).ref;
   const ref = useMergeRefs([refs.setReference, childRef]);
 
-  if (!content || disabled) return children;
+  // Same two-slot shape as the enabled branch below, so toggling `disabled`
+  // (or `content`) keeps the child mounted — and keeps its focus.
+  if (!content || disabled) {
+    return (
+      <>
+        {children}
+        {null}
+      </>
+    );
+  }
 
   return (
     <>
@@ -59,7 +68,7 @@ export function Tooltip({
             ref={refs.setFloating}
             style={floatingStyles}
             className={[
-              "z-9999 max-w-xs rounded-xs border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised px-2 py-1 font-sans text-xs text-text-primary dark:text-text-primary-dark shadow-popover",
+              "z-9999 max-w-xs rounded-(--aw-radius-md) bg-surface-float px-2 py-1 font-sans text-xs text-text-primary shadow-float",
               className,
             ]
               .filter(Boolean)

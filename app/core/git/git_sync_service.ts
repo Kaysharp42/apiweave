@@ -14,6 +14,7 @@ import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits"
 import type { MergeSideCommit } from "@shared/types/MergeSideCommit"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { OpenWorkspaceFromGitResult } from "@shared/types/OpenWorkspaceFromGitResult"
+import type { Workspace } from "@shared/types/Workspace"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { WorkspaceGitCommit } from "@shared/types/WorkspaceGitCommit"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
@@ -60,6 +61,7 @@ import {
 } from "./git_errors"
 import { awaitWithin } from "./git_process"
 import type { GitService } from "./git_service"
+import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_status_facts"
 import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
 import { describePendingChanges, diffTrees } from "./pending_changes"
@@ -189,6 +191,14 @@ const OPEN_MARKER = "apiweave-open"
 
 const DISPOSING_MESSAGE = "APIWeave is closing, so the workspace was not opened. Open it again after the next start."
 
+/** An open refused because the service is disposing: the app is quitting, so nothing new may start. */
+export class GitSyncDisposedError extends Error {
+  constructor() {
+    super(DISPOSING_MESSAGE)
+    this.name = "GitSyncDisposedError"
+  }
+}
+
 const NO_BRANCH_MESSAGE = "The repository has no branch checked out."
 const NOT_CONNECTED_BRANCH_MESSAGE = "Connect a remote before choosing a branch."
 const MERGE_BRANCH_MESSAGE = "This workspace is merging the remote's changes. Resolve or abandon the merge before switching branches."
@@ -277,6 +287,12 @@ export interface GitSyncServiceOptions {
    */
   readonly onImported?: (workspaceId: string) => void
   /**
+   * Told when {@link GitSyncService.openFromGit} created a workspace: its row
+   * and records are new, so a renderer holding the workspace list must
+   * refetch it. Not an import — nothing existed to change.
+   */
+  readonly onOpened?: (workspaceId: string) => void
+  /**
    * A token for a bound account, asked for once per git call that reaches an
    * HTTPS remote (`HostCliService.token`). Rejects with a {@link GitError} —
    * `account_unavailable` — when there is none. Without it, a bound account
@@ -322,6 +338,8 @@ export class GitSyncService {
   private readonly delayMs: number
   private readonly intervalMs: number
   private readonly disposeWaitMs: number
+  /** What git last said about each clone, for the statuses asked while nothing has written since; {@link git} keeps it honest. */
+  private readonly statusFacts = new GitStatusFactsCache()
   private readonly locks = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   /**
@@ -344,7 +362,7 @@ export class GitSyncService {
 
   public constructor(private readonly options: GitSyncServiceOptions) {
     this.repositories = options.repositories
-    this.git = options.git
+    this.git = watchingWrites(options.git, this.statusFacts)
     this.delayMs = options.autoCommitDelayMs ?? AUTO_COMMIT_DELAY_MS
     this.intervalMs = options.syncIntervalMs ?? SYNC_INTERVAL_MS
     this.disposeWaitMs = options.disposeWaitMs ?? DISPOSE_WAIT_MS
@@ -359,8 +377,7 @@ export class GitSyncService {
   public async status(workspaceId: string): Promise<WorkspaceGitStatus> {
     const asked = this.repositories.workspaceGit.get(workspaceId)
     if (asked === undefined) return untrackedStatus(workspaceId)
-    const directory = this.cloneDir(workspaceId)
-    const [{ ahead, behind }, lastCommit] = await Promise.all([this.divergence(directory, asked), this.lastCommit(directory)])
+    const { divergence: { ahead, behind }, lastCommit } = await this.gitFacts(this.cloneDir(workspaceId), asked)
     const binding = this.repositories.workspaceGit.get(workspaceId)
     if (binding === undefined) return untrackedStatus(workspaceId)
     const merge = binding.state === "merging" ? this.repositories.workspaceGit.getMerge(workspaceId) : undefined
@@ -402,12 +419,29 @@ export class GitSyncService {
   }
 
   /**
-   * How this workspace stands against the remote branch. `countAheadBehind`
-   * treats a branch the remote has not got yet as empty, which would report
-   * 0/0 with unpushed commits: with no remote branch every local commit is
-   * outgoing. An unborn HEAD is nothing either way.
+   * The part of a status git answers, read again only once something has
+   * written since it was last read (see {@link GitStatusFactsCache}). A
+   * status is a report, not an operation: a missing clone or git reads as
+   * nothing, which is the next cycle's error to record.
    */
-  private async divergence(directory: string, binding: WorkspaceGitBinding): Promise<GitAheadBehind> {
+  private gitFacts(directory: string, binding: WorkspaceGitBinding): Promise<GitStatusFacts> {
+    const key = [directory, binding.remoteUrl ?? "", binding.branch].join("\n")
+    return this.statusFacts.read(key, async () => {
+      const [divergence, lastCommit] = await Promise.all([this.divergence(directory, binding), this.lastCommit(directory)])
+      return {
+        facts: { divergence: divergence ?? { ahead: 0, behind: 0 }, lastCommit: lastCommit ?? null },
+        cacheable: divergence !== undefined && lastCommit !== undefined,
+      }
+    })
+  }
+
+  /**
+   * How this workspace stands against the remote branch, or undefined when git
+   * failed. `countAheadBehind` treats a branch the remote has not got yet as
+   * empty, which would report 0/0 with unpushed commits: with no remote branch
+   * every local commit is outgoing. An unborn HEAD is nothing either way.
+   */
+  private async divergence(directory: string, binding: WorkspaceGitBinding): Promise<GitAheadBehind | undefined> {
     if (binding.remoteUrl === null) return { ahead: 0, behind: 0 }
     try {
       const remoteRef = `${ORIGIN}/${binding.branch}`
@@ -417,8 +451,7 @@ export class GitSyncService {
       }
       return await this.git.countAheadBehind(directory, "HEAD", remoteRef)
     } catch (error) {
-      // A status is a report, not an operation: a missing clone or git is the next cycle's error to record.
-      if (error instanceof GitError) return { ahead: 0, behind: 0 }
+      if (error instanceof GitError) return undefined
       throw error
     }
   }
@@ -449,8 +482,8 @@ export class GitSyncService {
       } catch (error) {
         if (error instanceof GitIdentityMissingError) throw error
         this.repositories.workspaceGit.delete(workspaceId)
-        if (createdDirectory) await removeDirectory(directory)
-        else if (createdRepository) await removeDirectory(path.join(directory, ".git"))
+        if (createdDirectory) await this.removeClone(directory)
+        else if (createdRepository) await this.removeClone(path.join(directory, ".git"))
         throw error
       }
       return this.announce(workspaceId)
@@ -467,7 +500,7 @@ export class GitSyncService {
     const directory = this.cloneDir(workspaceId)
     this.cancelAutoCommit(workspaceId)
     return this.exclusive(workspaceId, async () => {
-      await removeDirectory(directory)
+      await this.removeClone(directory)
       this.repositories.workspaceGit.delete(workspaceId)
       this.writes.delete(workspaceId)
       this.committedWrites.delete(workspaceId)
@@ -727,8 +760,10 @@ export class GitSyncService {
    * and parsed in a scratch clone first, then moved to `<cloneRoot>/<id>`,
    * imported, and tracked in auto mode, bound to `url` and the branch the
    * clone is on. A workspace whose id is already here is not opened again:
-   * that resolves `duplicate`, which is how the caller links to it. `opened`
-   * carries the importer's warnings, for the caller to show before switching.
+   * that resolves `duplicate`, which is how the caller links to it. A
+   * repository one of the workspaces here is already connected to answers the
+   * same way before anything is cloned. `opened` carries the importer's
+   * warnings, for the caller to show before switching.
    *
    * A clone already at the id, or a workspace id that collides with one here
    * only in letter case, is refused before anything is moved: a clone no row
@@ -1364,9 +1399,14 @@ export class GitSyncService {
   }
 
   private async openNow(url: string, account: GitAccountRef | null, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
+    // An open queued behind one that dispose waited for must not start a clone the quit will not wait for.
+    this.assertNotDisposed()
     const remoteUrl = assertWorkspaceRemoteUrl(url)
     assertAccountFitsRemote(remoteUrl, account)
     if (branch !== undefined) assertRefName(branch)
+    // Already connected here: no clone can tell the caller more than the row it holds.
+    const known = this.workspaceOnRemote(remoteUrl)
+    if (known !== undefined) return { kind: "duplicate", workspaceId: known.workspaceId, slug: known.slug, name: known.name }
     // The scratch clone lives under the clone root so that moving it into place stays on one volume.
     await mkdir(this.options.cloneRoot, { recursive: true })
     const scratch = path.join(this.options.cloneRoot, `${OPEN_SCRATCH_PREFIX}${randomUUID()}`)
@@ -1375,10 +1415,25 @@ export class GitSyncService {
     } finally {
       // Gone already when the clone was moved into place. A scratch clone that
       // will not go is the startup sweep's, and must not hide how the open ended.
-      await removeDirectory(scratch).catch((cleanupError: unknown) => {
+      await this.removeClone(scratch).catch((cleanupError: unknown) => {
         log.warn("could not remove the scratch clone of an open", cleanupError)
       })
     }
+  }
+
+  /**
+   * The workspace here whose remote is `remoteUrl`, if any, matched across the
+   * https, ssh:// and user@host:path spellings of one repository.
+   */
+  public workspaceOnRemote(remoteUrl: string): Workspace | undefined {
+    const identity = remoteIdentity(remoteUrl)
+    if (identity === undefined) return undefined
+    for (const binding of this.repositories.workspaceGit.listAll()) {
+      if (binding.remoteUrl === null || remoteIdentity(binding.remoteUrl) !== identity) continue
+      const workspace = this.repositories.workspaces.getById(binding.workspaceId)
+      if (workspace !== undefined) return workspace
+    }
+    return undefined
   }
 
   /**
@@ -1402,7 +1457,7 @@ export class GitSyncService {
       )
     }
     // An earlier open of this id that never finished: nothing in it but what was downloaded.
-    await removeDirectory(directory)
+    await this.removeClone(directory)
   }
 
   private async openFromScratch(remoteUrl: string, account: GitAccountRef | null, scratch: string, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
@@ -1427,7 +1482,7 @@ export class GitSyncService {
     await writeFile(openMarker(scratch), "")
     let movedIntoPlace = false
     try {
-      await moveIntoPlace(scratch, directory)
+      await this.statusFacts.write(() => moveIntoPlace(scratch, directory))
       movedIntoPlace = true
       const name = snapshot.workspace.name
       const slug = uniqueWorkspaceSlug(workspaces, name)
@@ -1444,6 +1499,11 @@ export class GitSyncService {
       })
       // The import announced its writes; the clone already holds what they wrote.
       this.committedWrites.set(workspaceId, this.writes.get(workspaceId) ?? 0)
+      try {
+        this.options.onOpened?.(workspaceId)
+      } catch (error) {
+        log.error("open observer failed for workspace", workspaceId, error)
+      }
       // The rows claim the clone now; a marker that will not go is removed by the next reconcile.
       await rm(openMarker(directory), { force: true }).catch((cleanupError: unknown) => {
         log.warn(`could not remove the open marker from the clone of workspace ${workspaceId}`, cleanupError)
@@ -1452,7 +1512,7 @@ export class GitSyncService {
     } catch (error) {
       // Only the clone this call moved into place: another writer may have won the id in the meantime.
       if (movedIntoPlace) {
-        await removeDirectory(directory).catch((cleanupError: unknown) => {
+        await this.removeClone(directory).catch((cleanupError: unknown) => {
           log.warn(`could not remove the clone of workspace ${workspaceId} after a failed open`, cleanupError)
         })
       }
@@ -1479,7 +1539,7 @@ export class GitSyncService {
   }
 
   private assertNotDisposed(): void {
-    if (this.disposed) throw new Error(DISPOSING_MESSAGE)
+    if (this.disposed) throw new GitSyncDisposedError()
   }
 
   /** A clone of a repository with branches whose default branch is not one of them has no files: say so, rather than that the repository is not a workspace. */
@@ -1499,7 +1559,7 @@ export class GitSyncService {
         throw error
       })
       const unfinished = await Promise.all(names.map(async (name) => ((await this.isUnfinishedOpen(name)) ? [name] : [])))
-      await Promise.all(unfinished.flat().map((name) => removeDirectory(path.join(this.options.cloneRoot, name))))
+      await Promise.all(unfinished.flat().map((name) => this.removeClone(path.join(this.options.cloneRoot, name))))
     } catch (error) {
       log.warn("could not remove the clones of unfinished opens", error)
     }
@@ -2356,12 +2416,17 @@ export class GitSyncService {
     })
     this.committedWrites.set(workspaceId, this.writes.get(workspaceId) ?? 0)
     for (const warning of warnings) log.warn(`import of workspace ${workspaceId}: ${warning}`)
+    this.announceImported(workspaceId)
+    return true
+  }
+
+  /** Tell the import observer; one that throws is logged, never the import's failure. */
+  private announceImported(workspaceId: string): void {
     try {
       this.options.onImported?.(workspaceId)
     } catch (error) {
       log.error("import observer failed for workspace", workspaceId, error)
     }
-    return true
   }
 
   /**
@@ -2506,20 +2571,25 @@ export class GitSyncService {
     this.committedWrites.delete(workspaceId)
     if (!RecordIdSchema.safeParse(workspaceId).success) return
     const directory = this.cloneDir(workspaceId)
-    void this.exclusive(workspaceId, () => removeDirectory(directory)).catch((error: unknown) => {
+    void this.exclusive(workspaceId, () => this.removeClone(directory)).catch((error: unknown) => {
       log.warn(`could not delete the repository of deleted workspace ${workspaceId}`, error)
     })
   }
 
-  private async lastCommit(directory: string): Promise<WorkspaceGitCommit | null> {
+  /** The clone's newest commit, null when it has none, or undefined when git failed. */
+  private async lastCommit(directory: string): Promise<WorkspaceGitCommit | null | undefined> {
     try {
       const [head] = await this.git.log(directory, { maxCount: 1 })
       return head === undefined ? null : { sha: head.sha, subject: head.subject, authorDate: head.authorDate }
     } catch (error) {
-      // A status is a report, not an operation: a missing clone or git is the next cycle's error to record.
-      if (error instanceof GitError) return null
+      if (error instanceof GitError) return undefined
       throw error
     }
+  }
+
+  /** Remove a directory under the clone root. A clone may go with it, so it counts as a write to the cached status facts. */
+  private removeClone(directory: string): Promise<void> {
+    return this.statusFacts.write(() => removeDirectory(directory))
   }
 
   /**
@@ -2737,6 +2807,35 @@ const SSH_URL = /^ssh:\/\//i
  */
 function authorityOf(host: string): string {
   return host.toLowerCase().replace(/:443$/, "")
+}
+
+/**
+ * A remote URL as host and repository path, so the https, ssh:// and scp-like
+ * spellings of one repository compare equal. Undefined for a URL that is not a
+ * host remote (a `file://` one), which has no other spelling to match.
+ */
+// fallow-ignore-next-line complexity -- every branch is one spelling of a remote URL; the CRAP estimate is a coverage artifact, and git_sync_open.test.ts's duplicate table covers https, ssh://, scp and case variants.
+function remoteIdentity(url: string): string | undefined {
+  const trimmed = url.trim().replace(/\/+$/, "")
+  if (trimmed === "") return undefined
+  // The scp-like form first: `github.com:acme/tests` also parses as a URL whose "scheme" is `github.com:`.
+  // A drive letter (`C:\…`, `C:/…`) is a local path, as git reads it too.
+  if (!trimmed.includes("://")) {
+    if (/^[a-z]:[\\/]/i.test(trimmed)) return undefined
+    const scpLike = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(trimmed)
+    return scpLike === null ? undefined : `${scpLike[1]!.toLowerCase()}/${repositoryPath(scpLike[2]!)}`
+  }
+  if (!URL.canParse(trimmed)) return undefined
+  const { protocol, hostname, port, pathname } = new URL(trimmed)
+  // `https:` drops `:443` itself; `ssh:` is not a special scheme to URL, so `:22` is dropped here.
+  if (protocol === "https:") return `${authorityOf(port === "" ? hostname : `${hostname}:${port}`)}/${repositoryPath(pathname)}`
+  if (protocol === "ssh:") return `${(port === "" || port === "22" ? hostname : `${hostname}:${port}`).toLowerCase()}/${repositoryPath(pathname)}`
+  return undefined
+}
+
+/** A repository's path as the host names it: no leading or trailing slash, no `.git`, in one case. */
+function repositoryPath(pathname: string): string {
+  return pathname.replace(/^\/+/, "").replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase()
 }
 
 /** A remote URL as scheme and host (and port) only — `ssh://github.com`, `https://gitlab.com:8443` — for a message that must not repeat a whole URL. */

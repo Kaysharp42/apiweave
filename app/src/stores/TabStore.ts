@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { Viewport } from "@xyflow/react";
+import { canonicalJson } from "../utils/canonicalJson";
 import type { WorkspaceTab } from "../types/WorkspaceTab";
+import type { TabSaveState } from "../types/TabSaveState";
 import type { Workflow } from "../types/Workflow";
 
 interface TabStoreState {
@@ -22,8 +24,19 @@ interface TabStoreState {
   /** Scoped to one workspace, or every workspace when the id is omitted. */
   closeAll: (workspaceId?: string) => void;
   markDirty: (id: string) => void;
-  /** Clears the unsaved flag and any draft: the tab now matches its workflow. */
+  /**
+   * Clears the unsaved flag and any draft: the tab now matches its workflow.
+   * A refused save's "failed" report goes with them, because nothing is left
+   * unsaved for it to describe (e.g. "Load latest" after a conflict). A save in
+   * flight keeps its "saving" report; its own answer clears it.
+   */
   markClean: (id: string) => void;
+  /**
+   * Reports a save's progress for the status bar, display-only. `null` clears
+   * the field; `isDirty` is what still says whether anything remains unsaved.
+   * A no-op when the value is already the requested one.
+   */
+  setSaveState: (id: string, state: TabSaveState | null) => void;
   /**
    * Keeps (or, with null, drops) the content a canvas leaves unsaved as it
    * unmounts. A kept draft marks the tab dirty; dropping one marks it clean.
@@ -35,7 +48,21 @@ interface TabStoreState {
    * restores that view rather than recomputing an opening one. Memory only.
    */
   setTabViewport: (id: string, viewport: Viewport) => void;
-  updateTabWorkflow: (workflowId: string, workflow: Workflow | null) => void;
+  /**
+   * Records a server copy on the tabs with this workflow id. A clean tab takes
+   * it whole. A tab with unsaved work takes it as its new base only when its
+   * nodes, edges, variables and selected environment still match the base
+   * (ignoring the environment when the workspace changed); a kept draft keeps
+   * its content on top of the copy's revision and metadata. Otherwise the old
+   * base stays, so the next save reports a conflict.
+   */
+  updateTabWorkflow: (workflowId: string, workflow: Workflow) => void;
+  /**
+   * Adopts a workflow as the tab's new base even while dirty: its own save's
+   * answer, a write it made itself, or a server snapshot the canvas is
+   * replacing itself with.
+   */
+  replaceTabWorkflow: (workflowId: string, workflow: Workflow) => void;
   activateNextTab: (workspaceId: string) => void;
   activatePrevTab: (workspaceId: string) => void;
 }
@@ -68,6 +95,60 @@ function patchTabs(
   patch: (tab: WorkspaceTab) => WorkspaceTab,
 ): WorkspaceTab[] {
   return tabs.map((t) => (t.id === id ? patch(t) : t));
+}
+
+/**
+ * Whether `server` carries the same saved content as `base`: the same nodes,
+ * edges, variables and selected environment. A workspace move clears the
+ * environment, which belonged to the old workspace, so it is ignored there.
+ */
+function sameSavedContent(base: Workflow, server: Workflow): boolean {
+  const moved = base.workspaceId !== server.workspaceId;
+  const content = (workflow: Workflow) =>
+    canonicalJson([
+      workflow.nodes,
+      workflow.edges,
+      workflow.variables,
+      moved ? null : (workflow.selectedEnvironmentId ?? null),
+    ]);
+  return content(base) === content(server);
+}
+
+/**
+ * Records a server copy on a tab. A clean tab takes it whole. A tab with
+ * unsaved work takes it as the new base only when its content still matches
+ * the base: the base moves to the copy's revision and metadata, and a kept
+ * draft carries the copy's revision, name, project and workspace with the
+ * draft's own content on top. Different content leaves the old base in place,
+ * so the next save reports a conflict.
+ */
+function withServerCopy(tab: WorkspaceTab, workflow: Workflow): WorkspaceTab {
+  const next: WorkspaceTab = {
+    ...tab,
+    name: workflow.name || tab.name,
+    workspaceId: workflow.workspaceId,
+  };
+  const base = tab.workflow;
+  if (!base || (!tab.isDirty && !tab.draft)) return { ...next, workflow };
+  if (!sameSavedContent(base, workflow)) {
+    next.workflow = { ...base, workspaceId: workflow.workspaceId };
+    return next;
+  }
+  next.workflow = workflow;
+  if (tab.draft) {
+    const { nodes, edges, variables, selectedEnvironmentId } = tab.draft;
+    const moved = base.workspaceId !== workflow.workspaceId;
+    next.draft = {
+      ...workflow,
+      nodes,
+      edges,
+      variables,
+      selectedEnvironmentId: moved
+        ? workflow.selectedEnvironmentId
+        : selectedEnvironmentId,
+    };
+  }
+  return next;
 }
 
 /** The active-id map with one workspace pointing at `tabId`. */
@@ -159,14 +240,7 @@ const useTabStore = create<TabStoreState>()((set, get) => {
             existing.id,
           ),
           tabs: s.tabs.map((t) =>
-            t.workflowId === workflow.workflowId
-              ? {
-                  ...t,
-                  name: workflow.name || t.name,
-                  workspaceId: workflow.workspaceId,
-                  workflow,
-                }
-              : t,
+            t.workflowId === workflow.workflowId ? withServerCopy(t, workflow) : t,
           ),
         }));
         return;
@@ -292,11 +366,30 @@ const useTabStore = create<TabStoreState>()((set, get) => {
         patchOne(
           s,
           id,
-          (t) => !t.isDirty && !t.draft,
+          (t) => !t.isDirty && !t.draft && t.saveState !== "failed",
           (t) => {
             const clean: WorkspaceTab = { ...t, isDirty: false };
             delete clean.draft;
+            if (clean.saveState === "failed") delete clean.saveState;
             return clean;
+          },
+        ),
+      ),
+
+    setSaveState: (id: string, state: TabSaveState | null) =>
+      set((s) =>
+        patchOne(
+          s,
+          id,
+          (t) => (t.saveState ?? null) === state,
+          (t) => {
+            const next: WorkspaceTab = { ...t };
+            if (state === null) {
+              delete next.saveState;
+            } else {
+              next.saveState = state;
+            }
+            return next;
           },
         ),
       ),
@@ -317,21 +410,18 @@ const useTabStore = create<TabStoreState>()((set, get) => {
     setTabViewport: (id: string, viewport: Viewport) =>
       set((s) => ({ tabs: patchTabs(s.tabs, id, (t) => ({ ...t, viewport })) })),
 
-    updateTabWorkflow: (workflowId: string, workflow: Workflow | null) =>
+    updateTabWorkflow: (workflowId: string, workflow: Workflow) =>
       set((s) => ({
-        tabs: s.tabs.map((t) => {
-          if (t.workflowId !== workflowId) return t;
-          const updated: WorkspaceTab = {
-            ...t,
-            name: workflow?.name ?? t.name,
-          };
-          if (workflow) {
-            updated.workflow = workflow;
-          } else {
-            delete updated.workflow;
-          }
-          return updated;
-        }),
+        tabs: s.tabs.map((t) =>
+          t.workflowId === workflowId ? withServerCopy(t, workflow) : t,
+        ),
+      })),
+
+    replaceTabWorkflow: (workflowId: string, workflow: Workflow) =>
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.workflowId === workflowId ? { ...t, name: workflow.name, workflow } : t,
+        ),
       })),
 
     activateNextTab: (workspaceId: string) => activateByOffset(workspaceId, 1),

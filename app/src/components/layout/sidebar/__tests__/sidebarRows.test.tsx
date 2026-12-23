@@ -5,7 +5,12 @@ import { ProjectItem } from "../ProjectItem";
 import { WorkflowItem } from "../WorkflowItem";
 import { WorkflowItemBadges } from "../WorkflowItemBadges";
 import { projectRowMenuItems, workflowRowMenuItems } from "../rowContextMenus";
-import type { Project, Workflow, WorkflowRowLabels } from "../../../../types";
+import type {
+  Project,
+  ProjectItemProps,
+  WorkflowListItem,
+  WorkflowRowLabels,
+} from "../../../../types";
 
 // jsdom has no ResizeObserver, and the anchored Headless UI menu observes its
 // anchor while open.
@@ -27,28 +32,25 @@ const noop = (): void => undefined;
 const PROJECT: Project = {
   id: "project-row",
   collectionId: "project-row",
-  projectId: "project-row",
   name: "Checkout",
   workflowCount: 0,
   createdAt: "2026-07-20T00:00:00.000Z",
   updatedAt: "2026-07-20T00:00:00.000Z",
 };
 
-const WORKFLOW: Workflow = {
+const WORKFLOW: WorkflowListItem = {
   workflowId: "workflow-row",
   workspaceId: "workspace-1",
   name: "Place order",
-  nodes: [],
-  edges: [],
-  variables: {},
-  tags: [],
-  nodeTemplates: [],
+  description: null,
+  collectionId: null,
+  selectedEnvironmentId: null,
   rev: 0,
-  createdAt: "2026-07-20T00:00:00.000Z",
-  updatedAt: "2026-07-20T00:00:00.000Z",
+  nodeCount: 4,
+  callTargetIds: [],
 };
 
-const LOOSE_WORKFLOW: Workflow = {
+const LOOSE_WORKFLOW: WorkflowListItem = {
   ...WORKFLOW,
   workflowId: "workflow-loose",
   name: "Review order",
@@ -57,28 +59,33 @@ const LOOSE_WORKFLOW: Workflow = {
 
 const LABELS: WorkflowRowLabels = {
   name: "Place order",
-  collection: "Checkout",
   environment: null,
 };
 
-function renderProjectItem(workflows: Workflow[] = []): void {
+function renderProjectItem(
+  workflows: WorkflowListItem[] = [],
+  handlers: Partial<
+    Pick<ProjectItemProps, "onOpenProject" | "onExportProject" | "onToggle">
+  > = {},
+): void {
   render(
     <ProjectItem
       project={PROJECT}
       isExpanded
       workflows={workflows}
-      projects={[PROJECT]}
       environments={[]}
       selectedWorkflowId={null}
-      onToggle={noop}
+      onToggle={handlers.onToggle ?? noop}
+      onOpenProject={handlers.onOpenProject ?? noop}
       onWorkflowClick={noop}
-      onExportProject={noop}
+      onExportProject={handlers.onExportProject ?? noop}
       onDeleteProject={noop}
       onRenameProject={noop}
       onMoveProjectToWorkspace={noop}
       onExportWorkflow={noop}
       onDeleteWorkflow={noop}
       onRenameWorkflow={noop}
+      onDuplicateWorkflow={noop}
       onMoveWorkflowToProject={noop}
       onMoveWorkflowToWorkspace={noop}
       onAddWorkflowToProject={noop}
@@ -87,17 +94,20 @@ function renderProjectItem(workflows: Workflow[] = []): void {
   );
 }
 
-function renderWorkflowItem(): void {
+function renderWorkflowItem(
+  isActive = false,
+  onDuplicateWorkflow: (workflow: WorkflowListItem) => void = noop,
+): void {
   render(
     <WorkflowItem
       workflow={WORKFLOW}
-      isActive={false}
-      collections={[PROJECT]}
+      isActive={isActive}
       environments={[]}
       onWorkflowClick={noop}
       onExportWorkflow={noop}
       onDeleteWorkflow={noop}
       onRenameWorkflow={noop}
+      onDuplicateWorkflow={onDuplicateWorkflow}
       onMoveWorkflowToProject={noop}
       onMoveWorkflowToWorkspace={noop}
     />,
@@ -108,12 +118,14 @@ describe("sidebar row context menus", () => {
   it("ends each menu with a separated destructive delete", () => {
     const workflowItems = workflowRowMenuItems(WORKFLOW, {
       onRenameWorkflow: noop,
+      onDuplicateWorkflow: noop,
       onMoveWorkflowToProject: noop,
       onMoveWorkflowToWorkspace: noop,
       onExportWorkflow: noop,
       onDeleteWorkflow: noop,
     });
     const projectItems = projectRowMenuItems(PROJECT, PROJECT.collectionId, {
+      onOpenProject: noop,
       onRenameProject: noop,
       onMoveProjectToWorkspace: noop,
       onAddWorkflowToProject: noop,
@@ -131,6 +143,95 @@ describe("sidebar row context menus", () => {
       destructive: true,
       separated: true,
     });
+  });
+});
+
+describe("workflow row badges", () => {
+  it("shows the row's node count", () => {
+    renderWorkflowItem();
+    expect(screen.getByText("4 nodes")).toBeInTheDocument();
+  });
+});
+
+describe("workflow row Duplicate action", () => {
+  it("sits after Rename, labelled without an ellipsis because no dialog follows", () => {
+    const items = workflowRowMenuItems(WORKFLOW, {
+      onRenameWorkflow: noop,
+      onDuplicateWorkflow: noop,
+      onMoveWorkflowToProject: noop,
+      onMoveWorkflowToWorkspace: noop,
+      onExportWorkflow: noop,
+      onDeleteWorkflow: noop,
+    });
+
+    expect(items.map((item) => item.label)).toEqual([
+      "Rename…",
+      "Duplicate",
+      "Move to project…",
+      "Move to workspace…",
+      "Export…",
+      "Delete workflow…",
+    ]);
+    expect(items[1]).toMatchObject({ key: "duplicate" });
+    expect(items[1]?.destructive).toBeUndefined();
+  });
+
+  it("duplicates the row's workflow when chosen from its menu", async () => {
+    const onDuplicateWorkflow = vi.fn();
+    const user = userEvent.setup();
+    renderWorkflowItem(false, onDuplicateWorkflow);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /Place order/ }), {
+      key: "ContextMenu",
+    });
+    await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    expect(onDuplicateWorkflow).toHaveBeenCalledTimes(1);
+    expect(onDuplicateWorkflow).toHaveBeenCalledWith(WORKFLOW);
+  });
+});
+
+describe("project row open action", () => {
+  it("leads the project's context menu and opens the project by id", () => {
+    const onOpenProject = vi.fn();
+    const items = projectRowMenuItems(PROJECT, PROJECT.collectionId, {
+      onOpenProject,
+      onRenameProject: noop,
+      onMoveProjectToWorkspace: noop,
+      onAddWorkflowToProject: noop,
+      onExportProject: noop,
+      onDeleteProject: noop,
+    });
+
+    const first = items[0];
+    expect(items).toHaveLength(6);
+    expect(first).toMatchObject({ key: "open", label: "Open project" });
+    first?.onSelect();
+    expect(onOpenProject).toHaveBeenCalledWith(PROJECT.collectionId);
+  });
+
+  it("opens from the hover strip without toggling the row", () => {
+    const onOpenProject = vi.fn();
+    const onToggle = vi.fn();
+    renderProjectItem([], { onOpenProject, onToggle });
+
+    // `fireEvent`: the strip is `pointer-events-none` until the row is hovered,
+    // and jsdom applies no hover state for user-event's pointer checks.
+    fireEvent.click(screen.getByRole("button", { name: "Open project" }));
+
+    expect(onOpenProject).toHaveBeenCalledWith(PROJECT.collectionId);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("leaves the row's own click toggling expansion", () => {
+    const onOpenProject = vi.fn();
+    const onToggle = vi.fn();
+    renderProjectItem([], { onOpenProject, onToggle });
+
+    fireEvent.click(screen.getByRole("button", { name: /Checkout/ }));
+
+    expect(onToggle).toHaveBeenCalledWith(PROJECT.collectionId);
+    expect(onOpenProject).not.toHaveBeenCalled();
   });
 });
 
@@ -155,7 +256,77 @@ describe("sidebar row inline actions", () => {
     expect(
       screen.getByRole("button", { name: "Export project" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open project" }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("agent-launch")).toBeInTheDocument();
+  });
+});
+
+describe("sidebar selected row", () => {
+  it("wears the nav's current-location plate, not an accent wash", () => {
+    renderWorkflowItem(true);
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).toHaveAttribute("aria-current", "page");
+    expect(row).toHaveClass("bg-surface-raised");
+    expect(row).toHaveClass("shadow-lit");
+    expect(row).not.toHaveClass("bg-primary/10");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+
+    // The accent marks only the leading icon; the name stays ink.
+    expect(trigger.querySelector("svg")).toHaveClass("text-primary");
+    expect(screen.getByText("Place order")).toHaveClass("text-text-primary");
+    expect(screen.getByText("Place order")).not.toHaveClass("text-primary");
+  });
+
+  it("keeps an unselected row quieter than the selected one", () => {
+    renderWorkflowItem();
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).not.toHaveAttribute("aria-current");
+    expect(row).not.toHaveClass("bg-surface-raised");
+    expect(row).not.toHaveClass("shadow-lit");
+    // Hover is the nav's wash alone: a hairline frame would out-weigh the
+    // selected plate's lit edge.
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    // Keyboard focus lights the row under the action strip it reveals, so the
+    // row and the strip never read as two different rows. Only
+    // `:focus-visible` lights it: a mouse click must leave the row plain once
+    // the pointer leaves.
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+    expect(row).not.toHaveClass("hover:border-border");
+    // The ring belongs to the plate: a ring on the button would be covered by
+    // the action strip at the row's right end.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+  });
+
+  it("does not paint the project icon with the accent", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+    expect(trigger.querySelector("svg")).not.toHaveClass("text-primary");
+  });
+
+  it("gives the project row the same keyboard-only wash as a workflow", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+    // Same ring placement as a workflow row.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
   });
 });
 
@@ -196,9 +367,14 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
+    );
+    // The strip stays with the wash: the menu holds focus in its portal, which
+    // is outside the row, so hover/focus alone would hide it.
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
     );
   });
 
@@ -208,9 +384,12 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
+    );
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
     );
   });
 });
@@ -283,14 +462,6 @@ describe("project item empty state", () => {
 describe("WorkflowItemBadges", () => {
   beforeEach(() => {
     localStorage.clear();
-  });
-
-  it("renders project metadata in a neutral badge", () => {
-    render(<WorkflowItemBadges nodeCount={3} labels={LABELS} />);
-
-    const projectBadge = screen.getByTitle("Checkout");
-    expect(projectBadge).toHaveClass("text-text-secondary");
-    expect(projectBadge).not.toHaveClass("text-status-info");
   });
 
   it("keeps the metadata on one non-wrapping line", () => {

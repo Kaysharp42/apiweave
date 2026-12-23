@@ -9,35 +9,801 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## Unreleased
+
+### Security
+
+- **A typed password could be stored in a recorded workflow.** When you typed a password that was not saved as a secret, the recording could keep it in plain text in another step's element name or page address, or in the password's own step. Steps that would show the typed password are now left out, and the recording warns you once. Check your recorded workflows, their exports and their Git history for passwords, and change any you find.
+- **Check snapshot baselines and `.apiweave-snapshots.json` for secrets.** A `matchesSnapshot` baseline kept any secret the response contained, in plain text. Baselines now store `<SECRET>`. If yours holds one, rotate it, then accept the snapshot again — in the app with **Accept snapshot #N** for that rule, in the CLI with `apiweave run --update-snapshots` and commit the file. In the app, old baselines stay in the local database until you accept them again; clearing run history does not remove them. Earlier copies of the database under `backups/` can hold old baselines and old run history; delete the copies you do not need. The old value stays in your Git history.
+- **Check CI logs if you pass very long secrets.** `apiweave run` could crash and print a secret of roughly 15,000 characters or more, such as a large JSON key. It now runs normally. An unreadable `--secrets-file` is no longer quoted in its error either.
+- **More secrets are masked in run history and reports.** Secrets returned as numbers, escaped in URL, form, JSON, JavaScript, HTML or YAML forms (including mixed and nested encodings), in base64, as a `Basic` credential, or cut off in long text could stay readable. Clear the history of affected workflows, delete saved reports, and rotate those secrets. A large response full of escaped text, such as 1 MB of logs, can take a second or more longer to store, and again when the run gets a new access token.
+- **Change the password of a proxy login used with browser steps.** A configured proxy login could be sent to websites that asked for a sign-in during browser steps and recordings in Chrome, Edge and Chromium. Every release since 1.1.0 is affected. The browser no longer receives the login. If you set a proxy username and password for browser steps or recordings, change that password.
+
+### Fixed
+
+- **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
+- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+
+## [1.6.1] — 2026-12-18
+
+The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
+
+### Added
+
+- **Home shows every workflow's latest runs.** A workspace now opens on **Home**, the new first row of the sidebar. Its title says what is failing, or that everything passed. Below it, each project and its workflows are listed latest run first, each with a strip of its last 30 runs: a bar for a pass, a cross for a failure, and a dash where a project run stopped before reaching the workflow. A project with a failure opens on its own. Opening a workflow lists its recent runs with who started them, the environment, the time taken and the failure. Clicking a run opens it on the canvas. The page starts on the environment with the most runs in the last 7 days, and refreshes as runs start and finish, including runs already going when it opens; if a refresh fails it keeps what it has and says so ([#283](https://github.com/Kaysharp42/apiweave/issues/283)).
+- **A run records who started it.** You, an agent (by its name), a project run, or a workflow that called it. Runs from earlier versions show no one.
+- **Home fits both tables to the window.** Each page shows up to 10 rows, including project headings. Search and filters cover all pages.
+- **`runs_overview` gives agents the same view.** Every project and workflow with its recent runs, latest run first, as summary fields only. It returns the last 5 runs per workflow unless asked for more, and measures pace over the last 30 whatever it returns. `workflowIds` narrows it to up to 50 workflows. Home itself re-reads only the workflows that just ran, so a busy project run does not re-read the whole workspace each time.
+- **Home shows when a workflow got slower.** Each passing run's mark is as tall as the time it took, and each workflow shows its **Usual** time (the median of its passes over 7 days, in the same environment) and what changed: **+490ms slower since 7:11 AM**, **Failing since …** or **Flaky**. A project with a slowdown opens on its own. **All**, **Failing** and **Slower** filter the list, **Sort** orders it, and <kbd>/</kbd> searches it by name.
+- **Open a workflow on Home to see where its time went.** A chart of its last 30 runs marks each edit with ◆ and who made it, each recent run shows a bar per step, and the chosen run shows its full failure and its steps as a waterfall with each step's usual time. Arrow keys move between runs, <kbd>Enter</kbd> or <kbd>O</kbd> opens one on the canvas.
+- **Act on a failed run from Home.** **Rerun failed steps** (<kbd>R</kbd>) reruns it in the environment it ran in, or with none if it ran with none. **Compare with last pass** lists each node changed since the version the last passing run used, and who edited it; every version a run used is now kept in version history, so an edit, run, edit loop never loses the one that passed. **Hand to** *agent* gives the run to your default agent to investigate.
+- **Home's By API call tab.** The same runs grouped by the request they make (method and path), across workflows: response time over the last 7 days, usual and recent time with the same slower rule, the workflows that call it, and calls and failures. Agents read it as `runs_operations`.
+- **Home is coloured by result.** Passed runs are green bars, failures red and slowdowns amber, on the strips, the chart and each run's step bars; the Status column reads green, red or amber; and a wide window shows each workflow's pass rate over its recent runs (green from 95%, amber from 80%, red below).
+- **Every run status has its own shape** on Home's strips and chart, so none is told apart by colour alone, and text cut short on Home shows in full when you point at it.
 
 ### Changed
 
-- **Project bundles use the `.aweproject` extension.** The export filename, the
-  import picker and detection, the bundle's `type` identifier, the headless CLI
-  and the guides now name the format by its new extension. The JSON shape is
-  unchanged.
+- **The Workflows row's icon is now a workflow glyph.** The house icon moved to Home.
 
-## [1.0.0] — 2026-11-04
+### Fixed
+
+- **Opening a workflow or selecting Projects while the workspace loads keeps your selection.** A delayed redirect to Home could hide the canvas or switch the sidebar back to Workflows.
+- **A node's response stays readable in a small window.** The Response panel scrolls when the window is too short to show it, and the response tree no longer squeezes a value into one character per line: each value keeps a readable width, text wraps between words, and the tree uses the panel's full width, scrolling sideways when nesting runs out of room.
+
+## [1.5.1] — 2026-12-14
+
+### Fixed
+
+- **Opening a workflow from a project's page or from the sidebar puts it on the canvas.** Clicking a workflow on a project's page landed on the welcome screen, and clicking one in the sidebar while a project's page was open appeared to do nothing; both now open the workflow's tab and return to the canvas. **New workflow**, **Duplicate**, a project run's **Open run** and an agent run notification's **Show run** do the same from a page that covers the canvas.
+
+## [1.5.0] — 2026-12-14
+
+> **Upgrade note: the Merge node's "Wait for any" strategy is gone.** "First completes" is now the one strategy that continues as soon as the first branch finishes, with the same runtime behaviour "Wait for any" had. A workflow saved with a Merge node on "Wait for any" no longer opens after upgrading — the app reports **Unable to open workflow** — and importing one is refused as invalid, naming the node's `mergeStrategy`. Before upgrading, open each such workflow and switch its Merge node to **First completes**.
+
+### Added
+
+- **A workflow can be duplicated from its row menu.** **Duplicate** copies the graph, variables, tags, node templates and selected environment into `<name> (copy)` — `(copy 2)`, `(copy 3)` … when that name is taken — in the same project, and opens the copy. Run history, version history, snapshot baselines and the source's run approvals are not copied. Agents have `workflows_duplicate`, which keeps credential-shaped values that a read-then-create would lose.
+- **A workspace default environment can be chosen in the app.** Each environment row that is not already the default carries a star, **Set \<name\> as default**; choosing one clears the flag on the others, a project run preselects it, and the choice is written to the workspace repository on the next commit. `environments_setDefault` does the same over MCP.
+- **A Postman collection can be imported into an existing project.** The import's **Import target** offers **Create new project** or **Import to existing project**; the second adds the collection's workflows to that project's run order. Its environment is always created fresh rather than merged.
+- **A request's sent cookies are visible in its Cookies tab.** The run records the name of each cookie the request carried and whether the cookie jar or the node supplied it — never its value — above the response's own list, now **Received cookies**.
+- **An environment's secret panel can add a name.** **Add secret** opens the same encrypted write form, so a secret can be created there instead of only through **Import variables…**.
+
+### Changed
+
+- **A new app mark, Graph W.** The app icon, tray icon, favicon and in-app marks show a workflow whose path spells W, ending on a green node.
+- **The canvas stays readable while it follows a run.** It aims at the running step and the one result behind it, and never zooms out below 70% to keep up with a fast run. When the run ends it settles on a closing frame: the whole graph centred when it fits, the final step near the right edge when it does not, or the step a run stopped on in the middle. Reduced motion cuts straight to that frame.
+- **The Merge node no longer offers "Wait for any".** The remaining strategies are **Wait for all**, **First completes** and **Conditional**. **First completes** continues on the first branch to reach the merge — passed, or failed with **Continue on failure** — without waiting for the branches still running.
+- **`--insecure` covers every protocol the CLI can run.** It now turns off certificate verification for WebSocket and gRPC nodes as well as HTTP, SSE and browser steps; TLS is still used. In the app each node keeps its own verification switch.
+- **gRPC calls go through the network proxy.** Calls and schema discovery use the configured proxy, or `--proxy` / `HTTPS_PROXY`, but only an `http://` proxy can carry them; `NO_PROXY` applies and TLS to the target stays end to end.
+- **Browser steps present configured client certificates.** A certificate is presented to the exact host it names, for port 443 when it names none; a wildcard host entry is skipped. Trusted CAs still do not reach the browser.
+- **Quick-add ranks name matches above description matches.** A node whose own name matches — exactly, then by prefix, word start or mid-word — comes before one that only matched through its description.
+- **A failed `equals` or `type` assertion says which types it compared.** The report reads `Expected integer, found string` when the two recorded types differ, in the node, the run reports and the CLI console.
+- **A Swagger refresh reports a partial import.** A complete refresh reads `Swagger refreshed: N endpoints.` (or `… from M definitions.`); a skipped definition adds `Swagger refresh partial: N definition(s) failed to import.`
+- **A run is recorded complete before its browser closes.** The browser's shutdown and temporary-profile cleanup no longer hold the run open; a headed window may linger briefly after the run reads finished, and `apiweave run` still waits for the close before it exits.
+- **Agents' workflow reads are smaller.** `workflows_search` cuts a description
+  longer than 160 characters and marks the row `descriptionTruncated: true`;
+  `workflows_get` still returns it whole. The outline and nodes views of
+  `workflows_get` leave out an edge's `sourceHandle`, `targetHandle` or `label`
+  when it is not set, and the nodes view leaves out canvas positions. On real
+  workspaces a search page is about 40% smaller, an outline 14–18% and a nodes
+  read 12–15%. The `full` view is unchanged.
+
+### Fixed
+
+- **A project's page can be opened from the sidebar.** **Open project** leads the project row's right-click menu and sits in its hover strip; the page holds **Run project**, the environment picker, the run cards and reports, and nothing linked to it before.
+- **Deleting a project with workflows says why it cannot.** The confirmation used to promise the workflows would be unassigned; it now says a project can only be deleted when it has no workflows, matching what the delete does.
+- **`apiweave run` refuses a run that reads an unset environment variable.** It already refused a missing secret; `{{env.NAME}}` was sent as written. It now runs the app's own check on every workflow it starts, called workflows included, exits `2` naming each missing value and sends nothing.
+- **A secret a script reads by name is checked before a run.** A run whose script calls `aw.secrets.get("NAME")` for a secret with no value is now refused with **Missing environment variables and secrets**, in the app and in `apiweave run`, like a `{{secrets.NAME}}` placeholder.
+- **The app no longer says a missing secret is sent as a placeholder.** The warning after moving a secret, the browser step's missing-secret notice and its **needs secret** chip now say that runs using the secret are refused until it has a value.
+- **Path variables use the braced form the runner substitutes.** The **Path variables** hint now reads **(Use {name} in URL)** and the tutorials write `/users/{id}`, matching the runner and the Postman importer; a `:name` segment stays in the URL.
+- **Remove in Manage workflows takes the workflow out of the project.** The unassign is written immediately rather than on **Save order**, and the workflow reappears under **Add more workflows**.
+- **Add more workflows assigns the workflow it adds.** It now writes project membership before appending the order, so the workflow runs; before, an order-only row appeared in the dialog but was never run.
+- **A workflow import no longer adds Start and End to the Add nodes palette.** Only the imported requests become templates.
+- **Patching a whole node no longer moves it to the canvas origin.** When
+  `workflows.patch` was sent a complete node (type and valid config) for an
+  existing id without a `position`, the node's default position `{x: 0, y: 0}`
+  replaced the stored one, despite the field promising that an omitted
+  position stays as stored. Upserts are now always merged into the stored node.
+
+## [1.4.2] — 2026-12-06
+
+### Fixed
+
+- **The headless CLI package installs and starts.** `apiweave-cli.tgz` left its
+  JSONPath, XPath and XML runtime libraries out of the published package, so
+  `apiweave` exited at startup with `Cannot find module 'jsonpathly'` (and
+  `xpath` and `@xmldom/xmldom` would have failed next). The build now bundles
+  those pure-JS libraries and publishes only the three modules it cannot bundle:
+  better-sqlite3, playwright-core and zod. The release workflow now installs
+  the built tarball into a clean prefix and starts it before the draft can be
+  finalized, so a package that cannot start fails the release instead of
+  shipping.
+
+## [1.4.0] — 2026-12-06
+
+### Added
+
+- **A new interface, from the window shell to the nodes.** The top bar is gone:
+  the sidebar holds Workflows, Projects, Agents and Settings, the canvas keeps
+  its own toolbar, and page routes sit in a centred column with a display-only
+  status bar floating over the canvas. Each route's first row is the window
+  drag surface, with the native window controls inset into it. Palette, type
+  (DM Sans and JetBrains Mono on a 13px scale), materials, motion and spacing
+  are rebuilt throughout. Nothing about the canvas, autosave or runs changed
+  behaviour: 700ms autosave, **Save** and **Ctrl+S** are the same.
+- **Seven themes, chosen by sight.** **Settings › Appearance** is a gallery of
+  tiles that paint themselves: Light, Dark, OLED, Mono, Catppuccin Frappé,
+  Macchiato and Mocha, plus **Follow system**, which follows the OS and
+  switches with it. The sidebar footer's theme button stays as a quick switch.
+  A chosen theme carries through the shell, canvas, node editor, Monaco
+  editors, JSON tree, native window chrome and toasts, and is remembered across
+  launches.
+- **Runs beside the canvas.** A new **Runs** tab in the right panel replaces the
+  run history and run timeline modals. It lists the newest runs first and loads
+  the selected run onto the canvas; the run view beside it shows the figures,
+  secrets used and waterfall, and clicking a waterfall row frames that node.
+  Rerun failed branches, export a JUnit XML or HTML report, delete a run and
+  clear history are all in the tab. The list refreshes when a run starts, and a
+  live run's timeline fills in as nodes finish. The toolbar's **Runs** button,
+  the `⋯` menu, the command palette, a Call workflow node and a project page's
+  run cards all open the same tab.
+- **Move to project… from the canvas.** The canvas `⋯` menu carries the
+  sidebar's **Move to project…** dialog. One dialog and one IPC path now move a
+  workflow; the right panel's Settings tab is gone, and its tab strip is
+  Variables, Functions and Runs.
+- **The node editor names the kind once.** The title bar keeps the kind badge;
+  the second row shows only kind facts — assertion rule count, delay, merge
+  strategy and Call workflow target — and disappears for a kind with none. The
+  merge fact reads the strategy's name ("Wait for all"), not its stored value.
+- **A more legible canvas.** Nodes are neutral at rest, with the method in
+  words and figure-first status lines; request and response bodies sit in
+  wells; stream sockets name themselves on hover; idle edges are visible; the
+  minimap works; frames, notes and group chrome keep their members readable.
+  The assertion node reads the run's own assertion results, so its outcome chip
+  and per-row Passed/Failed/Skipped always match what ran.
+- **Form fields name their controls.** Around 200 fields in settings, dialogs
+  and the node editor now give their input, select, text area or switch a
+  screen-reader name and its hint, instead of leaving the label on a wrapper
+  the control never saw. The theme gallery is a single-choice radio group, the
+  sidebar overlay is a real modal with focus trapping and Escape, and closing a
+  dialog or the command palette returns focus where it came from.
+
+### Changed
+
+- **One sidebar holds the whole app.** Workflows, Projects, Agents and Settings;
+  the workspace switcher, environments, secrets, version history and tutorials
+  are reachable from it. The footer strip is gone, and version/About live in
+  the sidebar footer and **Settings › About**. The sidebar auto-rails below
+  1024px and reopens as an overlay; Ctrl+B works on every route.
+- **Settings pages are cards of rows.** App settings, environments and secrets,
+  version history, the project page, the node editor, tutorials and the right
+  panel are rebuilt on the shared primitives. A load failure is a notice on the
+  card rather than a skeleton, and destructive actions ask in a dialog.
+- **Labels are sentence case** across the app, docs and tutorials ("MCP
+  server", "Call workflow", "Wait for all", "Bearer token"). Preferences,
+  stored values and IPC channels are unchanged.
+- **The status bar is display-only.** It shows the run state and "Saving…" /
+  "Save failed" / "Saved" while the canvas is in front. It has no controls; the
+  save model is still 700ms autosave, the toolbar's Save and Ctrl+S.
+- **Chrome is drawn from theme tokens.** Floats, wells, status ink, the node
+  modal's JSON tree, Monaco and the native window chrome no longer depend on
+  the page being dark, so each of the seven themes paints its own.
+
+### Removed
+
+- **The top bar, the footer strip and the right panel's Settings tab.** Each
+  page now carries its own title in its own column.
+- **The run history and run timeline modals.** Their features live in the Runs
+  tab; nothing was dropped.
+- The unused `SlidePanel` component and the sidebar's never-shown project
+  badge.
+
+### Fixed
+
+- **A dialog reopened while it closes is never empty.**
+- **Focus and selection in the sidebar.** A row's focus ring is no longer
+  covered by its action strip, and the row wash and action strip follow
+  keyboard focus only, not hover or a stale selection.
+- **The system theme follows an OS light/dark flip while the window is
+  closed.**
+- **Unsaved edits survive a rename, and a tab is marked dirty on any edit.**
+  With autosave off, the tab used to report "Saved" over unsaved work; the
+  status bar now says "Unsaved changes" until it is written.
+- **A rerun started from the run view opens in it.** A new live run no longer
+  pulls a past run's view away, and a pending jump from a Call workflow node or
+  a project run waits until the canvas has finished hydrating before loading.
+- **The node editor's facts follow the draft**, and a Call workflow node shows
+  its target's name.
+- **Canvas painting in every theme.** Frame borders carry the tint in OLED and
+  Catppuccin, untaken branches stay idle, selected edges and nodes stay
+  readable, and a schema-warning popover opens toward its node and closes
+  cleanly.
+- **A failed node no longer shows a 0ms duration**, a stream's failure shows
+  its reason, and long URLs stay visible in the node editor.
+
+## [1.3.0] — 2026-11-30
+
+### Added
+
+- **A run that would send a missing value is stopped first.** Before a
+  workflow run, a project run or an agent's `browser_inspect` starts,
+  APIWeave checks every `{{env.NAME}}` and `{{secrets.NAME}}` it would read,
+  in the workflow and every workflow it calls. If an environment variable is
+  not defined (or is null), or a secret has no value or an empty one, nothing
+  is sent and a dialog lists each one, whether it is unset or empty, the steps
+  that read it, and where to fix it: an environment variable opens its
+  environment's editor, and a secret is saved right from the dialog. An
+  environment variable set to an empty string is sent as written, so it does
+  not stop a run. An agent's refused run shows you the same dialog, at most
+  once every 30 seconds for the same workflow or project, and the agent gets
+  an error naming what is missing. It can set an environment variable but
+  never a secret. Agents can ask the same question without running, with the
+  new `runs_checkInputs` tool. A run that names an environment that does not
+  exist is refused as not found. See
+  [MCP Integration](docs/features/mcp-integration.md).
+- **Browser steps check their own work.** A `select` step reads the native
+  `<select>` back and fails if the page changed it back. `expect-value` takes
+  `match` like the other checks. A locator that finds several elements names
+  the candidates in its error, and a click blocked by another element hints at
+  a hidden input. A step's evidence says when the page was still changing.
+- **A `fill` step's evidence records what was typed.** A value from a secret,
+  or typed into a password field, reads `<SECRET>`.
+- **Agents can read a run's final variables.** `runs_get` with
+  `variables: true` returns the variables a finished run ended with — output
+  mappings, `aw.variables.set` and extractor values — masked like every read
+  and capped at 8 KiB, naming any that did not fit.
+- **Easier follow-up reads for agents.** A page from `browser_inspect` stays
+  readable by its `runId` for 10 minutes after its last read, so another scope
+  or byte window costs no second run or approval, and `scope: "auto"` notes
+  content outside the main landmark. `workflows_debugContext` accepts a
+  `runId` alone. A node config key that belongs elsewhere (`description`,
+  `position`, `label`, `parentId`) is refused with a hint saying where it
+  goes.
+
+### Changed
+
+- **Workflow writes refuse broken edges.** Creating, updating or patching a
+  workflow over MCP rejects an edge with a missing endpoint, a repeated edge
+  id or the same connection as another edge, and names it. An edge to a
+  missing node used to be dropped silently while the write still listed it as
+  touched, and a duplicate edge ran its target once per copy, at the same
+  time. A new `duplicate_edge` diagnostic reports graphs that already hold
+  one. Saving from the canvas checks only the edges it adds or changes, so an
+  edge already stored never blocks a save; importing a repository and Git sync
+  still accept such graphs and diagnose them.
+- **Call Workflow passes data as typed, and fails where it breaks.** An input
+  mapping whose placeholder does not resolve in the calling workflow now fails
+  the Call Workflow step with a message naming it, instead of handing the
+  called workflow the literal `{{…}}` text. A mapping that is exactly one
+  placeholder keeps its type, so an object, array, number or boolean reaches
+  the called workflow as one: a script there that called `JSON.parse` on such
+  a value must use it directly. Indexes such as `{{variables.items[0]}}` now
+  resolve in `variables`, `env` and `data` everywhere.
+- **Run history keeps addresses as visited; reports withhold them.** A page
+  address or request URL is stored with its path, query and fragment, losing
+  only embedded `user:password@`, and the run's own secret values read
+  `<SECRET>` wherever they appear. A value a server puts in an address, such
+  as a sign-in code or a signed link, is therefore stored as it was. Over MCP,
+  secret-named and credential-looking query parameters are withheld in every
+  address field and the fragment is dropped. JUnit and HTML report files,
+  which leave the app, withhold every query and fragment.
+- **Agent defaults and guides.** `secrets_list` defaults to the workspace
+  scope. Diagnosis no longer warns about variables a script sets with
+  `aw.variables.set` or that a calling workflow passes in. A masked variable
+  read through a path is refused when a run is resumed. The MCP guide covers
+  `guides_get`, filing workflows in projects, waiting on runs, shared logins
+  and refused saves.
+
+### Removed
+
+- **A project's `projectId` field.** It was never used; `projects_create` and
+  `projects_update` now reject it.
+
+### Fixed
+
+- **gRPC over TLS to an IP address works on Node.js 25 and later.** `apiweave
+  run` on Node.js 25+ failed every TLS gRPC call to a target such as
+  `10.0.0.5:443` with `UNAVAILABLE`, because the gRPC library sent the IP as
+  the TLS server name, which those Node.js versions refuse. The upstream fix is
+  applied until the library releases it.
+- **A node whose id starts with `prev` is read by its id.** `{{preview.…}}` or
+  `{{prevalidate.…}}` was taken for `{{prev.…}}` and resolved to nothing, in
+  request text, a For Each's items and a Call Workflow's input mapping. Only
+  `{{prev}}`, `{{prev.…}}` and `{{prev[…]}}` now mean the previous node.
+- **Changing a gRPC node's call type no longer breaks saving.** Switching
+  between server-streaming and another call type could turn two edges to the
+  same step into the same connection, which every save then refused. The
+  duplicate is dropped and the branch keeps one edge.
+- **An open workflow no longer saves when nothing changed.** Autosave counted
+  what the canvas only displays — branch counts, run status — as a change, so
+  an open workflow kept bumping its revision under an agent editing it. It now skips a
+  save equal to the stored copy, and extractor names are no longer written
+  into the workflow's variables.
+
+## [1.2.0] — 2026-11-25
+
+### Added
+
+- **Record after any step.** A browser step's action menu offers **Record after
+  this step**. It replays the workflow through that step, records from the page
+  the step left, and inserts the new steps between it and whatever followed, so
+  a flow can be extended from its last step or added to in the middle without
+  replacing anything. The whole insert is one undo, and it is never added as a
+  parallel branch: a run drives every branch on one page. See
+  [Browser Steps](docs/features/browser-steps.md#fixing-one-step).
+- **Make a browser step's value a workflow variable.** A step that holds a
+  literal — a fill's text, a selected option, an expected text or value, or the
+  text that finds its element — offers **Make value a variable**. Choose the
+  literal, name the variable, and optionally replace the same value in other
+  steps; later steps read `{{variables.NAME}}`. A variable already holding the
+  value is reused, a fill that looks like a password is never offered, and
+  **Undo** takes the rewrite back. See
+  [Browser Steps](docs/features/browser-steps.md#recording-steps).
+- **Expand a browser step on the canvas to see its result.** A browser node
+  now has the expand chevron the HTTP node has. Expanded, it shows the page
+  the last run left behind: the screenshot, the page address, the error, and
+  for a check what it expected and found. Expand several steps to compare
+  their pages side by side; click the screenshot or **Full result** to open
+  the node editor's result pane.
+- **See a browser step's screenshot full size.** In the node editor's result
+  pane, click the screenshot to open it in a dialog fitted to the window.
+  Escape closes it and leaves you in the editor.
+- **Outcome checks and sturdier locators while recording.** After each click or
+  key press that changes the page, the recorder adds the check that proves it:
+  the new path, or the alert, status message, dialog or heading that appeared.
+  When Playwright's recorder would write a raw selector or CSS picked by
+  position, the recorder prefers the element's role and name, label or exact
+  text when that finds the same single element. See
+  [Browser Steps](docs/features/browser-steps.md#recording-steps).
+- **Recorded steps are named after what they act on.** A recording titles its
+  steps **Fill Email**, **Click Continuer**, **Open /login** or
+  **Expect Total visible**, and a placeholder in that title reads as its
+  variable's or secret's name. A title you rename stays yours.
+- **New workflows start as Start → End.** Every creation path now places the
+  two boundary nodes and the edge between them, so a new workflow is already a
+  complete graph and whatever you add after Start lands before End. See
+  [The Canvas](docs/features/canvas.md#building-a-workflow).
+
+### Changed
+
+- **Every node has one action menu.** Right-click and the **⋯** button open the
+  same menu — **Run from here**, the browser-step actions, **Duplicate**,
+  **Copy**, **Save as preset**, **Expand**/**Collapse** and **Delete** — instead
+  of two menus with different actions. Start and End have no menu from either.
+- **Re-recording stays in its recording frame.** **Re-record from here** now
+  puts the new steps back into the recording frame the replaced step was in,
+  keeps the frame's name, and adds an End when the workflow has none. A group
+  you made yourself is never written into: the new steps get a fresh
+  `Re-recorded …` frame, and your group goes only if the replacement leaves it
+  empty. See
+  [Browser Steps](docs/features/browser-steps.md#fixing-one-step).
+- **Step titles name variables and secrets, not placeholders.** A title built
+  from an element's name shows `client` or `TEST_PASSWORD` rather than
+  `{{variables.client}}` or `{{secrets.TEST_PASSWORD}}`.
+- **For coding agents, browser snapshots are scoped and runs name their
+  revision.** A browser snapshot from `runs_getNodeResult`, `browser_inspect`
+  or `workflows_debugContext` now covers the open dialog, else the page's main
+  content, by default (`scope: "auto"`); `dialog`, `main` and `page` request one
+  explicitly. Run reads report `workflowRev`, the revision the run actually
+  executed, and a failed browser step in a run summary names its action, page
+  address and title with a pointer to its evidence. See
+  [MCP Integration](docs/features/mcp-integration.md#browser).
+
+### Fixed
+
+- A browser step reports **was not found** only when the element never matched;
+  when it matched but never became ready, the error says so.
+- Saving a workflow with no changes is now a no-op: it creates no version, moves
+  no revision and notifies no other reader, so an agent's next edit is not
+  refused as stale.
+- A browser step an agent creates without a label is now named after its action
+  instead of keeping no name.
+- A browser step keeps the best screenshot and page address it captured while
+  the page finishes loading, instead of replacing them with an empty read.
+- A new Start → End workflow is no longer overwritten by the placeholder canvas
+  while the canvas is still loading.
+
+## [1.1.1] — 2026-11-20
+
+### Added
+
+- **Previous and Next in the node editor.** The editor's title bar steps to
+  the node before or after the one it shows, so a workflow can be walked
+  without closing one node to open the next. Next follows the node's outgoing
+  edges; at a fork (an Assertion's pass and fail, a fan-out) it opens a
+  numbered picker with the branch the last run took highlighted, and Next
+  again takes it. Previous goes back the way you came, or follows incoming
+  edges, offering each input of a Merge. `←`/`→` step when focus is not in a
+  text field, `Alt+←`/`Alt+→` from anywhere. Each step applies your edits,
+  and the editor keeps its layout: a hidden Response pane stays hidden, and
+  each node type stays on the tab you last chose.
+
+### Changed
+
+- **Focus selected node** in the command palette is now **Edit selected
+  node**: it opens the node editor, where Previous and Next replace focus
+  mode's own stepping order.
+- Every dialog shares one backdrop. In the light theme, confirm and prompt
+  dialogs and side panels dim slightly more, and the JSON editor's pale veil
+  matches the rest.
+
+### Fixed
+
+- The window's minimize, maximize and close buttons (Windows and Linux) now
+  dim with the rest of the window while a dialog is open, instead of staying
+  bright above its backdrop.
+
+## [1.1.0] — 2026-11-20
+
+### Added
+
+- **Contract checks against imported OpenAPI schemas.** An HTTP node has a
+  `contract` setting (`off`, `warn` or `fail`) governing its `responseSchemas`
+  check: `fail` for nodes imported from OpenAPI, `off` otherwise. A response
+  status the spec does not declare is now a violation. `warn` records and shows
+  violations without failing the node; the HTML and JUnit reports list them.
+  `apiweave run --contract <off|warn|fail>` overrides the setting for a run,
+  and **Settings → Contract check** sets it per node. This replaces the old
+  always-on check, so a hand-built node with `responseSchemas` must set
+  `contract` to be checked.
+
+- **gRPC Call node.** A new `grpc` node calls a unary method of a gRPC server.
+  The schema comes from server reflection (`grpc.reflection.v1`, falling back
+  to `v1alpha`) or from `.proto` files stored inside the workflow, so they
+  travel in `.aweproject` exports and git. The editor's **Discover** button
+  lists services and unary methods and fills the message from a skeleton of the
+  request type. The result exposes `response.body`, `status`, `statusCode`,
+  `statusMessage`, `headers` and `trailers`; any status other than the
+  configured `expectedStatus` (default `OK`) fails the node. Bearer and API-key
+  auth become metadata, TLS follows Settings → Network (CAs and client
+  certificates, not the proxy), and the read-only `grpc_discover` MCP tool lets
+  agents list a server's schema. Streaming calls are not supported yet.
+
+- **RFC 9535 JSONPath in the path resolver.** An extractor or assertion path
+  beginning with `$` is now evaluated as JSONPath rooted at the node result
+  (`$.response.body.items[?@.id==3].name`), alongside the existing dot grammar.
+  A singular query returns the selected value, a non-singular query returns an
+  array of every match, a query that matches nothing reports `path-missing`,
+  and an expression the parser rejects reports a new `invalid-path` failure
+  reason, surfaced in validation and the extractor preview. The grammar
+  dispatch lives in `resolveExtractorPath`.
+- **JSON-RPC 2.0 body type.** The HTTP request node now offers a JSON-RPC body
+  type alongside GraphQL: a method, params (a JSON template, by name or by
+  position) and an optional notification flag. It is POSTed as
+  `application/json` with a per-request `id` that increases through the run, and
+  a response carrying an `error` member fails the node with its code and message
+  unless **Allow error responses** is turned on.
+- **WebSocket node.** A new node opens a `ws://` or `wss://` connection, sends
+  an ordered list of text or binary (base64) messages once the handshake
+  completes, collects the incoming frames and closes on a finish rule, a
+  message limit or a timeout. Like SSE it has **Ready** and **Complete**
+  outputs, and its result exposes `response.body.messages`, `messageCount`,
+  `termination`, `closeCode` and `closeReason`. Headers, auth (bearer, basic,
+  API key, JWT, OAuth 2.0) and subprotocols go in the handshake, and the
+  proxy, trusted CA, client certificate and TLS-verification settings apply.
+  Finish rules accept dot paths and JSONPath.
+- **For-each on Call Workflow.** A Call Workflow node can run its target once
+  per item of a list: `forEach` takes `items` (a `{{...}}` placeholder, a JSON
+  array literal, or a `$` JSONPath over `variables`, `env`, `data` and node
+  results), an `itemVariable`, an optional `indexVariable`, `concurrency` from
+  1 to 16 and `stopOnFailure`. Each iteration is its own run of the target,
+  every output-mapping variable becomes an array in item order, the count is
+  capped at 1000, and the node shows each iteration with a link to its run.
+- **Load runs.** Run a workflow many times at once and measure it. In the
+  desktop app, **Run options → Load run…** takes iterations or a data file,
+  concurrency, an optional duration and ramp-up, and thresholds. In CI,
+  `apiweave run --workflow <name> --concurrency 20 --iteration-count 500`
+  adds `--duration`, `--ramp-up` and `--threshold "p95<500"` /
+  `--threshold "errors<1%"`; a breached threshold exits `1`. A load run keeps
+  per node the count, error rate, latency min/mean/p50/p90/p95/p99/max and
+  throughput, plus the first failure of each node, and drops every other
+  iteration's results. The console and HTML reports carry a latency table.
+  See [Load Runs](docs/features/load-runs.md).
+
+- **gRPC server streaming.** A gRPC Call node's `callType` also accepts
+  `server-streaming`: the call is opened once and its decoded responses are
+  collected until the server ends the stream, a finish rule matches, a response
+  limit is reached or the deadline expires. Like SSE and WebSocket it has
+  **Ready** and **Complete** outputs, and `response.body` carries `messages`,
+  `messageCount` and `termination` beside the final status, status message and
+  trailers. A non-OK final status fails the node unless it is the expected one.
+  The Finish tab is shared by every stream node, so the finish-rule editor now
+  lives in `StreamFinishConditionsEditor`.
+
+- **SOAP and XML requests, XPath, and WSDL import.** An HTTP Request node takes
+  `bodyType: "soap"` with a version (1.1 or 1.2), an action and a complete
+  envelope, and sends the Content-Type and SOAPAction each version prescribes. A
+  SOAP Fault fails the node unless its status is expected, with the fault's code
+  and reason on `response.fault`. A path beginning with `xpath:` is now evaluated
+  as XPath 1.0 over the response body as XML, with inline namespace declarations
+  (`xpath[s=https://...]:/s:Envelope/...`), alongside dot paths and JSONPath.
+  WSDL 1.1 import (**Import to Add Nodes → WSDL**) creates one POST node per
+  operation from its port's `soap:address`. XML is parsed by
+  `@xmldom/xmldom` and queried by `xpath`, both pure JavaScript; DTDs are
+  refused so entity attacks never parse.
+
+- **Snapshot assertions.** The Assertion node has a `matchesSnapshot`
+  operator: the first run records the value at the rule's path and passes, and
+  later runs compare against it and fail with the differing locations and both
+  values. `ignorePaths` (JSONPath) masks values that change every run. In the
+  app a baseline lives in the local database and the response view offers
+  **Accept snapshot**; the CLI reads and writes `.apiweave-snapshots.json`
+  (`--snapshots`, `--update-snapshots`) so CI can commit it.
+
+- **Browser steps.** A new `browser` node is one step in a web page, driven in a
+  real Chrome, Edge or Playwright Chromium on this machine: open a page, click,
+  type, press a key, choose an option, tick a box, hover, check that something is
+  visible or that text, a value or the page address matches, or save a value into
+  a workflow variable. The browser steps of a run share one page and must form a
+  single ordered chain, so a workflow can log in to a dev environment and check
+  what the page shows in the same run as its API requests. Values come from
+  `{{env.*}}`, `{{variables.*}}` and `{{prev.*}}`; a password comes from
+  `{{secrets.NAME}}`, which only a fill accepts. See
+  [Browser Steps](docs/features/browser-steps.md).
+- **What a failed browser step leaves behind.** The page's address (query string
+  and fragment redacted) and title, its ARIA (accessibility) snapshot, and a JPEG
+  screenshot of the viewport with password fields painted over, all stored with
+  the run and shown in the step's result pane. Secrets and every value typed into
+  a password field are masked as `<SECRET>` in the stored result; screenshots are
+  taken only on failure and are never exported.
+- **Choosing the browser, and browser steps in CI.** **Settings → Browser** picks
+  Chrome, Edge, Playwright Chromium, or the first of them that starts on the
+  machine, and can show the browser window during runs (off by default; a run an
+  agent starts always stays hidden). `apiweave run` takes
+  `--browser chrome|msedge|chromium` and `--headed`.
+- **Browser evidence over MCP, and `browser_inspect`.** A failed browser step's
+  action, page address and title, expected and actual values, Playwright's
+  message and masked accessibility snapshot now reach a connected agent through
+  `runs_getNodeResult` and `workflows_debugContext`. The new `browser_inspect`
+  tool runs a workflow headless up to a step (or to its end) and returns the page
+  it left open, so an agent picks role and label locators from the real page
+  instead of guessing from source; it records a run like `runs_create`. With
+  `screenshot: true`, an inspected page or one failed step also returns its JPEG
+  as MCP image content, and screenshots now paint over every element that shows
+  a masked value, not only password fields.
+- **Recording browser steps.** A **Record** button in the canvas toolbar opens a
+  browser window with Playwright's recorder inside the page, and each action
+  becomes one `browser` node in a new frame as it happens: page loads, clicks,
+  typing, check boxes, options, hover and key presses. A typed value that matches
+  an environment variable or a stored secret is saved as `{{env.NAME}}` or
+  `{{secrets.NAME}}`, and a password that matches no secret becomes a placeholder
+  secret with a **needs secret** badge and a **Save as secret** button, so the
+  typed value never reaches the workflow. Popups and file uploads are not
+  recorded yet. See
+  [Browser Steps](docs/features/browser-steps.md#recording-steps).
+- **Checks, dialogs and extracts while recording.** The recorder toolbar's
+  visibility, text and value checks now arrive as `expect-visible`,
+  `expect-text` and `expect-value` steps, with their expected text templated
+  from the selected environment and never holding a secret: a check that would
+  store one is dropped with a warning. While recording, a dialog is answered
+  with OK and the step that opened it is recorded with `dialog: "accept"`, so a
+  confirm flow no longer records as a cancellation. A browser step's
+  right-click menu offers **Turn into extract**, which turns it into a **Save a
+  value** step read from the same element. See
+  [Browser Steps](docs/features/browser-steps.md#recording-steps).
+- **Fixing one browser step.** A browser step's right-click menu now offers
+  **Re-pick element**, which replays the steps before it in a visible browser,
+  then replaces the step's element with the one you click — highlighted, not
+  clicked — and changes nothing else, and **Re-record from here**, which
+  replays those steps and then records from the page as the replay left it: the
+  new steps replace that step and the browser steps after it, and one undo
+  restores them. Both are desktop-app only. See
+  [Browser Steps](docs/features/browser-steps.md#fixing-one-step).
+- **A repository for a workspace an agent creates.** A workspace created over
+  MCP now prompts for the same opt-in as **Create workspace**: a **Create a
+  repository?** dialog offers to track it in git and create a repository as one
+  of your accounts, which an agent cannot do itself. **Sync with GitHub or
+  GitLab** in **Create workspace** is on by default once one of your git
+  accounts is signed in. See [Git workflows](docs/guides/git-workflows.md).
+- **Browser workflows in CI.** `apiweave run --evidence-dir <dir>` writes each
+  browser step's screenshot to `<dir>/<runId>/<nodeId>.jpg` and its
+  ARIA snapshot to `<dir>/<runId>/<nodeId>.aria.yml`, and every report links the
+  files instead of carrying the page's content: the console report lists the two
+  paths under the step, JUnit adds `[[ATTACHMENT|…]]` lines GitLab and
+  Jenkins show beside the test, and the HTML report shows the screenshot. A
+  step that fails inside a workflow reached through Call Workflow is written
+  under that call's own run id and linked from the Call Workflow node's case,
+  labelled with the called workflow and step. Every report, the app's export
+  included, also shows what a failed step expected, what it found and the page's
+  address with its query string removed. The CI guide gains a GitHub Actions job
+  (the runner's Chrome needs no install) and a GitLab CI job on the Playwright
+  image. See [Run APIWeave Tests in CI](docs/guides/ci.md#browser-steps).
+- **Agents can build from an OpenAPI or WSDL file.** Two read-only MCP tools,
+  `workflows_importOpenapi` and `workflows_importWsdl`, parse spec text into
+  node templates without saving anything: OpenAPI nodes keep their
+  `responseSchemas` and contract check, WSDL nodes their generated SOAP
+  envelopes. Importing from a URL, cURL, HAR, Postman or a bundle stays in the
+  app. See [MCP Integration](docs/features/mcp-integration.md).
+- **Agents can follow a failed Call Workflow node into the workflow it
+  called.** `runs_getNodeResult` and `workflows_debugContext` have a `call`
+  section with the child run id, or each For each iteration's run id and
+  status, and the new `workflow_call_failed` diagnostic names the child runs to
+  read.
+- **Tutorials for the features since 1.0.** A new **Browser steps** chapter
+  (record, run and read the evidence, fix one step) and lessons on gRPC,
+  WebSocket, SOAP and JSON-RPC, on snapshot and contract checks, and on load
+  runs: 35 lessons in 9 chapters. Existing lessons now cover the GraphQL,
+  JSON-RPC and SOAP body types, `$` JSONPath and `xpath:` paths, every
+  assertion operator, For each on Call Workflow, the shared Finish tab of
+  stream nodes, git sync defaults and the new CLI flags. See
+  [Tutorials](docs/features/tutorials.md).
+
+### Changed
+
+- **Run diagnosis names why an HTTP request failed.** `http_request_failed`
+  carries `evidence.cause` (`transport`, `status`, `expected_status`,
+  `rpc_error`, `soap_fault` or `post_response`) with a message to match, instead
+  of reporting every failure as an error status. A failed contract check is its
+  own code, `contract_violation`, pointing at the violations.
+- **The MCP guides cover the features since 1.0.** For each, SOAP, `$`
+  JSONPath and `xpath:` paths, how to replace a node's config in one
+  `workflows_patch` (an agent's Re-pick element and Turn into extract), what to
+  do instead of a load run or accepting a snapshot, and a row for every code
+  `workflow_diagnose` can return, held to the analyzer by a test.
+  `runs_history` rows of a data-driven or load run carry their `iteration`.
+
+- **Browser step evidence is kept for every step, pass or fail.** A browser
+  step's screenshot and ARIA snapshot used to be captured only when the step
+  failed; the runner now takes them after every step that runs to completion,
+  so the result pane shows what the page looked like at each step of a passing
+  run too. Agents read a passed step's evidence the same way
+  (`runs_getNodeResult` with `sections: ["browser"]`, the screenshot with
+  `screenshot: true`), and `apiweave run --evidence-dir` writes every step's
+  files, which the console, JUnit and HTML reports link. A cancelled run
+  still captures nothing: its browser is already closed.
+- **The proxy and `--insecure` reach browser steps.** The proxy configured in
+  **Settings → Network**, or `--proxy` / `HTTPS_PROXY` with `NO_PROXY` on the
+  CLI, is now the browser's proxy too, for runs, recording, re-pick and
+  re-record, and `--insecure` makes the browser accept an untrusted
+  certificate. Trusted CAs and client certificates still do not reach the
+  browser.
+- **SSE and WebSocket share one stream-listener lifecycle.** The executor's
+  SSE-only handshake, consumer and completion code is now a protocol-neutral
+  seam (`core/runner/stream_listener.ts`) driven by an adapter per protocol,
+  and finish rules are one `StreamFinishCondition` evaluated by one function.
+  SSE behaves as before. The `SseFinishCondition` type is renamed
+  `StreamFinishCondition`.
+
+### Fixed
+
+- **A failed Call Workflow node records why.** Its failure, such as
+  `Sub-workflow Login failed at "Fill password": Status 404`, is now the node's
+  error, so the run record, the CLI reports and agents see it; it used to reach
+  only the canvas. The child step's own error inside it is reduced to an error
+  class like any other stored error.
+- **A server-streaming gRPC node shows its two outputs.** The canvas drew one
+  socket for every gRPC call, so an edge leaving `ready` or `complete` was
+  invisible — and clearing its handle to make the edge appear silently skipped
+  the branch, which is how the demo's TrackShipment assertion stopped running.
+  The node now draws Ready and Complete sockets, as SSE and WebSocket nodes do.
+  Switching its call type rewires the edges leaving it in the same change: an
+  unnamed edge becomes `ready` when the call becomes server-streaming, and
+  `ready`/`complete` edges become unnamed when it goes back to unary, and the
+  canvas draws them on their new sockets at once rather than after a reopen.
+- **An edge that leaves a handle the node does not have is reported.** A
+  `sourceHandle` on a single-output node is a warning: the canvas hides that
+  edge while a run still follows it. A stream node's edge without `ready` or
+  `complete` is an error: the run never follows it, so the branch disappears.
+  Both name the edge and the outputs the node actually has. The canvas Run
+  button now refuses a workflow with that error, or with an assertion edge
+  that is neither `pass` nor `fail`, and marks the edge's source node.
+- **`assertion_apply` and `assertion_validate` keep `ignorePaths`.** Both
+  rebuilt each rule from its source, path, operator and expected value, so a
+  `matchesSnapshot` rule's ignore list was dropped without a word (and
+  `assertion_validate` refused it outright), and the snapshot compared fields
+  the caller had asked it to skip.
+- **A recorded check keeps the element's accessible name.** Playwright's
+  recorder writes a bare `internal:role=heading` when that role is unique on the
+  page at pick time, so a check on a product title became "some heading": once
+  the page held more than one, the step failed on strict mode or read the wrong
+  element. A recorded role locator now carries the name the accessibility tree
+  already gives the element (`heading "Mechanical keyboard"`), so the step waits
+  for that element instead of whatever shares its role.
+- **An agent can create a workspace.** `workspaces_create` without
+  `isPersonal` handed back the existing Personal workspace instead of creating
+  one, because a create that did not say otherwise was taken to mean the
+  Personal workspace. Only the app's first run asks for that one now; every
+  other create makes a new workspace.
+- **Snapshot baselines survive across CLI runs for every file.** The CLI
+  imports its file into a fresh database each run, and an export without a
+  `workflowId` got a random one, so `matchesSnapshot` never found its baseline
+  and re-recorded. A workflow import now gives the same file the same id every
+  time: the declared id when no workflow holds it, otherwise an id derived from
+  the workflow's name. A project bundle's workflows keep their declared ids the
+  same way, and an id already held (in any workspace) still gets a fresh one.
+- **Switching workspace no longer shows the previous one's projects.** The
+  sidebar clears its project and workflow lists one commit after the route
+  changes, so for that commit it held the old workspace's rows while the
+  selected workspace was already the new one. The sidebar and **Projects**
+  manager now drop a row that names another workspace during render, which
+  stops the row from resolving a local folder with the new workspace and the
+  old workspace's project.
+- **Recorded locators no longer keep the start of a secret.** Playwright
+  shortens an element's name to a unique prefix when it builds a locator, so a
+  locator could hold the first characters of a secret. A step whose locator
+  shows a secret, or ends in four or more characters of one, is now not
+  recorded, and neither is a picked element.
+- **`response.status` and `response.fault.*` reach the values they name.** A
+  dot path dropped `response.` and read the node result, so on a gRPC node
+  `response.status` read the node's own `success` and on a SOAP node
+  `response.fault.code` read nothing. Assertions and merge conditions now read
+  the response object first, as JSONPath and extractors already did.
+- **The analyzer no longer flags valid assertions.** A namespaced
+  `xpath[prefix=uri]:` path, a `response.fault.*` path and a `matchesSnapshot`
+  rule with no expected value were reported as errors, and a variable written by
+  a Call Workflow node's `outputMapping` was reported as never produced.
+- **A failed Call Workflow says which step failed.** "Sub-workflow Login failed
+  in 1 node(s)" now names the first failed step and why: its error, its
+  failed assertions, or the status it failed on (`Status 401`, a gRPC
+  `UNAVAILABLE`), as the CLI reports the same step run on its own.
+- **Accept snapshot works for an Assertion node.** The button existed only for
+  a `matchesSnapshot` rule written on the HTTP node itself, so a snapshot rule
+  on an Assertion node (the usual layout, and the one agents write) could only
+  be re-baselined from the CLI. An Assertion node's result now lists where each
+  failed snapshot differs and accepts the value the inspected node returned.
+- **Choosing a WSDL file imports it.** Import nodes → WSDL kept a chosen or
+  dropped file aside and imported only the text box, so the file was ignored
+  and Add to Nodes stayed disabled. The file now fills the box.
+- **A workspace an agent creates opens without a restart.** A workspace page
+  whose workspace was missing from the loaded list showed "Workspace
+  unavailable" until the app restarted; it now reloads the list once first.
+
+## [1.0.0] — 2026-11-10
 
 APIWeave 1.0 is the first release of the local-first desktop app as a supported
 product. It brings the surface together: a visual canvas for building and
 running API test workflows, git sync for a workspace's projects, workflows,
 environments and node presets, a headless CI runner and standalone CLI package,
-a loopback MCP bridge with embedded coding agents, signed and notarized desktop
-builds that can update in place, and an accessibility-gated UI. It is the first
-release covered by the 1.x compatibility policy.
+a loopback MCP bridge that agents can reach even while the app is closed, with
+embedded coding agents beside the canvas, signed update manifests and a release
+pipeline ready for OS code signing, and an accessibility-gated UI. It is the
+first release covered by the 1.x compatibility policy.
+
+The 1.0.0 installers are **not code-signed**. Windows SmartScreen may warn on
+first launch (**More info → Run anyway**), and macOS Gatekeeper blocks the
+first launch until you right-click the app and choose **Open**; see
+[Installation](docs/getting-started/installation.md). Windows and the Linux
+AppImage update in place; macOS and the `.deb`/`.rpm`/`.pacman` packages show
+a new-version notice instead. Every update is still verified against the
+update signing key built into the app before it can install.
 
 ### Added
 
-- **Signed and notarized desktop releases.** When the release secrets are
-  configured, the workflow signs macOS with a Developer ID certificate and
-  notarizes it with Apple, and signs the Windows installer. A signed macOS
-  build now updates itself in place: both architectures are packaged in one
-  job, so a single `latest-mac.yml` covers the x64 and arm64 zips. Update
-  signatures gained a per-file map so the arm64 download is verified against
-  its own bytes. A release without the certificate secrets still builds,
-  installs and is clearly labelled unsigned.
+- **Coding agents can reach APIWeave even when it is not running.** The MCP
+  Server settings page now offers a stdio launcher — a small script a client
+  runs with its own Node.js 20 or newer — in place of the direct HTTP URL. The
+  launcher answers the handshake and lists the available tools from a catalog
+  the app writes on every start, so an agent no longer sees the server as
+  disconnected before APIWeave is opened. A tool call starts APIWeave hidden in
+  the tray when the bridge is unreachable, then forwards the call over the
+  existing loopback bridge; a dropped call is retried only when the tool is
+  read-only, because a write may already have run. Node.js is the one
+  requirement, and the page says so when it is missing.
+- **Connect your agents.** One click per client writes the launcher into Claude
+  Code's, Codex's, OpenCode's, Cursor's, VS Code's or Claude Desktop's own
+  *user* settings, and **Disconnect** removes the `apiweave` entry again.
+  Nothing is written until the user clicks, and only that entry is changed:
+  JSON files are edited in place, so comments, formatting and other servers
+  survive, and a file that cannot be parsed is left alone with an error naming
+  it. Claude Code and Codex are written through their own `mcp add` commands.
+  A session APIWeave launches for Codex or OpenCode then relies on the user
+  entry instead of adding a second one it would merge into.
+- **`/apiweave:e2e`.** A new MCP prompt is the one command that puts an agent to
+  work testing with APIWeave: it finds the workspace, reads the service's code
+  for real routes and fields, reuses existing workflows and conventions, builds
+  journey-shaped workflows with extracted ids, assertions and negative cases,
+  clears the diagnosis before running, and reports API bugs with evidence
+  rather than weakening an assertion to make a run pass.
+
+- **A release pipeline ready for OS code signing.** Once the certificate
+  secrets are configured, the workflow signs macOS with a Developer ID
+  certificate and notarizes it with Apple, and signs the Windows installer; a
+  signed macOS build then updates itself in place. Both macOS architectures are
+  packaged in one job, so a single `latest-mac.yml` covers the x64 and arm64
+  zips, and update signatures gained a per-file map so the arm64 download is
+  verified against its own bytes. Without the certificate secrets — as for
+  1.0.0 itself — a release still builds, installs and is clearly labelled
+  unsigned.
 - **Base environments sync with a workspace's git repository.** An environment's
   base environment is written as its id in the environment file, validated on
   read (same workspace, no cycle, at most eight environments in a chain), and
@@ -69,9 +835,33 @@ release covered by the 1.x compatibility policy.
   tool names and arguments, the workspace repository format, the
   `.aweproject` schema and CLI flags and exit codes, and how deprecations
   work.
+- **A sign-in offers the account's tagged workspaces.** When `gh` or `glab`
+  finishes signing in, the dialog lists the repositories the account has
+  tagged `apiweave-workspace` that hold a workspace not on this computer yet,
+  all ticked, and **Open N workspaces** opens the ticked ones one at a time as
+  that account. Nothing is cloned without being asked, so a workspace removed
+  here is simply left unticked. Repositories already connected here, and empty
+  ones, are not offered; each result, and any repository that could not be
+  opened, is shown in the dialog.
+- **GitHub accounts show their profile pictures.** The header's accounts menu
+  and every GitHub account row load the picture from the host's public
+  `/<login>.png` address, with no token and no tool call, and keep the initials
+  while it loads and whenever it cannot (offline, or a private Enterprise host
+  that requires sign-in). GitLab accounts keep their initials.
 
 ### Changed
 
+- **Project bundles use the `.aweproject` extension.** The export filename, the
+  import picker and detection, the bundle's `type` identifier, the headless CLI
+  and the guides now name the format by its new extension. The JSON shape is
+  unchanged.
+- **Sync status no longer re-reads git for nothing.** A workspace's status now
+  comes from what git last reported until the app next writes to the clone, so
+  an edit, a cycle starting and the status Sync now returns cost no git
+  processes of their own. On Windows, where starting git costs ~30 ms, an
+  edit-and-sync drops from 23 to 14 processes and an idle sync from 16 to 10.
+  The one thing it no longer sees is a git command run by hand inside a
+  workspace's clone, until the next sync writes there.
 - **The release pipeline builds both macOS architectures in one job.** That is
   what lets electron-builder write one `latest-mac.yml` covering both zips
   instead of two contradictory half-manifests, and it removes the finalize
@@ -112,6 +902,14 @@ release covered by the 1.x compatibility policy.
 - **Canvas edges stay attached after the shell resizes.** Turning the
   off-screen render optimisation off while the canvas is idle stops React Flow
   pruning edges during a sidebar or navigation collapse (issue #106).
+- **Opening a workflow no longer flashes the graph in the wrong place.** The
+  canvas mounts inside a resizable pane that has no width until after the first
+  commit, so the first painted frame showed every node at ReactFlow's default
+  transform with the toolbar collapsed to its narrowest tier; the correct view
+  arrived a frame later. The canvas's contents now stay invisible until the
+  opening view has been applied, so the first thing drawn is already the graph
+  where it belongs with the toolbar at its full width. A workflow with no nodes
+  opens immediately instead of waiting for a measurement that never comes.
 
 ## [0.22.0] — 2026-11-02
 
@@ -1521,3 +2319,37 @@ Migration from the retired web surface to the local-first desktop app is a
 clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
+
+[1.6.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.6.1
+[1.5.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.1
+[1.5.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.0
+[1.4.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.2
+[1.4.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.0
+[1.3.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.3.0
+[1.2.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.2.0
+[1.1.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.1.1
+[1.1.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.1.0
+[1.0.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.0.0
+[0.22.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.22.0
+[0.21.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.21.0
+[0.20.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.20.0
+[0.12.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.12.1
+[0.12.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.12.0
+[0.11.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.11.0
+[0.10.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.10.2
+[0.10.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.10.1
+[0.10.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.10.0
+[0.9.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.9.1
+[0.9.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.9.0
+[0.8.6]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.6
+[0.8.5]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.5
+[0.8.4]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.4
+[0.8.3]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.3
+[0.8.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.2
+[0.8.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.1
+[0.8.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.8.0
+[0.7.8]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.7.8
+[0.7.7]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.7.7
+[0.7.6]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.7.6
+[0.7.5]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.7.5
+[0.7.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v0.7.0

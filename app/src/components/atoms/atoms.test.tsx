@@ -4,7 +4,7 @@
 // effects) — not how they look. They use @testing-library/react to interact
 // with components the way a user would, and they assert on semantics
 // (roles, labels, attributes, behavior) rather than CSS class names.
-import { createElement, type ReactElement } from "react";
+import { createElement, type FormEvent, type ReactElement } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,6 +16,7 @@ import { Input } from "./Input";
 import { TextArea } from "./TextArea";
 import { Badge } from "./Badge";
 import { Toggle } from "./Toggle";
+import { FormField } from "../molecules/FormField";
 import { Skeleton } from "./Skeleton";
 import { Divider } from "./Divider";
 import { HorizontalDivider } from "./HorizontalDivider";
@@ -24,7 +25,6 @@ import { Toast } from "./Toast";
 import { IconSwitch } from "./IconSwitch";
 import { BaseNode } from "./flow/BaseNode";
 import { NodeHandle } from "./flow/NodeHandle";
-import { NodeActionMenu } from "./flow/NodeActionMenu";
 
 function renderInReactFlow(ui: ReactElement) {
   return render(createElement(ReactFlowProvider, null, ui));
@@ -89,6 +89,42 @@ describe("Button", () => {
     render(<Button icon={<Save data-testid="icon" />}>Save</Button>);
     expect(screen.getByTestId("icon")).toBeInTheDocument();
   });
+
+  it("stays focusable but inert when disabled with a title that explains why", async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Button disabled title="Select a workflow first" onClick={onClick}>
+        Export
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Export" });
+    expect(button).not.toHaveAttribute("disabled");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+
+    await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("cannot submit its form when disabled with a title", async () => {
+    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+    const user = userEvent.setup();
+    render(
+      <form onSubmit={onSubmit}>
+        <input aria-label="Name" />
+        <Button type="submit" disabled title="Fill in the name first">
+          Create
+        </Button>
+      </form>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "x{Enter}");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });
 
 describe("IconButton", () => {
@@ -133,6 +169,24 @@ describe("IconButton", () => {
       </IconButton>,
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("keeps its tooltip reachable when disabled, without acting", async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <IconButton disabled tooltip="Save" onClick={onClick}>
+        <Save />
+      </IconButton>,
+    );
+    const button = screen.getByRole("button", { name: "Save" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toHaveAttribute("disabled");
+
+    await user.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Save");
+    await user.click(button);
     expect(onClick).not.toHaveBeenCalled();
   });
 });
@@ -181,6 +235,61 @@ describe("Input", () => {
     // Auto id is non-empty
     expect(input.getAttribute("id")).toBeTruthy();
   });
+
+  it("stays a plain well when nothing is wrong with it", () => {
+    render(<Input id="api-url" label="URL" />);
+    const input = screen.getByLabelText("URL");
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).toHaveClass("shadow-inset");
+    expect(input).not.toHaveClass("inset-ring-status-error");
+  });
+
+  it("reads as a bare field until hovered or focused in the bare variant", () => {
+    render(<Input id="api-url" variant="bare" />);
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveClass("bg-transparent", "hover:bg-well");
+    expect(input).not.toHaveClass("bg-well");
+  });
+
+  it("gives the bare variant the quiet focus: a well, never a ring", () => {
+    // The node modal focuses a node's name field as it opens; a text input
+    // matches :focus-visible even for programmatic focus, so the user agent
+    // draws its own ring unless the variant suppresses it.
+    render(<Input id="node-name" variant="bare" />);
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveClass("focus-visible:bg-well");
+    expect(input).toHaveClass("focus-visible:outline-hidden");
+    expect(input.className).not.toContain("focus-visible:outline-2");
+  });
+
+  it("keeps the FormField hint beside its own error in the description", () => {
+    render(
+      <FormField label="URL" hint="Supports variables">
+        <Input error="Invalid URL" />
+      </FormField>,
+    );
+
+    const input = screen.getByLabelText("URL");
+    const description = input.getAttribute("aria-describedby") ?? "";
+    expect(description.split(" ")).toHaveLength(2);
+    expect(description).toContain(`${input.id}-error`);
+    expect(screen.getByText("Invalid URL")).toHaveAttribute(
+      "id",
+      `${input.id}-error`,
+    );
+    // The field's hint keeps its id, and the control still points at it.
+    expect(
+      document.getElementById(description.split(" ")[1] ?? ""),
+    ).toHaveTextContent("Supports variables");
+  });
+
+  it("keeps a disabled field's value readable instead of dimming it", () => {
+    render(<Input id="api-key" value="sk_live_secret" disabled readOnly />);
+    const input = screen.getByRole("textbox");
+
+    expect(input).toHaveClass("disabled:text-text-secondary");
+    expect(input.className).not.toContain("disabled:opacity-50");
+  });
 });
 
 describe("TextArea", () => {
@@ -195,7 +304,36 @@ describe("TextArea", () => {
     render(<TextArea id="body" label="Body" error="Invalid JSON" />);
     const textarea = screen.getByLabelText("Body");
     expect(textarea).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("Invalid JSON")).toBeInTheDocument();
+    // The message needs an id, or the textarea announces the error state and
+    // nothing to explain it.
+    expect(textarea).toHaveAttribute("aria-describedby", "body-error");
+    expect(screen.getByText("Invalid JSON")).toHaveAttribute(
+      "id",
+      "body-error",
+    );
+  });
+
+  it("describes itself with a helper text that has an id", () => {
+    render(<TextArea id="body" label="Body" helperText="JSON or text" />);
+    const textarea = screen.getByLabelText("Body");
+    expect(textarea).toHaveAttribute("aria-describedby", "body-helper");
+    expect(screen.getByText("JSON or text")).toHaveAttribute(
+      "id",
+      "body-helper",
+    );
+  });
+
+  it("reads as a bare field until hovered or focused in the bare variant", () => {
+    render(<TextArea id="body" variant="bare" />);
+    const textarea = screen.getByRole("textbox");
+    expect(textarea).toHaveClass("bg-transparent", "hover:bg-well");
+    expect(textarea).not.toHaveClass("bg-well");
+    // Same quiet focus as Input's bare variant: the well lights, no ring.
+    expect(textarea).toHaveClass(
+      "focus-visible:bg-well",
+      "focus-visible:outline-hidden",
+    );
+    expect(textarea.className).not.toContain("focus-visible:outline-2");
   });
 
   it("invokes onChange when typing", () => {
@@ -223,7 +361,7 @@ describe("Badge", () => {
 });
 
 describe("Toggle", () => {
-  it("renders a checkbox input", () => {
+  it("renders a switch", () => {
     render(
       <Toggle
         id="autosave"
@@ -232,7 +370,7 @@ describe("Toggle", () => {
         onChange={() => {}}
       />,
     );
-    const checkbox = screen.getByRole("checkbox", { name: "Auto-save" });
+    const checkbox = screen.getByRole("switch", { name: "Auto-save" });
     expect(checkbox).toBeInTheDocument();
   });
 
@@ -240,16 +378,16 @@ describe("Toggle", () => {
     const { rerender } = render(
       <Toggle id="t1" label="L" checked={false} onChange={() => {}} />,
     );
-    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("switch")).not.toBeChecked();
     rerender(<Toggle id="t1" label="L" checked={true} onChange={() => {}} />);
-    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("switch")).toBeChecked();
   });
 
   it("invokes onChange with the new value when toggled", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
     render(<Toggle id="t1" label="L" checked={false} onChange={onChange} />);
-    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("switch"));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
@@ -257,7 +395,21 @@ describe("Toggle", () => {
     render(
       <Toggle id="t1" label="L" checked={false} onChange={() => {}} disabled />,
     );
-    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(screen.getByRole("switch")).toBeDisabled();
+  });
+
+  it("draws the error edge of the FormField it sits in", () => {
+    render(
+      <FormField label="Follow redirects" error="This workflow cannot redirect">
+        <Toggle checked={false} onChange={() => {}} />
+      </FormField>,
+    );
+
+    const control = screen.getByRole("switch");
+    expect(control).toHaveAttribute("aria-invalid", "true");
+    // The track is the control's drawing; the message alone was the only sign
+    // of the error before.
+    expect(control.parentElement).toHaveClass("inset-ring-status-error");
   });
 });
 
@@ -333,7 +485,9 @@ describe("Tooltip", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
     await user.hover(screen.getByRole("button", { name: "Run" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Run the workflow");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Run the workflow",
+    );
 
     await user.unhover(screen.getByRole("button", { name: "Run" }));
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -348,7 +502,9 @@ describe("Tooltip", () => {
     );
 
     await user.hover(screen.getByText("3 rules"));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Number of rules");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Number of rules",
+    );
   });
 
   it("shows on keyboard focus and keeps the child's own handlers", async () => {
@@ -424,6 +580,24 @@ describe("IconSwitch", () => {
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
   });
 
+  it("refers to the thing it switches, not only its value, when given a name", () => {
+    render(
+      <IconSwitch
+        checked={false}
+        onCheckedChange={() => {}}
+        aria-label="Value type, row 1"
+        checkedLabel="On"
+        uncheckedLabel="Off"
+        checkedIcon={<span>✓</span>}
+        uncheckedIcon={<span>✗</span>}
+      />,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Value type, row 1" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Off" })).toBeNull();
+  });
+
   it("does not toggle when disabled", async () => {
     const onCheckedChange = vi.fn();
     const user = userEvent.setup();
@@ -445,8 +619,8 @@ describe("IconSwitch", () => {
 
 describe("BaseNode", () => {
   it("renders the title as text", () => {
-    render(<BaseNode title="HTTP Request">body</BaseNode>);
-    expect(screen.getByText("HTTP Request")).toBeInTheDocument();
+    render(<BaseNode title="HTTP request">body</BaseNode>);
+    expect(screen.getByText("HTTP request")).toBeInTheDocument();
   });
 
   it("exposes the status via an aria-label on the node container", () => {
@@ -462,7 +636,7 @@ describe("BaseNode", () => {
   it("toggles aria-expanded on the collapse button when clicked", async () => {
     const user = userEvent.setup();
     renderInReactFlow(
-      <BaseNode title="T" defaultExpanded={false} collapsible>
+      <BaseNode title="T" collapsible>
         body
       </BaseNode>,
     );
@@ -505,76 +679,5 @@ describe("NodeHandle", () => {
     const { container } = renderInReactFlow(<NodeHandle position="bottom" />);
     const handle = container.querySelector(".react-flow__handle");
     expect(handle?.classList.contains("react-flow__handle-bottom")).toBe(true);
-  });
-});
-
-describe("NodeActionMenu", () => {
-  it("renders nothing when no nodeId is provided", () => {
-    const { container } = renderInReactFlow(
-      <NodeActionMenu nodeId={undefined as unknown as string} />,
-    );
-    expect(container.querySelector('[aria-label="Node actions"]')).toBeNull();
-  });
-
-  it("renders the trigger button when nodeId is provided", () => {
-    renderInReactFlow(<NodeActionMenu nodeId="node-1" />);
-    const trigger = screen.getByRole("button", { name: "Node actions" });
-    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("opens the menu when the trigger is clicked and shows menu items", async () => {
-    const onDuplicate = vi.fn();
-    const onCopy = vi.fn();
-    const user = userEvent.setup();
-    renderInReactFlow(
-      <NodeActionMenu
-        nodeId="node-1"
-        collapsible
-        isExpanded={false}
-        onDuplicate={onDuplicate}
-        onCopy={onCopy}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "Node actions" }));
-    const menu = screen.getByRole("menu");
-    expect(menu).toBeInTheDocument();
-    // Three items: duplicate, copy, toggle-expand
-    expect(
-      screen.getByRole("menuitem", { name: /duplicate/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /copy/i })).toBeInTheDocument();
-    expect(
-      screen.getByRole("menuitem", { name: /expand/i }),
-    ).toBeInTheDocument();
-  });
-
-  it("invokes onDuplicate and closes the menu when duplicate is clicked", async () => {
-    const onDuplicate = vi.fn();
-    const user = userEvent.setup();
-    renderInReactFlow(
-      <NodeActionMenu nodeId="node-1" onDuplicate={onDuplicate} />,
-    );
-    await user.click(screen.getByRole("button", { name: "Node actions" }));
-    await user.click(screen.getByRole("menuitem", { name: /duplicate/i }));
-    expect(onDuplicate).toHaveBeenCalledWith("node-1");
-    // Menu closes
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
-
-  it("invokes onToggleExpand with the next expanded state", async () => {
-    const onToggleExpand = vi.fn();
-    const user = userEvent.setup();
-    renderInReactFlow(
-      <NodeActionMenu
-        nodeId="node-1"
-        collapsible
-        isExpanded={false}
-        onToggleExpand={onToggleExpand}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "Node actions" }));
-    await user.click(screen.getByRole("menuitem", { name: /expand/i }));
-    expect(onToggleExpand).toHaveBeenCalledWith(true);
   });
 });

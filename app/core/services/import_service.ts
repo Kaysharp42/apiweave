@@ -3,6 +3,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
@@ -14,7 +15,9 @@ import type {
 } from "../repositories"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { callTargetClearedWarning, retargetCallWorkflows } from "./workspace_move"
+import { importedWorkflowId } from "./import_identity"
 import type { ScopeResolver } from "./scope_resolver"
+import { parseWsdlSpec, type WsdlImportOptions } from "./wsdl_parsers"
 import {
   collectSecretRefs,
   sanitizeExportValue,
@@ -152,6 +155,15 @@ export interface RemoteOpenApiOptions {
   readonly schemaAssertions?: boolean
 }
 
+/**
+ * A merged workflow plus the per-definition outcome of the refresh. The graph
+ * alone cannot say whether anything was skipped: a Swagger UI page that
+ * advertises three definitions and serves two still produces a valid graph.
+ */
+export interface RemoteOpenApiResult extends ParsedWorkflow {
+  readonly stats: SwaggerRefreshStats
+}
+
 export class ImportService {
   private readonly safeHttp: SafeHttp
 
@@ -172,7 +184,7 @@ export class ImportService {
   ): Promise<WorkflowBundle> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (!workflow) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!workflow) throw new NotFoundError("workflow not found")
 
     const rawVariables = JSON.parse(JSON.stringify(workflow.variables ?? {})) as Record<string, JsonValue>
     const sanitizedVars = sanitizeVariablesForExport(rawVariables)
@@ -286,15 +298,21 @@ export class ImportService {
       : ((bundle.workflow.variables ?? {}) as Record<string, JsonValue>)
 
     // Everything that can reject the bundle runs before the first write.
+    // The same bundle gets the same id on every import (see importedWorkflowId):
+    // the CLI imports into a fresh database each run, and snapshot baselines
+    // and other by-id records are keyed on the workflow id.
+    const name = bundle.workflow.name || "Imported Workflow"
+    const importedId = importedWorkflowId(this.workflows, bundle.workflow.workflowId, name)
     const create: WorkflowCreate = {
       workspaceId: targetWorkspaceId,
-      name: bundle.workflow.name || "Imported Workflow",
+      ...(importedId !== undefined ? { workflowId: importedId } : {}),
+      name,
       description: bundle.workflow.description ?? null,
       // A workflow export carries none of its Call Workflow targets: a target
       // stays only if it exists in this workspace, and is cleared otherwise.
       nodes: retargetCallWorkflows(parseWorkflowNodes(rawNodes), (targetWorkflowId, node) => {
         if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-        warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, bundle.workflow.name, targetWorkflowId))
+        warnings.push(callTargetClearedWarning(node, name))
         return null
       }),
       edges: parseWorkflowEdges(bundle.workflow.edges ?? []),
@@ -387,10 +405,18 @@ export class ImportService {
     return openApiPreview(spec, opts)
   }
 
-  async fetchRemoteOpenApi(opts: RemoteOpenApiOptions): Promise<ParsedWorkflow> {
-    const { definitions, warnings } = await this.discoverDefinitions(opts.url)
+  async fetchRemoteOpenApi(opts: RemoteOpenApiOptions): Promise<RemoteOpenApiResult> {
+    const { definitions, warnings, discovered } = await this.discoverDefinitions(opts.url)
     const parts = this.perDefinition(definitions, warnings, opts, (spec, parseOpts) => parseOpenApiSpec(spec, parseOpts))
-    return mergeParsedWorkflows(parts.map((p) => ({ name: p.name, workflow: p.value })))
+    const workflow = mergeParsedWorkflows(parts.map((p) => ({ name: p.name, workflow: p.value })))
+    return {
+      ...workflow,
+      stats: {
+        totalEndpoints: workflow.nodes.filter((n) => n.type === "http-request").length,
+        definitionCount: parts.length,
+        failedDefinitionCount: Math.max(0, discovered - parts.length),
+      },
+    }
   }
 
   async fetchRemoteOpenApiPreview(opts: RemoteOpenApiOptions): Promise<OpenApiPreviewData> {
@@ -655,6 +681,11 @@ export class ImportService {
     return parseCurlCommands(input, opts)
   }
 
+  /** WSDL 1.1: one SOAP request per operation, addressed from the port's soap:address. */
+  parseWsdl(input: string, opts: WsdlImportOptions = {}): ParsedWorkflow {
+    return parseWsdlSpec(input, opts)
+  }
+
   dryRunCurl(input: string, opts: CurlParseOptions = {}): CurlDryRunResult {
     const parsed = parseCurlCommands(input, opts)
     const httpNodes = parsed.nodes.filter((n): n is HttpRequestNode => n.type === "http-request")
@@ -679,7 +710,7 @@ export class ImportService {
 
     if (opts.workflowId) {
       const existing = this.workflows.getByIdInWorkspace(opts.workflowId, workspaceId)
-      if (!existing) throw new NotFoundError(`workflow ${opts.workflowId} not found`)
+      if (!existing) throw new NotFoundError("workflow not found")
 
       const existingIds = new Set(existing.nodes.map((n) => n.nodeId))
       const newNodes = httpNodes.filter((n) => !existingIds.has(n.nodeId))
@@ -715,7 +746,7 @@ export class ImportService {
 
       const workflowId = opts.workflowId
       const updated = this.workflows.update(workflowId, { nodes: mergedNodes, edges: mergedEdges }, "import")
-      if (!updated) throw new NotFoundError(`workflow ${workflowId} not found`)
+      if (!updated) throw new NotFoundError("workflow not found")
       return updated
     }
 
@@ -741,14 +772,14 @@ export class ImportService {
   ): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const existing = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (!existing) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!existing) throw new NotFoundError("workflow not found")
 
     const existingTemplates = (existing.nodeTemplates ?? []) as JsonValue[]
     const newTemplates = templates.map((t) => JSON.parse(JSON.stringify(t)) as JsonValue)
     const merged = [...existingTemplates, ...newTemplates]
 
     const updated = this.workflows.update(workflowId, { nodeTemplates: merged }, "import")
-    if (!updated) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!updated) throw new NotFoundError("workflow not found")
     return updated
   }
 

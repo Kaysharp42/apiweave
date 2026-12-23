@@ -3,9 +3,11 @@ import { JsonValueSchema } from "./JsonValueSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
 import { TimestampSchema } from "./TimestampSchema"
 import { AssertionEvaluationSchema } from "./AssertionEvaluationSchema"
+import { BrowserStepResultSchema } from "./BrowserStepResultSchema"
 import { ExtractorOutcomeSchema } from "./ExtractorOutcomeSchema"
 import { HttpAttemptSchema } from "./HttpAttemptSchema"
 import { ScriptOutcomeSchema } from "./ScriptOutcomeSchema"
+import { SentCookieSchema } from "./SentCookieSchema"
 
 export const RunResultSchema = z
   .object({
@@ -25,6 +27,11 @@ export const RunResultSchema = z
     // resolved. Names only, per node — a request leaving with a literal
     // {{env.EMAIL}} commonly surfaces as a 401 that looks like bad credentials.
     unresolvedPlaceholders: z.array(z.string()).optional(),
+    // An http-request node's Cookie header as sent: each cookie's name and
+    // whether the cookie jar or the node supplied it. Names only, never values.
+    // Empty means none were sent; absent means nothing was recorded (a request
+    // that never left, or a run recorded before this field existed).
+    sentCookies: z.array(SentCookieSchema).optional(),
     request: JsonValueSchema.nullable().optional(),
     response: JsonValueSchema.nullable().optional(),
     error: z.string().nullable().optional(),
@@ -38,6 +45,8 @@ export const RunResultSchema = z
     // An http-request node's pre-request and post-response scripts, in the order they ran.
     scripts: z.array(ScriptOutcomeSchema).optional(),
     extractorOutcomes: z.array(ExtractorOutcomeSchema).optional(),
+    // A browser node's step: the page after it, compared values, and on failure its evidence.
+    browser: BrowserStepResultSchema.optional(),
     // Call Workflow summary only — never the sub-workflow's own raw per-node
     // results, which would bypass the top-level redaction pass in scheduler.ts.
     subWorkflow: z
@@ -49,6 +58,21 @@ export const RunResultSchema = z
         nodeCount: z.number().int().nonnegative(),
         failedNodeCount: z.number().int().nonnegative(),
         outputVariableNames: z.array(z.string()),
+        /** Present only when the node ran with `forEach`. */
+        forEach: z
+          .object({
+            itemCount: z.number().int().nonnegative(),
+            ranCount: z.number().int().nonnegative(),
+            failedCount: z.number().int().nonnegative(),
+            iterations: z.array(
+              z.object({
+                index: z.number().int().nonnegative(),
+                runId: z.string().min(1).optional(),
+                status: z.enum(["passed", "failed", "cancelled"]),
+              }),
+            ),
+          })
+          .optional(),
       })
       .optional(),
   })

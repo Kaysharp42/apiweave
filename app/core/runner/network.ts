@@ -10,7 +10,7 @@ import { Agent, EnvHttpProxyAgent, type Dispatcher } from "undici"
  * paths, and credentials resolved.
  */
 export interface NetworkConfig {
-  /** Proxy for http and https requests, credentials in the URL if any (`http://user:pass@proxy:8080`). */
+  /** Proxy for http, https and gRPC requests, credentials in the URL if any (`http://user:pass@proxy:8080`). */
   readonly proxy?: string
   /** Hosts that bypass the proxy, in NO_PROXY syntax (`localhost,.internal,10.0.0.1`). */
   readonly noProxy?: string
@@ -18,8 +18,24 @@ export interface NetworkConfig {
   readonly ca?: readonly string[]
   /** Also trust the operating system's certificate store. */
   readonly useSystemCa?: boolean
+  /**
+   * Verify TLS certificates for every connection (default true). `false` accepts
+   * any server certificate, on top of each node's own verify toggle: the CLI's
+   * `--insecure`. Plaintext is never substituted for TLS.
+   */
+  readonly rejectUnauthorized?: boolean
   /** The first certificate whose `host` matches a request's URL is presented to it. */
   readonly clientCertificates?: readonly ClientCertificate[]
+}
+
+/** The TLS settings of one outgoing connection: what undici's `connect` and gRPC's secure context both take. */
+export interface TlsClientOptions {
+  readonly rejectUnauthorized: boolean
+  readonly ca?: string[]
+  readonly cert?: Buffer
+  readonly key?: Buffer
+  readonly pfx?: Buffer
+  readonly passphrase?: string
 }
 
 export interface ClientCertificate {
@@ -40,6 +56,13 @@ export interface ClientCertificateFiles {
   readonly passphrase?: string
 }
 
+/** The trusted CA list undici, Node and the browser relay use to verify a TLS peer. */
+export function trustedCaCertificates(config: Pick<NetworkConfig, "ca" | "useSystemCa">): string[] | undefined {
+  return config.useSystemCa === true || (config.ca?.length ?? 0) > 0
+    ? [...tls.getCACertificates("default"), ...(config.useSystemCa === true ? tls.getCACertificates("system") : []), ...(config.ca ?? [])]
+    : undefined
+}
+
 /**
  * The dispatchers (connection pools) for one {@link NetworkConfig}: one per
  * client certificate and TLS-verification choice, created on first use and
@@ -52,20 +75,19 @@ export class NetworkDispatchers {
 
   public constructor(private readonly config: NetworkConfig = {}) {
     // `ca` replaces Node's roots rather than adding to them, so the defaults go in first.
-    this.ca = config.useSystemCa || (config.ca?.length ?? 0) > 0
-      ? [...tls.getCACertificates("default"), ...(config.useSystemCa ? tls.getCACertificates("system") : []), ...(config.ca ?? [])]
-      : undefined
+    this.ca = trustedCaCertificates(config)
   }
 
   /** The dispatcher for a request to `url`, or undefined for undici's global agent. */
   public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
+    const verify = this.verify(rejectUnauthorized)
     const certificates = this.config.clientCertificates ?? []
     const index = certificates.findIndex((certificate) => hostMatches(certificate.host, url))
-    if (index < 0 && rejectUnauthorized && !this.config.proxy && !this.ca) return undefined
-    const key = `${index}:${rejectUnauthorized}`
+    if (index < 0 && verify && !this.config.proxy && !this.ca) return undefined
+    const key = `${index}:${verify}`
     let agent = this.agents.get(key)
     if (!agent) {
-      agent = this.createAgent(certificates[index], rejectUnauthorized)
+      agent = this.createAgent(certificates[index], verify)
       this.agents.set(key, agent)
     }
     return agent
@@ -76,8 +98,34 @@ export class NetworkDispatchers {
     this.agents.clear()
   }
 
-  private createAgent(certificate: ClientCertificate | undefined, rejectUnauthorized: boolean): Dispatcher {
-    const tlsOptions = {
+  /**
+   * The proxy a connection to `target` (`host:port`) goes through, or undefined
+   * to connect directly. gRPC builds its own socket rather than a request, so
+   * its client asks here and gets the same bypass decision HTTP makes.
+   */
+  public proxyFor(target: string): string | undefined {
+    const proxy = this.config.proxy
+    if (proxy === undefined || proxy === "") return undefined
+    return bypassesProxy(this.config.noProxy, `https://${target}`) ? undefined : proxy
+  }
+
+  /**
+   * The TLS settings for a connection to `url` that does not go through undici
+   * (gRPC): the trusted CAs and the client certificate for its host. The proxy
+   * is not part of it; gRPC asks for that separately with {@link proxyFor}.
+   */
+  public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
+    const certificate = (this.config.clientCertificates ?? []).find((candidate) => hostMatches(candidate.host, url))
+    return this.tlsOptions(certificate, this.verify(rejectUnauthorized))
+  }
+
+  /** A connection verifies certificates only if both the node and the network config ask it to. */
+  private verify(rejectUnauthorized: boolean): boolean {
+    return rejectUnauthorized && this.config.rejectUnauthorized !== false
+  }
+
+  private tlsOptions(certificate: ClientCertificate | undefined, rejectUnauthorized: boolean): TlsClientOptions {
+    return {
       rejectUnauthorized,
       ...(this.ca ? { ca: this.ca } : {}),
       ...(certificate?.cert ? { cert: certificate.cert } : {}),
@@ -85,6 +133,10 @@ export class NetworkDispatchers {
       ...(certificate?.pfx ? { pfx: certificate.pfx } : {}),
       ...(certificate?.passphrase !== undefined ? { passphrase: certificate.passphrase } : {}),
     }
+  }
+
+  private createAgent(certificate: ClientCertificate | undefined, rejectUnauthorized: boolean): Dispatcher {
+    const tlsOptions = this.tlsOptions(certificate, rejectUnauthorized)
     if (!this.config.proxy) return new Agent({ connect: tlsOptions })
     // Explicit values for every proxy setting: undefined would make undici read
     // HTTP_PROXY/NO_PROXY from the app's own environment. The proxy itself is
@@ -114,6 +166,21 @@ export function hostMatches(pattern: string, url: string): boolean {
   if (portPattern !== undefined && portPattern !== port) return false
   const host = parsed.hostname.toLowerCase()
   return hostPattern.startsWith("*.") ? host.endsWith(hostPattern.slice(1)) : host === hostPattern
+}
+
+/**
+ * True if the `noProxy` list (`localhost,.internal,10.0.0.1`, `*` for all)
+ * names `url`'s host, read the way an HTTP request reads it: an exact host, a
+ * `*.host` pattern, a host with a port, and `.host`/`host` cover subdomains.
+ */
+function bypassesProxy(noProxy: string | undefined, url: string): boolean {
+  const entries = (noProxy ?? "").split(/[\s,]+/).filter((entry) => entry !== "")
+  if (entries.includes("*")) return true
+  return entries.some((entry) => {
+    // `*.example.com` and `.example.com` both name the domain and its subdomains.
+    const name = entry.replace(/^\*?\./, "")
+    return hostMatches(name, url) || hostMatches(`*.${name}`, url)
+  })
 }
 
 /**

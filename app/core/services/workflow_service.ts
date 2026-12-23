@@ -1,4 +1,5 @@
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeSearchPage } from "@shared/types/NodeSearchPage"
@@ -30,12 +31,14 @@ import { ZodError } from "zod"
 import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { AssertionItemSchema } from "@shared/zod-schemas/AssertionItemSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
+import { browserStepLabel } from "@shared/browser/browser_action_labels"
 import { canonicalizeNodeConfig } from "../repositories/helpers"
 import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import { duplicateConnections, edgeConnectionKey } from "@shared/graph/edgeConnection"
 
 /** A subset change to a stored graph — see {@link WorkflowService.patch}. */
 export interface WorkflowGraphPatch {
@@ -154,6 +157,225 @@ export function mergeGraphPatch(existing: Workflow, patch: WorkflowGraphPatch): 
 }
 
 /**
+ * One edge the caller sent, and where in the request it was sent.
+ *
+ * `carriedOver` is set only by `update`, which replaces the whole edge list and
+ * is how the canvas autosaves: an edge identical to the stored one of the same
+ * id was not authored by this write, it was re-transmitted with the graph.
+ */
+interface SentEdge {
+  readonly edge: WorkflowEdge
+  readonly field: "edges" | "upsertEdges"
+  readonly index: number
+  readonly carriedOver: boolean
+}
+
+function describeSentEdge(sent: SentEdge): string {
+  return `${sent.field}[${sent.index}] ("${sent.edge.edgeId}")`
+}
+
+/** An edge as an agent reads it, for a message naming the connection a duplicate reuses. */
+function describeConnection(edge: WorkflowEdge): string {
+  const sourceHandle = edge.sourceHandle === undefined || edge.sourceHandle === "" ? "" : ` [${edge.sourceHandle}]`
+  const targetHandle = edge.targetHandle === undefined || edge.targetHandle === "" ? "" : ` → ${edge.targetHandle}`
+  return `${edge.source}${sourceHandle} → ${edge.target}${targetHandle}`
+}
+
+/**
+ * Whether a whole-graph write re-transmits a stored edge unchanged. Handles and
+ * the label compare as null when absent, so the canvas's `null` spelling and a
+ * stored omission are the same edge.
+ *
+ * A stored graph may itself hold several edges under one id (written before the
+ * check existed, or imported through the repository). A match is consumed from
+ * `stored`, so each stored copy can be carried over by one sent edge only: two
+ * stored copies never excuse three exact copies in one request.
+ */
+function takeCarriedOverEdge(stored: WorkflowEdge[] | undefined, sent: WorkflowEdge): boolean {
+  if (stored === undefined) return false
+  const index = stored.findIndex((candidate) =>
+    edgeConnectionKey(candidate) === edgeConnectionKey(sent)
+    && (candidate.label ?? null) === (sent.label ?? null),
+  )
+  if (index < 0) return false
+  stored.splice(index, 1)
+  return true
+}
+
+/**
+ * The one edge check every write path runs over the edges a caller explicitly
+ * sends: both endpoints must exist in the graph being written, no two edges may
+ * carry the same `edgeId`, and no two may be the same connection.
+ *
+ * `resultEdges` is the edge list that would be stored, so a duplicate is caught
+ * against a stored edge as well as against another sent one.
+ *
+ * `update` replaces the whole edge list, so the canvas resends every edge on
+ * every save. A sent edge identical to the stored one is therefore marked
+ * `carriedOver`: it is exempt from the duplicate rule, and from the endpoint
+ * rule when that endpoint was already missing before the write (`existingNodeIds`).
+ * Without that, a graph already holding a duplicate — written before this check
+ * existed, or imported through the repository — could never be saved from the
+ * canvas again, and the overlapping edges are invisible there to fix. A
+ * carried-over edge whose endpoint this update removes is still the caller's
+ * own change, and is rejected; so is any new or changed edge. Everything a
+ * write does not carry over must be sound, and `workflow_diagnose` reports the
+ * rest.
+ *
+ * `removedNodeIds` lets the message say a missing endpoint was removed by this
+ * very patch. An upserted edge to a node this patch removes used to be dropped
+ * silently, so the caller saw the edge as sent and found the branch broken;
+ * stored edges incident to a removed node are still dropped without an error
+ * when the caller does not send them.
+ */
+function assertEdgeIntegrity(
+  resultEdges: readonly WorkflowEdge[],
+  nodes: readonly WorkflowNode[],
+  sent: readonly SentEdge[],
+  context: EdgeIntegrityContext = {},
+): void {
+  if (sent.length === 0) return
+  assertSentEndpointsExist(nodes, sent, context)
+  assertSentEdgeIdsUnique(sent)
+  assertNoAuthoredDuplicateConnection(resultEdges, sent)
+}
+
+interface EdgeIntegrityContext {
+  readonly removedNodeIds?: readonly string[]
+  readonly existingNodeIds?: ReadonlySet<string>
+}
+
+/**
+ * {@link assertEdgeIntegrity} for `update`, which replaces the whole edge list.
+ * The canvas saves by sending the whole graph, so an edge unchanged from the
+ * stored one is not this write's request. A stored graph can hold more than one
+ * edge under an id, so every stored copy is kept, not just the last a map from
+ * id to edge would have held.
+ */
+function assertWholeGraphEdgeIntegrity(
+  existing: Workflow,
+  edges: readonly WorkflowEdge[],
+  nodes: readonly WorkflowNode[],
+): void {
+  const storedEdges = new Map<string, WorkflowEdge[]>()
+  for (const edge of existing.edges) {
+    const copies = storedEdges.get(edge.edgeId)
+    if (copies === undefined) storedEdges.set(edge.edgeId, [edge])
+    else copies.push(edge)
+  }
+  assertEdgeIntegrity(
+    edges,
+    nodes,
+    edges.map((edge, index) => ({
+      edge,
+      field: "edges",
+      index,
+      carriedOver: takeCarriedOverEdge(storedEdges.get(edge.edgeId), edge),
+    })),
+    { existingNodeIds: new Set(existing.nodes.map((node) => node.nodeId)) },
+  )
+}
+
+function assertSentEndpointsExist(nodes: readonly WorkflowNode[], sent: readonly SentEdge[], context: EdgeIntegrityContext): void {
+  const nodeIds = new Set(nodes.map((node) => node.nodeId))
+  const removed = new Set(context.removedNodeIds ?? [])
+
+  for (const item of sent) {
+    for (const endpoint of ["source", "target"] as const) {
+      const nodeId = item.edge[endpoint]
+      if (!endpointRejected(item, nodeId, nodeIds, context.existingNodeIds)) continue
+      const removedInPatch = removed.has(nodeId)
+      throw new ValidationError(
+        `${describeSentEdge(item)}: ${endpoint} node "${nodeId}" ${missingEndpointAdvice(removedInPatch)}`,
+        { edgeIndex: item.index, edgeId: item.edge.edgeId, endpoint, nodeId, removedInPatch },
+      )
+    }
+  }
+}
+
+/**
+ * Whether a sent edge's endpoint `nodeId` fails the write. A stored dangling
+ * edge carried over by a whole-graph save is a diagnosis on the next read, not
+ * something this write introduced.
+ */
+function endpointRejected(item: SentEdge, nodeId: string, nodeIds: ReadonlySet<string>, existingNodeIds: ReadonlySet<string> | undefined): boolean {
+  if (nodeIds.has(nodeId)) return false
+  return !(item.carriedOver && existingNodeIds !== undefined && !existingNodeIds.has(nodeId))
+}
+
+function missingEndpointAdvice(removedInPatch: boolean): string {
+  return removedInPatch
+    ? "was removed by this patch. Remove the edge in the same patch, or keep the node."
+    : "is not a node in the resulting workflow. Add or upsert that node in the same write, or point the edge at a node that exists."
+}
+
+/**
+ * An edgeId is the stored edge's identity, so a repeat inside one request
+ * means one of the two edges would silently replace the other.
+ */
+function assertSentEdgeIdsUnique(sent: readonly SentEdge[]): void {
+  const sentById = new Map<string, SentEdge[]>()
+  for (const item of sent) {
+    const group = sentById.get(item.edge.edgeId)
+    if (group === undefined) {
+      sentById.set(item.edge.edgeId, [item])
+      continue
+    }
+    group.push(item)
+    // A repeat where every copy is carried over predates this write: the
+    // canvas only re-transmitted a stored defect. One new or changed copy makes
+    // the request ambiguous, and that copy is the one the message names.
+    const authored = group.filter((candidate) => !candidate.carriedOver)
+    if (authored.length === 0) continue
+    const duplicate = authored[authored.length - 1]!
+    const previous = group.find((candidate) => candidate.index !== duplicate.index)!
+    throw new ValidationError(
+      `${describeSentEdge(duplicate)}: edgeId "${duplicate.edge.edgeId}" is already used by ${describeSentEdge(previous)}. Give each connection its own edgeId; reusing one replaces that edge.`,
+      { edgeIndex: duplicate.index, edgeId: duplicate.edge.edgeId, duplicateOfEdgeIndex: previous.index },
+    )
+  }
+}
+
+function assertNoAuthoredDuplicateConnection(resultEdges: readonly WorkflowEdge[], sent: readonly SentEdge[]): void {
+  const sentByEdgeId = new Map(sent.map((item) => [item.edge.edgeId, item]))
+  for (const [first, edge] of duplicateConnections(resultEdges)) {
+    // Blame the edge this write actually authored; when both are carried over,
+    // the duplicate predates the write.
+    const duplicate = [sentByEdgeId.get(edge.edgeId), sentByEdgeId.get(first.edgeId)]
+      .find((item) => item !== undefined && !item.carriedOver)
+    if (duplicate === undefined) continue
+    const counterpart = duplicate.edge.edgeId === edge.edgeId ? first : edge
+    throw new ValidationError(
+      `${describeSentEdge(duplicate)}: edge "${duplicate.edge.edgeId}" is the same connection as edge "${counterpart.edgeId}" (${describeConnection(counterpart)}). Two edges joining the same nodes through the same handles run their target once per duplicate; remove one, or use a different handle (an assertion's pass/fail, a merge node's input).`,
+      {
+        edgeIndex: duplicate.index,
+        edgeId: duplicate.edge.edgeId,
+        duplicateEdgeId: counterpart.edgeId,
+        source: counterpart.source,
+        target: counterpart.target,
+        sourceHandle: counterpart.sourceHandle ?? null,
+        targetHandle: counterpart.targetHandle ?? null,
+      },
+    )
+  }
+}
+
+/**
+ * A browser node written without a label is named after its action and target
+ * — the same name the recorder gives a placed step — so an agent-authored step
+ * is never anonymous on the canvas, in a read, or in a run report. Applied to
+ * NEW nodes only: an existing node keeps the label its author chose, including
+ * a cleared one.
+ *
+ * `undefined` means "keep the label as sent"; a string replaces it.
+ */
+function browserStepDefaultLabel(type: unknown, label: unknown, config: unknown): string | undefined {
+  if (type !== "browser") return undefined
+  if (typeof label === "string" && label !== "") return undefined
+  return browserStepLabel(config)
+}
+
+/**
  * Merge node updates field-by-field. Existing nodes retain every omitted field,
  * including nested request configuration and canvas position; adding a node still
  * requires a complete schema-valid definition.
@@ -170,7 +392,9 @@ export function mergeWorkflowNodePatches(
   for (const [upsertIndex, patch] of (upserts ?? []).entries()) {
     const index = indexById.get(patch.nodeId)
     if (index === undefined) {
-      const node = parseUpsertedNode(canonicalizeNodeConfig(patch), upsertIndex, patch.nodeId)
+      const defaulted = browserStepDefaultLabel(patch.type, patch.label, patch.config)
+      const authored = defaulted === undefined ? patch : { ...patch, label: defaulted }
+      const node = parseUpsertedNode(canonicalizeNodeConfig(authored), upsertIndex, patch.nodeId)
       indexById.set(node.nodeId, nodes.length)
       nodes.push(node)
       continue
@@ -250,7 +474,7 @@ function mergeById<T>(
   return [...merged, ...byId.values()]
 }
 
-/** Workspace-scoped workflow CRUD. Collapses Python `workflow_service` + `scoped_workflow_service`. */
+/** Workspace-scoped workflow CRUD. */
 export class WorkflowService {
   constructor(
     private readonly workflows: WorkflowRepository,
@@ -264,9 +488,21 @@ export class WorkflowService {
     this.assertCollectionInWorkspace(input.collectionId, workspaceId)
     this.assertEnvironmentInWorkspace(input.selectedEnvironmentId, workspaceId)
     this.assertCallWorkflowTargetsInWorkspace(input.nodes, workspaceId, undefined)
-    const nodes = options?.layout === true && input.nodes !== undefined
-      ? layoutWorkflowNodes(input.nodes, input.edges ?? [])
-      : input.nodes
+    const createdEdges = input.edges ?? []
+    assertEdgeIntegrity(
+      createdEdges,
+      input.nodes ?? [],
+      createdEdges.map((edge, index) => ({ edge, field: "edges", index, carriedOver: false })),
+    )
+    // Every node in a create is new, so an unlabelled browser step is named
+    // after its action here too — the same default a patch upsert gets.
+    const authored = input.nodes?.map((node) => {
+      const defaulted = browserStepDefaultLabel(node.type, node.label, node.config)
+      return defaulted === undefined ? node : { ...node, label: defaulted }
+    })
+    const nodes = options?.layout === true && authored !== undefined
+      ? layoutWorkflowNodes(authored, input.edges ?? [])
+      : authored
     return this.workflows.create({ ...input, workspaceId, ...(nodes !== undefined ? { nodes } : {}) })
   }
 
@@ -281,6 +517,21 @@ export class WorkflowService {
   ): Promise<{ items: readonly Workflow[]; total: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return this.workflows.listByWorkspace(workspaceId, includeAttached)
+  }
+
+  /** The sidebar's graph-free rows; same scope, order and attachment filter as {@link list}. */
+  async listItems(
+    workspaceId: string,
+    includeAttached = false,
+  ): Promise<{ items: readonly WorkflowListItem[]; total: number }> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    return this.workflows.listItems(workspaceId, includeAttached)
+  }
+
+  /** The workspace's workflows that call `workflowId` through a Call Workflow node. */
+  async listCallers(workspaceId: string, workflowId: string): Promise<readonly Workflow[]> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    return this.workflows.listCallers(workspaceId, workflowId)
   }
 
   /**
@@ -392,6 +643,7 @@ export class WorkflowService {
     if ("nodes" in patch) {
       this.assertCallWorkflowTargetsInWorkspace(patch.nodes, workspaceId, workflowId)
     }
+    if (patch.edges !== undefined) assertWholeGraphEdgeIntegrity(existing, patch.edges, patch.nodes ?? existing.nodes)
     let next: WorkflowUpdate = patch
     if (options?.layout === true && (patch.nodes !== undefined || patch.edges !== undefined)) {
       const nextNodes = patch.nodes ?? existing.nodes
@@ -427,6 +679,14 @@ export class WorkflowService {
 
     const next = mergeGraphPatch(existing, patch)
     this.assertCallWorkflowTargetsInWorkspace(next.nodes, workspaceId, workflowId)
+    if (patch.upsertEdges !== undefined) {
+      assertEdgeIntegrity(
+        next.edges ?? [],
+        next.nodes,
+        patch.upsertEdges.map((edge, index) => ({ edge, field: "upsertEdges", index, carriedOver: false })),
+        { removedNodeIds: patch.removeNodeIds ?? [] },
+      )
+    }
 
     // Revision-aware auto-layout on the snapshot being saved — never on a
     // redacted or pre-dispatch copy. The service reads the stored (unredacted)
@@ -531,6 +791,50 @@ export class WorkflowService {
     this.workflows.delete(workflowId)
   }
 
+  /**
+   * Copy a workflow into its own workspace and project, as "<name> (copy)" (or
+   * "(copy 2)", "(copy 3)" … when that name is taken: see {@link nextCopyName}).
+   *
+   * Copied as stored: the graph, variables, tags, node templates, description,
+   * project membership and selected environment. Node and edge ids are kept,
+   * not regenerated: they are scoped to the workflow, and everything that
+   * refers to a node does so by that id — edges, branch handles, group
+   * `parentId`, assertion and extractor sources, `{{<nodeId>.response…}}`
+   * templates. Minting new ids would mean rewriting each of those references
+   * and silently breaking the copy wherever one is missed. A Call Workflow
+   * target stays pointed at the same other workflow (a workflow cannot call
+   * itself, so no target ever refers to the source).
+   *
+   * Not copied, because each is keyed by the source's workflow id and so is
+   * simply absent on the new one: run history and run artifacts, version
+   * history, `matchesSnapshot` baselines (the copy records its own on its first
+   * run) and the agent run-approvals of the source. Secrets are not part of a
+   * workflow row at all — it holds `{{secrets.NAME}}` references, which resolve
+   * from the same workspace or environment scope for the copy.
+   *
+   * Written straight through the repository rather than {@link create}: the
+   * source is already stored and valid, and `create`'s edge check would refuse a
+   * stored graph that predates it, so a workflow that opens on the canvas could
+   * not be duplicated.
+   */
+  async duplicate(workspaceId: string, workflowId: string): Promise<Workflow> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const source = this.mustGet(workspaceId, workflowId)
+    const taken = new Set(this.workflows.listByWorkspace(workspaceId, true).items.map((workflow) => workflow.name))
+    return this.workflows.create({
+      workspaceId,
+      name: nextCopyName(source.name, taken),
+      description: source.description ?? null,
+      nodes: source.nodes,
+      edges: source.edges,
+      variables: source.variables,
+      tags: [...source.tags],
+      collectionId: source.collectionId ?? null,
+      selectedEnvironmentId: source.selectedEnvironmentId ?? null,
+      nodeTemplates: source.nodeTemplates,
+    })
+  }
+
   /** Attach/detach a workflow to a collection (project). `collectionId=null` detaches. */
   async attachToCollection(
     workspaceId: string,
@@ -541,7 +845,7 @@ export class WorkflowService {
     this.mustGet(workspaceId, workflowId)
     this.assertCollectionInWorkspace(collectionId, workspaceId)
     const updated = this.workflows.update(workflowId, { collectionId })
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -581,7 +885,7 @@ export class WorkflowService {
         nodes: clearDepartingCallTargets(existing.nodes, new Set()),
       })
     })
-    if (moved === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (moved === undefined) throw new NotFoundError("workflow not found")
     return moved
   }
 
@@ -595,7 +899,7 @@ export class WorkflowService {
     this.mustGet(workspaceId, workflowId)
     this.assertEnvironmentInWorkspace(environmentId, workspaceId)
     const updated = this.workflows.update(workflowId, { selectedEnvironmentId: environmentId })
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -616,7 +920,7 @@ export class WorkflowService {
       : this.workflows.updateAtRevision(workflowId, expectedRevision, persist, source)
     if (updated !== undefined) return updated
     const current = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (current === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (current === undefined) throw new NotFoundError("workflow not found")
     throw new ConflictError("workflow revision changed before the write could be applied", {
       expectedRevision,
       currentRevision: current.rev,
@@ -626,7 +930,7 @@ export class WorkflowService {
   /** Existence-hiding read: a workflow outside `workspaceId` is reported as absent. */
   private mustGet(workspaceId: string, workflowId: string): Workflow {
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     return workflow
   }
 
@@ -671,10 +975,26 @@ export class WorkflowService {
         throw new ValidationError(`node ${node.nodeId} cannot call its own workflow`)
       }
       if (!this.workflows.getByIdInWorkspace(targetWorkflowId, workspaceId)) {
-        throw new NotFoundError(`target workflow ${targetWorkflowId} not found`)
+        const name = node.config?.targetWorkflowName ? ` '${node.config.targetWorkflowName}'` : ""
+        throw new NotFoundError(`target workflow${name} of node '${node.label ?? node.nodeId}' not found`)
       }
     }
   }
+}
+
+const COPY_SUFFIX = / \(copy(?: \d+)?\)$/
+
+/**
+ * The name a duplicate is given: "<name> (copy)", then "(copy 2)", "(copy 3)" …
+ * until one is free in the workspace. A trailing copy marker on the source is
+ * dropped first, so duplicating "Login (copy)" yields "Login (copy 2)" rather
+ * than "Login (copy) (copy)".
+ */
+function nextCopyName(name: string, taken: ReadonlySet<string>): string {
+  const base = name.replace(COPY_SUFFIX, "")
+  let candidate = `${base} (copy)`
+  for (let n = 2; taken.has(candidate); n++) candidate = `${base} (copy ${n})`
+  return candidate
 }
 
 /** A compare-and-swap precondition: `expectedRevision`, when given, must be the stored `rev`. */

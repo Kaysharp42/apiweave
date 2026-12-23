@@ -20,18 +20,21 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
 - Secret tools expose names, scopes, and resolution metadata only. They never
   return plaintext or ciphertext and do not allow secret mutation over MCP.
 - A run an agent starts that would send stored secrets does not proceed until
-  you approve it. APIWeave shows a native dialog naming the agent (as it
-  reports itself), the workflow, each secret, and where the requests go —
+  you approve it. APIWeave shows a native dialog,
+  **Allow an agent to use your secrets?**, naming the agent (as it reports
+  itself), the workflow, each secret, and where the requests go —
   the host when the URL is known before the run, the URL as written when it is
-  built during the run. **Allow once** lets that one run continue; **Allow for
+  built during the run. **Deny** is the default and refuses the run;
+  **Allow once** lets that one run continue; **Allow for
   this session** and **Never ask again** also answer for later runs of the same
   workflow from the same agent — in memory until the app restarts, and
   persisted across restarts, respectively — and both ask again the moment the
-  secrets, destinations or scripts change. Remembered answers are listed, with
-  a revoke action, under Settings > MCP Server. That page also has a persistent
-  **Skip secret approval for agent runs** switch — off by default — which removes
-  the question for every client at once; the destination and script limits
-  still apply to each allowed run. **Deny**, or no answer within
+  secrets, destinations or scripts change. Remembered answers are listed in
+  the **Agent runs** card of **Settings → MCP server**, each with a
+  **Revoke** action; the same card has a persistent
+  **Skip secret approval for agent runs** switch — off by default — which
+  removes the question for every client at once, while the destination and
+  script limits still apply to each allowed run. Refusing, or no answer within
   two minutes, fails the run before any request is sent, and the agent sees
   `deniedByUser: true`. The run executes the workflows as they were
   when you were asked: an edit made while the dialog is open does not change
@@ -50,23 +53,73 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
   blanket secret-redaction pass every MCP read gets, so secret-looking values
   are withheld there too.
 
+We placed the real **Allow an agent to use your secrets?** dialog over the app
+screenshot. The request was cancelled before any steps ran.
+
+![The Allow an agent to use your secrets? dialog naming the agent, workflow, secrets and destinations](https://apiweave.app/media/screens/agents-approval-dialog.webp)
+
 Treat the MCP token like a password. Anyone who can read it while APIWeave is
 running can call every whitelisted tool, including tools that create, update,
 delete, import, or run local workflows.
 
 ## Transport
 
-The desktop app exposes one MCP transport:
+The desktop app serves MCP over loopback HTTP, and ships a stdio launcher that
+agents run to reach it:
 
 | Transport | Endpoint | Authentication |
 | --- | --- | --- |
 | Streamable HTTP | `http://127.0.0.1:<port>/mcp` | `Authorization: Bearer <token>` |
+| stdio launcher | `node <user data>/apiweave-mcp.cjs` | Reads the token from the user-data folder it sits in |
 
 The bridge prefers port `47271`. If another process owns that port, APIWeave
-selects a free loopback port and shows the live URL on the **MCP Server**
-settings page. There is
-no Python server, bundled stdio server, remote endpoint, webhook, or public
+selects a free loopback port and shows the live URL on the **MCP server**
+settings page. There is no Python server, remote endpoint, webhook, or public
 trigger.
+
+### The stdio launcher
+
+An MCP client connects to its servers once, when it starts, and marks one that
+does not answer as failed until you reconnect it by hand. With a direct HTTP
+config, that is what happens whenever the agent starts before APIWeave does.
+The launcher removes that ordering: the agent starts it, so it is always there.
+
+- **It answers at once.** The handshake and the tool, resource and prompt lists
+  come from `mcp-catalog.json`, which the app writes each time its MCP server
+  starts, so the agent never waits for the app to start.
+- **It starts APIWeave when needed.** If the app's server is not reachable, the
+  launcher starts APIWeave with `--hidden`, in the tray with no window, and
+  waits up to 30 seconds for it. A tool call made meanwhile waits for it. If
+  APIWeave is already running, the hidden launch does not bring its window
+  forward.
+- **Everything else goes to the app unchanged.** Tool calls, resource reads,
+  subscriptions and notifications travel over the same loopback HTTP and token
+  as any other client. The app sees the agent's own name, which is the name
+  secret approvals show. The launcher reads no APIWeave data itself.
+- **It reconnects.** A session the app closed, because it was idle or because
+  APIWeave restarted, is reopened on the next request, along with the agent's
+  resource subscriptions. A read is retried on the new session. A write is not
+  retried when the connection broke during it, because it may already have run:
+  the agent is told to check first.
+- **It needs Node.js 20 or newer** on the `PATH` the agent runs with. It is a
+  single bundled script with no dependencies to install.
+
+The app copies `apiweave-mcp.cjs` into its user-data folder on every launch,
+next to `mcp-token`, `mcp-catalog.json` and `mcp-launch.json`, which records
+how to start the app. The user-data folder is a fixed place, unlike an AppImage's
+temporary mount or an install folder an update replaces:
+
+| Platform | Launcher path |
+| --- | --- |
+| Windows | `%APPDATA%\APIWeave\apiweave-mcp.cjs` |
+| macOS | `~/Library/Application Support/APIWeave/apiweave-mcp.cjs` |
+| Linux | `~/.config/APIWeave/apiweave-mcp.cjs` (under `$XDG_CONFIG_HOME` when set) |
+
+Most clients expand neither `~` nor `%APPDATA%`, so copy the exact path from
+**Settings → MCP server**. APIWeave must have been opened once with the MCP server
+on, so that the launcher, the token and the catalog exist. Turning the server off
+in Settings still wins. The launcher never turns it back on: after 30 seconds it
+tells the agent to turn it on in Settings.
 
 The transport is hybrid. A sessionless (non-`initialize`) POST is served as a
 stateless one-shot with a JSON response — the simple poll fallback for clients
@@ -78,23 +131,32 @@ requests get `503`) and idle-evicted. Retained sessions can subscribe to the run
 resource and receive `notifications/resources/updated`; the notification is a
 change signal, so the client re-reads the resource for the new snapshot.
 
-The bridge speaks MCP protocol version `2025-06-18` (negotiated by the SDK).
+The protocol version is negotiated by the official MCP TypeScript SDK the bridge
+is built on: the client proposes a version in `initialize`, and the bridge
+answers with that version when the SDK supports it, or with the newest one the
+SDK supports otherwise.
 
 ## Enable The Bridge
 
 1. Start the APIWeave desktop app.
-2. Open **Settings → MCP Server**.
+2. Open **Settings → MCP server**.
 3. Enable the local MCP server.
-4. Copy the live loopback URL and access token shown by the app.
-5. Add them to the MCP client configuration.
+4. Under **Connect your agents**, click **Connect** for each MCP client you use
+   (see [Connect Your Agents](#connect-your-agents)). Alternatively, copy a
+   config by hand: the launcher config, or the direct HTTP one with the live URL
+   and token.
+5. For a client not in the list, add the config yourself (see
+   [Client Configuration](#client-configuration)).
 6. Restart or reconnect the MCP client, then call `server_info`.
 
 The token is generated on first enable and stored with the selected port in the
 app's user-data directory as `mcp-token`. Re-enabling the bridge reuses that
-token. If it may have leaked, choose **Regenerate token** in the MCP settings:
-the old token stops working at once, open MCP sessions are closed, and every
-client — including agents launched from APIWeave before the change — has to be
-given the new one.
+token. If it may have leaked, choose **Regenerate token…** in the MCP settings:
+the old token stops working at once and open MCP sessions are closed. A client
+configured with the stdio launcher reads the new token from the user-data folder
+when it reconnects. A direct HTTP config embeds the old one and must be updated,
+and an agent launched from APIWeave keeps the old token in its per-session
+config, so relaunch it.
 
 ## Authoring Guides
 
@@ -128,8 +190,9 @@ tool includes:
   fallback.
 - Read-only, destructive, idempotent, and open-world annotations.
 
-`runs_create` is marked open-world because it executes the workflow's outbound
-HTTP requests on this machine. Other tools operate on local APIWeave data.
+`runs_create`, `projects_run` and `browser_inspect` are marked open-world
+because they execute workflows' outbound traffic on this machine. Other tools
+operate on local APIWeave data.
 
 `workflows_search`, `workflows_get`, `workflows_patch`, `workflows_debugContext`
 and `runs_create` carry `_meta: {"anthropic/alwaysLoad": true}`, so Claude Code
@@ -151,15 +214,22 @@ deferred until the agent searches for it.
 - `workspaces_delete`
 - `workspaces_map`
 
+`workspaces_create` creates a workspace; the desktop app then asks you whether to
+track it in git and create a repository for it as one of your accounts, which an
+agent cannot do itself. See
+[Git workflows](../guides/git-workflows.md#create-the-repository-from-apiweave).
+
 `workspaces_delete` deletes a workspace and the resources in it.
 
 `workspaces_map` orients an agent in a workspace with one paged read (30
 workflows per page by default, `collectionId` narrows to one project). Per
 workflow it returns `workflowId`, `name`, `rev`, `collectionId`, the endpoints
-its request and SSE nodes call as `METHOD /path/{{…}}` (host, query string and
-userinfo dropped, placeholders collapsed so a route appears once), the variable
-names it produces and consumes, the `env` and `secrets` names it references, the
-workflows its `workflow` nodes call, and its latest run's `runId` and `status`.
+it calls — HTTP request, SSE and WebSocket nodes as `METHOD /path/{{…}}`, a
+gRPC call as `RPC /service/method`, a browser navigate as `PAGE /path` (host,
+query string and userinfo dropped, placeholders collapsed so a route appears
+once) — the variable names it produces and consumes, the `env` and `secrets`
+names it references, the workflows its `workflow` nodes call, and its latest
+run's `runId` and `status`.
 Empty lists are left out; a list longer than 20 names is cut and the rest
 counted in `omitted`. Everything comes from names and path templates, never a
 config value, and the latest runs for a page come from a single query.
@@ -172,8 +242,11 @@ config value, and the latest runs for a page come from a single query.
 - `workflow_diagnose`
 - `workflows_debugContext`
 - `workflows_nodeSchema`
+- `workflows_importOpenapi`
+- `workflows_importWsdl`
 - `workflows_create`
 - `workflows_patch`
+- `workflows_duplicate`
 - `workflows_layout`
 - `workflows_delete`
 - `workflows_listRevisions`
@@ -185,7 +258,11 @@ config value, and the latest runs for a page come from a single query.
 replace matching entries by id and append the rest, `removeNodeIds` and
 `removeEdgeIds` delete by id (edges attached to a removed node go with it),
 `setVariables`/`unsetVariables` merge into the stored map, and `name`,
-`description` and `tags` replace their stored values. There is no whole-graph
+`description` and `tags` replace their stored values. Merging is recursive, so
+it cannot remove config keys: to replace a node's config outright — a browser
+step's locator kind, or a step turned into an `extract` — put its nodeId in
+`removeNodeIds` and upsert its complete definition in the same call, and its
+edges survive. There is no whole-graph
 replace tool for agents. `expectedRevision` makes the write a compare-and-swap
 against the revision the caller last read, so a concurrent desktop edit produces
 a conflict rather than being overwritten. The desktop canvas saves the same way:
@@ -200,8 +277,31 @@ path validates with. Validation itself is unchanged: a bad config is rejected
 with a path that names the node list and index, such as
 `["nodes", 1, "config", "body"]`.
 
+`workflows_importOpenapi` and `workflows_importWsdl` turn a spec file into node
+templates without saving anything: the agent reads the OpenAPI/Swagger (JSON or
+YAML) or WSDL 1.1 file itself and passes the text in, and each operation comes
+back as an `http-request` node — OpenAPI templates carrying `openapiMeta` and
+`responseSchemas` (so the response-body contract check defaults to `fail`),
+WSDL templates carrying a generated SOAP envelope. The returned `nodes` and
+`edges` pass straight into `workflows_create`, or `upsertNodes`/`upsertEdges`
+on `workflows_patch`. Neither tool fetches a URL, so the agent supplies the
+document text; both cap it at 10 MiB, the same budget remote spec fetches use.
+The remaining importers (remote URL fetch, curl, HAR, Postman, and the bundle
+import/export trio) stay renderer-only: the desktop import dialogs preview and
+commit those, and an agent authors the same requests through the typed write
+tools.
+
+`workflows_duplicate` copies a workflow in place, as `<name> (copy)` — or
+`(copy 2)`, `(copy 3)` … when that name is taken — in the same workspace and
+project, and returns the copy's `workflowId` for `workflows_patch` to edit. It
+copies the graph, variables, tags, description, selected environment and node
+templates exactly as stored, including credential values that `workflows_get`
+shows as `<SECRET>` and a read-then-create would lose. Run history, version
+history, snapshot baselines and the source's run approvals are not copied.
+Calling it twice makes two copies.
+
 Every agent write keeps the workflow as it was just before it as a version
-(see [Version history](workflows-and-nodes.md#version-history)), so the user can
+(see [Version history](canvas.md#version-history)), so the user can
 undo it. `workflows_listRevisions` lists those versions, metadata only; reading
 a version's content and restoring one are not agent tools.
 
@@ -265,6 +365,7 @@ membership itself is read with `workflows_search` and written with
 - `environments_get`
 - `environments_create`
 - `environments_update`
+- `environments_setDefault`
 - `environments_delete`
 - `environments_setVariable`
 - `environments_deleteVariable`
@@ -275,12 +376,24 @@ membership itself is read with `workflows_search` and written with
 environment this one inherits plain variables from; `null` clears it. See
 [Reuse Primitives for Agents](#reuse-primitives-for-agents).
 
+`environments_setDefault` makes one environment the workspace default and clears
+the flag on every other environment in that workspace. It is a repeatable write,
+and setting the current default changes nothing. The default is what a project
+run preselects and what the workspace repository records on its next sync; a
+workflow run with no environment selected still uses none. Writing
+`isDefault: true` through `environments_create` or `environments_update` does the
+same.
+
 ### Node Presets
 
 - `nodePresets_list`
 - `nodePresets_create`
 - `nodePresets_update`
 - `nodePresets_delete`
+
+### gRPC
+
+- `grpc_discover` (read) — list the services, unary and streaming methods and request skeletons of a gRPC server (reflection, with a literal `host:port` target) or of inline `.proto` files, before writing a `grpc` node. It sends only a reflection query, never a call.
 
 ### Assertions
 
@@ -291,14 +404,89 @@ environment this one inherits plain variables from; `null` clears it. See
 ### Runs
 
 - `runs_create`
+- `runs_checkInputs`
 - `runs_wait`
 - `runs_get`
 - `runs_getNodeResult`
+- `runs_overview`
+- `runs_operations`
 - `runs_history`
 - `runs_cancel`
 
+Before a run starts, APIWeave checks every `{{env.NAME}}` and
+`{{secrets.NAME}}` it would read, in the workflow and every workflow it calls,
+and every secret a script names with `aw.secrets.get("NAME")`. It checks them
+against the run's environment (including environments it extends) and the
+environment and workspace secrets. An environment variable counts as missing
+when no environment in the chain defines it or its value is null; any other
+value, an empty string included, is sent as written. A secret counts as missing
+when no scope holds it or the one that wins holds blank text. If any are
+missing, the run is refused with a validation error that names each one and says
+whether it is unset or empty. This applies to `runs_create`, `projects_run`
+(every workflow the project would run is checked first) and `browser_inspect`.
+Nothing is sent, and the app shows you a dialog listing what is missing, which
+steps read it, and where to fix it. An agent that keeps retrying raises that
+dialog again for the same workflow or project at most once every 30 seconds; the
+agent still gets the error every time. A run that names an environment that does
+not exist is refused as not found. An agent can set a missing environment
+variable with `environments_setVariable`. It cannot add or change a secret: you
+do that from the dialog, which saves an empty secret in the scope it already
+sits in. `runs_checkInputs` asks the same question for one workflow without
+starting a run. The canvas's Run button, the project page's Run and
+`apiweave run` make the same check; the CLI exits `2` and names what is missing.
+
+`runs_overview` is the Home page as data: every project and workflow in a
+workspace, latest run first, each with its recent runs oldest to newest:
+status, start, duration, environment, who started it (`startedBy`: you, an
+agent, a project run or a calling run) and the failure message. A data-driven or
+load run counts as one entry. A `skipped` entry is a project run that stopped
+before reaching that workflow. Each workflow also carries `pace`: `usualMs`
+(median of passing runs over 7 days, same environment; null with fewer than 3
+passes), `recentMs` (median of the last 5 passing runs), `slower`/
+`slowerSince`, `failingSince`, and `flips`/`flaky` from pass↔fail changes. It
+covers the environment with the most runs in the last 7 days unless
+`environmentId` names another, or is `null` for all of them. Over MCP it
+returns the last 5 runs per workflow unless `runsPerWorkflow` asks for more (up
+to 30); `pace` is always measured over the last 30 runs, so `flaky` and
+`failingSince` do not depend on how many runs are returned. `workflowIds` (up
+to 50) narrows it to those workflows and their projects, which is much cheaper
+on a large workspace; a project's `lastRunAt` then covers only the named
+workflows.
+
+`runs_operations` is Home's **By API call** tab as data: each API operation
+recent runs called (the method and path from the node's `openapiMeta`, or else
+from its URL with the host and base variable dropped and variables as
+`{name}`), the workflows and node ids that call it, the median latency per
+3-hour slot over the last 7 days, `usualMs`/`recentMs`/`slower`/`slowerSince`
+by the same rule as workflow pace, the environment those times were measured
+in, and call and failure counts. It takes the same `environmentId` as
+`runs_overview`, and reads at most the newest 30 runs per workflow, so a
+workflow that runs often covers less than 7 days. Calls are matched to
+operations through each workflow as it is now.
+
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
+A row that is one iteration of a data-driven or load run carries `iteration`
+(`groupId`, 1-based `index`, `count`) — a load run's iterations are ordinary
+runs, so check the marker before treating the newest row as "the" latest run.
+
+`runs_get` stays metadata-only unless the caller passes `variables: true`,
+which also returns the run's stored variables — the final set once the run
+has finished (`outputMapping`, `aw.variables.set` and extractor values),
+masked like every read and bounded to 8 KiB, with entries that did not fit
+named in `omittedVariableNames`.
+
+Two run-adjacent operations are deliberately not agent tools. A load run —
+the same workflow fanned out as up to thousands of parallel real requests —
+is started by you from **Run options → Load run…** or with the CLI
+(`apiweave run <path> --workflow <name> --concurrency N --iteration-count N
+--threshold "p95<500"`); there is no `runs_createLoad`, and the load aggregate
+reads (`loadResult`, `loadReport`) are excluded with it. Accepting a changed
+`matchesSnapshot` baseline is also your call: click **Accept snapshot #N** on
+the failed rule in the run inspector, or rerun the CLI with
+`--update-snapshots`. An agent asked for either should hand it back to you
+rather than work around it — replacing or deleting the rule to turn a run
+green is never the fix.
 
 `runs_create` also reruns part of a workflow: `resume: { nodeId }` starts at
 that step, `resume: {}` reruns the steps the latest run failed, and `fromRunId`
@@ -311,7 +499,37 @@ masked is refused. See
 node's stored request and response from a run, body included, after the same
 secret-redaction pass every MCP read gets. Use it to inspect a single node's
 payload without leaving the agent; secret-shaped values still come back
-withheld.
+withheld. A `request` section also carries `sentCookies`: the name of each cookie
+the request carried and whether it came from the jar or the node, never a value.
+A `browser` node's evidence is its `browser` section: the action,
+page address and title, the expected and actual values, Playwright's message,
+the masked accessibility (ARIA) snapshot as a windowable preview, and
+`hasScreenshot`. The snapshot is scoped at read time with `scope` (`auto` by
+default: the open dialog, else the page's main content, else the whole page;
+`dialog`, `main` and `page` name one), then windowed with `start`, `end` and
+`maxBytes`, and the section reports the applied scope. That section never
+carries the image itself; `screenshot: true` with exactly one entry in
+`nodeIds` returns the stored JPEG as image content.
+
+### Browser
+
+- `browser_inspect` (write) — run a workflow headless up to a browser step
+  (`beforeNodeId`) or to its end, and return the page that run left open:
+  address, title and the masked ARIA snapshot to pick role and label locators
+  from. The snapshot is scoped with `scope` (`auto` by default: the open
+  dialog, else the main content, else the whole page; `dialog`, `main` and
+  `page` name one) and windowed with `maxBytes`, `start` and `end`. It records
+  a run like `runs_create`, waits for the user's approval when it would send
+  secrets, and is then limited to the hosts they approved
+  (`deniedByUser: true` when they refuse or do not answer: tell them, do not
+  retry). The wait
+  is bounded (`waitMs`, default 10 s, max 30 s): on deadline it returns
+  `terminal: false` with the run id, which another call with `runId` resumes
+  without starting a run or asking for a second approval; a timeout or
+  disconnect never cancels the run. There is no `url` argument: add a
+  `navigate` step and inspect after it. `screenshot: true` adds a JPEG of the
+  viewport as image content. A `browser` node written without a label is named
+  after its action, the same name the recorder gives it.
 
 ### Guides
 
@@ -355,9 +573,12 @@ rejected on write — the runner caps nesting at 8 levels and fails the node
 instead. A `{{secrets.NAME}}` on the right-hand side of an input mapping fails
 the node by design; the sub-workflow resolves secrets itself.
 
-The sub-workflow runs inside the caller's run, so there is no second run to
-poll: `runs_get` reports the calling node's status, and the run tools never
-expose a child run id because none exists.
+Each call is its own child run of the target; the calling node's `call`
+evidence names it (`runId`, or one per iteration under `forEach`), and the
+caller's `runs_get` reports the calling node's status. The child sees only its
+own variables plus the mapped inputs, and only `outputMapping` keys come back.
+A mapping value that is exactly one placeholder keeps its type (an object stays
+an object); one not set in the caller fails the node.
 
 **Reading a mapping back is lossy.** The redaction pass that protects MCP reads
 works on key names anywhere in a config, so a mapping entry whose *variable
@@ -371,7 +592,7 @@ with a literal placeholder.
 
 **`workflow_diagnose` does not analyze these nodes.** It reports topology,
 reachability, cycles, assertion and extractor findings for HTTP and assertion
-nodes; a Call Workflow node with an unset or dangling `targetWorkflowId` will
+nodes; a Call workflow node with an unset or dangling `targetWorkflowId` will
 not appear in its findings. Read the node's `config` from `workflows_get` to
 check a target yourself.
 
@@ -421,16 +642,26 @@ Run tools return operational metadata suitable for an agent to monitor a run:
 - Run, workspace, workflow, and selected-environment IDs.
 - Current and terminal status.
 - Start/completion timestamps and duration.
-- Failed node IDs.
+- Failed node IDs, and for a failed browser step its action, page address and title, its own error, and a pointer to its evidence.
 - Per-node status, HTTP status code, timing, and a `hasError` flag.
 - Assertion outcome without the assertion message or actual value.
 - Referenced secret names and safe resolved/scope metadata.
-- Resume lineage and record revision.
+- Resume lineage and `workflowRev`, the workflow revision the run actually executed (`null` while it waits to start), comparable with `workflows_get`'s `rev`.
 
 Run responses intentionally omit raw request/response and variable content —
-except `runs_getNodeResult`, which returns one node's stored request/response
-under the standard secret-redaction pass. Use the desktop response inspector
-when full payloads for other nodes are needed.
+except `runs_getNodeResult`, which returns one node's stored request/response,
+or a browser step's page address, values and masked ARIA snapshot, under the
+standard secret-redaction pass. Run history keeps a page address or request URL
+as the run visited or sent it, query and fragment included, losing only
+embedded userinfo: a value resolved from a secret reads `<SECRET>`, but a value
+a server put in the address (a sign-in code, a signed link, a session id) is
+stored as it was. Over MCP, secret-named query parameters are withheld in every
+address field — any field named `url`, a browser `expect-url` step's `expected`
+and `actual`, and an `extract` step's `actual` when it is a URL: such a
+parameter's value (or one that looks like a credential) reads `<SECRET>`, the
+fragment and any credential-looking path segment are dropped, and other
+parameters are kept. Use the desktop response inspector when whole addresses or
+full payloads for other nodes are needed.
 
 Run tools do not push updates themselves. A session client can subscribe to the
 run resource for `notifications/resources/updated` change signals (see
@@ -449,7 +680,9 @@ Every run is announced to the renderer on an unkeyed `apiweave:run-started`
 channel carrying the run's workspace and workflow ids. The canvas showing that
 workflow adopts the run and streams its progress; a canvas that opens a workflow
 whose run is already in flight picks it up on mount, so nodes that finished
-before it opened are painted at the end of the run rather than live.
+before it opened are painted at the end of the run rather than live. Its finish
+is announced the same way on `apiweave:run-finished`, with its final status,
+which is how Home updates for runs it never saw start.
 
 If the workflow is not the one on screen, the app raises a notice naming it with
 a way to open it — it never switches the user's canvas on its own. A run of a
@@ -467,9 +700,9 @@ written data catch up without the user touching anything:
 | --- | --- |
 | `workspaces` | The workspace list and switcher. Deleting the workspace the user is *in* also sends the app to `/app`, which re-picks one that still exists. |
 | `workflows`, `assertions` | The sidebar's workflow list (the open canvas is already covered by `apiweave:workflow-changed`) and an open project page. |
-| `projects` | The sidebar's projects and collections lists, and an open project page. |
+| `projects` | The sidebar's projects list, and an open project page. |
 | `environments` | The environment store the run-time picker reads, and the workspace environments page. |
-| `nodePresets` | The preset store the Add Nodes palette reads. |
+| `nodePresets` | The preset store the Add nodes palette reads. |
 
 The event is deliberately coarse: it names a domain, not a row. These stores hold
 whole lists loaded by `useEffect` rather than a query cache, so a row would be
@@ -482,8 +715,9 @@ and announcing them would fight its optimistic updates. Besides MCP writes, the
 one publisher is a workspace's [git sync](../guides/git-workflows.md#sync-with-the-remote):
 an import from the remote rewrites records underneath the renderer exactly as an
 agent does, so each import that commits announces `workspaces`, `projects`,
-`workflows` and `environments` with the action `gitImport` and the imported
-`workspaceId`.
+`workflows`, `environments` and `nodePresets` with the action `gitImport` and
+the imported `workspaceId`. Presets synced from the remote therefore appear in
+the Add nodes palette without a reload.
 
 `secrets` is absent because MCP has no secret write tools, and run history is
 covered by the run channel above.
@@ -519,30 +753,77 @@ apply a transport rate limit.
 
 ## Prompts
 
-The bridge ships one MCP prompt, discoverable via the standard `prompts/list`
-request and readable via `prompts/get`:
+The bridge ships two MCP prompts, discoverable via the standard `prompts/list`
+request and readable via `prompts/get`. Clients that support prompts expose them
+as slash commands, but the spelling is the client's:
+
+| Client | e2e | author_assertions |
+| --- | --- | --- |
+| OpenCode | `/apiweave:e2e "task"` | `/apiweave:author_assertions` |
+| Claude Code | `/mcp__apiweave__e2e "task"` | `/mcp__apiweave__author_assertions` |
+
+OpenCode documents an MCP prompt command as `<server>:<prompt>`. Claude Code's
+`/` menu lists a prompt as `<server>:<prompt> (MCP)`, but the runnable command
+is `/mcp__<server>__<prompt>`. Verified with the Claude Code CLI v2.1.346: it
+answered `Unknown command: /apiweave:e2e` and ran `/mcp__apiweave__e2e`. Codex
+does not show MCP prompts; ask it in plain words.
+
+- `e2e` — the one command for testing with APIWeave, so you never have to tell
+  the agent to use it. The agent finds the workspace (from
+  `APIWEAVE_WORKSPACE_ID` when APIWeave launched it), reads the service's code
+  for real routes and fields, reuses existing workflows and conventions, builds
+  journey-shaped workflows with extracted ids, an assertion after every request
+  and negative cases, fixes every diagnosis error before running, runs, and
+  debugs. It tells a workflow bug from an API bug, never weakens an assertion
+  to make a run pass, asks before the first run against anything that looks
+  like production, and ends with a report. A task that names a page, screen or
+  user flow is a browser task: the agent reads the frontend code for intent,
+  takes locators from the page with `browser_inspect`, builds `browser` nodes,
+  runs them, and repairs a failing step from its browser evidence.
+
+  The one optional argument, `task`, is what to test. **Quote it**:
+  `/apiweave:e2e "invoice create and list"` in OpenCode, or
+  `/mcp__apiweave__e2e "invoice create and list"` in Claude Code. OpenCode 2.x
+  and Claude Code split what you type on spaces and pass only the first word
+  otherwise; the prompt tells the agent to ask when a one-word task looks cut
+  short. With no task the agent asks what to test.
 
 - `author_assertions` — steers the connected agent to turn a natural-language
-  assertion request into canonical rules, validate and preview them, get the
-  user's approval, then apply them under a revision guard.
+  assertion request into canonical rules, validate and preview them when a
+  preview or evidence check is wanted, get the user's approval when one was
+  asked for, then apply them under a revision guard. Invoke it as
+  `/apiweave:author_assertions` in OpenCode or
+  `/mcp__apiweave__author_assertions` in Claude Code.
 
 APIWeave embeds no model. The prompt is pure instruction text: your agent does
 the language-to-rules translation, and APIWeave only validates and persists the
-result. All arguments (`workspaceId`, `workflowId`, `assertionNodeId`, `runId`)
-are optional so the prompt is discoverable before any data exists; supplied
+result. All of `author_assertions`'s arguments (`workspaceId`, `workflowId`,
+`assertionNodeId`, `runId`) are optional so the prompt is discoverable before any data exists; supplied
 values are woven into the instruction text but no workspace or run data is
 embedded until you pass them.
 
-The prompt directs the agent through this flow:
+`author_assertions` directs the agent through this flow:
 
-1. Inspect with `workflows_get`, and (if a run exists) `runs_get`,
-   `workflow_diagnose`, and `assertion_suggest`.
+1. Inspect with `workflows_get` (`view: "outline"`), and (if a run exists)
+   `runs_get`, `workflow_diagnose`, and `assertion_suggest`.
 2. Translate the user's intent into canonical `{ source, path, operator,
    expectedValue? }` rules.
-3. Call `assertion_validate` and show the returned preview and issues.
-4. Ask the user to approve the previewed rules.
+3. Call `assertion_validate` when approval, a preview or an evidence check is
+   needed, and show the returned preview and issues. Skip it when the user
+   already named the exact rules: `assertion_apply` validates the shape and can
+   check a run in the same call.
+4. Ask the user to approve the previewed rules when approval was requested.
 5. Call `assertion_apply` with `expectedRevision` from the workflow's current
    `rev`. A stale revision returns a conflict; re-read and retry.
+
+### The e2e prompt in the agent panel
+
+The recording below shows the agent panel while it runs `/mcp__apiweave__e2e`
+against the local ShopFlow demo. The agent corrects the expected product name and
+reruns the workflow to 4/4 passing; the line showing the CLI's billing details is
+blurred.
+
+![The agent panel running the e2e prompt, correcting an expected value and rerunning the workflow to 4/4 passed](https://apiweave.app/media/docs/agents-e2e-dock.webp)
 
 ### Example rule shapes
 
@@ -565,39 +846,93 @@ reference. `assertion_apply` re-validates and enforces the revision guard
 regardless of what the agent sends, so an agent that ignores the prompt still
 cannot apply invalid or stale rules.
 
+## Connect Your Agents
+
+**Settings → MCP server → Connect your agents** adds the launcher to each MCP
+client's own user settings for you. Every client APIWeave knows is listed with
+the file it would edit and its state: **Connected**, **Old entry** (an
+`apiweave` entry that is not this launcher, such as a direct HTTP one),
+**Not connected**, or **Not found**. Click **Connect** (or **Replace**) for one,
+or **Connect all**, then restart that client. **Disconnect** removes the entry
+again.
+
+![Settings › MCP server with Connect your agents and the client connection states](https://apiweave.app/media/screens/agents-connect-clients.webp)
+
+| Client | What Connect changes |
+| --- | --- |
+| Claude Code | Runs `claude mcp add --scope user apiweave -- <node> <launcher>`. Any old user-scope `apiweave` entry is removed first. |
+| Codex | Runs `codex mcp add apiweave -- <node> <launcher>`, which writes `[mcp_servers.apiweave]` in `config.toml`. |
+| OpenCode | Edits `opencode.jsonc` or `opencode.json` in `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, Windows included), entry `mcp.apiweave`. |
+| Cursor | Edits `~/.cursor/mcp.json`, entry `mcpServers.apiweave`. |
+| VS Code | Edits `mcp.json` in the default profile's user folder, entry `servers.apiweave`. |
+| Claude Desktop | Edits `claude_desktop_config.json`, entry `mcpServers.apiweave`. On Windows, the Microsoft Store/MSIX install reads a copy under `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude`, and that copy is the one edited when it exists. |
+
+- **Nothing is written until you click.** These are other applications' files.
+- **Only the `apiweave` entry changes.** Comments, formatting and every other
+  setting in a JSON file are kept, because the edit is applied in place, not by
+  rewriting the file. A file that is not valid JSON is left alone, and the error
+  names it.
+- **Each entry runs Node.js by its absolute path**, the one APIWeave finds on
+  your `PATH`. A client opened from the Dock or Start menu may not see your
+  shell's `PATH`, so a bare `node` could fail there. If you later remove or
+  move that Node.js, click **Replace**.
+- **Sessions you launch from APIWeave use the same entry.** Once Codex or
+  OpenCode is connected, APIWeave launches it without its own per-session
+  `apiweave` server, because both would merge the two entries into one that
+  neither accepts. Claude Code sessions are unaffected, because their
+  per-session config replaces the user's.
+- Connecting needs Node.js 20 or newer, like the launcher itself.
+
 ## Client Configuration
 
-Always replace the example URL if the **MCP Server** settings page shows a
-fallback port. Replace
-`YOUR_MCP_TOKEN` locally and never commit the populated config.
+To configure a client by hand, there are two ways to connect it:
 
-### Claude Desktop
+- **The stdio launcher (recommended).** The client runs
+  `node <user data>/apiweave-mcp.cjs`, which starts APIWeave when it is not
+  running. See [The stdio launcher](#the-stdio-launcher). It needs **Node.js 20 or
+  newer** on the `PATH` the client runs with. The config holds no token, so it is
+  safe to keep in a dotfiles repository.
+- **Direct HTTP.** The client connects to `http://127.0.0.1:<port>/mcp` with the
+  bearer token. No Node.js is needed, but APIWeave must already be running when
+  the client starts, or the client marks the server as failed until you
+  reconnect it. Replace `YOUR_MCP_TOKEN` locally, never commit the populated
+  config, and replace the example URL if the **MCP server** settings page shows a
+  fallback port.
 
-Claude Desktop can launch `mcp-remote` as a stdio adapter:
+In the examples, replace `LAUNCHER_PATH` with the path shown in
+**Settings → MCP server**, for example
+`C:\\Users\\you\\AppData\\Roaming\\APIWeave\\apiweave-mcp.cjs` (backslashes
+doubled in JSON) or `/home/you/.config/APIWeave/apiweave-mcp.cjs`.
+
+### Claude Desktop, Claude Code and Cursor
+
+Launcher (`claude_desktop_config.json`, a project's `.mcp.json`, or
+`.cursor/mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "apiweave": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "http://127.0.0.1:47271/mcp",
-        "--header",
-        "Authorization: Bearer YOUR_MCP_TOKEN"
-      ]
+      "command": "node",
+      "args": ["LAUNCHER_PATH"]
     }
   }
 }
 ```
 
-### Cursor
+With Claude Code you can add it from the command line instead:
+
+```bash
+claude mcp add apiweave -- node "LAUNCHER_PATH"
+```
+
+Direct HTTP, for Claude Code and Cursor:
 
 ```json
 {
   "mcpServers": {
     "apiweave": {
+      "type": "http",
       "url": "http://127.0.0.1:47271/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_MCP_TOKEN"
@@ -607,9 +942,25 @@ Claude Desktop can launch `mcp-remote` as a stdio adapter:
 }
 ```
 
+Claude Desktop starts local commands only, so it uses the launcher.
+
 ### VS Code
 
-Put this in `.vscode/mcp.json` or the user MCP configuration:
+Put this in `.vscode/mcp.json` or the user MCP configuration. Launcher:
+
+```json
+{
+  "servers": {
+    "apiweave": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["LAUNCHER_PATH"]
+    }
+  }
+}
+```
+
+Direct HTTP:
 
 ```json
 {
@@ -627,6 +978,21 @@ Put this in `.vscode/mcp.json` or the user MCP configuration:
 
 ### OpenCode
 
+Launcher:
+
+```json
+{
+  "mcp": {
+    "apiweave": {
+      "type": "local",
+      "command": ["node", "LAUNCHER_PATH"]
+    }
+  }
+}
+```
+
+Direct HTTP:
+
 ```json
 {
   "mcp": {
@@ -643,14 +1009,23 @@ Put this in `.vscode/mcp.json` or the user MCP configuration:
 
 ### Codex
 
-Store the token in `APIWEAVE_MCP_TOKEN`, then add the server:
+Launcher:
+
+```bash
+codex mcp add apiweave -- node "LAUNCHER_PATH"
+```
+
+Direct HTTP: store the token in `APIWEAVE_MCP_TOKEN`, then add the server:
 
 ```bash
 codex mcp add apiweave --url http://127.0.0.1:47271/mcp --bearer-token-env-var APIWEAVE_MCP_TOKEN
 ```
 
 Checked-in templates are available under `mcp-configs/` for Claude Desktop,
-Cursor, VS Code, and OpenCode. Codex uses the CLI command above.
+Cursor, VS Code, and OpenCode. Codex uses the CLI commands above.
+
+Agents launched from inside APIWeave are given the direct HTTP connection
+automatically: the app is running whenever they are.
 
 ## Agent Workflow Example
 
@@ -660,7 +1035,9 @@ Cursor, VS Code, and OpenCode. Codex uses the CLI command above.
 4. Call `runs_create` with `workspaceId` and `workflowId`. It waits up to 10
    seconds; if the run is still going, call `runs_wait` with its `runId`.
 5. On a failure, call `workflows_debugContext` for the failed nodes, their
-   diagnosis and error previews, then `runs_getNodeResult` for more evidence.
+   diagnosis and error previews, then `runs_getNodeResult` for more evidence. A
+   browser step's page address and masked accessibility tree are in both; add
+   `screenshot: true` with that one node for the image.
 6. Summarize node status metadata. Ask the user to inspect the desktop response
    panel when diagnosis requires raw payload content.
 
@@ -668,8 +1045,13 @@ Finding everything that touches a route or a credential takes one call each:
 
 ```json
 { "name": "workflows_searchNodes", "arguments": { "workspaceId": "ws-1", "query": "/orders" } }
+```
+
+```json
 { "name": "workflows_searchNodes", "arguments": { "workspaceId": "ws-1", "ref": "secrets.API_KEY" } }
 ```
+
+The second call returns:
 
 ```json
 {
@@ -728,19 +1110,38 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
 
 ## Troubleshooting
 
-- **Connection refused:** APIWeave must be running and the MCP bridge must be
-  enabled. Copy the current URL from **Settings → MCP Server** instead of
-  assuming `47271`.
+- **The server shows as failed or disconnected:** With a direct HTTP config,
+  APIWeave must be running before the client starts. Switch to the launcher
+  config, which starts APIWeave itself.
+- **`node` is not found, or the launcher exits at once:** The launcher needs
+  Node.js 20 or newer on the `PATH` the client runs with. A client started from
+  the desktop rather than a terminal may not see a `PATH` set in your shell
+  profile. Name Node's full path as the `command`, for example
+  `/usr/local/bin/node` or `C:\\Program Files\\nodejs\\node.exe`.
+- **"APIWeave has not been opened on this computer yet":** The launcher has no
+  record of where APIWeave is installed. Open APIWeave once and turn on
+  **Settings → MCP server**.
+- **"APIWeave did not start its MCP server within 30 seconds":** APIWeave
+  started, or was already running, but its MCP server is off. Turn on
+  **Settings → MCP server**. The launcher never turns it on for you.
+- **"APIWeave closed the connection during this call":** APIWeave quit or
+  restarted while a write was in flight. It may have been applied, so check
+  before repeating it.
+- **Connection refused (direct HTTP):** APIWeave must be running and the MCP
+  bridge must be enabled. Copy the current URL from **Settings → MCP server**
+  instead of assuming `47271`.
 - **401 Unauthorized:** The bearer token is missing or does not match the token
   shown by the app. Update the client configuration and reconnect.
 - **403 Forbidden Origin:** A browser or proxy supplied a non-loopback Origin.
-  Connect through a native MCP client or a local stdio-to-HTTP adapter.
+  Connect through a native MCP client or the stdio launcher.
 - **Tool not found:** Use `tools/list`; old singular names such as
   `workflow_run` and `run_get_status` belonged to the removed backend.
 - **No raw response body:** Run tools other than `runs_getNodeResult` expose
   safe metadata only. Inspect a full body in the desktop UI, or call
-  `runs_getNodeResult` for one node's stored request/response (secret-shaped
-  values still come back redacted).
+  `runs_getNodeResult` for one node's stored request/response, or a browser
+  step's page evidence (secret-shaped values still come back redacted). A
+  screenshot is the one image a run read carries: ask for it with
+  `screenshot: true` and a single entry in `nodeIds`.
 - **A config value comes back as `<SECRET>`:** Intentional — the structure is
   intact, the credential value is withheld. It is why an agent cannot re-apply
   an existing preset; drag it onto the canvas in the desktop app instead.
@@ -748,7 +1149,7 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
   from a redacted read. Send the real value, a `{{secrets.NAME}}` reference, or
   omit the field — with `workflows_patch` you can usually omit it, since a patch
   only touches the nodes it names.
-- **A Call Workflow node is missing from `workflow_diagnose`:** The analyzer
+- **A Call workflow node is missing from `workflow_diagnose`:** The analyzer
   covers HTTP and assertion nodes. Check `targetWorkflowId` on the node config
   from `workflows_get`.
 - **No resource updates:** Change notifications require a retained session
@@ -762,5 +1163,5 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
 - [IPC API Reference](../reference/api.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [Node Presets](node-presets.md)
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [Node Reference](nodes/README.md)
 - [Variables and Extractors](variables-and-extractors.md)

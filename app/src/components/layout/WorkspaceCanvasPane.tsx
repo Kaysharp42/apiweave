@@ -1,7 +1,7 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, type ComponentType } from "react";
 import { Allotment } from "allotment";
 import "allotment/dist/style.css";
-import { Settings, Sparkles, Package, PanelRightClose } from "lucide-react";
+import { PanelRightClose } from "lucide-react";
 import { WorkflowProvider } from "../../contexts/WorkflowContext";
 import { Spinner } from "../atoms/Spinner";
 import { Panel } from "../molecules/Panel";
@@ -15,17 +15,19 @@ import type { TabItem, WorkspaceCanvasPaneProps } from "../../types";
 // ReactFlow and the node family are parsed.
 const WorkflowCanvas = lazy(() => import("../WorkflowCanvas"));
 
+// Labels only: the panel's 280px minimum has to fit the tabs beside the
+// collapse control, so no icon takes the label's room (owner, 2026-12-01).
 const panelTabs: TabItem[] = [
-  { key: "variables", icon: Package, label: "Variables" },
-  { key: "dynamic", icon: Sparkles, label: "Functions" },
-  { key: "settings", icon: Settings, label: "Settings" },
+  { key: "variables", label: "Variables" },
+  { key: "dynamic", label: "Functions" },
+  { key: "runs", label: "Runs" },
 ];
 
 // One body per panel tab, keyed like `panelTabs`.
 const PANEL_BODIES: Readonly<Record<string, ComponentType>> = {
   variables: lazy(() => import("../VariablesPanel")),
   dynamic: lazy(() => import("../DynamicFunctionsHelper")),
-  settings: lazy(() => import("../WorkflowSettingsPanel")),
+  runs: lazy(() => import("../RunsPanel")),
 };
 
 /**
@@ -42,6 +44,13 @@ export function WorkspaceCanvasPane({
   onActivePanelTabChange,
 }: WorkspaceCanvasPaneProps) {
   const PanelBody = PANEL_BODIES[activePanelTab];
+
+  // The canvas asks for the Runs tab when a run is selected or a jump lands;
+  // opening the panel and choosing the tab are one act for that request.
+  const openRunsPanel = useCallback(() => {
+    onActivePanelTabChange("runs");
+    onShowVariablesPanel(true);
+  }, [onActivePanelTabChange, onShowVariablesPanel]);
 
   return (
     <WorkflowProvider
@@ -67,6 +76,7 @@ export function WorkspaceCanvasPane({
                   isPanelOpen={showVariablesPanel}
                   showVariablesPanel={showVariablesPanel}
                   onShowVariablesPanel={onShowVariablesPanel}
+                  onOpenRunsPanel={openRunsPanel}
                 />
               </Suspense>
             </div>
@@ -75,44 +85,41 @@ export function WorkspaceCanvasPane({
           {showVariablesPanel && (
             <Allotment.Pane preferredSize={320} minSize={280}>
               <Panel
-                className="h-full rounded-none border-l border-border dark:border-border-dark"
-                title=""
-                collapsible={false}
-                headerActions={
-                  <IconButton
-                    tooltip="Collapse panel"
-                    size="xs"
-                    onClick={() => onShowVariablesPanel(false)}
-                  >
-                    <PanelRightClose className="w-4 h-4" />
-                  </IconButton>
+                docked
+                className="border-l border-border"
+                header={
+                  // One row: the tab strip (it shrinks and scrolls sideways at
+                  // the panel's 280px minimum) and the collapse control, which
+                  // keeps its width. The header's shared `px-4 gap-3` becomes
+                  // this panel's `px-3 gap-2` so three labels fit at 280px.
+                  <div className="-mx-1 flex min-w-0 flex-1 items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <PanelTabs
+                        textOnly
+                        tabs={panelTabs}
+                        activeTab={activePanelTab}
+                        onTabChange={onActivePanelTabChange}
+                      />
+                    </div>
+                    <IconButton
+                      tooltip="Collapse panel"
+                      size="xs"
+                      onClick={() => onShowVariablesPanel(false)}
+                    >
+                      <PanelRightClose className="w-4 h-4" />
+                    </IconButton>
+                  </div>
                 }
               >
-                {/* Column: the tab bar keeps its intrinsic height and the
-                    active panel takes the rest. Without this the panel's own
-                    `h-full` stacked below the tab bar and its footer was
-                    clipped out of reach by the shell's overflow. */}
-                <div className="flex h-full min-h-0 flex-col">
-                  <div className="shrink-0">
-                    <PanelTabs
-                      tabs={panelTabs}
-                      activeTab={activePanelTab}
-                      onTabChange={onActivePanelTabChange}
-                    />
-                  </div>
-
-                  <div className="min-h-0 flex-1">
-                    <Suspense
-                      fallback={
-                        <div className="flex justify-center p-4">
-                          <Spinner />
-                        </div>
-                      }
-                    >
-                      {PanelBody !== undefined && <PanelBody />}
-                    </Suspense>
-                  </div>
-                </div>
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center p-4">
+                      <Spinner />
+                    </div>
+                  }
+                >
+                  {PanelBody !== undefined && <PanelBody />}
+                </Suspense>
               </Panel>
             </Allotment.Pane>
           )}

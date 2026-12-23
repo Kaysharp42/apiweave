@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { Card } from "../molecules/Card";
+import { Notice } from "../molecules/Notice";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { desktop } from "../../utils/apiweaveClient";
 
 const isLinux = navigator.userAgent.includes("Linux");
@@ -26,48 +28,54 @@ export function BackgroundSettingsPanel() {
   };
 
   return (
-    <div className="space-y-6">
-      <ToggleSetting
-        title="Keep running in the tray"
-        description={
-          "Closing the window hides it to the system tray instead of quitting, " +
-          "so agents can still reach the MCP server. Quit from the tray menu."
-        }
-        checked={settings?.closeToTray ?? false}
-        disabled={settings === null}
-        onToggle={() =>
-          settings && update({ ...settings, closeToTray: !settings.closeToTray })
-        }
-      />
+    <div className="space-y-4">
+      <Card title="When the window closes" flush>
+        {settings === null && (
+          <div className="px-4 pt-2 pb-2">
+            <Notice tone="warning">
+              These settings are only available in the desktop app.
+            </Notice>
+          </div>
+        )}
 
-      <ToggleSetting
-        title="Open at login"
-        description={
-          <>
-            Start APIWeave hidden in the tray when you sign in.
-            {isLinux && (
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Keep running in the tray"
+            description={
+              "Closing the window hides it to the system tray instead of quitting, " +
+              "so agents can still reach the MCP server. Quit from the tray menu."
+            }
+            checked={settings?.closeToTray ?? false}
+            disabled={settings === null}
+            onChange={(next) =>
+              settings && update({ ...settings, closeToTray: next })
+            }
+          />
+
+          <SwitchRow
+            title="Open at login"
+            description={
               <>
-                {" "}
-                Uses <code>~/.config/autostart</code>. On Hyprland, Sway or
-                another compositor that does not read it, add{" "}
-                <code>exec-once = apiweave --hidden</code> to its config
-                instead.
+                Start APIWeave hidden in the tray when you sign in.
+                {isLinux && (
+                  <>
+                    {" "}
+                    Uses <code>~/.config/autostart</code>. On Hyprland, Sway or
+                    another compositor that does not read it, add{" "}
+                    <code>exec-once = apiweave --hidden</code> to its config
+                    instead.
+                  </>
+                )}
               </>
-            )}
-          </>
-        }
-        checked={settings?.openAtLogin ?? false}
-        disabled={settings === null}
-        onToggle={() =>
-          settings && update({ ...settings, openAtLogin: !settings.openAtLogin })
-        }
-      />
-
-      {settings === null && (
-        <p className="text-xs text-status-warning">
-          These settings are only available in the desktop app.
-        </p>
-      )}
+            }
+            checked={settings?.openAtLogin ?? false}
+            disabled={settings === null}
+            onChange={(next) =>
+              settings && update({ ...settings, openAtLogin: next })
+            }
+          />
+        </div>
+      </Card>
     </div>
   );
 }

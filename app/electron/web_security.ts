@@ -21,7 +21,10 @@ export function isAppUrl(url: string): boolean {
  * - Scripts and workers are same-origin only. Monaco is bundled and its workers
  *   are served from app://local; `blob:` workers remain for the dev bundle.
  *   'wasm-unsafe-eval' lets libsodium's wasm build instantiate without
- *   granting eval.
+ *   granting eval. The one inline script is the pre-paint theme bootstrap in
+ *   index.html; it is allowed by its sha256 hash, never by 'unsafe-inline', and
+ *   the hash below must be regenerated with the script's exact text (the test
+ *   in web_security.test.ts recomputes it and fails if they drift).
  * - Styles need 'unsafe-inline': Monaco, xterm and the motion library inject
  *   <style> elements at runtime. Fonts are bundled and served from app://local,
  *   so no third-party host is needed.
@@ -33,7 +36,7 @@ export function isAppUrl(url: string): boolean {
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self' app:",
-  "script-src 'self' app: 'wasm-unsafe-eval'",
+  "script-src 'self' app: 'wasm-unsafe-eval' 'sha256-EFuy3liw/bOVs7E3Lh3WCw1v0BHaVjYBaJAqYHvV/zg='",
   "worker-src 'self' app: blob:",
   "style-src 'self' app: 'unsafe-inline'",
   "font-src 'self' app: data:",

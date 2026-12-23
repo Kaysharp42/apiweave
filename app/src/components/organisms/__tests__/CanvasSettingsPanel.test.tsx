@@ -11,13 +11,12 @@ beforeEach(() => {
 
 function renderPanel(autoSaveEnabled: boolean) {
   const setAutoSaveEnabled = vi.fn();
-  const setThemePreference = vi.fn();
   render(
     <AppContext.Provider
       value={{
         darkMode: false,
         themePreference: "system",
-        setThemePreference,
+        setThemePreference: vi.fn(),
         autoSaveEnabled,
         setAutoSaveEnabled,
       }}
@@ -25,7 +24,7 @@ function renderPanel(autoSaveEnabled: boolean) {
       <CanvasSettingsPanel />
     </AppContext.Provider>,
   );
-  return { setAutoSaveEnabled, setThemePreference };
+  return { setAutoSaveEnabled };
 }
 
 describe("CanvasSettingsPanel auto-save", () => {
@@ -33,7 +32,7 @@ describe("CanvasSettingsPanel auto-save", () => {
     const user = userEvent.setup();
     const { setAutoSaveEnabled } = renderPanel(true);
 
-    const toggle = screen.getByRole("checkbox", { name: "Auto-save" });
+    const toggle = screen.getByRole("switch", { name: "Auto-save" });
     expect(toggle).toBeChecked();
     expect(screen.getByText(/700 ms after you stop editing/)).toBeInTheDocument();
 
@@ -45,14 +44,14 @@ describe("CanvasSettingsPanel auto-save", () => {
   it("shows an unchecked switch when auto-save is off", () => {
     renderPanel(false);
 
-    expect(screen.getByRole("checkbox", { name: "Auto-save" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Auto-save" })).not.toBeChecked();
   });
 
   it("keeps the canvas preferences in the same panel", () => {
     renderPanel(true);
 
     expect(
-      screen.getByRole("checkbox", { name: "Snap to grid" }),
+      screen.getByRole("switch", { name: "Snap to grid" }),
     ).toBeInTheDocument();
   });
 
@@ -60,7 +59,7 @@ describe("CanvasSettingsPanel auto-save", () => {
     const user = userEvent.setup();
     renderPanel(true);
 
-    const toggle = screen.getByRole("checkbox", { name: "Show minimap" });
+    const toggle = screen.getByRole("switch", { name: "Show minimap" });
     expect(toggle).not.toBeChecked();
 
     await user.click(toggle);
@@ -68,15 +67,22 @@ describe("CanvasSettingsPanel auto-save", () => {
     expect(useCanvasPrefsStore.getState().minimapVisible).toBe(true);
   });
 
-  it("offers System, Light and Dark and defaults to System", async () => {
+  it("toggles a switch by clicking the row's text", async () => {
     const user = userEvent.setup();
-    const { setThemePreference } = renderPanel(true);
+    useCanvasPrefsStore.setState({ tipsEnabled: true });
+    renderPanel(true);
 
-    expect(screen.getByRole("button", { name: "Follow system" })).toBeInTheDocument();
+    await user.click(screen.getByText("Contextual canvas tips"));
 
-    await user.click(screen.getByRole("button", { name: "Follow system" }));
-    await user.click(screen.getByRole("option", { name: "Dark" }));
+    expect(useCanvasPrefsStore.getState().tipsEnabled).toBe(false);
+  });
 
-    expect(setThemePreference).toHaveBeenCalledWith("dark");
+  it("offers no theme control — the theme lives on Settings › Appearance", () => {
+    renderPanel(true);
+
+    expect(
+      screen.queryByRole("button", { name: /Theme/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Appearance")).not.toBeInTheDocument();
   });
 });

@@ -5,11 +5,11 @@ export function MergeFieldHeader({ heading, resolved, invalid }: MergeFieldHeade
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-xs font-semibold text-text-primary dark:text-text-primary-dark">
+        <p className="text-xs font-semibold text-text-primary">
           {heading}
         </p>
         {!resolved && (
-          <p className="text-2xs text-status-warning dark:text-(--aw-status-warning)">
+          <p className="text-2xs text-status-warning">
             Unresolved
           </p>
         )}
@@ -17,7 +17,7 @@ export function MergeFieldHeader({ heading, resolved, invalid }: MergeFieldHeade
       {invalid !== undefined && (
         <p
           role="note"
-          className="mt-1 text-2xs text-status-warning dark:text-(--aw-status-warning)"
+          className="mt-1 text-2xs text-status-warning"
         >
           {invalid}. Keeping one whole copy is the way out.
         </p>

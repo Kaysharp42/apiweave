@@ -35,8 +35,8 @@ import { createMcpServer } from "../server"
  *   renderer and the debug-context service.
  * - Project membership/metadata overlap is resolved the same way:
  *   `workflows.search` (collectionId) replaces `projects.listWorkflows`, and
- *   `workflows.attachToCollection` replaces `projects.addWorkflow` /
- *   `projects.removeWorkflow` on the agent surface.
+ *   `workflows.attachToCollection` replaces `projects.addWorkflow` on the
+ *   agent surface.
  * - Catalogue ordering stays fixed and deterministic.
  * - Redaction, exclusions, strict schemas, revision safety and continuation
  *   correctness hold for every consolidated path.
@@ -162,13 +162,12 @@ describe("Phase 6 — superseded selectors are off the agent surface, on the rou
     for (const kept of ["workflows_search", "workflows_attachToCollection", "projects_list", "projects_get"]) {
       expect(names.has(kept), kept).toBe(true)
     }
-    for (const removed of ["projects_listWorkflows", "projects_addWorkflow", "projects_removeWorkflow"]) {
+    for (const removed of ["projects_listWorkflows", "projects_addWorkflow"]) {
       expect(names.has(removed), removed).toBe(false)
     }
     for (const [domain, action] of [
       ["projects", "listWorkflows"],
       ["projects", "addWorkflow"],
-      ["projects", "removeWorkflow"],
     ] as const) {
       expect(router.getRegistration(domain, action), `${domain}.${action}`).toBeDefined()
     }
@@ -271,7 +270,7 @@ describe("Phase 6 — project membership through the workflow tools", () => {
     expect(page.items[0]).toMatchObject({ name: "member", nodeCount: 1 })
   })
 
-  it("attachToCollection attaches and detaches like add/removeWorkflow", async () => {
+  it("attachToCollection attaches and detaches like addWorkflow", async () => {
     const workspaceId = await seedWorkspace()
     const project = await dispatchOk<{ collectionId: string }>("projects", "create", { workspaceId, name: "Shop" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", { workspaceId, name: "loose" })
@@ -337,13 +336,14 @@ describe("Phase 6 — advertised output schemas publish the node union once", ()
     return result?.anyOf ?? [result as Branch]
   }
 
-  it("keeps outline and nodes views typed and leaves the full graph's nodes opaque", async () => {
+  it("keeps outline node summaries typed and leaves the nodes and full views' nodes opaque", async () => {
     const [outline, nodesView, full] = await outputBranches("workflows_get")
 
     // outline: identity/structure branch, node summaries stay typed.
     expect(outline?.properties?.nodes?.items).toMatchObject({ properties: { nodeId: { type: "string" } } })
-    // nodes: the targeted-edit read keeps the authoritative per-type union.
-    expect(nodesView?.properties?.nodes?.items).toHaveProperty("oneOf")
+    // nodes: stored nodes without their canvas position, so not the stored
+    // union; per-type configs come from workflows_nodeSchema.
+    expect(nodesView?.properties?.nodes?.items).toEqual(OPAQUE_NODE)
     // full: whole-graph read, node internals not restated.
     expect(full?.properties?.nodes?.items).toEqual(OPAQUE_NODE)
   })

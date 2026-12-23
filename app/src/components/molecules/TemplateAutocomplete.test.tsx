@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TemplateTextArea } from "./TemplateAutocomplete";
+import { TemplateInput, TemplateTextArea } from "./TemplateAutocomplete";
 
 function Field({ initial = "" }: { initial?: string }) {
   const [value, setValue] = useState(initial);
@@ -86,5 +86,46 @@ describe("TemplateTextArea", () => {
     await user.click(screen.getByRole("option", { name: /statusCode/ }));
 
     expect(field).toHaveValue("{{prev.response.statusCode}}");
+  });
+});
+
+describe("completion ARIA", () => {
+  it("does not claim the combobox role on a textarea", () => {
+    render(
+      <TemplateTextArea aria-label="Body" value="" onValueChange={() => {}} />,
+    );
+    const field = screen.getByLabelText("Body");
+
+    // ARIA allows no role on a textarea; axe rejected the old
+    // role="combobox" with aria-allowed-role.
+    expect(field).not.toHaveAttribute("role");
+    expect(field).toHaveAttribute("aria-autocomplete", "list");
+  });
+
+  it("keeps the full combobox pattern on a text input", () => {
+    render(
+      <TemplateInput aria-label="URL" value="" onValueChange={() => {}} />,
+    );
+    const field = screen.getByLabelText("URL");
+
+    expect(field).toHaveAttribute("role", "combobox");
+    expect(field).toHaveAttribute("aria-autocomplete", "list");
+    expect(field).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("claims no popup ARIA on a password input", () => {
+    render(
+      <TemplateInput
+        type="password"
+        aria-label="Bearer token"
+        value=""
+        onValueChange={() => {}}
+      />,
+    );
+    const field = screen.getByLabelText("Bearer token");
+
+    expect(field).not.toHaveAttribute("role");
+    expect(field).not.toHaveAttribute("aria-autocomplete");
+    expect(field).not.toHaveAttribute("aria-expanded");
   });
 });

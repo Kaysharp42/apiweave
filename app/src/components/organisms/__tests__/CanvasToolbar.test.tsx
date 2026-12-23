@@ -27,7 +27,8 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       onUngroup={vi.fn()}
       canGroup={false}
       canUngroup={false}
-      onHistory={vi.fn()}
+      onRuns={vi.fn()}
+      onMoveToProject={vi.fn()}
       onVersionHistory={vi.fn()}
       onJsonEditor={vi.fn()}
       onImport={vi.fn()}
@@ -35,6 +36,7 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       onRun={vi.fn()}
       environments={[]}
       onEnvironmentChange={vi.fn()}
+      recording={{ state: "idle", stopping: false, stepCount: 0, disabled: false, onRecord: vi.fn(), onStop: vi.fn() }}
       {...props}
     />,
   );
@@ -146,21 +148,38 @@ describe("CanvasToolbar", () => {
     expect(onVersionHistory).toHaveBeenCalled();
   });
 
-  it("separates the toolbar into save, history, structure and action groups", () => {
+  it("separates the toolbar into save, runs, structure and action groups", () => {
     renderToolbar();
 
     expect(screen.getAllByTestId("toolbar-divider")).toHaveLength(5);
   });
 
-  it("names run history and version history as different things", () => {
+  it("names runs and version history as different things", () => {
     renderToolbar();
 
     expect(
-      screen.getByRole("button", { name: "Run history" }),
+      screen.getByRole("button", { name: "Runs" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Version history" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers only Move to project… from the overflow menu at the labelled density", async () => {
+    const user = userEvent.setup();
+    const onMoveToProject = vi.fn();
+    renderToolbar({ onMoveToProject });
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Move to project…");
+    // A sole entry has nothing to be divided from.
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+
+    await user.click(items[0]!);
+    expect(onMoveToProject).toHaveBeenCalledTimes(1);
   });
 
   it("shows toolbar tooltips on keyboard focus", async () => {
@@ -204,7 +223,38 @@ describe("CanvasToolbar", () => {
     renderToolbar({ onRunWithData: vi.fn(), isRunning: true, iteration: { groupId: "g", index: 3, count: 10 } });
 
     expect(screen.getByText("Iteration 3/10")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run with data" })).toBeDisabled();
+    // Soft-disabled: it keeps its tooltip, so it says so with aria-disabled rather than the native attribute.
+    expect(screen.getByRole("button", { name: "Run with data" })).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("CanvasToolbar load run", () => {
+  it("opens the Load run dialog from the Run options menu", async () => {
+    const onLoad = vi.fn();
+    renderToolbar({ onLoad });
+
+    await userEvent.click(screen.getByRole("button", { name: "Run options" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Load run/ }));
+
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no Load run row without a handler", async () => {
+    renderToolbar();
+
+    await userEvent.click(screen.getByRole("button", { name: "Run options" }));
+
+    expect(screen.queryByRole("menuitem", { name: /Load run/ })).not.toBeInTheDocument();
+  });
+
+  it("shows Load run rather than an iteration for a load run", () => {
+    renderToolbar({
+      isRunning: true,
+      iteration: { groupId: "g", index: 1734, count: 2000, load: true },
+    });
+
+    expect(screen.getByText("Load run")).toBeInTheDocument();
+    expect(screen.queryByText(/Iteration/)).toBeNull();
   });
 });
 
@@ -259,7 +309,7 @@ describe("CanvasToolbar at the compact density", () => {
     );
     expect(screen.queryByRole("button", { name: "Frame selection" })).toBeNull();
 
-    const environment = screen.getByRole("button", { name: "Production" });
+    const environment = screen.getByRole("button", { name: "Environment: Production" });
     expect(environment.textContent).toBe("");
 
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
@@ -272,6 +322,26 @@ describe("CanvasToolbar at the compact density", () => {
     expect(
       screen.getByRole("menuitem", { name: /^Frame selection/ }),
     ).toBeInTheDocument();
+  });
+
+  it("moves a workflow to a project from the compact menu", async () => {
+    const user = userEvent.setup();
+    const onMoveToProject = vi.fn();
+    renderToolbar({ onMoveToProject });
+
+    await waitFor(() =>
+      expect(screen.getByRole("toolbar")).toHaveAttribute(
+        "data-density",
+        "compact",
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Move to project…" }),
+    );
+
+    expect(onMoveToProject).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the More actions glyph from being squeezed by Button padding", () => {

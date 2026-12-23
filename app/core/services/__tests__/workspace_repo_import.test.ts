@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import { analyzeWorkflowGraph } from "@shared/analysis/workflow_graph_analyzer"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { CollectionRepository, EnvironmentRepository, NodePresetRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { workspaceSnapshot, type WorkspaceSnapshot } from "../workspace_repo_format"
@@ -261,7 +262,7 @@ it("WorkspaceRepoImporter repairs a missing workspace default without changing a
 
     expect(store.environments.getById("env-main")?.isDefault).toBe(true)
     expect(store.environments.getById("env-user")?.isDefault).toBe(true)
-    expect(warnings).toEqual(["No default environment was set; 'env-main' is now the workspace default."])
+    expect(warnings).toEqual(["No default environment was set; 'Main env' is now the workspace default."])
 })
 
 it("WorkspaceRepoImporter resolves a base that appears after the environment extending it, and refuses a missing one", () => {
@@ -287,7 +288,7 @@ it("WorkspaceRepoImporter resolves a base that appears after the environment ext
       draft.environments = draft.environments.map((environment) =>
         (environment.environmentId === "env-leaf" ? { ...environment, baseEnvironmentId: "env-ghost" } : environment))
     })
-    expect(() => store.importer.apply(store.workspaceId, missing)).toThrow(/environment env-leaf extends env-ghost, which is not in this workspace/)
+    expect(() => store.importer.apply(store.workspaceId, missing)).toThrow(/environment 'Leaf' extends an environment that is not in this workspace/)
     expect(store.environments.getById("env-leaf")?.baseEnvironmentId).toBe("env-main")
 })
 
@@ -381,7 +382,7 @@ it("WorkspaceRepoImporter refuses workflows attached to a project absent from th
       ;(workflow as { projectId: string | null }).projectId = "proj-ghost"
     })
 
-    expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow(/workflows\/\*--wf-free\.json names project proj-ghost, but there is no projects\/\*--proj-ghost\.json/)
+    expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow(/workflow 'Free workflow' belongs to a project that is not in the snapshot/)
     expect(store.workspaces.getById(store.workspaceId)?.name).toBe("Workspace")
 })
 
@@ -405,4 +406,36 @@ it("WorkspaceRepoImporter refuses a snapshot whose workspace id differs from the
     seed(store)
     const snapshot = withSnapshot(snapshotOf(store), (draft) => { draft.workspace.workspaceId = "another-workspace" })
     expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow(/does not match target workspace/)
+})
+
+/**
+ * Git sync is a file-shaped import, not an authored write: it goes through the
+ * repository so a repository that already holds a graph the editor would now
+ * refuse (two edges on one connection) still imports, and `workflow_diagnose`
+ * is what reports it. Refusing the import would leave the user no way to pull
+ * their own repository.
+ */
+it("WorkspaceRepoImporter imports a graph with a repeated connection instead of refusing it", () => {
+    const store = openStore()
+    store.workflows.create({
+      workflowId: "wf-repeat",
+      workspaceId: store.workspaceId,
+      name: "Repeated connection",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "end", type: "end", position: { x: 100, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "end" },
+        { edgeId: "e2", source: "start", target: "end" },
+      ],
+    })
+    const snapshot = snapshotOf(store)
+    store.workflows.delete("wf-repeat")
+
+    expect(() => store.importer.apply(store.workspaceId, snapshot)).not.toThrow()
+
+    const stored = store.workflows.getById("wf-repeat")!
+    expect(stored.edges.map((edge) => edge.edgeId).sort()).toEqual(["e1", "e2"])
+    expect(analyzeWorkflowGraph(stored).diagnostics.map((item) => item.code)).toContain("duplicate_edge")
 })

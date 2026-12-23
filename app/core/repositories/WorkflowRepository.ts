@@ -1,11 +1,13 @@
 import type { KVStore, SqliteRow } from "../db"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import { slugify } from "@shared/text/slugify"
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
 import { generateId } from "../id"
 import { getLogger } from "../logging/logger"
 import {
@@ -21,7 +23,7 @@ import {
 import { holdNotificationsUntilCommit, sendOrHoldNotification } from "./transactionNotifications"
 import { WorkflowRevisionRepository, type WorkflowWriteSource } from "./WorkflowRevisionRepository"
 
-/** `workflowId` is minted when absent; a workspace repository import passes the file's own id. */
+/** `workflowId` is minted when absent; an import passes the id it keeps or derives from the file, so a file keeps one identity across imports. */
 export type WorkflowCreate = Pick<Workflow, "workspaceId" | "name"> &
   Partial<
     Pick<
@@ -86,6 +88,34 @@ const COLUMNS =
 /** The one-row read `getById` shares with `create`'s read-back. */
 const GET_BY_ID_SQL = `SELECT ${COLUMNS} FROM workflows WHERE id = ?`
 
+/** `update`'s no-op guard compares every column it writes, so its read adds `slug` to {@link COLUMNS}. */
+const GET_BY_ID_FOR_UPDATE_SQL = `SELECT ${COLUMNS}, slug FROM workflows WHERE id = ?`
+
+/** Where the one project-attachment test lives: `collectionId` is a settings_json key, null or absent when unattached. */
+const COLLECTION_ID = "json_extract(settings_json, '$.collectionId')"
+
+/**
+ * `listItems`: the sidebar's rows, projected inside SQLite so no graph crosses
+ * into JS. `json_array_length` counts nodes; the subquery gathers each Call
+ * Workflow node's string target (mirrors the renderer's `departingCallTargets`).
+ */
+const LIST_ITEMS_SQL = `SELECT id, workspace_id, name, rev,
+  json_extract(settings_json, '$.description') AS description,
+  ${COLLECTION_ID} AS collection_id,
+  json_extract(settings_json, '$.selectedEnvironmentId') AS selected_environment_id,
+  COALESCE(json_array_length(graph_json, '$.nodes'), 0) AS node_count,
+  (SELECT json_group_array(json_extract(node.value, '$.config.targetWorkflowId'))
+     FROM json_each(graph_json, '$.nodes') AS node
+     WHERE json_extract(node.value, '$.type') = 'workflow'
+       AND json_type(node.value, '$.config.targetWorkflowId') = 'text') AS call_target_ids
+FROM workflows WHERE workspace_id = ?`
+
+/** `listCallers`: workflows holding a Call Workflow node whose `targetWorkflowId` is the second parameter. */
+const LIST_CALLERS_SQL = `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND EXISTS (
+  SELECT 1 FROM json_each(graph_json, '$.nodes')
+  WHERE json_extract(value, '$.type') = 'workflow' AND json_extract(value, '$.config.targetWorkflowId') = ?
+) ORDER BY createdAt DESC, id DESC`
+
 interface WorkflowRow extends SqliteRow {
   readonly id: string
   readonly workspace_id: string
@@ -96,6 +126,30 @@ interface WorkflowRow extends SqliteRow {
   readonly rev: number
   readonly createdAt: string
   readonly updatedAt: string
+}
+
+interface WorkflowListItemRow extends SqliteRow {
+  readonly id: string
+  readonly workspace_id: string
+  readonly name: string
+  readonly rev: number
+  readonly description: string | null
+  readonly collection_id: string | null
+  readonly selected_environment_id: string | null
+  readonly node_count: number
+  readonly call_target_ids: string
+}
+
+/** The stored form of every column an `update` writes; its no-op guard compares against this row. */
+interface WorkflowWriteRow extends WorkflowRow {
+  readonly slug: string
+}
+
+/** A workflow's identity and project, without its graph. */
+export interface WorkflowIdentity {
+  readonly workflowId: string
+  readonly name: string
+  readonly collectionId: string | null
 }
 
 interface WorkflowGraph {
@@ -130,7 +184,7 @@ export class WorkflowRepository {
       tags: input.tags ?? [],
       collectionId: input.collectionId ?? null,
       selectedEnvironmentId: input.selectedEnvironmentId ?? null,
-      nodeTemplates: input.nodeTemplates ?? [],
+      nodeTemplates: requestTemplates(input.nodeTemplates),
     }
     const created = insertAndRead(
       this.store,
@@ -169,31 +223,56 @@ export class WorkflowRepository {
    * List a workspace's workflows, newest first. `includeAttached=false` (the
    * default "Workflows" tab) hides workflows already grouped under a project;
    * `true` (the "Projects" view) returns every one.
-   *
-   * ponytail: collectionId lives in settings_json, so the attachment filter
-   * runs in JS after an indexed workspace_id fetch — fine at desktop scale
-   * (a workspace holds tens–hundreds of workflows). Promote collectionId to a
-   * real column if a workspace ever holds enough to matter.
    */
   public listByWorkspace(workspaceId: string, includeAttached = false): { items: readonly Workflow[]; total: number } {
-    const all = queryMapped(
+    const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ?${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
       [workspaceId],
       rowToWorkflow,
     )
-    const items = includeAttached ? all : all.filter((workflow) => workflow.collectionId == null)
     return { items, total: items.length }
   }
 
   public listByCollection(workspaceId: string, collectionId: string): { items: readonly Workflow[]; total: number } {
     const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
-      [workspaceId],
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ? ORDER BY createdAt DESC, id DESC`,
+      [workspaceId, collectionId],
       rowToWorkflow,
-    ).filter((workflow) => workflow.collectionId === collectionId)
+    )
     return { items, total: items.length }
+  }
+
+  /** The sidebar's rows, newest first; `includeAttached=false` hides workflows already in a project. */
+  public listItems(workspaceId: string, includeAttached = false): { items: readonly WorkflowListItem[]; total: number } {
+    const items = queryMapped(
+      this.store,
+      `${LIST_ITEMS_SQL}${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
+      [workspaceId],
+      rowToListItem,
+    )
+    return { items, total: items.length }
+  }
+
+  /**
+   * Every workflow of a workspace as id, name and project only — no graph, variables or settings parsed. Name order.
+   * `workflowIds` keeps only those that exist in the workspace.
+   */
+  public listIdentities(workspaceId: string, workflowIds?: readonly string[]): readonly WorkflowIdentity[] {
+    if (workflowIds?.length === 0) return []
+    const scope = workflowIds === undefined ? "" : ` AND id IN (${workflowIds.map(() => "?").join(", ")})`
+    return this.store
+      .query<{ id: string; name: string; collection_id: string | null } & SqliteRow>(
+        `SELECT id, name, json_extract(settings_json, '$.collectionId') AS collection_id FROM workflows WHERE workspace_id = ?${scope} ORDER BY name COLLATE NOCASE, id`,
+        [workspaceId, ...(workflowIds ?? [])],
+      )
+      .map((row) => ({ workflowId: row.id, name: row.name, collectionId: row.collection_id }))
+  }
+
+  /** The workspace's workflows with a Call Workflow node that targets `targetWorkflowId`. */
+  public listCallers(workspaceId: string, targetWorkflowId: string): readonly Workflow[] {
+    return queryMapped(this.store, LIST_CALLERS_SQL, [workspaceId, targetWorkflowId], rowToWorkflow)
   }
 
   /** Bounded, graph-free discovery query with deterministic keyset ordering. */
@@ -256,17 +335,33 @@ export class WorkflowRepository {
   }
 
   public countByCollection(workspaceId: string, collectionId: string): number {
-    return this.listByCollection(workspaceId, collectionId).total
+    return this.store.get<{ count: number } & SqliteRow>(
+      `SELECT COUNT(*) AS count FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ?`,
+      [workspaceId, collectionId],
+    )?.count ?? 0
   }
 
-  /** `source` is who is writing, for the revision this write keeps of what it replaces. */
+  /**
+   * `source` is who is writing, for the revision this write keeps of what it
+   * replaces. A write whose persisted columns would all hold the values they
+   * already store is a no-op: it returns the stored workflow unchanged — no
+   * revision capture, no UPDATE (whose touch trigger would bump `rev` for
+   * nothing), no change notification. The comparison runs on the serialized
+   * column values the write would produce, so a re-sent identical graph (an
+   * auto-save after a run settles, a layout of an already-laid-out canvas, an
+   * agent re-writing what it just read) never moves the revision MCP agents
+   * pin their compare-and-swap writes to. Content equality never masks a lost
+   * race: {@link updateAtRevision} refuses a stale `expectedRevision` before
+   * delegating here, so the no-op short-circuit only ever answers a write the
+   * caller was entitled to make.
+   */
   public update(workflowId: string, patch: WorkflowUpdate, source: WorkflowWriteSource = "canvas"): Workflow | undefined {
     return this.transaction(() => {
-      const existing = this.getById(workflowId)
-      if (existing === undefined) {
+      const row = this.store.get<WorkflowWriteRow>(GET_BY_ID_FOR_UPDATE_SQL, [workflowId])
+      if (row === undefined) {
         return undefined
       }
-      this.revisions.capture(existing, source)
+      const existing = rowToWorkflow(row)
       const merged: Workflow = { ...existing, ...patch }
       const graph = canonicalWorkflow({ nodes: merged.nodes, edges: merged.edges })
       const settings: WorkflowSettings = {
@@ -274,11 +369,26 @@ export class WorkflowRepository {
         tags: merged.tags,
         collectionId: merged.collectionId ?? null,
         selectedEnvironmentId: merged.selectedEnvironmentId ?? null,
-        nodeTemplates: merged.nodeTemplates,
+        nodeTemplates: requestTemplates(merged.nodeTemplates),
       }
+      const name = merged.name
+      const slug = slugify(merged.name, workflowId)
+      const graphJson = toJson(graph)
+      const variablesJson = toJson(merged.variables)
+      const settingsJson = toJson(settings)
+      if (
+        row.name === name &&
+        row.slug === slug &&
+        row.graph_json === graphJson &&
+        row.variables_json === variablesJson &&
+        row.settings_json === settingsJson
+      ) {
+        return existing
+      }
+      this.revisions.capture(existing, source)
       this.store.set(
         "UPDATE workflows SET name = ?, slug = ?, graph_json = ?, variables_json = ?, settings_json = ? WHERE id = ?",
-        [merged.name, slugify(merged.name, workflowId), toJson(graph), toJson(merged.variables), toJson(settings), workflowId],
+        [name, slug, graphJson, variablesJson, settingsJson, workflowId],
       )
       const updated = this.getById(workflowId)
       if (updated !== undefined) this.notifyChanged(updated)
@@ -469,6 +579,32 @@ function rowToSummary(row: WorkflowDiscoveryRow): WorkflowSummaryRow {
 // schema or scatter tolerant reads through the runner.
 function canonicalWorkflow(graph: WorkflowGraph): WorkflowGraph {
   return canonicalizeWorkflowGraph(graph as unknown as JsonValue) as unknown as WorkflowGraph
+}
+
+/**
+ * The palette's template list holds imported requests. A parsed workflow also
+ * carries its synthetic Start and End, and every template write — the palette
+ * import, `workflows.create`, a project or workspace import, a revision
+ * restore — reaches storage through this repository, so the invariant lives
+ * here: Start and End are never persisted as templates. A template without a
+ * `type` predates the typed shape and is still a request, so it is kept.
+ */
+function requestTemplates(templates: readonly JsonValue[] | undefined): readonly JsonValue[] {
+  return (templates ?? []).filter((template) => !isWorkflowBoundaryNode(template))
+}
+
+function rowToListItem(row: WorkflowListItemRow): WorkflowListItem {
+  return {
+    workflowId: row.id,
+    workspaceId: row.workspace_id,
+    name: row.name,
+    description: row.description,
+    collectionId: row.collection_id,
+    selectedEnvironmentId: row.selected_environment_id,
+    rev: row.rev,
+    nodeCount: row.node_count,
+    callTargetIds: parseJson<string[]>(row.call_target_ids),
+  }
 }
 
 function rowToWorkflow(row: WorkflowRow): Workflow {

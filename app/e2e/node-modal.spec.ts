@@ -49,9 +49,35 @@ async function openNodeModal(page: Page): Promise<void> {
     const bridge = window.__APIWEAVE_IPC__;
     if (!bridge) return;
     const invoke = bridge.invoke;
+    const toItem = (w: { readonly [key: string]: unknown }) => ({
+      workflowId: w.workflowId,
+      workspaceId: w.workspaceId,
+      name: w.name,
+      description: w.description ?? null,
+      collectionId: w.collectionId ?? null,
+      selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+      rev: w.rev ?? 0,
+      nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+      callTargetIds: Array.isArray(w.nodes)
+        ? w.nodes.flatMap((node) => {
+            if (typeof node !== "object" || node === null) return [];
+            const n = node as {
+              type?: unknown;
+              config?: { targetWorkflowId?: unknown };
+            };
+            return n.type === "workflow" &&
+              typeof n.config?.targetWorkflowId === "string"
+              ? [n.config.targetWorkflowId]
+              : [];
+          })
+        : [],
+    });
     bridge.invoke = async (domain, action, payload) => {
       if (domain === "workflows" && action === "list") {
         return { ok: true as const, data: { items: [workflow], total: 1 } };
+      }
+      if (domain === "workflows" && action === "listItems") {
+        return { ok: true as const, data: { items: [toItem({ ...workflow })], total: 1 } };
       }
       if (
         domain === "workflows" &&
@@ -79,8 +105,10 @@ async function openNodeModal(page: Page): Promise<void> {
   await workflowButton.waitFor({ state: "visible" });
   await workflowButton.click();
   if (openedSidebar) {
+    // The overlay is 248px wide and covers the whole window; the backdrop is
+    // the full-viewport scrim behind it, so dismiss at a point to its right.
     await page.locator("[aria-hidden='true'].fixed.inset-0.z-40").click({
-      position: { x: 1, y: 1 },
+      position: { x: 300, y: 200 },
     });
   }
 
@@ -105,6 +133,10 @@ async function openNodeModal(page: Page): Promise<void> {
     await nodeLabel.dispatchEvent("dblclick");
   }
   await expect(page.getByLabel("Node name")).toBeVisible();
+  // The panel scales and slides in; geometry read mid-transition comes from
+  // whichever frame each read lands on. Headless UI marks every element it is
+  // transitioning with `data-transition` and drops it once the transition ends.
+  await expect(page.getByRole("dialog").locator("[data-transition]")).toHaveCount(0);
 }
 
 test.describe("NodeModal visual QA", () => {
@@ -156,12 +188,12 @@ test.describe("NodeModal visual QA", () => {
     await dialog.getByRole("tab", { name: "Auth" }).click();
     await expect(dialog.getByText("Authorization")).toBeVisible();
     const authSelect = dialog.getByRole("button", {
-      name: "None",
+      name: "Auth type: None",
       exact: true,
     });
     await authSelect.click();
     await expect(dialog.getByRole("listbox")).toBeVisible();
-    await dialog.getByRole("option", { name: "Bearer Token" }).click();
+    await dialog.getByRole("option", { name: "Bearer token" }).click();
     await expect(dialog.getByPlaceholder("{{secrets.API_TOKEN}}")).toBeVisible();
     await captureEvidence(page, "node-modal-auth-1440.png", {
       fullPage: false,
@@ -184,7 +216,7 @@ test.describe("NodeModal visual QA", () => {
     );
     await expect(dialog.getByText("Body type")).toBeVisible();
     await expect(
-      dialog.getByRole("button", { name: "JSON", exact: true }),
+      dialog.getByRole("button", { name: "Body type: JSON", exact: true }),
     ).toBeVisible();
     await expect(dialog.locator(".monaco-editor")).toBeVisible();
     const jsonEditorBox = await dialog.locator(".monaco-editor").boundingBox();
@@ -193,7 +225,7 @@ test.describe("NodeModal visual QA", () => {
     });
 
     await dialog
-      .getByRole("button", { name: "JSON", exact: true })
+      .getByRole("button", { name: "Body type: JSON", exact: true })
       .click();
     await dialog.getByRole("option", { name: "Raw" }).click();
     const rawEditor = dialog.locator("textarea");
@@ -204,7 +236,7 @@ test.describe("NodeModal visual QA", () => {
       fullPage: false,
     });
 
-    await dialog.getByRole("button", { name: "Raw", exact: true }).click();
+    await dialog.getByRole("button", { name: "Body type: Raw", exact: true }).click();
     await dialog.getByRole("option", { name: "Form-data" }).click();
     await expect(dialog.getByText("No form-data rows")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Add row" })).toBeVisible();
@@ -213,7 +245,7 @@ test.describe("NodeModal visual QA", () => {
     });
 
     await dialog
-      .getByRole("button", { name: "Form-data", exact: true })
+      .getByRole("button", { name: "Body type: Form-data", exact: true })
       .click();
     await dialog
       .getByRole("option", { name: "x-www-form-urlencoded" })
@@ -224,7 +256,7 @@ test.describe("NodeModal visual QA", () => {
     });
 
     await dialog
-      .getByRole("button", { name: "x-www-form-urlencoded", exact: true })
+      .getByRole("button", { name: "Body type: x-www-form-urlencoded", exact: true })
       .click();
     await dialog.getByRole("option", { name: "Binary" }).click();
     await expect(dialog.getByText("Binary file", { exact: true })).toBeVisible();
@@ -232,7 +264,7 @@ test.describe("NodeModal visual QA", () => {
       fullPage: false,
     });
 
-    await dialog.getByRole("button", { name: "Binary", exact: true }).click();
+    await dialog.getByRole("button", { name: "Body type: Binary", exact: true }).click();
     await dialog.getByRole("option", { name: "None" }).click();
     await expect(dialog.getByText("No request body")).toBeVisible();
     await captureEvidence(page, "node-modal-body-none-1440.png", {

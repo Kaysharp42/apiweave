@@ -7,7 +7,7 @@ import {
 } from "./fixtures/desktop";
 
 /**
- * The header's sync status control, in each of its states.
+ * The sidebar footer's sync status control, in each of its states.
  *
  * Git has its own privileged bridge (`__APIWEAVE_GIT__`), separate from the IPC
  * one `installDesktopIpc` fakes, so the spec fakes that too: a status the page
@@ -328,7 +328,7 @@ test.describe("git sync status", () => {
     await captureEvidence(page, "git-sync-switcher-row.png");
   });
 
-  test("shows the workspace's account in the header's accounts menu", async ({ page }) => {
+  test("shows the workspace's account in the sidebar footer's accounts menu", async ({ page }) => {
     await installDesktopIpc(page);
     await installGitBridge(page, {
       ...SETTLED,
@@ -399,7 +399,7 @@ test.describe("git sync status", () => {
     await installGitBridge(page, SETTLED);
     await navigateDesktop(page, "/personal/personal/workflows");
 
-    // The empty workspace page's own Open from git… button.
+    // Home's own Open from git… button.
     await page.getByRole("button", { name: /Open from git/ }).click();
     const dialog = page.getByRole("dialog", { name: "Open workspace from git" });
     await dialog.getByRole("combobox", { name: "Repository" }).selectOption({ label: "acme/api-tests (private)" });
@@ -418,8 +418,8 @@ test.describe("git sync status", () => {
     await page.getByRole("button", { name: "New workspace" }).click();
     const dialog = page.getByRole("dialog", { name: "Create workspace" });
     await dialog.getByPlaceholder("QA Workspace").fill("Shop API");
-    await expect(dialog.getByRole("checkbox", { name: "Sync with GitHub or GitLab" })).not.toBeChecked();
-    await dialog.getByRole("checkbox", { name: "Sync with GitHub or GitLab" }).check();
+    // On by default: an account is signed in.
+    await expect(dialog.getByRole("switch", { name: "Sync with GitHub or GitLab" })).toBeChecked();
     await expect(dialog.getByRole("combobox", { name: "Owner" })).toHaveValue("octo-work");
     await expect(dialog.getByRole("textbox", { name: "Repository name" })).toHaveValue("shop-api");
     await captureEvidence(page, "git-create-workspace-sync.png");

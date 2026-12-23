@@ -8,6 +8,11 @@ import type { KeyValueEditorProps, KeyValuePair } from "../../types";
 
 const EMPTY_PAIRS: KeyValuePair[] = [];
 
+/**
+ * An editable list of key/value rows (headers, query parameters, extractors):
+ * a Name and a Value column of well fields, each row removable, with one ghost
+ * "Add row" under them.
+ */
 export function KeyValueEditor({
   pairs = EMPTY_PAIRS,
   onChange,
@@ -39,21 +44,18 @@ export function KeyValueEditor({
 
   return (
     <div className={["w-full", className].filter(Boolean).join(" ")}>
-      <div className="grid grid-cols-[1fr_1fr_auto] gap-1 mb-1">
-        <span className="truncate px-2 py-1 font-mono text-2xs font-medium uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <div className="mb-1 grid grid-cols-[1fr_1fr_auto] gap-1">
+        <span className="truncate px-2 py-1 text-2xs font-medium text-text-secondary">
           Name
         </span>
-        <span className="truncate px-2 py-1 font-mono text-2xs font-medium uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+        <span className="truncate px-2 py-1 text-2xs font-medium text-text-secondary">
           Value
         </span>
         <span className="w-8" />
       </div>
 
       {pairs.map((pair, index) => (
-        <div
-          key={index}
-          className="grid grid-cols-[1fr_1fr_auto] gap-1 mb-1"
-        >
+        <div key={index} className="mb-1 grid grid-cols-[1fr_1fr_auto] gap-1">
           <Input
             type="text"
             value={pair.key}
@@ -80,7 +82,7 @@ export function KeyValueEditor({
               size="xs"
               variant="ghost"
               onClick={() => removePair(index)}
-              className="text-text-muted hover:text-status-error dark:text-text-muted-dark dark:hover:text-(--aw-status-error)"
+              className="text-text-muted hover:text-status-error"
               aria-label={`Remove row ${index + 1}`}
             >
               <Trash2 className="w-4 h-4" />
@@ -95,7 +97,7 @@ export function KeyValueEditor({
           variant="ghost"
           size="sm"
           onClick={addPair}
-          className="gap-1 mt-1 text-text-secondary dark:text-text-secondary-dark"
+          className="mt-1 gap-1 text-text-secondary"
         >
           <Plus className="w-4 h-4" />
           Add row

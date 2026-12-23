@@ -1,18 +1,24 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import {
   Workflow,
   CheckCircle,
   XCircle,
+  Circle,
   ArrowRightLeft,
   ExternalLink,
 } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { Button } from "../atoms/Button";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import useSidebarStore from "../../stores/SidebarStore";
 import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
 import { apiweave } from "../../utils/apiweaveClient";
+import { useCallWorkflowTargetName } from "../../hooks/useCallWorkflowTargetName";
 import type { WorkflowCallNodeProps } from "../../types/WorkflowCallNodeProps";
+import type { NodeRunLine } from "../../types/NodeRunLine";
 
 type CallResult = NonNullable<WorkflowCallNodeProps["data"]["result"]>;
 type SubWorkflow = NonNullable<CallResult["subWorkflow"]>;
@@ -22,25 +28,159 @@ type SubWorkflow = NonNullable<CallResult["subWorkflow"]>;
  *
  * The request is parked on the canvas store *before* the tab switch: the
  * target canvas mounts fresh on activation and reads it there. Clearing it
- * again on a failed lookup keeps a stale request from opening History the
- * next time that workflow is opened by hand.
+ * again on a failed lookup keeps a stale request from opening the Runs tab
+ * the next time that workflow is opened by hand.
  */
 async function openSubWorkflowRun(
   workspaceId: string,
   workflowId: string,
   runId: string,
 ): Promise<void> {
-  useCanvasStore.getState().openWorkflowHistory(workflowId, runId);
+  useCanvasStore.getState().openWorkflowRun(workflowId, runId);
   try {
     useTabStore.getState().openTab(await apiweave.workflows.get(workspaceId, workflowId));
   } catch {
-    useCanvasStore.getState().clearPendingHistory();
+    useCanvasStore.getState().clearPendingRun();
   }
+}
+
+function iterationRunId(iteration: { runId?: string | undefined }): string {
+  return iteration.runId ?? "";
+}
+
+/** `1 node`, `12 nodes`. */
+function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** `12 nodes`, then `, 3 failed` when any did. */
+function CountsLine({
+  count,
+  noun,
+  failed,
+}: {
+  count: number;
+  noun: string;
+  failed: number;
+}) {
+  return (
+    <div className="text-text-secondary">
+      {countOf(count, noun)}
+      {failed > 0 && `, ${failed} failed`}
+    </div>
+  );
+}
+
+/** The variables the call wrote back into the caller; nothing when it mapped none. */
+function MappedVariables({
+  names,
+  className,
+}: {
+  names: string[];
+  className: string;
+}) {
+  if (names.length === 0) return null;
+  return <div className={className}>Mapped: {names.join(", ")}</div>;
+}
+
+/** A ghost button that opens one child run in the target workflow. */
+function OpenRunButton({
+  workspaceId,
+  workflowId,
+  runId,
+  className,
+  ariaLabel,
+  children,
+}: {
+  workspaceId: string;
+  workflowId: string;
+  runId: string;
+  className: string;
+  ariaLabel?: string;
+  children: string;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+      className={className}
+      {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
+      onClick={() => void openSubWorkflowRun(workspaceId, workflowId, runId)}
+    >
+      {children}
+    </Button>
+  );
 }
 
 interface SubWorkflowSummaryProps {
   result: CallResult;
   workspaceId: string | null | undefined;
+}
+
+/** Passed or failed, then the call's message or the reason it failed. */
+function SubWorkflowHeader({
+  subWorkflow,
+  result,
+}: {
+  subWorkflow: SubWorkflow;
+  result: CallResult;
+}) {
+  return (
+    <div className="flex items-center gap-1.5 font-medium text-text-primary">
+      {subWorkflow.status === "passed" ? (
+        <CheckCircle
+          className="w-4 h-4 shrink-0 text-status-success"
+          aria-hidden="true"
+        />
+      ) : (
+        <XCircle
+          className="w-4 h-4 shrink-0 text-status-error"
+          aria-hidden="true"
+        />
+      )}
+      <span>{result.error ?? result.message}</span>
+    </div>
+  );
+}
+
+/** A plain (not for-each) call: node counts, the variables it mapped back, and a link to its run. */
+function SingleCallSummary({
+  subWorkflow,
+  workspaceId,
+  showCounts,
+}: {
+  subWorkflow: SubWorkflow;
+  workspaceId: string | null | undefined;
+  showCounts: boolean;
+}) {
+  // Pre-fix runs (and harness runs, which persist nothing) carry no child run.
+  const subRunId = subWorkflow.runId;
+  return (
+    <>
+      {showCounts && (
+        <CountsLine
+          count={subWorkflow.nodeCount}
+          noun="node"
+          failed={subWorkflow.failedNodeCount}
+        />
+      )}
+      <MappedVariables
+        names={subWorkflow.outputVariableNames}
+        className="mt-1 text-(--aw-node-text-muted)"
+      />
+      {subRunId && workspaceId && (
+        <OpenRunButton
+          workspaceId={workspaceId}
+          workflowId={subWorkflow.workflowId}
+          runId={subRunId}
+          className="nodrag mt-2"
+        >
+          Open this run in the target workflow
+        </OpenRunButton>
+      )}
+    </>
+  );
 }
 
 /**
@@ -56,45 +196,87 @@ const SubWorkflowSummary = ({
 }: SubWorkflowSummaryProps) => {
   const subWorkflow = result.subWorkflow;
   if (!subWorkflow) return null;
-  // Pre-fix runs (and harness runs, which persist nothing) carry no child run.
-  const subRunId = subWorkflow.runId;
+  // The run strip above already reports the counts ("12 nodes · 1 failed").
+  // On a failure the expanded body only adds the reason; repeating the counts
+  // here said the same thing twice.
+  const showCounts = result.error === undefined;
+  const Summary = subWorkflow.forEach ? ForEachSummary : SingleCallSummary;
 
   return (
-    <div className="text-xs p-2 rounded-node-ctl border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-secondary dark:text-text-secondary-dark">
-      <div className="font-medium mb-1 flex items-center gap-2">
-        {subWorkflow.status === "passed" ? (
-          <CheckCircle className="w-4 h-4 text-(--aw-status-success)" />
-        ) : (
-          <XCircle className="w-4 h-4 text-(--aw-status-error)" />
-        )}
-        <span>{result.message}</span>
-      </div>
-      <div>
-        {subWorkflow.nodeCount} node(s)
-        {subWorkflow.failedNodeCount > 0 &&
-          `, ${subWorkflow.failedNodeCount} failed`}
-      </div>
-      {subWorkflow.outputVariableNames.length > 0 && (
-        <div className="mt-1 text-(--aw-node-text-muted)">
-          Mapped: {subWorkflow.outputVariableNames.join(", ")}
-        </div>
+    <div className="rounded-node-ctl bg-well p-2 text-xs shadow-inset">
+      <SubWorkflowHeader subWorkflow={subWorkflow} result={result} />
+      <Summary
+        subWorkflow={subWorkflow}
+        workspaceId={workspaceId}
+        showCounts={showCounts}
+      />
+    </div>
+  );
+};
+
+/**
+ * The per-iteration list a for-each call produced. Each row names the item and
+ * links to that iteration's child run, so a single failure is one click away.
+ */
+const ForEachSummary = ({
+  subWorkflow,
+  workspaceId,
+  showCounts,
+}: {
+  subWorkflow: SubWorkflow;
+  workspaceId: string | null | undefined;
+  showCounts: boolean;
+}) => {
+  const forEach = subWorkflow.forEach;
+  if (!forEach) return null;
+
+  return (
+    <div className="mt-1 space-y-1">
+      {showCounts && (
+        <CountsLine
+          count={forEach.itemCount}
+          noun="item"
+          failed={forEach.failedCount}
+        />
       )}
-      {subRunId && workspaceId && (
-        <button
-          type="button"
-          onClick={() =>
-            void openSubWorkflowRun(
-              workspaceId,
-              subWorkflow.workflowId,
-              subRunId,
-            )
-          }
-          className="nodrag cursor-pointer mt-2 flex items-center gap-1 text-(--aw-primary) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-        >
-          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-          Open this run in the target workflow
-        </button>
-      )}
+      <MappedVariables
+        names={subWorkflow.outputVariableNames}
+        className="text-(--aw-node-text-muted)"
+      />
+      <div className="space-y-0.5">
+        {forEach.iterations.map((iteration) => (
+          <div
+            key={iteration.index}
+            className="flex items-center gap-1.5 text-(--aw-node-text-muted)"
+          >
+            {iteration.status === "passed" ? (
+              <CheckCircle
+                className="w-3.5 h-3.5 text-status-success"
+                aria-hidden="true"
+              />
+            ) : iteration.status === "failed" ? (
+              <XCircle
+                className="w-3.5 h-3.5 text-status-error"
+                aria-hidden="true"
+              />
+            ) : (
+              <Circle className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>Item {iteration.index + 1}</span>
+            {iterationRunId(iteration) && workspaceId && (
+              <OpenRunButton
+                workspaceId={workspaceId}
+                workflowId={subWorkflow.workflowId}
+                runId={iterationRunId(iteration)}
+                className="nodrag"
+                ariaLabel={`Open item ${iteration.index + 1} run in the target workflow`}
+              >
+                Open
+              </OpenRunButton>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -108,48 +290,56 @@ interface MappingChipProps {
 const MappingChip = ({ inputCount, outputCount }: MappingChipProps) => {
   if (inputCount === 0 && outputCount === 0) return null;
 
-  const plural = (count: number, noun: string) =>
-    `${count} ${noun}${count === 1 ? "" : "s"}`;
-
   return (
-    <span
-      className="shrink-0 flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded-node-chip bg-[color-mix(in_srgb,var(--aw-status-info)_12%,transparent)] text-(--aw-status-info)"
-      title={`${plural(inputCount, "input")}, ${plural(outputCount, "output")}`}
+    <NodeChip
+      icon={<ArrowRightLeft className="w-3 h-3" />}
+      title={`${countOf(inputCount, "input")}, ${countOf(outputCount, "output")}`}
     >
-      <ArrowRightLeft className="w-2.5 h-2.5" aria-hidden="true" />
       {inputCount}/{outputCount}
-    </span>
+    </NodeChip>
   );
 };
 
 /**
- * The run-strip copy for a finished call: `12 nodes` / `12 nodes · 3 failed`.
+ * The run-strip copy for a finished call: `12 nodes` / `12 nodes · 3 failed`,
+ * or `failed <reason>` when the call failed before the child ran (no target,
+ * a bad input mapping) and so has no counts to report.
  *
  * Kept out of the component so the node function stays a description of the
  * node rather than a pile of formatting branches.
  */
 function summaryFor(
-  subWorkflow: SubWorkflow | undefined,
-): { operation: string; argument?: string } | undefined {
-  if (!subWorkflow) return undefined;
-
-  const operation = `${subWorkflow.nodeCount} ${subWorkflow.nodeCount === 1 ? "node" : "nodes"}`;
-  if (subWorkflow.failedNodeCount > 0) {
-    return { operation, argument: `${subWorkflow.failedNodeCount} failed` };
+  result: CallResult | undefined,
+): NodeRunLine | undefined {
+  const subWorkflow = result?.subWorkflow;
+  if (!subWorkflow) {
+    return result?.error
+      ? { operation: "failed", argument: result.error }
+      : undefined;
   }
-  return { operation };
-}
 
-/** The metrics row holds its shape: a missing field renders `—`, never gone. */
-function metricsFor(subWorkflow: SubWorkflow | undefined) {
-  return [
-    {
-      label: "nodes",
-      value: subWorkflow ? `${subWorkflow.nodeCount} nodes` : null,
-    },
-    // The sub-workflow summary carries counts, not a wall-clock duration.
-    { label: "duration", value: null },
-  ];
+  // The count leads, so the line is a figure: DM Sans tabular, not mono.
+  if (subWorkflow.forEach) {
+    const operation = countOf(subWorkflow.forEach.itemCount, "item");
+    if (subWorkflow.forEach.failedCount > 0) {
+      return {
+        operation,
+        argument: `${subWorkflow.forEach.failedCount} failed`,
+        figure: true,
+      };
+    }
+    return { operation, figure: true };
+  }
+
+  const operation = countOf(subWorkflow.nodeCount, "node");
+  if (subWorkflow.failedNodeCount > 0) {
+    return {
+      operation,
+      argument: `${subWorkflow.failedNodeCount} failed`,
+      figure: true,
+    };
+  }
+  return { operation, figure: true };
 }
 
 /**
@@ -162,7 +352,6 @@ function resolveRun(data: WorkflowCallNodeProps["data"]) {
   return {
     status: data.executionStatus ?? data.status ?? "idle",
     result,
-    subWorkflow: result?.subWorkflow,
   };
 }
 
@@ -206,11 +395,11 @@ const CallWorkflowBody = ({
   result,
   workspaceId,
 }: CallWorkflowBodyProps) => (
-  <div className="space-y-2 pt-1 border-t border-border dark:border-border-dark">
+  <div className="space-y-2">
     <OpenNodeEditorButton
       nodeId={nodeId}
       label={hasTarget ? "Change target" : "Choose target workflow"}
-      ariaLabel="Open Call Workflow editor to change the target"
+      ariaLabel="Open Call workflow editor to change the target"
     />
     {result && (
       <SubWorkflowSummary result={result} workspaceId={workspaceId} />
@@ -220,74 +409,45 @@ const CallWorkflowBody = ({
 
 const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps) => {
   const { label, config = {} } = data;
-  const { status, result, subWorkflow } = resolveRun(data);
+  const { status, result } = resolveRun(data);
   const workspaceId = useSidebarStore((state) => state.activeWorkspaceId);
   const targetWorkflowId = config.targetWorkflowId;
-  const [resolvedTargetName, setResolvedTargetName] = useState<
-    string | null | undefined
-  >(undefined);
-
-  useEffect(() => {
-    if (
-      !workspaceId ||
-      !targetWorkflowId ||
-      typeof config.targetWorkflowName === "string"
-    ) {
-      setResolvedTargetName(undefined);
-      return;
-    }
-
-    let cancelled = false;
-    setResolvedTargetName(undefined);
-    void apiweave.workflows
-      .get(workspaceId, targetWorkflowId)
-      .then((target) => {
-        if (!cancelled) setResolvedTargetName(target.name);
-      })
-      .catch(() => {
-        if (!cancelled) setResolvedTargetName(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, targetWorkflowId, config.targetWorkflowName]);
+  const targetName = useCallWorkflowTargetName(
+    workspaceId,
+    targetWorkflowId,
+    config.targetWorkflowName,
+  );
 
   const icon = useMemo(() => <Workflow className="w-4 h-4" />, []);
 
   const inputCount = Object.keys(config.inputMapping ?? {}).length;
   const outputCount = Object.keys(config.outputMapping ?? {}).length;
-  const targetNameResolved =
-    typeof config.targetWorkflowName === "string" ||
-    resolvedTargetName !== undefined;
-
   const { restLine, activityLine } = describeTarget(
-    config.targetWorkflowName ?? resolvedTargetName ?? null,
+    targetName ?? null,
     targetWorkflowId,
-    targetNameResolved,
+    targetName !== undefined,
   );
-  const resultSummary = summaryFor(subWorkflow);
+  const resultSummary = summaryFor(result);
 
   return (
     <BaseNode
-      title={label ?? "Call Workflow"}
+      title={label ?? NODE_KIND_NAMES.workflow}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected}
       nodeId={id}
-      presetNodeType="workflow"
       handleLeft={{ type: "target" }}
       handleRight={{ type: "source" }}
       collapsible={true}
-      defaultExpanded={false}
       typeChip={
         <MappingChip inputCount={inputCount} outputCount={outputCount} />
       }
       restLine={restLine}
       activityLine={activityLine}
       {...(resultSummary && { resultSummary })}
-      metrics={metricsFor(subWorkflow)}
+      // No metrics row: the result line already carries the counts, and the
+      // runner reports no duration for a call — the row only ever repeated
+      // "12 nodes" beside a lone "—".
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     >

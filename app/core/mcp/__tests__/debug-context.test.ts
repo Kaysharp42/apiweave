@@ -194,7 +194,7 @@ async function seedFailure(): Promise<SeededFailure> {
       { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
     ],
   })
-  const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId })
+  const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId, workflowRev: workflow.rev })
   runRepository.update(run.runId, {
     status: "failed",
     selectedEnvironmentId: child.environmentId,
@@ -230,8 +230,8 @@ describe("Phase 3 — one call explains a known failure", () => {
     expect(context.workflow).toMatchObject({ workflowId: seed.workflowId, workspaceId: seed.workspaceId, rev: seed.workflowRev })
     expect(context.runSelection).toEqual({ policy: "latest-failed", runId: seed.runId })
     expect(context.run).toMatchObject({ runId: seed.runId, workflowId: seed.workflowId, status: "failed" })
-    expect(typeof context.run?.runRev).toBe("number")
-    expect(context.graphCorrelation.status).toBe("unknown")
+    expect(context.run?.workflowRev).toBe(seed.workflowRev)
+    expect(context.graphCorrelation.status).toBe("current")
 
     expect(context.failureSummary.failedNodeIds).toEqual(["login"])
     expect(context.failureSummary.failedNodeCount).toBe(1)
@@ -276,6 +276,59 @@ describe("Phase 3 — one call explains a known failure", () => {
     expect(context.omittedNodeIds).toEqual([])
   })
 
+  it("explains a failed Call Workflow node with the child run to open", async () => {
+    const workspaceId = await seedWorkspace()
+    // The target must exist: workflow creation validates call targets.
+    const child = await dispatchOk<{ workflowId: string }>("workflows", "create", { workspaceId, name: "Login" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "caller",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "call1", type: "workflow", position: { x: 100, y: 0 }, config: { targetWorkflowId: child.workflowId } },
+        { nodeId: "end", type: "end", position: { x: 200, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "call1" },
+        { edgeId: "e2", source: "call1", target: "end" },
+      ],
+    })
+    const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      results: [{
+        nodeId: "call1",
+        status: "failed",
+        duration: 33,
+        error: 'Sub-workflow Login failed at "Fill password": Status 404',
+        subWorkflow: {
+          workflowId: child.workflowId,
+          runId: "run-child-9",
+          status: "failed",
+          nodeCount: 3,
+          failedNodeCount: 1,
+          outputVariableNames: ["token"],
+        },
+      }],
+      failedNodes: ["call1"],
+    })
+
+    const context = await debugContext({ workspaceId, workflowId: workflow.workflowId })
+    expect(context.failureSummary.failedNodeIds).toEqual(["call1"])
+    const item = context.evidence.find((entry) => entry.nodeId === "call1")
+    expect(item).toMatchObject({
+      status: "failed",
+      hasError: true,
+      errorPreview: 'Sub-workflow Login failed at "Fill password": Status 404',
+      // The child run is what the agent opens next.
+      call: { workflowId: child.workflowId, runId: "run-child-9", status: "failed", nodeCount: 3, failedNodeCount: 1 },
+    })
+    expect(item?.moreDetail.args.sections).toContain("call")
+    if (context.diagnosis.status === "complete") {
+      expect(context.diagnosis.items.map((entry) => entry.code)).toContain("workflow_call_failed")
+    }
+  })
+
   it("reports environment key presence with base-chain provenance, never values", async () => {
     const seed = await seedFailure()
     const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
@@ -314,6 +367,24 @@ describe("Phase 3 — one call explains a known failure", () => {
     expect(context.runSelection).toEqual({ policy: "explicit", runId: completed.runId })
     expect(context.run?.status).toBe("completed")
     expect(context.failureSummary.failedNodeCount).toBe(0)
+  })
+
+  it("derives the workflow from the run row when only a runId is given", async () => {
+    const seed = await seedFailure()
+    const context = await debugContext({ workspaceId: seed.workspaceId, runId: seed.runId })
+    // Same context as the workflowId form: the run row names its workflow.
+    expect(context.workflow).toMatchObject({ workflowId: seed.workflowId, workspaceId: seed.workspaceId })
+    expect(context.runSelection).toEqual({ policy: "explicit", runId: seed.runId })
+    expect(context.run).toMatchObject({ runId: seed.runId, workflowId: seed.workflowId, status: "failed" })
+    expect(context.failureSummary.failedNodeIds).toEqual(["login"])
+    const evidence = context.evidence.find((item) => item.nodeId === "login")
+    expect(evidence?.moreDetail.args).toMatchObject({ workspaceId: seed.workspaceId, runId: seed.runId })
+  })
+
+  it("requires one of workflowId and runId", async () => {
+    const workspaceId = await seedWorkspace()
+    const error = await dispatchErr("workflows", "debugContext", { workspaceId })
+    expect(error.code).toBe("validation")
   })
 
   it("latest-failed skips newer non-failed runs and picks the newest failure", async () => {
@@ -356,6 +427,33 @@ describe("Phase 3 — one call explains a known failure", () => {
 })
 
 describe("Phase 3 — empty, denied and stale cases are explicit", () => {
+  it("diagnoses a called workflow with the variables its callers pass in counted as set", async () => {
+    const workspaceId = await seedWorkspace()
+    const position = { x: 0, y: 0 }
+    const child = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "per-item",
+      nodes: [
+        { nodeId: "start", type: "start", position, config: {} },
+        { nodeId: "read", type: "http-request", position, config: { method: "GET", url: "https://api.example.test/{{variables.item.id}}" } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "read" }],
+    })
+    const missing = async () => (await debugContext({ workspaceId, workflowId: child.workflowId })).diagnosis.items.filter((item) => item.code === "variable_source_missing")
+    expect(await missing()).toHaveLength(1)
+
+    await dispatchOk("workflows", "create", {
+      workspaceId,
+      name: "every-item",
+      nodes: [
+        { nodeId: "start", type: "start", position, config: {} },
+        { nodeId: "call", type: "workflow", position, config: { targetWorkflowId: child.workflowId, forEach: { items: "[1]", itemVariable: "item" } } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "call" }],
+    })
+    expect(await missing()).toEqual([])
+  })
+
   it("returns a valid empty context when no failed run exists", async () => {
     const workspaceId = await seedWorkspace()
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", { workspaceId, name: "never-ran" })
@@ -417,6 +515,39 @@ describe("Phase 3 — empty, denied and stale cases are explicit", () => {
     expect(context.totalRelevantNodeCount).toBe(0)
   })
 
+  it("reads persisted node statuses from the repository for pending-node analysis", async () => {
+    const workspaceId = await seedWorkspace()
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "statused",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "check", type: "http-request", position: { x: 100, y: 0 }, config: { method: "GET", url: "https://example.test/check" } },
+        { nodeId: "end", type: "end", position: { x: 200, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "check" },
+        { edgeId: "e2", source: "check", target: "end" },
+      ],
+    })
+    const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId })
+    runRepository.appendNodeStatus(run.runId, "check", { status: "passed" })
+    runRepository.update(run.runId, {
+      status: "completed",
+      results: [
+        { nodeId: "start", status: "passed", duration: 1 },
+        { nodeId: "end", status: "passed", duration: 1 },
+      ],
+      failedNodes: [],
+    })
+
+    const context = await debugContext({ workspaceId, workflowId: workflow.workflowId, runId: run.runId })
+    expect(context.diagnosis.status).toBe("complete")
+    if (context.diagnosis.status === "complete") {
+      expect(context.diagnosis.items.map((item) => item.code)).not.toContain("nodes_not_executed")
+    }
+  })
+
   it("hides workflows outside the workspace", async () => {
     const seed = await seedFailure()
     const error = await dispatchErr("workflows", "debugContext", {
@@ -442,7 +573,7 @@ describe("Phase 3 — empty, denied and stale cases are explicit", () => {
     expect(error.code).toBe("not_found")
   })
 
-  it("labels historical correlation unknown after the graph moved on", async () => {
+  it("labels historical correlation stale after the graph moved on", async () => {
     const seed = await seedFailure()
     const stored = await dispatchOk<{ rev: number }>("workflows", "get", {
       workspaceId: seed.workspaceId,
@@ -459,7 +590,7 @@ describe("Phase 3 — empty, denied and stale cases are explicit", () => {
     // Current rev advanced past the revision the run executed against.
     expect(context.workflow.rev).toBe(seed.workflowRev + 1)
     expect(context.run?.runId).toBe(seed.runId)
-    expect(context.graphCorrelation).toMatchObject({ status: "unknown" })
+    expect(context.graphCorrelation).toMatchObject({ status: "stale" })
     expect(context.graphCorrelation.reason.length).toBeGreaterThan(0)
   })
 })
@@ -779,6 +910,173 @@ describe("Phase 3 — redaction and whitelist", () => {
     expect(description).toMatch(/32 KiB/)
     expect(description).toContain("omittedNodeIds")
     expect(description).toContain("nextReads")
-    expect(description).toContain("runRev")
+    expect(description).toContain("workflowRev")
+  })
+})
+
+describe("Phase 3 — a failed browser step is legible in one call", () => {
+  const SNAPSHOT = [
+    '- heading "Sign in" [level=1]',
+    '- textbox "Email": ann@example.test',
+    '- textbox "Password": <SECRET>',
+    '- button "Sign in"',
+  ].join("\n")
+
+  /** A chain of browser steps, so every failed id is a real node of the workflow. */
+  async function seedBrowserFailures(
+    count: number,
+    details: { readonly snapshot: string; readonly expected?: string; readonly actual?: string; readonly url?: string; readonly title?: string },
+  ): Promise<{ workspaceId: string; workflowId: string; runId: string; nodeIds: string[] }> {
+    const workspaceId = await seedWorkspace()
+    const nodeIds = Array.from({ length: count }, (_, index) => `step${index}`)
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      ...nodeIds.map((nodeId, index) => ({
+        nodeId,
+        type: "browser",
+        position: { x: 100 + index * 100, y: 0 },
+        config: index === 0
+          ? { action: "navigate", url: "https://example.test/login" }
+          : { action: "expect-text", locator: { kind: "text", value: "Dashboard" }, text: "Dashboard" },
+      })),
+    ]
+    const edges = nodeIds.map((nodeId, index) => ({
+      edgeId: `e${index}`,
+      source: index === 0 ? "start" : nodeIds[index - 1]!,
+      target: nodeId,
+    }))
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "browser-debug",
+      nodes,
+      edges,
+    })
+    const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      results: nodeIds.map((nodeId, index) => ({
+        nodeId,
+        status: "failed" as const,
+        duration: 900 + index,
+        error: `Browser step: the text of getByText('Dashboard') did not contain the expected text within 10s`,
+        browser: {
+          action: "expect-text",
+          expected: details.expected ?? "Dashboard",
+          actual: details.actual ?? "Welcome",
+          url: details.url ?? "https://example.test/dashboard",
+          title: details.title ?? "Sign in",
+          ariaSnapshot: details.snapshot,
+          screenshotArtifactId: `shot-${index}`,
+        },
+      })),
+      failedNodes: nodeIds,
+    })
+    return { workspaceId, workflowId: workflow.workflowId, runId: run.runId, nodeIds }
+  }
+
+  it("carries the step summary and points its selector at the browser section", async () => {
+    const seed = await seedBrowserFailures(1, { snapshot: SNAPSHOT })
+    const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
+
+    const item = context.evidence.find((entry) => entry.nodeId === "step0")
+    expect(item?.browser).toEqual({
+      action: "expect-text",
+      expected: "Dashboard",
+      actual: "Welcome",
+      url: "https://example.test/dashboard",
+      title: "Sign in",
+      hasScreenshot: true,
+      ariaSnapshotPreview: SNAPSHOT,
+      ariaSnapshotScope: "page",
+      ariaSnapshotScopeNote: "No dialog or main landmark in this ARIA snapshot; returned the whole page.",
+      ariaSnapshotTruncated: false,
+      ariaSnapshotBytes: Buffer.byteLength(SNAPSHOT, "utf8"),
+    })
+    expect(item?.moreDetail.tool).toBe("runs_getNodeResult")
+    expect(item?.moreDetail.args.sections).toContain("browser")
+    // The screenshot is a presence flag; its id and bytes never travel here.
+    expect(JSON.stringify(context)).not.toContain("shot-0")
+  })
+
+  it("scopes a failed step's snapshot to the open dialog for the overview", async () => {
+    const snapshot = [
+      "- banner [ref=e1]:",
+      '  - heading "App" [level=1]',
+      "- main [ref=e2]:",
+      '  - textbox "Email": ann@example.test',
+      '- dialog "Confirm" [ref=e9]:',
+      '  - button "OK" [ref=e10]',
+    ].join("\n")
+    const seed = await seedBrowserFailures(1, { snapshot })
+    const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
+
+    const browser = context.evidence[0]?.browser
+    const scoped = '- dialog "Confirm" [ref=e9]:\n  - button "OK" [ref=e10]'
+    expect(browser?.ariaSnapshotScope).toBe("dialog")
+    // The overview names the landmark the dialog scope left out, so the agent
+    // knows the main content is one `scope` away.
+    expect(browser?.ariaSnapshotScopeNote).toBe('A main landmark is also on the page; scope "main" or "page" shows it.')
+    expect(browser?.ariaSnapshotPreview).toBe(scoped)
+    expect(browser?.ariaSnapshotBytes).toBe(Buffer.byteLength(scoped, "utf8"))
+  })
+
+  it("says a captured snapshot was truncated when auto had to fall back past the cut", async () => {
+    const snapshot = ["- main [ref=e1]:", '  - button "Continue"', "… (truncated)"].join("\n")
+    const seed = await seedBrowserFailures(1, { snapshot })
+    const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
+
+    const browser = context.evidence[0]?.browser
+    expect(browser?.ariaSnapshotScope).toBe("main")
+    expect(browser?.ariaSnapshotScopeNote).toMatch(/truncated/)
+    expect(browser?.ariaSnapshotScopeNote).toMatch(/scope "page"/)
+  })
+
+  it("cuts a long snapshot and long compared text with byte accounting", async () => {
+    const snapshot = "n".repeat(20_000)
+    const seed = await seedBrowserFailures(1, { snapshot, expected: "e".repeat(5_000), actual: "a".repeat(5_000) })
+    const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
+
+    const browser = context.evidence[0]?.browser
+    if (browser === undefined) throw new Error("the failed step has no browser summary")
+    expect(browser.ariaSnapshotTruncated).toBe(true)
+    expect(browser.ariaSnapshotBytes).toBe(20_000)
+    for (const text of [browser.ariaSnapshotPreview, browser.expected, browser.actual]) {
+      expect(Buffer.byteLength(text ?? "", "utf8")).toBeLessThanOrEqual(2_048)
+    }
+    expect(browser.expected?.endsWith("…")).toBe(true)
+  })
+
+  it("holds the aggregate budget by dropping page text, never the step's identity", async () => {
+    const seed = await seedBrowserFailures(5, {
+      snapshot: "s".repeat(20_000),
+      expected: "e".repeat(5_000),
+      actual: "a".repeat(5_000),
+      url: `https://example.test/${"u".repeat(2_000)}`,
+      title: "t".repeat(1_000),
+    })
+    const context = await debugContext({ workspaceId: seed.workspaceId, workflowId: seed.workflowId })
+
+    expect(context.budgetBytes).toBeLessThanOrEqual(context.budgetLimitBytes)
+    expect(Buffer.byteLength(JSON.stringify(context), "utf8")).toBeLessThanOrEqual(32 * 1024)
+    const summaries = context.evidence.flatMap((entry) => (entry.browser === undefined ? [] : [entry]))
+    expect(summaries).toHaveLength(5)
+    for (const entry of summaries) {
+      expect(entry.browser?.action).toBe("expect-text")
+      expect(entry.browser?.hasScreenshot).toBe(true)
+      expect(entry.browser?.ariaSnapshotBytes).toBe(20_000)
+      expect(entry.moreDetail.args.sections).toContain("browser")
+    }
+    // At least one summary lost its page text, which is what made the page fit —
+    // and it says so rather than looking like a step with no snapshot.
+    const trimmed = summaries.filter((entry) => entry.browser?.ariaSnapshotPreview === undefined)
+    expect(trimmed.length).toBeGreaterThan(0)
+    for (const entry of trimmed) {
+      expect(entry.browser?.ariaSnapshotTruncated).toBe(true)
+      expect(entry.browser?.expected).toBeUndefined()
+      expect(entry.browser?.actual).toBeUndefined()
+      // The scope note described the dropped preview: it goes with it, so no
+      // "no dialog or main" explanation dangles beside an absent snapshot.
+      expect(entry.browser?.ariaSnapshotScopeNote).toBeUndefined()
+    }
   })
 })

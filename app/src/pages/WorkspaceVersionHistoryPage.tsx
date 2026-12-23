@@ -1,10 +1,27 @@
 import { GitBranch } from "lucide-react";
 import { useLocation } from "react-router";
 import { Spinner } from "../components/atoms/Spinner";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import { VersionHistoryPanel } from "../components/organisms/VersionHistoryPanel";
-import { WorkspacePageHeader } from "../components/organisms/WorkspacePageHeader";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { routeRepositoryDraft } from "../types";
+
+function HistoryTitle({
+  workspaceName,
+}: {
+  workspaceName: string | undefined;
+}) {
+  return (
+    <PageTitle
+      icon={
+        <GitBranch className="h-5 w-5 text-text-secondary" aria-hidden="true" />
+      }
+      title="Version history (git)"
+      subtitle={workspaceName ?? "This workspace's history in git"}
+    />
+  );
+}
 
 /** Workspace settings > Version history: the workspace's git history. */
 export function WorkspaceVersionHistoryPage() {
@@ -13,26 +30,17 @@ export function WorkspaceVersionHistoryPage() {
   const handedOn = routeRepositoryDraft(useLocation().state);
 
   return (
-    <div className="flex flex-col h-full">
-      <WorkspacePageHeader
-        icon={
-          <GitBranch
-            className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark"
-            aria-hidden="true"
-          />
-        }
-        title="Version history (git)"
-        fallbackSubtitle="This workspace's history in git"
-      />
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-2xl">
-          {isLoading || currentWorkspace === null ? (
-            <Spinner size="lg" />
-          ) : (
-            <VersionHistoryPanel workspaceId={currentWorkspace.workspaceId} workspaceSlug={currentWorkspace.slug} handedOn={handedOn} />
-          )}
-        </div>
-      </div>
-    </div>
+    <PageColumn size="narrow">
+      <HistoryTitle workspaceName={currentWorkspace?.name} />
+      {isLoading || currentWorkspace === null ? (
+        <Spinner size="lg" />
+      ) : (
+        <VersionHistoryPanel
+          workspaceId={currentWorkspace.workspaceId}
+          workspaceSlug={currentWorkspace.slug}
+          handedOn={handedOn}
+        />
+      )}
+    </PageColumn>
   );
 }

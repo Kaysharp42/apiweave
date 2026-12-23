@@ -9,6 +9,7 @@ import { firstStepsChapter } from "./firstSteps";
 import { requestsAndDataChapter } from "./requestsAndData";
 import { controlFlowChapter } from "./controlFlow";
 import { debugAndObserveChapter } from "./debugAndObserve";
+import { browserStepsChapter } from "./browserSteps";
 import { organizeChapter } from "./organize";
 import { versionHistoryChapter } from "./versionHistory";
 import { agentsChapter } from "./agents";
@@ -24,6 +25,7 @@ export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
   requestsAndDataChapter,
   controlFlowChapter,
   debugAndObserveChapter,
+  browserStepsChapter,
   organizeChapter,
   versionHistoryChapter,
   agentsChapter,
@@ -232,6 +234,8 @@ export function tutorialDestinationHref(
       return `${base}/settings/agents`;
     case "canvas-settings":
       return `${base}/settings/canvas`;
+    case "browser-settings":
+      return `${base}/settings/browser`;
     case "mcp-server":
       return `${base}/settings/mcp-server`;
     case "version-history":
@@ -240,6 +244,14 @@ export function tutorialDestinationHref(
       return `${base}/settings/git-accounts`;
     case "updates":
       return `${base}/settings/updates`;
+    case "appearance":
+      return `${base}/settings/appearance`;
+    case "background":
+      return `${base}/settings/background`;
+    case "about":
+      return `${base}/settings/about`;
+    case "network":
+      return `${base}/settings/network`;
   }
 }
 

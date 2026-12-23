@@ -3,12 +3,8 @@ import { KeyRound } from "lucide-react";
 import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
 import { FormField } from "./molecules/FormField";
-import { Spinner } from "./atoms/Spinner";
-import { encryptSecretValue } from "../utils/encryptSecretValue";
-import {
-  fetchScopedPublicKey,
-  postScopedEncryptedSecret,
-} from "../hooks/useSecretValues";
+import { sealAndStoreSecret } from "../utils/sealAndStoreSecret";
+import { validateSecretFields } from "../utils/validateSecretFields";
 import type { SecretFormProps } from "../types/SecretFormProps";
 
 /**
@@ -17,14 +13,18 @@ import type { SecretFormProps } from "../types/SecretFormProps";
  *
  * The plaintext value is cleared from state immediately after submission.
  */
-export function SecretForm({
-  scopeType,
-  scopeId,
-  onCreated,
-  existingSecretId,
-  className = "",
-}: SecretFormProps) {
-  const [name, setName] = useState("");
+export function SecretForm(props: SecretFormProps) {
+  const {
+    scopeType,
+    scopeId,
+    workspaceId,
+    existingNames,
+    onCreated,
+    existingSecretId,
+    className = "",
+    defaultName = "",
+  } = props;
+  const [name, setName] = useState(defaultName);
   const [value, setValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,37 +34,11 @@ export function SecretForm({
   const isUpdate = !!existingSecretId;
 
   const validate = useCallback((): boolean => {
-    let valid = true;
-    setNameError(null);
-    setValueError(null);
-
-    if (!name.trim()) {
-      setNameError("Secret name is required");
-      valid = false;
-    } else {
-      const trimmed = name.trim();
-      const firstChar = trimmed[0];
-      if (!/[A-Za-z_]/.test(firstChar ?? "")) {
-        setNameError("Secret name must start with a letter or underscore");
-        valid = false;
-      } else if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed)) {
-        const invalidChar = trimmed.match(/[^A-Za-z0-9_]/);
-        setNameError(
-          invalidChar
-            ? `Secret name cannot contain "${invalidChar[0]}" — only letters, digits, and underscores are allowed`
-            : "Secret name can only contain letters, digits, and underscores",
-        );
-        valid = false;
-      }
-    }
-
-    if (!value) {
-      setValueError("Secret value is required");
-      valid = false;
-    }
-
-    return valid;
-  }, [name, value]);
+    const errors = validateSecretFields(name, value, existingNames, isUpdate);
+    setNameError(errors.name);
+    setValueError(errors.value);
+    return errors.name === null && errors.value === null;
+  }, [name, value, existingNames, isUpdate]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -81,42 +55,24 @@ export function SecretForm({
       setSubmitting(true);
       setError(null);
 
-      let step = "Failed to fetch encryption key";
-      try {
-        const publicKeyInfo = await fetchScopedPublicKey(scopeType, scopeId);
-
-        step = "Failed to encrypt secret value";
-        const sealed = await encryptSecretValue(value, {
-          keyId: publicKeyInfo.keyId,
-          publicKey: publicKeyInfo.publicKey,
-          algorithm: "libsodium-sealed-box",
-        });
-
-        setValue("");
-
-        step = "Failed to save secret";
-        await postScopedEncryptedSecret({
-          scopeType,
-          scopeId,
-          name: name.trim(),
-          sealed,
-          keyId: publicKeyInfo.keyId,
-        });
-
-        setName("");
-        setValue("");
-        onCreated();
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        setError(`${step}: ${reason}`);
-      } finally {
-        setSubmitting(false);
+      const failure = await sealAndStoreSecret(
+        { scopeType, scopeId, workspaceId, name: name.trim(), value },
+        setValue,
+      );
+      setSubmitting(false);
+      if (failure !== null) {
+        setError(failure);
+        return;
       }
+      setName("");
+      setValue("");
+      onCreated();
     },
     [
       validate,
       scopeType,
       scopeId,
+      workspaceId,
       name,
       value,
       onCreated,
@@ -163,7 +119,7 @@ export function SecretForm({
 
       {error && (
         <div
-          className="text-sm text-status-error flex items-center gap-1.5"
+          className="text-body text-status-error flex items-center gap-1.5"
           role="alert"
         >
           <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -175,12 +131,10 @@ export function SecretForm({
         <Button
           type="submit"
           variant="primary"
-          intent="success"
           size="sm"
           loading={submitting}
           disabled={submitting}
         >
-          {submitting ? <Spinner size="sm" /> : null}
           {isUpdate ? "Update secret" : "Add secret"}
         </Button>
       </div>

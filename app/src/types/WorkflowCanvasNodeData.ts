@@ -5,14 +5,6 @@ export interface WorkflowCanvasNodeData {
   executionResult?: unknown;
   executionTimestamp?: number;
   parentNodeId?: string;
-  branchCount?: number;
-  incomingBranchCount?: number;
-  incomingBranches?: Array<{
-    index: number;
-    nodeId: string;
-    label: string;
-    edgeLabel: string;
-  }>;
   invalid?: boolean;
   schemaRefreshWarning?: {
     text: string;

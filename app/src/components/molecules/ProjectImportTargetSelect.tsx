@@ -2,7 +2,7 @@ import type { ChangeEvent } from "react";
 import type { ProjectImportTargetSelectProps } from "../../types";
 import { Select } from "../atoms/Select";
 
-/** The "Select Project" control shared by the project import tabs. */
+/** The "Select project" control shared by the project import tabs. */
 export function ProjectImportTargetSelect({
   id,
   value,
@@ -17,23 +17,23 @@ export function ProjectImportTargetSelect({
     <div className="space-y-2">
       <label
         htmlFor={id}
-        className="block text-sm font-medium text-text-primary dark:text-text-primary-dark"
+        className="block text-body font-medium text-text-primary"
       >
-        Select Project
+        Select project
       </label>
       <Select id={id} value={value ?? ""} onChange={handleChange}>
         <option value="">-- Choose a project --</option>
         {projects.map((project) => (
           <option
-            key={project.projectId ?? project.collectionId}
-            value={project.projectId ?? project.collectionId}
+            key={project.collectionId}
+            value={project.collectionId}
           >
             {project.name} ({project.workflowCount} workflows)
           </option>
         ))}
       </Select>
       {projects.length === 0 && (
-        <p className="text-xs text-(--aw-status-warning)">
+        <p className="text-xs text-status-warning">
           No projects available. Create a project first.
         </p>
       )}

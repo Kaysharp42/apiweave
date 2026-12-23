@@ -11,12 +11,21 @@ export interface ProjectRunCreate {
   readonly items: readonly ProjectRunItem[]
 }
 
-const COLUMNS = "id, project_id, environment_id, status, items_json, startedAt, finishedAt"
+/**
+ * The row's columns, as the outer names a query selects them by. A project run
+ * stores no workspace of its own (it moves with its project), so the workspace
+ * is read from the project row it joins.
+ */
+const COLUMNS = "id, project_id, workspace_id, environment_id, status, items_json, startedAt, finishedAt"
+const QUALIFIED_COLUMNS =
+  "p.id, p.project_id, c.workspace_id, p.environment_id, p.status, p.items_json, p.startedAt, p.finishedAt"
+const FROM_PROJECT = "project_runs p JOIN collections c ON c.id = p.project_id"
 const TERMINAL: ReadonlySet<ProjectRun["status"]> = new Set(["completed", "failed", "cancelled", "interrupted"])
 
 interface ProjectRunRow extends SqliteRow {
   readonly id: string
   readonly project_id: string
+  readonly workspace_id: string
   readonly environment_id: string | null
   readonly status: string
   readonly items_json: string
@@ -40,15 +49,33 @@ export class ProjectRunRepository {
   }
 
   public getById(projectRunId: string): ProjectRun | undefined {
-    return getMapped(this.store, `SELECT ${COLUMNS} FROM project_runs WHERE id = ?`, [projectRunId], rowToProjectRun)
+    return getMapped(this.store, `SELECT ${QUALIFIED_COLUMNS} FROM ${FROM_PROJECT} WHERE p.id = ?`, [projectRunId], rowToProjectRun)
   }
 
   /** Newest first. Retention keeps this bounded per project. */
   public listByProject(projectId: string): readonly ProjectRun[] {
     return queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM project_runs WHERE project_id = ? ORDER BY startedAt DESC, id DESC`,
+      `SELECT ${QUALIFIED_COLUMNS} FROM ${FROM_PROJECT} WHERE p.project_id = ? ORDER BY p.startedAt DESC, p.id DESC`,
       [projectId],
+      rowToProjectRun,
+    )
+  }
+
+  /**
+   * The newest `perProject` runs of each named project, in ONE query, newest
+   * first within each project. `environmentId` keeps only project runs against
+   * that environment.
+   */
+  public listRecentByProjects(projectIds: readonly string[], perProject: number, environmentId?: string): readonly ProjectRun[] {
+    if (projectIds.length === 0) return []
+    const environmentClause = environmentId === undefined ? "" : " AND p.environment_id = ?"
+    return queryMapped(
+      this.store,
+      `SELECT ${COLUMNS} FROM (SELECT ${QUALIFIED_COLUMNS}, row_number() OVER (PARTITION BY p.project_id ORDER BY p.startedAt DESC, p.id DESC) AS position ` +
+        `FROM ${FROM_PROJECT} WHERE p.project_id IN (${projectIds.map(() => "?").join(", ")})${environmentClause}) WHERE position <= ? ` +
+        "ORDER BY project_id, position",
+      [...projectIds, ...(environmentId === undefined ? [] : [environmentId]), perProject],
       rowToProjectRun,
     )
   }
@@ -56,7 +83,7 @@ export class ProjectRunRepository {
   public listNonTerminal(): readonly ProjectRun[] {
     return queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM project_runs WHERE status IN ('pending', 'running')`,
+      `SELECT ${QUALIFIED_COLUMNS} FROM ${FROM_PROJECT} WHERE p.status IN ('pending', 'running')`,
       [],
       rowToProjectRun,
     )
@@ -93,6 +120,7 @@ function rowToProjectRun(row: ProjectRunRow): ProjectRun {
   return {
     projectRunId: row.id,
     projectId: row.project_id,
+    workspaceId: row.workspace_id,
     environmentId: row.environment_id,
     status: row.status as ProjectRun["status"],
     startedAt: row.startedAt,

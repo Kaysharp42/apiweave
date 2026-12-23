@@ -1,6 +1,6 @@
 {
   "name": "apiweave",
-  "version": "1.0.0",
+  "version": "1.6.2",
   "private": true,
   "engines": {
     "node": ">=22.12.0"
@@ -15,7 +15,7 @@
   },
   "scripts": {
     "setup": "npm install",
-    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
+    "postinstall": "patch-package && node scripts/fix-node-pty-permissions.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:renderer": "vite --host 127.0.0.1",
     "start": "electron .",
@@ -28,94 +28,101 @@
     "cli": "npm run --silent build:cli && node dist/cli/apiweave.cjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
     "test:renderer": "vitest run src",
     "test:desktop": "vitest run core electron shared",
     "typecheck": "npm run typecheck:renderer && npm run typecheck:desktop",
     "typecheck:renderer": "tsc --noEmit -p tsconfig.json",
     "typecheck:desktop": "tsc --noEmit -p tsconfig.desktop.json",
-    "lint": "eslint src core electron shared",
-    "lint:renderer": "eslint src",
+    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ src core electron shared",
+    "lint:renderer": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ src",
     "format": "prettier --write \"{src,core,electron,shared}/**/*.{ts,tsx,json,css,md}\"",
     "audit:types": "node scripts/audit-types.mjs",
     "doctor": "react-doctor",
     "qa:ui": "playwright test",
-    "capture:media": "playwright test --config=tools/marketing-capture/playwright.config.ts capture.spec.ts",
-    "capture:demo": "playwright test --config=tools/marketing-capture/playwright.config.ts demo.spec.ts",
-    "capture:encode": "node tools/marketing-capture/encode.mjs",
-    "capture:validate": "node tools/marketing-capture/validate.mjs",
-    "capture:all": "npm run capture:media && npm run capture:demo && npm run capture:encode && npm run capture:validate",
-    "parity": "node core/runner/harness/run-parity.mjs",
-    "parity:capture": "node core/runner/harness/run-parity.mjs --capture",
     "mcp:baseline": "tsx --tsconfig tsconfig.desktop.json core/mcp/harness/run-baseline.cts"
   },
   "dependencies": {
-    "better-sqlite3": "^13.0.3",
+    "@xmldom/xmldom": "^0.9.12",
+    "better-sqlite3": "^13.2.0",
     "electron-updater": "^6.8.11",
+    "jsonpathly": "^4.0.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "1.1.0",
+    "playwright-core": "1.66.0",
+    "xpath": "^0.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
-    "@cfworker/json-schema": "^4.1.4",
-    "@dagrejs/dagre": "^3.1.3",
+    "@axe-core/playwright": "^4.14.1",
+    "@cfworker/json-schema": "^4.1.8",
+    "@dagrejs/dagre": "^3.1.5",
     "@floating-ui/react": "^0.27.20",
-    "@fontsource/inter": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@grpc/reflection": "^1.0.4",
     "@headlessui/react": "^2.2.9",
     "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@monaco-editor/react": "^4.6.0",
-    "@playwright/test": "^1.64.1",
-    "@tailwindcss/postcss": "^4.3.3",
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.8",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^24",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@typescript-eslint/eslint-plugin": "^8.72.1",
+    "@types/ws": "^8.18.2",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.72.1",
-    "@vitejs/plugin-react": "^6.1.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
-    "@xyflow/react": "^12.12.0",
+    "@xyflow/react": "^12.12.1",
     "allotment": "^1.20.6",
     "axe-core": "^4.14.0",
-    "baseline-browser-mapping": "^2.11.34",
-    "d3-selection": "^3.0.0",
-    "d3-zoom": "^3.0.0",
-    "daisyui": "^5.7.50",
-    "electron": "^44.10.1",
+    "baseline-browser-mapping": "^2.11.44",
+    "d3-selection": "^3.0.1",
+    "d3-zoom": "^3.0.1",
+    "daisyui": "^5.8.3",
+    "electron": "^44.12.2",
     "electron-builder": "^26.18.0",
     "electron-log": "^5.4.4",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
-    "fallow": "^3.38.1",
+    "fallow": "3.58.0",
     "jsdom": "^30.1.3",
     "json-edit-react": "^2.0.5",
-    "lucide-react": "^1.66.0",
-    "monaco-editor": "0.57.0",
-    "postcss": "^8.5.32",
-    "prettier": "^3.9.10",
+    "jsonc-parser": "^3.3.1",
+    "lucide-react": "^1.92.0",
+    "monaco-editor": "0.58.0",
+    "patch-package": "^8.0.1",
+    "postcss": "^8.5.35",
+    "prettier": "^3.10.3",
+    "protobufjs": "^7.6.6",
     "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.3.1",
-    "react-doctor": "^0.9.22",
+    "react-doctor": "^0.9.23",
     "react-dom": "^19.3.1",
-    "react-router": "^7.18.5",
+    "react-router": "^7.18.7",
+    "smol-toml": "^1.9.1",
     "sonner": "^2.0.8",
     "tailwindcss": "^4.3.3",
     "tough-cookie": "^5.1.2",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "undici": "^7.30.1",
-    "vite": "^8.3.5",
+    "undici": "^7.30.5",
+    "vite": "^8.4.4",
     "vite-plugin-checker": "^0.14.5",
-    "vitest": "^5.0.5",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.2",
     "yaml": "^2.9.1",
-    "zustand": "^5.0.16"
+    "zustand": "^5.1.0"
   },
   "overrides": {
     "dompurify": "^3.4.17"
@@ -152,7 +159,12 @@
       "grantFileProtocolExtraPrivileges": false
     },
     "files": [
-      "dist/desktop/**/*"
+      "dist/desktop/**/*",
+      "!**/*.map",
+      "!node_modules/better-sqlite3/deps/**",
+      "!node_modules/better-sqlite3/src/**",
+      "!node_modules/better-sqlite3/binding.gyp",
+      "!node_modules/node-pty/prebuilds/**/*.pdb"
     ],
     "extraResources": [
       {
@@ -167,12 +179,20 @@
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*",
       "node_modules/node-pty/**/*",
-      "dist/desktop/script-worker.cjs"
+      "dist/desktop/script-worker.cjs",
+      "dist/desktop/database-worker.cjs",
+      "dist/desktop/migrations/*.sql"
     ],
     "win": {
       "target": [
         "nsis",
         "msi"
+      ],
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
       ],
       "icon": "build/icon.ico"
     },
@@ -188,6 +208,12 @@
         "pacman"
       ],
       "category": "Development",
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(linux-${arch}|linuxmusl-${arch}).node",
+        "!node_modules/node-pty/prebuilds/**"
+      ],
       "icon": "build/icon.png"
     },
     "pacman": {
@@ -204,13 +230,19 @@
         "dmg",
         "zip"
       ],
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
+      ],
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
       "notarize": true
     }
   },
   "allowScripts": {
-    "better-sqlite3@13.0.3": true,
+    "better-sqlite3@13.0.3": false,
     "electron@44.10.1": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.28.2": true,

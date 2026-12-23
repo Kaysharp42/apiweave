@@ -17,7 +17,7 @@ export function MergeNotes({ notes }: MergeNotesProps) {
   return (
     <section
       aria-label="Merged automatically"
-      className="rounded-xs border border-border bg-surface-overlay/40 dark:border-border-dark dark:bg-surface-dark-overlay/40"
+      className="rounded-(--aw-radius-md) border border-border bg-surface-overlay/40"
     >
       <Button
         variant="ghost"
@@ -35,7 +35,7 @@ export function MergeNotes({ notes }: MergeNotesProps) {
         {describeAutomaticMerge(countMergeNotes(notes))}
       </Button>
       {open && (
-        <ul className="space-y-1 border-t border-border px-3 py-2 text-xs text-text-secondary dark:border-border-dark dark:text-text-secondary-dark">
+        <ul className="space-y-1 border-t border-border px-3 py-2 text-xs text-text-secondary">
           {notes.map((note, index) => (
             <li key={`${note.type}:${note.recordId}:${index}`}>
               {describeMergeNote(note)}

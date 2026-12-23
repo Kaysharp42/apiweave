@@ -79,12 +79,13 @@ describe("TutorialPage under HashRouter", () => {
     );
   });
 
-  it("uses a router link for the library, not a raw anchor", () => {
+  it("keeps one way back to the library: All lessons, not a second Tutorials link", () => {
     renderUnderHashRouter("/personal/personal/tutorials/environments");
-    const tutorialsLink = screen.getByRole("link", { name: "Tutorials" });
-    expect(tutorialsLink).toHaveAttribute(
-      "href",
-      "#/personal/personal/tutorials",
-    );
+    // Owner: a lesson keeps only "All lessons"; both used to lead to the
+    // library, so the breadcrumb link went.
+    expect(screen.queryByRole("link", { name: "Tutorials" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "All lessons" }),
+    ).toBeInTheDocument();
   });
 });

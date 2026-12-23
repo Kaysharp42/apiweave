@@ -1,11 +1,16 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { CollapseHeaderActions } from "./CollapseHeaderActions";
 import type { PanelProps } from "../../types";
 
 /**
- * Panel — Reusable panel shell with header, body, footer, and collapse support.
+ * Panel — a panel shell with header, body, footer and collapse support: a
+ * lit plate at 14px radius, or, `docked`, flush against the edge it sits on
+ * (the caller draws the hairline on that edge).
  *
- * Used by: VariablesPanel, WorkflowSettingsPanel, DynamicFunctionsHelper,
+ * `header` replaces the whole title row — the caller composes the icons,
+ * tabs, actions and collapse control — for panes whose header is not a title.
+ *
+ * Used by: VariablesPanel, DynamicFunctionsHelper,
  * right workspace panel, and all panel-based layouts.
  *
  * @param title — panel title
@@ -13,8 +18,10 @@ import type { PanelProps } from "../../types";
  * @param collapsible — show collapse/expand toggle
  * @param defaultExpanded — initial expanded state
  * @param headerActions — optional actions rendered in the header
+ * @param header — replaces the whole title row when given
  * @param children — panel body content
  * @param footer — optional footer content
+ * @param docked — square and unlit, for a panel docked into the shell
  * @param className — extra classes on the outer wrapper
  */
 export function Panel({
@@ -23,56 +30,63 @@ export function Panel({
   collapsible = false,
   defaultExpanded = true,
   headerActions,
+  header,
   children,
   footer,
+  docked = false,
   className = "",
 }: PanelProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
+  const hasTitleRow =
+    header !== undefined ||
+    title !== undefined ||
+    headerActions !== undefined ||
+    collapsible;
+
   return (
     <div
-      className={`flex h-full flex-col rounded-xs border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised ${className}`}
+      className={[
+        "flex h-full flex-col bg-surface-raised",
+        docked ? "" : "rounded-(--aw-radius-xl) shadow-lit",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border bg-surface-overlay px-4 py-2.5 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <div className="flex items-center gap-2 min-w-0">
-          {Icon && (
-            <Icon className="w-4 h-4 text-text-secondary dark:text-text-secondary-dark shrink-0" />
-          )}
-          <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate">
-            {title}
-          </h3>
-        </div>
+      {hasTitleRow && (
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+          {header !== undefined ? (
+            header
+          ) : (
+            <>
+              <div className="flex min-w-0 items-center gap-2">
+                {Icon && (
+                  <Icon className="h-4 w-4 shrink-0 text-text-secondary" />
+                )}
+                {title !== undefined && (
+                  <h3 className="truncate text-heading font-semibold text-text-primary">
+                    {title}
+                  </h3>
+                )}
+              </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {headerActions}
-
-          {collapsible && (
-            <button
-              type="button"
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="cursor-pointer rounded-xs p-1 text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-raised dark:hover:text-text-primary-dark"
-              aria-expanded={isExpanded}
-              aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
-            >
-              {isExpanded ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </button>
+              <CollapseHeaderActions
+                actions={headerActions}
+                collapsible={collapsible}
+                expanded={isExpanded}
+                onToggle={() => setIsExpanded(!isExpanded)}
+                noun="panel"
+              />
+            </>
           )}
         </div>
-      </div>
-
-      {/* Body */}
-      {isExpanded && (
-        <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
       )}
 
-      {/* Footer */}
-      {footer && isExpanded && (
-        <div className="border-t border-border bg-surface-overlay px-4 py-2.5 dark:border-border-dark dark:bg-surface-dark-overlay">
+      {isExpanded && <div className="min-h-0 flex-1 overflow-hidden">{children}</div>}
+
+      {footer !== undefined && isExpanded && (
+        <div className="shrink-0 border-t border-border px-4 py-2.5 text-xs text-text-secondary">
           {footer}
         </div>
       )}

@@ -1,31 +1,19 @@
-interface SwaggerRefreshStats {
-  totalEndpoints?: number;
-  definitionCount?: number;
-  failedDefinitionCount?: number;
-}
+import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats";
 
 interface SwaggerRefreshSummary {
   successMessage: string;
   warningMessage: string | null;
-  definitionCount: number;
-  failedDefinitionCount: number;
 }
 
 export function buildSwaggerRefreshSummary(
-  stats: SwaggerRefreshStats = {},
-  endpointCount = 0,
+  stats: SwaggerRefreshStats,
 ): SwaggerRefreshSummary {
-  const totalEndpoints = Number.isFinite(endpointCount)
-    ? endpointCount
-    : Number(stats?.totalEndpoints ?? 0);
+  const { totalEndpoints, definitionCount, failedDefinitionCount } = stats;
 
-  const definitionCount = Number(stats?.definitionCount ?? 0);
-  const failedDefinitionCount = Number(stats?.failedDefinitionCount ?? 0);
-
+  // Only a multi-definition Swagger UI makes the source count news; naming it
+  // for a single spec would only lengthen the message.
   const fromDefinitions =
-    definitionCount > 0
-      ? ` from ${definitionCount} definition${definitionCount === 1 ? "" : "s"}`
-      : "";
+    definitionCount > 1 ? ` from ${definitionCount} definitions` : "";
 
   const successMessage = `Swagger refreshed: ${totalEndpoints} endpoint${totalEndpoints === 1 ? "" : "s"}${fromDefinitions}.`;
 
@@ -37,7 +25,5 @@ export function buildSwaggerRefreshSummary(
   return {
     successMessage,
     warningMessage,
-    definitionCount,
-    failedDefinitionCount,
   };
 }

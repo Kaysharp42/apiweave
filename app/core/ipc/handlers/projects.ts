@@ -25,7 +25,6 @@ const createInput = z
     name: z.string().min(1),
     description: z.string().nullable().optional(),
     color: z.string().nullable().optional(),
-    projectId: z.string().nullable().optional(),
     workflowOrder: z.array(WorkflowOrderItemSchema).optional(),
   })
   .strict()
@@ -37,7 +36,6 @@ const updateInput = z
     name: z.string().min(1).optional(),
     description: z.string().nullable().optional(),
     color: z.string().nullable().optional(),
-    projectId: z.string().nullable().optional(),
     workflowCount: z.number().int().nonnegative().optional(),
     workflowOrder: z.array(WorkflowOrderItemSchema).optional(),
   })
@@ -208,12 +206,6 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     handle: (i) => collections.addWorkflow(i.workspaceId, i.collectionId, i.workflowId),
   })
 
-  router.register("projects", "removeWorkflow", {
-    input: membershipInput,
-    output: WorkflowSchema,
-    handle: (i) => collections.removeWorkflow(i.workspaceId, i.collectionId, i.workflowId),
-  })
-
   router.register("projects", "listWorkflows", {
     input: idInput,
     output: z.array(WorkflowSchema),
@@ -308,7 +300,7 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
   })
 
   // A Postman Collection v2.1 (and optionally a Postman environment) into a new
-  // project. The converter builds an ordinary project bundle, so validation,
+  // or an existing project. The converter builds an ordinary project bundle, so validation,
   // the single transaction and the missing-secret check are the bundle import's.
   const postmanInput = z.object({
     workspaceId: ws,
@@ -332,12 +324,17 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     },
   })
 
+  // With `targetProjectId` the converted workflows and environment join that
+  // project instead of a new one, by the `.aweproject` existing-project rule.
   router.register("projects", "importPostman", {
-    input: postmanInput,
+    input: postmanInput.extend({ targetProjectId: z.string().min(1).optional() }).strict(),
     output: PostmanImportResultSchema,
     handle: async (i) => {
       const { bundle, preview } = convertPostman(i)
-      const result = await projects.importProject(i.workspaceId, bundle, i.projectName?.trim() ? { projectName: i.projectName } : {})
+      const result = await projects.importProject(i.workspaceId, bundle, {
+        ...(i.targetProjectId !== undefined ? { targetProjectId: i.targetProjectId } : {}),
+        ...(i.projectName?.trim() ? { projectName: i.projectName } : {}),
+      })
       return {
         projectId: result.projectId,
         workflowCount: result.workflowCount,

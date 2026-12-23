@@ -16,9 +16,9 @@ export function NotFoundPage() {
     orgSlug && workspaceSlug ? `/${orgSlug}/${workspaceSlug}` : "";
 
   return (
-    <div className="relative flex min-h-[60vh] overflow-hidden bg-surface p-10 dark:bg-surface-dark lg:p-14">
+    <div className="relative flex min-h-[60vh] overflow-hidden bg-surface p-10 lg:p-14">
       <svg
-        className="pointer-events-none absolute inset-0 h-full w-full text-border opacity-40 dark:text-border-dark"
+        className="pointer-events-none absolute inset-0 h-full w-full text-border opacity-40"
         aria-hidden="true"
       >
         <filter id="not-found-noise">
@@ -51,20 +51,20 @@ export function NotFoundPage() {
       </svg>
 
       <div className="relative z-10 flex max-w-3xl flex-col justify-center gap-6">
-        <p className="font-mono text-xs uppercase tracking-[0.32em] text-text-muted dark:text-text-muted-dark">
+        <p className="font-mono text-xs text-text-muted">
           Error 404
         </p>
-        <h2 className="text-[clamp(3rem,10vw,7rem)] font-extrabold leading-[0.95] tracking-tight text-text-primary dark:text-text-primary-dark">
+        <h2 className="text-[clamp(3rem,10vw,7rem)] font-extrabold leading-[0.95] tracking-tight text-text-primary">
           Not found
         </h2>
-        <p className="max-w-xl text-sm leading-6 text-text-secondary dark:text-text-secondary-dark sm:text-base">
+        <p className="max-w-xl text-body leading-6 text-text-secondary sm:text-heading">
           {contextPath
             ? `The resource at "${contextPath}" does not exist.`
             : "The page you are looking for does not exist."}
         </p>
         <div>
           <Button
-            variant="outline"
+            variant="secondary"
             intent="default"
             size="sm"
             onClick={() =>

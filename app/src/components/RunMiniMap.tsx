@@ -38,7 +38,6 @@ const OFFSET_SCALE = 5;
 const ZOOM_STEP = 10;
 const NODE_RADIUS = 5;
 const DEFAULT_NODE_COLOR = "var(--aw-text-muted)";
-const DEFAULT_MASK_COLOR = "color-mix(in srgb, var(--aw-surface) 60%, transparent)";
 
 /** d3 reports delta in lines or pages as well as pixels; normalise to pixels. */
 function wheelDeltaPx(event: WheelEvent): number {
@@ -223,9 +222,15 @@ export function RunMiniMap<TData extends Record<string, unknown>>({
               ry={NODE_RADIUS}
               width={drawn.width}
               height={drawn.height}
-              fill={nodeColorFn(node)}
-              stroke={nodeStrokeColorFn(node)}
-              strokeWidth={(paint.nodeStrokeWidth ?? 2) * viewScale}
+              // Inline style, not presentation attributes: ReactFlow's own
+              // stylesheet sets `fill` on `.react-flow__minimap-node`, and any
+              // CSS rule beats an attribute. This is why the run colours never
+              // painted before.
+              style={{
+                fill: nodeColorFn(node),
+                stroke: nodeStrokeColorFn(node),
+                strokeWidth: (paint.nodeStrokeWidth ?? 2) * viewScale,
+              }}
               shapeRendering={shapeRendering}
             />
           );
@@ -234,7 +239,6 @@ export function RunMiniMap<TData extends Record<string, unknown>>({
           className="react-flow__minimap-mask"
           d={`M${x - offset},${y - offset}h${viewBoxWidth + offset * 2}v${viewBoxHeight + offset * 2}h${-(viewBoxWidth + offset * 2)}z
 M${viewBB.x},${viewBB.y}h${viewBB.width}v${viewBB.height}h${-viewBB.width}z`}
-          fill={paint.maskColor ?? DEFAULT_MASK_COLOR}
           fillRule="evenodd"
           stroke="none"
           strokeWidth={1}

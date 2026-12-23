@@ -83,6 +83,26 @@ export const NETWORK_CHANNELS = {
 } as const
 
 /**
+ * Settings > Browser, and recording. Off the router like `NETWORK_CHANNELS`:
+ * an agent must never decide whether a browser window shows up on the user's
+ * screen, and a recording sees everything the user types into it.
+ */
+export const BROWSER_CHANNELS = {
+  getSettings: "browser:getSettings",
+  setSettings: "browser:setSettings",
+  listInstalled: "browser:listInstalled",
+  startRecording: "browser:startRecording",
+  stopRecording: "browser:stopRecording",
+  recordingStatus: "browser:recordingStatus",
+  repickElement: "browser:repickElement",
+  rerecordFrom: "browser:rerecordFrom",
+  recordAfter: "browser:recordAfter",
+} as const
+
+/** Recorded steps, warnings and the end of a recording, main → renderer (`BrowserRecordingEvent`). */
+export const BROWSER_RECORDING_CHANNEL = "apiweave:browser-recording"
+
+/**
  * A workspace's version history in git. Privileged and off the router like
  * `NETWORK_CHANNELS`, so no local agent can reach it over MCP: main runs
  * git and writes files, and whoever can call `connectRemote` decides where a
@@ -116,6 +136,7 @@ export const GIT_CHANNELS = {
   listOwners: "git:listOwners",
   createRepository: "git:createRepository",
   listRepositories: "git:listRepositories",
+  listTaggedWorkspaces: "git:listTaggedWorkspaces",
 } as const
 
 /** The one-time code a sign-in in progress printed, pushed to the renderer for its dialog. */
@@ -140,6 +161,23 @@ export const GIT_STATUS_CHANGED_CHANNEL = "apiweave:git-status-changed"
  * should be showing before it can subscribe to anything.
  */
 export const RUN_STARTED_CHANNEL = "apiweave:run-started"
+
+/**
+ * A run reached a terminal status — broadcast for EVERY run, like
+ * {@link RUN_STARTED_CHANNEL}. A list that must stay current (Home) cannot
+ * follow each run's own topic: it would miss a run that finishes before the
+ * subscription exists. Carries the same identity as the started event, plus the
+ * final status.
+ */
+export const RUN_FINISHED_CHANNEL = "apiweave:run-finished"
+
+/**
+ * An agent's run was refused because it would read environment variables or
+ * secrets that are not set. Unkeyed for the reason {@link RUN_STARTED_CHANNEL}
+ * is: no renderer call asked for the run. The agent hears the refusal as its
+ * error; this is how the user hears it, since only they can add a secret.
+ */
+export const RUN_INPUTS_MISSING_CHANNEL = "apiweave:run-inputs-missing"
 
 /**
  * A project run's record changed — carries the whole `ProjectRun`, which is

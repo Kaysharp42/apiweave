@@ -3,7 +3,7 @@ import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Select } from "../atoms/Select";
 import { FormField } from "../molecules/FormField";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import type { GitRepositoryFieldProps } from "../../types";
 
 /** What the list's first, unchoosable line says: listing, nothing to list, or choose. */
@@ -92,16 +92,17 @@ export function GitRepositoryField({
         </Button>
       )}
       {mode === "open" && (
-        <ToggleSetting
+        <SwitchRow
+          bare
           title="Show all repositories"
           description="Off: only repositories tagged apiweave-workspace, the topic APIWeave gives the ones it creates. Add the topic to one made elsewhere to list it here."
           checked={showAll}
-          onToggle={onToggleShowAll}
+          onChange={onToggleShowAll}
           disabled={disabled}
         />
       )}
       {account.gitProtocol === "ssh" && (
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           {account.login} uses SSH: the repository is reached by its SSH URL,
           signed in with your SSH key.
         </p>

@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
@@ -6,6 +7,7 @@ import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import type { Workflow } from "@shared/types/Workflow"
+import type { LoadRun } from "@shared/types/LoadRun"
 
 /**
  * JUnit XML and HTML reports of a finished workflow run or project run.
@@ -16,9 +18,12 @@ import type { Workflow } from "@shared/types/Workflow"
  * safe classes before a run is stored, and a report never sees anything else.
  * It goes further than run history on purpose, because a report is a file that
  * leaves the app: it carries no request or response headers or bodies and no
- * variables — only names, statuses, timings, request method and URL (already
- * stripped of its query), response status codes and assertion rules, plus a
- * script's test results and the console output its author chose to print.
+ * variables — only names, statuses, timings, request method and URL (its
+ * query and fragment withheld here, see `reportUrl`), response status codes and
+ * assertion rules, plus a script's test results and the console output its
+ * author chose to print, and a failed browser step's compared values and page
+ * URL (also without its query and fragment). A page's own content — its screenshot and ARIA snapshot — is only
+ * ever linked, as files the caller wrote beside the report.
  *
  * Mapping: one `<testsuite>` per workflow run (a single run gives one, a
  * project run one per workflow in run order) and one `<testcase>` per executed
@@ -35,6 +40,26 @@ import type { Workflow } from "@shared/types/Workflow"
 /** The workflow's name and nodes, for test case names. `Workflow` satisfies it. */
 export type ReportWorkflow = Pick<Workflow, "workflowId" | "name" | "nodes">
 
+/**
+ * A browser step's evidence, written next to the report (`apiweave run
+ * --evidence-dir`): each path as this report should name it — relative to the
+ * HTML file for HTML, to the working directory otherwise. The report links
+ * the files and never holds their content.
+ */
+export interface ReportEvidence {
+  readonly screenshot?: string
+  readonly ariaSnapshot?: string
+  /** The called workflow and step the files belong to (`Login › Check heading`); absent for the case's own step. */
+  readonly step?: string
+}
+
+/**
+ * The evidence written for one node of one run, if any: one entry per
+ * browser step. A browser node has at most its own; a Call Workflow node has
+ * one per step of every workflow it reached, iterations included.
+ */
+export type ReportEvidenceLookup = (runId: string, nodeId: string) => readonly ReportEvidence[] | undefined
+
 export type ReportInput =
   | SingleReportInput
   | {
@@ -49,6 +74,11 @@ export type ReportInput =
       readonly title: string
       /** One input per project that ran, in run order. */
       readonly projects: readonly SingleReportInput[]
+    }
+  | {
+      readonly kind: "load"
+      readonly title: string
+      readonly loadRun: LoadRun
     }
 
 /** One workflow run or one project run. */
@@ -83,6 +113,10 @@ interface ReportCase {
   readonly attempts: number | null
   /** What the node's scripts printed with console.log, in order. */
   readonly logs: readonly string[]
+  /** Contract violations recorded on a node that still passed (contract mode `warn`). */
+  readonly warnings: readonly string[]
+  /** Browser steps' evidence files, when they were written. */
+  readonly evidence?: readonly ReportEvidence[]
 }
 
 interface ReportSuite {
@@ -101,20 +135,33 @@ interface Report {
   readonly suites: readonly ReportSuite[]
   /** One status per iteration of a data-driven run, or per project of a repository run, under the label the summary gives that row. */
   readonly rollup?: { readonly label: "Iterations" | "Projects"; readonly statuses: readonly string[] }
+  /** The load run a `kind: "load"` input describes; drives the latency table. */
+  readonly load?: LoadRun
 }
 
 const NOT_TEST_NODES: ReadonlySet<string> = new Set(["start", "end", "group", "note"])
 
 // -------------------- Model --------------------
 
-function toReport(input: ReportInput): Report {
+const NO_EVIDENCE: ReportEvidenceLookup = () => undefined
+
+function toReport(input: ReportInput, evidence: ReportEvidenceLookup = NO_EVIDENCE): Report {
   if (input.kind === "iterations") {
-    return combine(input.title, input.iterations.map(toReport), "Iterations", (_report, suite, index) => `${suite.name} [iteration ${index + 1}]`)
+    return combine(input.title, input.iterations.map((one) => toReport(one, evidence)), "Iterations", (_report, suite, index) => `${suite.name} [iteration ${index + 1}]`)
+  }
+  if (input.kind === "load") {
+    return {
+      title: input.title,
+      status: input.loadRun.status,
+      startedAt: input.loadRun.startedAt,
+      suites: [loadSuite(input.loadRun)],
+      load: input.loadRun,
+    }
   }
   if (input.kind === "projects") {
     // Two projects can both hold a "Login", so the project's name always leads: a suite is named the same
     // whether or not other projects ran (--bail and skipped projects change how many did).
-    return combine(input.title, input.projects.map(toReport), "Projects", (report, suite) => `${report.title}: ${suite.name}`)
+    return combine(input.title, input.projects.map((one) => toReport(one, evidence)), "Projects", (report, suite) => `${report.title}: ${suite.name}`)
   }
   if (input.kind === "run") {
     const name = input.workflow?.name ?? input.run.workflowId
@@ -122,7 +169,7 @@ function toReport(input: ReportInput): Report {
       title: name,
       status: input.run.status,
       startedAt: input.run.startedAt ?? null,
-      suites: [runSuite(name, input.run, input.workflow)],
+      suites: [runSuite(name, input.run, input.workflow, evidence)],
     }
   }
   const runs = new Map(input.runs.map((run) => [run.runId, run]))
@@ -133,7 +180,7 @@ function toReport(input: ReportInput): Report {
     startedAt: input.projectRun.startedAt,
     suites: input.projectRun.items.map((item) => {
       const run = item.runId === null ? undefined : runs.get(item.runId)
-      if (run !== undefined) return runSuite(item.workflowName, run, workflows.get(item.workflowId) ?? null)
+      if (run !== undefined) return runSuite(item.workflowName, run, workflows.get(item.workflowId) ?? null, evidence)
       // The item's own status still says how it ended, even with its run gone.
       const failed = item.status === "failed" || item.status === "cancelled" || item.status === "interrupted"
       const reason = failed
@@ -149,7 +196,7 @@ function toReport(input: ReportInput): Report {
         status: item.status,
         startedAt: null,
         durationMs: 0,
-        cases: [{ name: item.workflowName, type: "workflow", outcome: failed ? "failed" : "skipped", durationMs: 0, message: reason, details: [], attempts: null, logs: [] }],
+        cases: [{ name: item.workflowName, type: "workflow", outcome: failed ? "failed" : "skipped", durationMs: 0, message: reason, details: [], attempts: null, logs: [], warnings: [] }],
       }
     }),
   }
@@ -171,7 +218,7 @@ function combine(
   }
 }
 
-function runSuite(name: string, run: Run, workflow: ReportWorkflow | null): ReportSuite {
+function runSuite(name: string, run: Run, workflow: ReportWorkflow | null, evidence: ReportEvidenceLookup): ReportSuite {
   const nodes = new Map((workflow?.nodes ?? []).map((node) => [node.nodeId, node]))
   const results = new Map(run.results.map((result) => [result.nodeId, result]))
   // Recorded statuses are in the order nodes ran; a result without one still counts.
@@ -181,7 +228,7 @@ function runSuite(name: string, run: Run, workflow: ReportWorkflow | null): Repo
     const node = nodes.get(nodeId)
     const type = node?.type ?? "node"
     if (NOT_TEST_NODES.has(type)) continue
-    cases.push(nodeCase(node?.label || nodeId, type, results.get(nodeId), run.nodeStatuses[nodeId]))
+    cases.push(nodeCase(node?.label || nodeId, type, results.get(nodeId), run.nodeStatuses[nodeId], evidence(run.runId, nodeId)))
   }
   if (run.status !== "completed" && !cases.some((testCase) => testCase.outcome === "failed")) cases.push(runCase(run))
   return {
@@ -194,7 +241,126 @@ function runSuite(name: string, run: Run, workflow: ReportWorkflow | null): Repo
   }
 }
 
-function nodeCase(name: string, type: string, result: RunResult | undefined, entry: unknown): ReportCase {
+/** A load run's one suite: a case per node plus a Thresholds case, so JUnit and the console stay CI-usable. */
+function loadSuite(loadRun: LoadRun): ReportSuite {
+  const cases: ReportCase[] = loadRun.nodeStats.map((stats) => {
+    const failed = stats.errorCount > 0
+    return {
+      name: stats.label || stats.nodeId,
+      type: stats.type,
+      outcome: failed ? "failed" : "passed",
+      durationMs: stats.latency.meanMs ?? 0,
+      message: failed ? `${stats.errorCount} of ${stats.count} iterations failed (${percent(stats.errorRate)})` : null,
+      details: [],
+      attempts: null,
+      logs: [],
+      warnings: [],
+    }
+  })
+  if (loadRun.settings.thresholds.length > 0) {
+    cases.push({
+      name: "Thresholds",
+      type: "thresholds",
+      outcome: loadRun.breachedThresholds.length > 0 ? "failed" : "passed",
+      durationMs: 0,
+      message: loadRun.breachedThresholds.length > 0 ? `${loadRun.breachedThresholds.length} threshold(s) breached` : null,
+      details: loadRun.breachedThresholds,
+      attempts: null,
+      logs: [],
+      warnings: [],
+    })
+  }
+  return {
+    name: "Load run",
+    runId: null,
+    status: loadRun.status,
+    startedAt: loadRun.startedAt,
+    durationMs: loadRun.durationMs ?? 0,
+    cases,
+  }
+}
+
+/** `0.125` → `12.5%`. */
+function percent(rate: number): string {
+  return `${(rate * 100).toFixed(1).replace(/\.0$/, "")}%`
+}
+
+function msOrDash(value: number | null): string {
+  return value === null ? "—" : String(value)
+}
+
+/** The latency table's column order and widths. */
+const LOAD_COLUMNS = ["Node", "Count", "Errors", "Error rate", "Min", "Mean", "p50", "p90", "p95", "p99", "Max", "Throughput"] as const
+
+/** One `<section>` holding the load run's latency table, plus its settings and threshold outcome. */
+function htmlLoadSection(loadRun: LoadRun): string {
+  const settings = loadRun.settings
+  const rows = loadRun.nodeStats
+    .map(
+      (stats) => `        <tr>
+          <td>${escapeHtml(stats.label || stats.nodeId)}<div class="type">${escapeHtml(stats.type)}</div></td>
+          <td class="num">${stats.count}</td>
+          <td class="num">${stats.errorCount}</td>
+          <td class="num">${percent(stats.errorRate)}</td>
+          <td class="num">${msOrDash(stats.latency.minMs)}</td>
+          <td class="num">${msOrDash(stats.latency.meanMs)}</td>
+          <td class="num">${msOrDash(stats.latency.p50Ms)}</td>
+          <td class="num">${msOrDash(stats.latency.p90Ms)}</td>
+          <td class="num">${msOrDash(stats.latency.p95Ms)}</td>
+          <td class="num">${msOrDash(stats.latency.p99Ms)}</td>
+          <td class="num">${msOrDash(stats.latency.maxMs)}</td>
+          <td class="num">${stats.throughput.toFixed(2)}/s</td>
+        </tr>`,
+    )
+    .join("\n")
+  const settingsText = [
+    `${loadRun.iterationCount} iterations`,
+    `concurrency ${settings.concurrency}`,
+    ...(settings.durationMs === null ? [] : [`duration ${seconds(settings.durationMs)}s`]),
+    ...(settings.rampUpMs === null ? [] : [`ramp-up ${seconds(settings.rampUpMs)}s`]),
+  ].join(" · ")
+  const thresholds =
+    settings.thresholds.length === 0
+      ? ""
+      : `<p class="meta">Thresholds: ${loadRun.breachedThresholds.length === 0 ? "all passed" : `${loadRun.breachedThresholds.length} breached`}</p>` +
+        loadRun.breachedThresholds.map((breach) => `<div class="message">${escapeHtml(breach)}</div>`).join("")
+  return `  <section>
+    <h2>Latency <span class="status">${settingsText}</span></h2>
+    ${thresholds}
+    <table>
+      <thead><tr>${LOAD_COLUMNS.map((column) => `<th class="num">${column}</th>`).join("")}</tr></thead>
+      <tbody>
+${rows}
+      </tbody>
+    </table>
+  </section>`
+}
+
+/** The load run's latency table as plain text for the console. */
+function consoleLoadTable(loadRun: LoadRun): string[] {
+  const header = LOAD_COLUMNS.map((column) => column)
+  const rows: (string | number)[][] = [
+    header,
+    ...loadRun.nodeStats.map((stats) => [
+      stats.label || stats.nodeId,
+      stats.count,
+      stats.errorCount,
+      percent(stats.errorRate),
+      msOrDash(stats.latency.minMs),
+      msOrDash(stats.latency.meanMs),
+      msOrDash(stats.latency.p50Ms),
+      msOrDash(stats.latency.p90Ms),
+      msOrDash(stats.latency.p95Ms),
+      msOrDash(stats.latency.p99Ms),
+      msOrDash(stats.latency.maxMs),
+      `${stats.throughput.toFixed(2)}/s`,
+    ]),
+  ]
+  const widths = header.map((_, column) => Math.max(...rows.map((row) => String(row[column]).length)))
+  return rows.map((row) => row.map((cell, column) => (column === 0 ? String(cell).padEnd(widths[column]!) : String(cell).padStart(widths[column]!))).join("  "))
+}
+
+function nodeCase(name: string, type: string, result: RunResult | undefined, entry: unknown, evidence: readonly ReportEvidence[] | undefined): ReportCase {
   const recorded = statusOf(entry) ?? result?.status ?? "idle"
   const outcome: Outcome = recorded === "passed" || recorded === "failed" ? recorded : "skipped"
   return {
@@ -211,7 +377,14 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
     details: details(result, outcome),
     attempts: result?.attempts?.length ?? null,
     logs: (result?.scripts ?? []).flatMap((script) => script.logs),
+    warnings: outcome === "passed" ? (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule).map((line) => `Contract warning: ${line}`) : [],
+    ...evidenceOf(evidence),
   }
+}
+
+/** Evidence files belong to their step, whether it passed or failed. */
+function evidenceOf(evidence: readonly ReportEvidence[] | undefined): { evidence?: readonly ReportEvidence[] } {
+  return evidence !== undefined && evidence.length > 0 ? { evidence } : {}
 }
 
 /** Stands in for a run that did not complete with no failed node to show for it. */
@@ -226,6 +399,7 @@ function runCase(run: Run): ReportCase {
     details: [],
     attempts: null,
     logs: [],
+    warnings: [],
   }
 }
 
@@ -263,11 +437,18 @@ function failureMessage(result: RunResult | undefined, entry: unknown): string {
   return typeof message === "string" && message !== "" ? message : "Node failed"
 }
 
-/** The rule, then why it could not be compared or each schema violation, indented under it. */
+/**
+ * The rule, then why it failed or each schema violation, indented under it.
+ * `detail` is the runner's own account; a plain comparison has none, and the
+ * shared `assertionTypeMismatch` adds the one fact its reason code cannot say
+ * when the recorded types differ — the same sentence the canvas shows. It is
+ * never a value, so it is safe in a report that leaves the app.
+ */
 function describeRule(rule: AssertionEvaluation): string[] {
   const subject = rule.path === "" ? rule.source : `${rule.source} ${rule.path}`
+  const reason = rule.detail ?? assertionTypeMismatch(rule) ?? undefined
   return [
-    `Rule ${rule.ruleIndex + 1}: ${subject} ${rule.operator} — ${rule.outcome} (${rule.reasonCode}${rule.detail ? `: ${rule.detail}` : ""})`,
+    `Rule ${rule.ruleIndex + 1}: ${subject} ${rule.operator} — ${rule.outcome} (${rule.reasonCode}${reason ? `: ${reason}` : ""})`,
     ...(rule.schemaErrors ?? []).map((violation) => `  ${violation.path === "" ? "(root)" : violation.path}: ${violation.message}`),
   ]
 }
@@ -276,9 +457,27 @@ function details(result: RunResult | undefined, outcome: Outcome): string[] {
   if (result === undefined) return []
   return [
     ...requestLines(result),
+    ...(outcome === "failed" ? browserLines(result) : []),
     ...(result.assertions ?? []).filter((rule) => outcome !== "failed" || rule.outcome === "fail").flatMap((rule) => describeRule(rule)),
     ...(result.scripts ?? []).flatMap((script) => scriptLines(script, result.error ?? "", outcome)),
   ]
+}
+
+/**
+ * A URL as a report shows it: origin and path, with the query and fragment
+ * withheld. Run history keeps an address whole, as the run visited it; a
+ * report is a file that leaves the app, and a server can put a sign-in code
+ * or a signed link in an address that the run's secret masker never knew.
+ */
+function reportUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    if (parsed.origin === "null") return url.split(/[?#]/, 1)[0]!
+    return `${parsed.origin}${parsed.pathname}${parsed.search === "" ? "" : "?<REDACTED>"}${parsed.hash === "" ? "" : "#<REDACTED>"}`
+  } catch {
+    const [base] = url.split(/[?#]/, 1)
+    return base === url ? url : `${base}?<REDACTED>`
+  }
 }
 
 /** The request line, the response status code, and each attempt a retrying node made. */
@@ -286,13 +485,31 @@ function requestLines(result: RunResult): string[] {
   const lines: string[] = []
   const method = field(result.request, "method")
   const url = field(result.request, "url")
-  if (typeof url === "string") lines.push(typeof method === "string" ? `${method} ${url}` : url)
+  if (typeof url === "string") lines.push(typeof method === "string" ? `${method} ${reportUrl(url)}` : reportUrl(url))
   const code = statusCodeOf(result)
   if (code !== undefined) lines.push(`Status ${code}`)
   if (result.attempts !== undefined) {
     lines.push(`Attempts ${result.attempts.length}: ${result.attempts.map((attempt) => attempt.statusCode ?? "no response").join(", ")}`)
   }
   return lines
+}
+
+/**
+ * A failed browser step's compared values and the page it was on: what an
+ * assertion rule's lines say for a response. Masked like the rest of the run;
+ * the page's own content (ARIA snapshot, screenshot) is never inlined.
+ */
+function browserLines(result: RunResult): string[] {
+  const browser = result.browser
+  if (browser === undefined) return []
+  // A page-address check compares addresses: they leave the app the same way the page's own does.
+  const compared = (value: string): string => (browser.action === "expect-url" ? reportUrl(value) : value)
+  return [
+    ...(browser.expected === undefined ? [] : [`Expected: ${JSON.stringify(compared(browser.expected))}`]),
+    ...(browser.actual === undefined ? [] : [`Found: ${JSON.stringify(compared(browser.actual))}`]),
+    ...(browser.url === undefined ? [] : [`Page: ${reportUrl(browser.url)}`]),
+    ...(browser.evidenceNote === undefined ? [] : [browser.evidenceNote]),
+  ]
 }
 
 function scriptLines(script: ScriptOutcome, nodeError: string, outcome: Outcome): string[] {
@@ -347,6 +564,23 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;")
 }
 
+interface EvidenceFile {
+  readonly label: string
+  readonly path: string
+  readonly screenshot: boolean
+}
+
+/** A case's evidence files in entry order, each named for the step it belongs to. */
+function evidenceFiles(evidence: readonly ReportEvidence[] | undefined): EvidenceFile[] {
+  return (evidence ?? []).flatMap((one) => {
+    const suffix = one.step === undefined ? "" : ` (${one.step})`
+    return [
+      ...(one.screenshot === undefined ? [] : [{ label: `Screenshot${suffix}`, path: one.screenshot, screenshot: true }]),
+      ...(one.ariaSnapshot === undefined ? [] : [{ label: `ARIA snapshot${suffix}`, path: one.ariaSnapshot, screenshot: false }]),
+    ]
+  })
+}
+
 function seconds(ms: number): string {
   return (Math.max(0, ms) / 1000).toFixed(3)
 }
@@ -370,13 +604,20 @@ function junitCase(suite: ReportSuite, testCase: ReportCase): string {
   } else if (testCase.outcome === "skipped") {
     children.push(`      <skipped${attrs({ message: testCase.message })}/>`)
   }
-  if (testCase.logs.length > 0) children.push(`      <system-out>${escapeXmlText(testCase.logs.join("\n"))}</system-out>`)
+  // The attachment convention GitLab and Jenkins read: a browser step's screenshot shows with the test.
+  // GitLab shows only the first attachment, so every screenshot precedes every ARIA snapshot.
+  const files = evidenceFiles(testCase.evidence)
+  const attachments = [...files.filter((file) => file.screenshot), ...files.filter((file) => !file.screenshot)].map(
+    (file) => `[[ATTACHMENT|${file.path}]]`,
+  )
+  const out = [...testCase.warnings, ...testCase.logs, ...attachments]
+  if (out.length > 0) children.push(`      <system-out>${escapeXmlText(out.join("\n"))}</system-out>`)
   return children.length === 0 ? `${head}/>` : `${head}>\n${children.join("\n")}\n    </testcase>`
 }
 
 /** JUnit XML: `<testsuites>` → one `<testsuite>` per workflow run → `<testcase>` per node. */
-export function buildJUnitReport(input: ReportInput): string {
-  const report = toReport(input)
+export function buildJUnitReport(input: ReportInput, evidence?: ReportEvidenceLookup): string {
+  const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
   const totalMs = report.suites.reduce((sum, suite) => sum + suite.durationMs, 0)
   const suites = report.suites.map((suite, index) => {
@@ -407,6 +648,34 @@ export function buildJUnitReport(input: ReportInput): string {
 
 const OUTCOME_LABEL: Record<Outcome, string> = { passed: "Passed", failed: "Failed", skipped: "Skipped" }
 
+/** Links to browser steps' files beside the report, and each screenshot shown from its file. */
+function htmlEvidence(evidence: readonly ReportEvidence[] | undefined): string {
+  const steps = evidence ?? []
+  if (steps.length === 0) return ""
+  const links = evidenceFiles(steps)
+    .map((file) => `<a href="${htmlHref(file.path)}">${escapeHtml(file.label)}</a>`)
+    .join(" · ")
+  const images = steps.flatMap((one) =>
+    one.screenshot === undefined
+      ? []
+      : [`<a href="${htmlHref(one.screenshot)}"><img class="shot" src="${htmlHref(one.screenshot)}" alt="The page after the step ran" loading="lazy"></a>`],
+  )
+  return `<div class="evidence">${links}</div>${images.join("")}`
+}
+
+/**
+ * A report path as an href. A relative path is its segments, each encoded. An
+ * absolute one — the evidence folder on another Windows drive, which
+ * `path.relative` cannot make relative — becomes a `file:///` URL, because
+ * encoding its `D:` segment would turn it into a path under the report.
+ */
+function htmlHref(file: string): string {
+  const drive = /^[A-Za-z]:\//.test(file)
+  if (!drive && !file.startsWith("/")) return file.split("/").map(encodeURIComponent).join("/")
+  const segments = file.split("/").map((segment, index) => (drive && index === 0 ? segment : encodeURIComponent(segment)))
+  return `file://${drive ? "/" : ""}${segments.join("/")}`
+}
+
 function htmlSuite(suite: ReportSuite): string {
   const { tests, failures, skipped } = counts(suite.cases)
   const rows = suite.cases
@@ -417,7 +686,7 @@ function htmlSuite(suite: ReportSuite): string {
           <td class="num">${seconds(testCase.durationMs)}s</td>
           <td>${testCase.message === null ? "" : `<div class="message">${escapeHtml(testCase.message)}</div>`}${testCase.details
             .map((line) => `<div class="detail">${escapeHtml(line)}</div>`)
-            .join("")}${testCase.logs.length === 0 ? "" : `<pre class="logs">${escapeHtml(testCase.logs.join("\n"))}</pre>`}</td>
+            .join("")}${testCase.logs.length === 0 ? "" : `<pre class="logs">${escapeHtml(testCase.logs.join("\n"))}</pre>`}${htmlEvidence(testCase.evidence)}</td>
         </tr>`,
     )
     .join("\n")
@@ -435,9 +704,12 @@ ${rows}
   </section>`
 }
 
-/** A single self-contained HTML page: inline CSS, no script, no external asset. */
-export function buildHtmlReport(input: ReportInput): string {
-  const report = toReport(input)
+/**
+ * A single self-contained HTML page: inline CSS, no script, no external asset
+ * other than the evidence files it links to, when `evidence` names any.
+ */
+export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup): string {
+  const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
   const title = `${report.title} — APIWeave run report`
   return `<!DOCTYPE html>
@@ -468,6 +740,9 @@ export function buildHtmlReport(input: ReportInput): string {
   .message { color: var(--fail); } tr.skipped .message { color: var(--skip); }
   .logs { margin: 4px 0 0; white-space: pre-wrap; font-size: 0.78rem; color: var(--muted); }
   .detail { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; color: var(--muted); word-break: break-all; }
+  .evidence { margin-top: 4px; font-size: 0.8rem; }
+  .evidence a { color: inherit; }
+  .shot { display: block; max-width: 480px; width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -479,6 +754,7 @@ export function buildHtmlReport(input: ReportInput): string {
     <div><b>${all.failures}</b>failed</div>
     <div><b>${all.skipped}</b>skipped</div>
   </div>
+${report.load === undefined ? "" : htmlLoadSection(report.load)}
 ${report.suites.map(htmlSuite).join("\n")}
 </main>
 </body>
@@ -500,15 +776,36 @@ function notRun(suite: ReportSuite): boolean {
   return suite.runId === null && !suite.cases.some((testCase) => testCase.outcome === "failed")
 }
 
+/** One step's line, then under a step that did not pass why, under a failed one its details and logs, and under any step with files its evidence. */
+function consoleCase(testCase: ReportCase, width: number, paint: (style: string, text: string) => string): string[] {
+  const { mark, color: tint } = CONSOLE_MARK[testCase.outcome]
+  const attempts = testCase.attempts === null ? "" : ` · ${testCase.attempts} attempt${testCase.attempts === 1 ? "" : "s"}`
+  const lines = [`  ${paint(tint, mark)} ${testCase.name.padEnd(width)}  ${paint(ANSI.dim, `${seconds(testCase.durationMs)}s${attempts}`)}`]
+  if (testCase.outcome === "passed")
+    return [
+      ...lines,
+      ...testCase.warnings.map((line) => `      ${paint(ANSI.yellow, line)}`),
+      ...evidenceFiles(testCase.evidence).map((file) => `      ${paint(ANSI.dim, `${file.label}: ${file.path}`)}`),
+    ]
+  if (testCase.message !== null) lines.push(`      ${paint(tint, testCase.message)}`)
+  if (testCase.outcome === "skipped") return lines
+  return [
+    ...lines,
+    ...testCase.details.map((line) => `      ${paint(ANSI.dim, line)}`),
+    ...testCase.logs.map((line) => `      ${paint(ANSI.dim, `> ${line}`)}`),
+    ...evidenceFiles(testCase.evidence).map((file) => `      ${paint(ANSI.dim, `${file.label}: ${file.path}`)}`),
+  ]
+}
+
 /**
  * Plain text for a terminal or a CI log: one block per workflow run with a
  * line per step, failure messages and details under failed steps, then a
  * summary table. `color` adds ANSI colours; leave it off for NO_COLOR or a
  * non-TTY stream.
  */
-export function buildConsoleReport(input: ReportInput, color: boolean): string {
+export function buildConsoleReport(input: ReportInput, color: boolean, evidence?: ReportEvidenceLookup): string {
   const paint = (style: string, text: string): string => (color ? `${style}${text}${ANSI.reset}` : text)
-  const report = toReport(input)
+  const report = toReport(input, evidence)
   const lines: string[] = [paint(ANSI.bold, report.title) + paint(ANSI.dim, ` · ${report.status}`), ""]
   for (const suite of report.suites) {
     const suiteOutcome: Outcome = suite.status === "completed" ? "passed" : notRun(suite) ? "skipped" : "failed"
@@ -516,15 +813,7 @@ export function buildConsoleReport(input: ReportInput, color: boolean): string {
       `${paint(CONSOLE_MARK[suiteOutcome].color, suite.name)}${paint(ANSI.dim, ` · ${suite.status} · ${seconds(suite.durationMs)}s`)}`,
     )
     const width = Math.max(0, ...suite.cases.map((testCase) => testCase.name.length))
-    for (const testCase of suite.cases) {
-      const { mark, color: tint } = CONSOLE_MARK[testCase.outcome]
-      const attempts = testCase.attempts === null ? "" : ` · ${testCase.attempts} attempt${testCase.attempts === 1 ? "" : "s"}`
-      lines.push(`  ${paint(tint, mark)} ${testCase.name.padEnd(width)}  ${paint(ANSI.dim, `${seconds(testCase.durationMs)}s${attempts}`)}`)
-      if (testCase.outcome === "passed") continue
-      if (testCase.message !== null) lines.push(`      ${paint(tint, testCase.message)}`)
-      if (testCase.outcome === "failed") for (const line of testCase.details) lines.push(`      ${paint(ANSI.dim, line)}`)
-      if (testCase.outcome === "failed") for (const line of testCase.logs) lines.push(`      ${paint(ANSI.dim, `> ${line}`)}`)
-    }
+    for (const testCase of suite.cases) lines.push(...consoleCase(testCase, width, paint))
     lines.push("")
   }
   const cases = counts(report.suites.flatMap((suite) => suite.cases))
@@ -545,13 +834,20 @@ export function buildConsoleReport(input: ReportInput, color: boolean): string {
     lines.push(row.map((cell, column) => (column === 0 ? String(cell).padEnd(widths[column]!) : String(cell).padStart(widths[column]!))).join("  "))
   }
   lines.push(`Duration ${seconds(report.suites.reduce((sum, suite) => sum + suite.durationMs, 0))}s`, "")
+  if (report.load !== undefined) {
+    lines.push("", "Latency", ...consoleLoadTable(report.load))
+    if (report.load.breachedThresholds.length > 0) {
+      lines.push("", `Thresholds breached: ${report.load.breachedThresholds.length}`)
+      lines.push(...report.load.breachedThresholds.map((breach) => `  ${breach}`))
+    }
+  }
   return lines.join("\n")
 }
 
 // -------------------- Entry points --------------------
 
-export function buildReport(format: ReportFormat, input: ReportInput): string {
-  return format === "junit" ? buildJUnitReport(input) : buildHtmlReport(input)
+export function buildReport(format: ReportFormat, input: ReportInput, evidence?: ReportEvidenceLookup): string {
+  return format === "junit" ? buildJUnitReport(input, evidence) : buildHtmlReport(input, evidence)
 }
 
 /** Builds the report and writes it to `filePath`, replacing any file there. */

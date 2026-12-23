@@ -14,7 +14,7 @@ A good bug report includes:
 - Your environment: OS, Node version, desktop app version
 - Whether the issue is consistent or intermittent
 
-For desktop-side bugs, also include the contents of the main process log (the terminal that launched Electron, or your OS console). For renderer-side bugs, the DevTools console and the Network tab are usually enough.
+Attach the app's log file. APIWeave writes one file per day, `apiweave-main-YYYY-MM-DD.log`, to its log folder (`%APPDATA%\APIWeave\logs` on Windows, `~/Library/Logs/APIWeave` on macOS, `~/.config/APIWeave/logs` on Linux); **Settings → Updates → Show update log** opens that folder with today's file selected. It records main-process errors, renderer crashes and update activity. For renderer-side bugs, include the DevTools console output too.
 
 ## Security Issues
 
@@ -28,7 +28,7 @@ Open a GitHub Issue with the `enhancement` label. Describe the problem you are t
 
 ## Pull Requests
 
-Open a pull request against the `main` branch. For development setup, scripts, lint, test, and build commands, see `apiweave-context.md` and `AGENTS.md` at the repo root. Those files are the single source of truth for the development workflow and are updated as the project evolves; this page does not duplicate them.
+Open a pull request against the `main` branch. For development setup, scripts, lint, test, and build commands, see `AGENTS.md` at the repo root and the area guides it links to. They are the source of truth for the development workflow and are updated as the project evolves; this page does not duplicate them.
 
 Before opening a PR:
 

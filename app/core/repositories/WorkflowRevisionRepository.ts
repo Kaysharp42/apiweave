@@ -40,7 +40,9 @@ export class WorkflowRevisionRepository {
    * few minutes of its last snapshot: canvas auto-save fires every 700 ms of
    * editing, and an agent session is many small patches. A change of writer is
    * always snapshotted first, so the state before an agent started stays
-   * reachable instead of being pruned out by the agent's own patches.
+   * reachable instead of being pruned out by the agent's own patches. A
+   * version a run executed is never coalesced away: "what passed before this
+   * failed" must stay answerable in the edit, run, edit, run loop.
    */
   public capture(current: Workflow, source: WorkflowWriteSource): void {
     const now = Date.now()
@@ -51,7 +53,8 @@ export class WorkflowRevisionRepository {
     if (
       newest !== undefined &&
       newest.source === source &&
-      now - Date.parse(newest.createdAt) < WORKFLOW_REVISION_INTERVAL_MS
+      now - Date.parse(newest.createdAt) < WORKFLOW_REVISION_INTERVAL_MS &&
+      !this.wasRun(current.workflowId, current.rev)
     ) {
       return
     }
@@ -75,6 +78,14 @@ export class WorkflowRevisionRepository {
       "DELETE FROM workflow_revisions WHERE workflow_id = ? AND (createdAt < ? OR id NOT IN " +
         "(SELECT id FROM workflow_revisions WHERE workflow_id = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?))",
       [current.workflowId, new Date(now - WORKFLOW_REVISION_MAX_AGE_MS).toISOString(), current.workflowId, WORKFLOW_REVISIONS_KEPT],
+    )
+  }
+
+  /** Whether any run executed `workflowId` at `rev` (recorded when the run starts). */
+  private wasRun(workflowId: string, rev: number): boolean {
+    return (
+      this.store.get<SqliteRow>("SELECT 1 AS hit FROM runs WHERE workflow_id = ? AND workflow_rev = ? LIMIT 1", [workflowId, rev]) !==
+      undefined
     )
   }
 

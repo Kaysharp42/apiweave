@@ -1,4 +1,5 @@
 import { analyzeWorkflowGraph, buildGraph, traverse } from "@shared/analysis/workflow_graph_analyzer"
+import { callerSuppliedVariableNames } from "@shared/analysis/variable_references"
 import { isCanvasOnlyNode } from "@shared/graph/frames"
 import type { Environment } from "@shared/types/Environment"
 import type { Run } from "@shared/types/Run"
@@ -7,21 +8,28 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowDebugContext } from "@shared/types/WorkflowDebugContext"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
-import { NotFoundError } from "../ipc/errors"
+import { NotFoundError, ValidationError } from "../ipc/errors"
 import {
+  DEBUG_CONTEXT_BROWSER_TEXT_BYTES,
   DEBUG_CONTEXT_DEFAULT_ERROR_BYTES,
   DEBUG_CONTEXT_DEFAULT_ISSUE_LIMIT,
   DEBUG_CONTEXT_MAX_NODE_DETAILS,
   INLINE_RESULT_BUDGET_BYTES,
   truncateUtf8,
 } from "./read_budgets"
+import { browserEvidenceSummary, callEvidenceSummary } from "./run_evidence"
+import { scopeAriaSnapshot } from "./aria_scope"
 import type { EnvironmentService } from "./environment_service"
 import type { RunService } from "./run_service"
 import type { WorkflowService } from "./workflow_service"
 
 export interface DebugContextRequest {
   readonly workspaceId: string
-  readonly workflowId: string
+  /**
+   * The workflow to inspect. Optional when a `runId` is given: the run row
+   * names its own workflow, and that one is inspected.
+   */
+  readonly workflowId?: string
   readonly runId?: string
   readonly nodeIds?: readonly string[]
   readonly issueLimit?: number
@@ -32,12 +40,13 @@ export interface DebugContextRequest {
  * One-call debug orchestration for a known workflow (MCP optimization phase 3).
  *
  * The graph is read ONCE and that snapshot is analyzed; the run is resolved
- * ONCE (explicit `runId`, otherwise the latest failed run) and threaded
- * through every section, so sub-reads cannot disagree about which run or
- * revision they describe. Current workflow `rev` is returned separately from
- * the run record's own `runRev`, and graph correlation compares the workflow
- * revision the run recorded at creation with the current one — a past run is
- * never assumed to describe the graph now on canvas.
+ * ONCE (explicit `runId` — which alone also names the workflow through its
+ * run row — otherwise the latest failed run of the named workflow) and
+ * threaded through every section, so sub-reads cannot disagree about which run
+ * or revision they describe. Current workflow `rev` is returned separately from
+ * the `workflowRev` the run recorded when it started, and graph correlation
+ * compares that revision with the current one — a past run is never assumed to
+ * describe the graph now on canvas.
  *
  * Deterministic throughout: ordered failure ids, severity-ordered diagnosis,
  * sorted keys/secrets/placeholders, no LLM summarizer. Secret output is names
@@ -53,8 +62,12 @@ export class DebugContextService {
 
 // fallow-ignore-next-line complexity
   async debugContext(request: DebugContextRequest): Promise<WorkflowDebugContext> {
-    const workflow = await this.workflows.get(request.workspaceId, request.workflowId)
     const run = await this.resolveRun(request.workspaceId, request.workflowId, request.runId)
+    const workflowId = request.workflowId ?? run?.workflowId
+    if (workflowId === undefined) {
+      throw new ValidationError("Pass a workflowId, or a runId to debug the workflow that run belongs to.")
+    }
+    const workflow = await this.workflows.get(request.workspaceId, workflowId)
     const runSelection = {
       policy: (request.runId !== undefined ? "explicit" : "latest-failed") as "explicit" | "latest-failed",
       runId: run?.runId ?? null,
@@ -62,7 +75,9 @@ export class DebugContextService {
 
     const resultsByNode = new Map((run?.results ?? []).map((result) => [result.nodeId, result]))
     const failureSummary = summarizeFailures(workflow, run, resultsByNode)
-    const diagnosis = compactDiagnosis(workflow, run, request.issueLimit ?? DEBUG_CONTEXT_DEFAULT_ISSUE_LIMIT)
+    const callers = await this.workflows.listCallers(request.workspaceId, workflowId)
+    const callerVariableNames = callerSuppliedVariableNames(callers.flatMap((caller) => caller.nodes), workflowId)
+    const diagnosis = compactDiagnosis(workflow, callerVariableNames, run, request.issueLimit ?? DEBUG_CONTEXT_DEFAULT_ISSUE_LIMIT)
 
     const requested = dedupe(request.nodeIds ?? [])
     const byId = new Map(workflow.nodes.map((node) => [node.nodeId, node]))
@@ -115,22 +130,29 @@ export class DebugContextService {
       budgetLimitBytes: INLINE_RESULT_BUDGET_BYTES,
       nextReads: [],
     }
-    return fitBudget(response, workflow, request.workspaceId, request.workflowId, run?.runId ?? null, environment)
+    return fitBudget(response, workflow, request.workspaceId, workflowId, run?.runId ?? null, environment)
   }
 
   /**
    * Explicit run-selection policy: a named run must belong to this workflow
-   * (existence-hiding, like `workflows.diagnose`), otherwise the latest failed
-   * run — which may not exist, and that is a valid empty context, not an error.
+   * when one was named (existence-hiding, like `workflows.diagnose`); a `runId`
+   * alone names its own workflow, so there is nothing to mismatch. Otherwise the
+   * latest failed run — which may not exist, and that is a valid empty
+   * context, not an error.
    */
-  private async resolveRun(workspaceId: string, workflowId: string, runId: string | undefined): Promise<Run | null> {
+  private async resolveRun(
+    workspaceId: string,
+    workflowId: string | undefined,
+    runId: string | undefined,
+  ): Promise<Run | null> {
     if (runId !== undefined) {
       const run = await this.runs.get(workspaceId, runId)
-      if (run.workflowId !== workflowId) {
+      if (workflowId !== undefined && run.workflowId !== workflowId) {
         throw new NotFoundError(`run ${runId} not found`)
       }
       return run
     }
+    if (workflowId === undefined) return null
     return (await this.runs.getLatestFailed(workspaceId, workflowId)) ?? null
   }
 
@@ -207,12 +229,12 @@ export class DebugContextService {
   }
 }
 
-/** Whether the run executed the graph now stored, from the revision it recorded at creation. */
+/** Whether the run executed the graph now stored, from the revision it recorded when it started. */
 function correlateGraph(currentRev: number, run: Run | null): WorkflowDebugContext["graphCorrelation"] {
   if (run === null) return { status: "unknown", reason: "No run was selected." }
   const ran = run.workflowRev
   if (ran === null || ran === undefined) {
-    return { status: "unknown", reason: "This run was recorded before runs tracked the workflow revision." }
+    return { status: "unknown", reason: "This run has no recorded workflow revision: it never started, or it ran before runs recorded one." }
   }
   return ran === currentRev
     ? { status: "current", reason: `The run executed workflow revision ${ran}, which is the current revision.` }
@@ -228,7 +250,7 @@ function describeRun(run: Run): NonNullable<WorkflowDebugContext["run"]> {
     runId: run.runId,
     workflowId: run.workflowId,
     status: run.status,
-    runRev: run.rev,
+    workflowRev: run.workflowRev ?? null,
     trigger: run.trigger,
     ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
     ...(run.completedAt !== undefined ? { completedAt: run.completedAt } : {}),
@@ -296,11 +318,12 @@ function summarizeFailures(
  */
 function compactDiagnosis(
   workflow: Workflow,
+  callerVariableNames: readonly string[],
   run: Run | null,
   issueLimit: number,
 ): WorkflowDebugContext["diagnosis"] {
   const full = analyzeWorkflowGraph(
-    { workflowId: workflow.workflowId, nodes: workflow.nodes, edges: workflow.edges, variables: workflow.variables },
+    { workflowId: workflow.workflowId, nodes: workflow.nodes, edges: workflow.edges, variables: workflow.variables, callerVariableNames },
     ...(run === null ? [] : [run]),
   )
   const items = full.diagnostics.slice(0, Math.max(0, issueLimit)).map((item) => ({
@@ -388,6 +411,7 @@ function buildEvidence(
   const truncated = errorBytes > errorBudget
   const response = isRecord(result.response) ? result.response : null
   const statusCode = typeof response?.["statusCode"] === "number" ? response["statusCode"] : null
+  const browser = result.browser === undefined ? undefined : summarizeBrowser(result.browser)
   return {
     nodeId: result.nodeId,
     status: result.status,
@@ -400,15 +424,57 @@ function buildEvidence(
     unresolvedPlaceholders: [...(result.unresolvedPlaceholders ?? [])],
     assertionFailureCount: (result.assertions ?? []).filter((item) => item.outcome === "fail").length,
     extractorMissCount: (result.extractorOutcomes ?? []).filter((outcome) => !outcome.matched).length,
+    ...(browser === undefined ? {} : { browser }),
+    // The called workflow's child runs: how an agent follows a failed call in
+    // — the debug read and the node-evidence read agree on the summary.
+    ...(result.subWorkflow === undefined ? {} : { call: callEvidenceSummary(result.subWorkflow) }),
     moreDetail: {
       tool: "runs_getNodeResult",
       args: {
         workspaceId,
         runId,
         nodeIds: [result.nodeId],
-        sections: ["error", "assertions", "extractors", "request", "response"],
+        // A browser step's evidence is only legible with its own section: the
+        // summary above is the opening of a 64 KiB snapshot, and the selector is
+        // how the agent asks for the window it needs.
+        sections: browser === undefined ? EVIDENCE_SECTIONS : EVIDENCE_SECTIONS_WITH_BROWSER,
       },
     },
+  }
+}
+
+type DebugEvidenceSections = WorkflowDebugContext["evidence"][number]["moreDetail"]["args"]["sections"]
+
+const EVIDENCE_SECTIONS: DebugEvidenceSections = ["error", "assertions", "extractors", "request", "response", "call"]
+const EVIDENCE_SECTIONS_WITH_BROWSER: DebugEvidenceSections = [...EVIDENCE_SECTIONS, "browser"]
+
+/**
+ * A failed browser step, compacted: what ran, what it compared, which page it
+ * was on, whether a screenshot exists, and the opening of the masked ARIA
+ * snapshot with its full size stated. The snapshot is scoped with `"auto"` —
+ * no new request parameter: this read is the bounded one-call overview, and
+ * its `moreDetail` selector already points at `runs_getNodeResult`, where a
+ * `scope` can be named; the applied scope is still reported so the overview
+ * and the follow-up read agree. The artifact id never travels — bytes are
+ * read through their own capped route — and the scoped text is cut in bytes
+ * so a multi-byte page cannot overrun the aggregate budget.
+ */
+function summarizeBrowser(
+  browser: NonNullable<RunResult["browser"]>,
+): NonNullable<WorkflowDebugContext["evidence"][number]["browser"]> {
+  const scoped = browser.ariaSnapshot === undefined ? undefined : scopeAriaSnapshot(browser.ariaSnapshot, "auto")
+  const scopedBytes = scoped === undefined ? 0 : Buffer.byteLength(scoped.text, "utf8")
+  const snapshotTruncated = scopedBytes > DEBUG_CONTEXT_BROWSER_TEXT_BYTES
+  return {
+    ...browserEvidenceSummary(browser, DEBUG_CONTEXT_BROWSER_TEXT_BYTES),
+    hasScreenshot: browser.screenshotArtifactId !== undefined,
+    ...(scoped === undefined ? {} : {
+      ariaSnapshotPreview: snapshotTruncated ? truncateUtf8(scoped.text, DEBUG_CONTEXT_BROWSER_TEXT_BYTES) : scoped.text,
+      ariaSnapshotScope: scoped.applied,
+      ...(scoped.note !== undefined ? { ariaSnapshotScopeNote: scoped.note } : {}),
+    }),
+    ariaSnapshotTruncated: snapshotTruncated,
+    ariaSnapshotBytes: scopedBytes,
   }
 }
 
@@ -505,11 +571,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Hold the response to the aggregate inline budget. Drop order is
  * value-per-byte: error previews first (rows and selectors survive), then
- * diagnosis items from the notices end (summary counts survive), then node
- * detail entries from the lowest-priority end (counts, evidence selectors and
- * omission ids survive), then identifier tails with the continuation hints
- * already weighed. Metadata is never dropped, so this terminates with a valid,
- * explicitly partial response.
+ * browser snapshots and compared values (step identity and evidence size
+ * survive), then diagnosis items from the notices end (summary counts survive),
+ * then node detail entries from the lowest-priority end (counts, evidence
+ * selectors and omission ids survive), then identifier tails with the
+ * continuation hints already weighed. Metadata is never dropped, so this
+ * terminates with a valid, explicitly partial response.
  */
 function fitBudget(
   response: WorkflowDebugContext,
@@ -522,6 +589,7 @@ function fitBudget(
   const byId = new Map(workflow.nodes.map((node) => [node.nodeId, node]))
   const bytes = (): number => Buffer.byteLength(JSON.stringify(response), "utf8")
   dropErrorPreviews(response, bytes)
+  dropBrowserSummaries(response, bytes)
   dropDiagnosisTail(response, bytes)
   dropNodeDetails(response, byId, bytes)
   // The continuations are part of the response, so they go on the scales
@@ -555,6 +623,49 @@ function dropErrorPreviews(response: WorkflowDebugContext, bytes: () => number):
 
 function previewBytes(preview: string | undefined): number {
   return preview === undefined ? 0 : Buffer.byteLength(preview, "utf8")
+}
+
+/**
+ * Second rung: a browser step's page text. Page values and the snapshot opening
+ * go first — with the scope note that describes why the opening is what it is —
+ * and only if that is not enough do its URL and title. The step's identity
+ * (action, `hasScreenshot`) and the snapshot's full size always survive, so the
+ * entry still says what ran and how much evidence exists. `ariaSnapshotTruncated`
+ * then states that what is left is not the whole page, and the `moreDetail`
+ * selector on the same entry asks `runs_getNodeResult` for the `browser`
+ * section, whose preview the caller can window.
+ */
+function dropBrowserSummaries(response: WorkflowDebugContext, bytes: () => number): void {
+  while (overBudget(bytes)) {
+    let victim: DebugEvidenceBrowser | undefined
+    for (const item of response.evidence) {
+      if (item.browser === undefined) continue
+      if (browserSummaryBytes(item.browser) > 0 && (victim === undefined || browserSummaryBytes(item.browser) > browserSummaryBytes(victim))) {
+        victim = item.browser
+      }
+    }
+    if (victim === undefined) return
+    if (browserTextBytes(victim) > 0) {
+      delete victim.expected
+      delete victim.actual
+      delete victim.ariaSnapshotPreview
+      delete victim.ariaSnapshotScopeNote
+      victim.ariaSnapshotTruncated = victim.ariaSnapshotBytes > 0
+      continue
+    }
+    delete victim.url
+    delete victim.title
+  }
+}
+
+type DebugEvidenceBrowser = NonNullable<WorkflowDebugContext["evidence"][number]["browser"]>
+
+function browserSummaryBytes(browser: DebugEvidenceBrowser): number {
+  return browserTextBytes(browser) + previewBytes(browser.url) + previewBytes(browser.title)
+}
+
+function browserTextBytes(browser: DebugEvidenceBrowser): number {
+  return previewBytes(browser.expected) + previewBytes(browser.actual) + previewBytes(browser.ariaSnapshotPreview)
 }
 
 function dropDiagnosisTail(response: WorkflowDebugContext, bytes: () => number): void {

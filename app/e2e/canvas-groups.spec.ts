@@ -49,7 +49,7 @@ async function openCanvas(
 
   // The graph starts under the sidebar; give the canvas the window so a click
   // lands on a node rather than on the workflow list.
-  const button = page.getByRole("button", { name: "Collapse Navigation" }).first();
+  const button = page.getByRole("button", { name: "Collapse navigation" }).first();
   if (await button.count()) await button.click().catch(() => undefined);
   const fit = page.locator(".react-flow__controls-fitview").first();
   if (await fit.count()) await fit.click({ force: true });

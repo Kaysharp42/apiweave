@@ -3,6 +3,8 @@ import path from "node:path"
 import { parseArgs } from "node:util"
 import type { RequestInit, Response } from "undici"
 import type { JsonValue } from "@shared/types/JsonValue"
+import type { ContractMode } from "@shared/types/ContractMode"
+import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
 import type { Workflow } from "@shared/types/Workflow"
 import { nameSlug } from "@shared/workspace-repo/format"
@@ -12,11 +14,13 @@ import {
   EnvironmentRepository,
   NodePresetRepository,
   ProjectRunRepository,
+  RunArtifactRepository,
   RunRepository,
   WorkflowRepository,
   WorkspaceRepository,
 } from "../repositories"
 import { ScopeResolver } from "../services/scope_resolver"
+import { RunInputChecker, missingRunInputsSummary, secretStateOf } from "../services/run_input_check"
 import { ImportService, WorkflowBundleSchema } from "../services/import_service"
 import { ProjectExportService, type ProjectBundle } from "../services/project_export_service"
 import { parseWorkspace, type WorkspaceSnapshot } from "../services/workspace_repo_format"
@@ -24,16 +28,23 @@ import { WorkspaceRepoImporter } from "../services/workspace_repo_import"
 import { readWorkspaceTree } from "../git/workspace_tree"
 import { convertPostmanCollection, isPostmanCollection } from "../services/postman_import"
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
-import { extractSecretRefsFromString } from "../services/secret_utils"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { buildConsoleReport, buildReport, type ReportInput, type SingleReportInput } from "../runner/reporters"
+import { writeEvidence, type WrittenEvidence } from "./evidence"
+import { browserNetwork } from "../runner/browser/network"
+import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
+import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
+import { MAX_LOAD_ITERATIONS, buildLoadRun, startLoadRun } from "../runner/load"
+import { generateId } from "../id"
 import { createSecretMasker } from "../runner/secret_masker"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
+import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
 
 /**
  * `apiweave run <file>`: the headless runner CI uses. Plain Node — no Electron,
@@ -93,11 +104,30 @@ Options:
   -r, --reporter <list>           cli, junit, html; comma separated (default cli)
       --reporter-junit-export <path>  JUnit XML file (default apiweave-report.xml)
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
+      --evidence-dir <dir>        Write each failed browser step's screenshot and
+                                  ARIA snapshot here; the reports link them
   -d, --iteration-data <file>     Run once per row of a CSV or JSON array file;
                                   each row's values are {{data.<column>}}
   -n, --iteration-count <n>       Run n times (with --iteration-data: its first n rows)
+  -c, --concurrency <n>           Load mode: run n iterations at once and report
+                                  per-node latency percentiles and throughput.
+                                  Needs --workflow (or a single-workflow file) and
+                                  --iteration-count, --iteration-data or --duration
+      --duration <time>           Load mode: stop starting iterations after this
+                                  long (30s, 500ms, 2m; a bare number is seconds)
+      --ramp-up <time>            Load mode: grow from 1 to --concurrency over this long
+      --threshold <expr>          Load mode: fail (exit 1) when breached, e.g.
+                                  p95<500, errors<1%, throughput>20 (repeatable;
+                                  metrics: min mean p50 p90 p95 p99 max errors throughput)
       --bail                      Stop at the first failed workflow, iteration or project
       --timeout-request <ms>      Timeout for every request, overriding each node's
+      --snapshots <file>          Snapshot baselines file (default: .apiweave-snapshots.json)
+      --update-snapshots          Record every snapshot baseline again instead of comparing
+      --contract <off|warn|fail>  Override every node's contract check (default: each node's
+                                  own setting, fail for OpenAPI-imported nodes)
+      --browser <name>            Browser for browser steps: chrome, msedge or chromium
+                                  (default: the first of them installed)
+      --headed                    Show the browser window while browser steps run
   -k, --insecure                  Do not verify TLS certificates
       --proxy <url>               Send requests through this proxy (default: the
                                   HTTPS_PROXY or HTTP_PROXY variable; NO_PROXY applies)
@@ -151,10 +181,23 @@ interface CliOptions {
   readonly reporters: ReadonlySet<string>
   readonly junitPath: string
   readonly htmlPath: string
+  /** Where failed browser steps' screenshots and ARIA snapshots are written; absent: nowhere. */
+  readonly evidenceDir: string | undefined
   readonly iterationData: string | undefined
   readonly iterationCount: number | undefined
+  readonly concurrency: number | undefined
+  readonly durationMs: number | undefined
+  readonly rampUpMs: number | undefined
+  readonly thresholds: readonly Threshold[]
   readonly bail: boolean
   readonly timeoutMs: number | undefined
+  readonly contract: ContractMode | undefined
+  /** Where snapshot baselines are read and written. */
+  readonly snapshotsPath: string
+  readonly updateSnapshots: boolean
+  /** Absent: the first installed of Chrome, Edge and Chromium. */
+  readonly browser: BrowserChannel | undefined
+  readonly headed: boolean
   readonly insecure: boolean
   readonly proxy: string | undefined
   readonly caCerts: readonly string[]
@@ -178,10 +221,20 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       reporter: { type: "string", short: "r" },
       "reporter-junit-export": { type: "string" },
       "reporter-html-export": { type: "string" },
+      "evidence-dir": { type: "string" },
       "iteration-data": { type: "string", short: "d" },
       "iteration-count": { type: "string", short: "n" },
+      concurrency: { type: "string", short: "c" },
+      duration: { type: "string" },
+      "ramp-up": { type: "string" },
+      threshold: { type: "string", multiple: true },
       bail: { type: "boolean" },
       "timeout-request": { type: "string" },
+      contract: { type: "string" },
+      snapshots: { type: "string" },
+      "update-snapshots": { type: "boolean" },
+      browser: { type: "string" },
+      headed: { type: "boolean" },
       insecure: { type: "boolean", short: "k" },
       proxy: { type: "string" },
       "ca-cert": { type: "string", multiple: true },
@@ -195,6 +248,23 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
   const reporters = parseReporters(values.reporter, values["reporter-junit-export"], values["reporter-html-export"])
   const timeoutMs = positiveInteger(values["timeout-request"], "--timeout-request must be a positive whole number of milliseconds")
   const iterationCount = positiveInteger(values["iteration-count"], "--iteration-count must be a positive whole number")
+  const contract = parseContract(values.contract)
+  const browser = values.browser === undefined ? undefined : BrowserChannelSchema.safeParse(values.browser)
+  if (browser !== undefined && !browser.success) throw new UsageError("--browser must be chrome, msedge or chromium")
+  const snapshotsPath = path.resolve(cwd, values.snapshots ?? ".apiweave-snapshots.json")
+  const concurrency = positiveInteger(values.concurrency, "--concurrency must be a positive whole number")
+  const durationMs = parseDuration(values.duration, "--duration")
+  const rampUpMs = parseDuration(values["ramp-up"], "--ramp-up")
+  const thresholds = (values.threshold ?? []).map((expression) => {
+    try {
+      return parseThreshold(expression)
+    } catch (error) {
+      throw new UsageError(`--threshold: ${errorMessage(error)}`)
+    }
+  })
+  if (concurrency === undefined && (durationMs !== undefined || rampUpMs !== undefined || thresholds.length > 0)) {
+    throw new UsageError("--duration, --ramp-up and --threshold belong to load mode: add --concurrency <n>")
+  }
   const resolve = (target: string | undefined): string | undefined => (target === undefined ? undefined : path.resolve(cwd, target))
   return {
     file: path.resolve(cwd, file),
@@ -208,10 +278,20 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     reporters,
     junitPath: path.resolve(cwd, values["reporter-junit-export"] ?? "apiweave-report.xml"),
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
+    evidenceDir: resolve(values["evidence-dir"]),
     iterationData: resolve(values["iteration-data"]),
     iterationCount,
+    concurrency,
+    durationMs,
+    rampUpMs,
+    thresholds,
     bail: values.bail === true,
     timeoutMs,
+    contract,
+    snapshotsPath,
+    updateSnapshots: values["update-snapshots"] === true,
+    browser: browser?.data,
+    headed: values.headed === true,
     insecure: values.insecure === true,
     proxy: values.proxy,
     caCerts: (values["ca-cert"] ?? []).map((file) => path.resolve(cwd, file)),
@@ -240,6 +320,15 @@ function parseReporters(list: string | undefined, junitExport: string | undefine
   return reporters
 }
 
+/** `30s`, `500ms`, `2m`; a bare number is seconds. Whole milliseconds, at least 1. */
+function parseDuration(raw: string | undefined, flag: string): number | undefined {
+  if (raw === undefined) return undefined
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m)?$/.exec(raw.trim())
+  const ms = match === null ? 0 : Math.round(Number(match[1]) * (match[2] === "ms" ? 1 : match[2] === "m" ? 60_000 : 1000))
+  if (ms < 1) throw new UsageError(`${flag} must be a positive time such as 30s, 500ms or 2m`)
+  return ms
+}
+
 function positiveInteger(raw: string | undefined, message: string): number | undefined {
   if (raw === undefined) return undefined
   const value = Number(raw)
@@ -247,10 +336,17 @@ function positiveInteger(raw: string | undefined, message: string): number | und
   return value
 }
 
+function parseContract(raw: string | undefined): ContractMode | undefined {
+  if (raw === undefined) return undefined
+  if (raw === "off" || raw === "warn" || raw === "fail") return raw
+  throw new UsageError(`--contract must be one of off, warn or fail, got '${raw}'`)
+}
+
 /**
  * `--proxy` (or the HTTPS_PROXY / HTTP_PROXY variables, with NO_PROXY),
- * `--ca-cert`, `--use-system-ca` and `--client-cert`, loaded. A client
- * certificate's passphrase is a secret name, read like any other secret.
+ * `--ca-cert`, `--use-system-ca`, `--client-cert` and `--insecure`, loaded. A
+ * client certificate's passphrase is a secret name, read like any other secret.
+ * Verification lives here, not in the HTTP client, so WebSocket and gRPC get it too.
  */
 function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>, env: CliIo["env"], cwd: string): NetworkConfig {
   const proxy = options.proxy ?? env["HTTPS_PROXY"] ?? env["https_proxy"] ?? env["HTTP_PROXY"] ?? env["http_proxy"]
@@ -289,6 +385,7 @@ function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>
     ...(noProxy ? { noProxy } : {}),
     ca: loadCaCertificates(options.caCerts),
     useSystemCa: options.useSystemCa,
+    ...(options.insecure ? { rejectUnauthorized: false } : {}),
     clientCertificates,
   }
 }
@@ -315,6 +412,7 @@ interface CliRepositories {
   readonly workspaces: WorkspaceRepository
   readonly workflows: WorkflowRepository
   readonly runs: RunRepository
+  readonly runArtifacts: RunArtifactRepository
   readonly environments: EnvironmentRepository
   readonly collections: CollectionRepository
   readonly presets: NodePresetRepository
@@ -347,6 +445,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       workspaces: new WorkspaceRepository(database.kvStore),
       workflows: new WorkflowRepository(database.kvStore),
       runs: new RunRepository(database.kvStore),
+      runArtifacts: new RunArtifactRepository(database.kvStore),
       environments: new EnvironmentRepository(database.kvStore),
       collections: new CollectionRepository(database.kvStore),
       presets: new NodePresetRepository(database.kvStore),
@@ -378,20 +477,20 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       repos,
     )
 
-    // -------- Secrets: refuse to start a run that would send a placeholder --------
-    checkBeforeRun(targets, options.env === undefined, where, workspaceId, secrets, repos)
+    // -------- Inputs: refuse to start a run that would send a placeholder --------
+    await checkBeforeRun(targets, options.env === undefined, where, workspaceId, environmentId, secrets, repos)
     if (options.bail) stopProjectsAtFirstFailure(targets, repos.collections)
 
     // -------- Run --------
+    const network = networkConfig(options, secrets, io.env, io.cwd)
     http = new CliHttp(
-      {
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-        ...(options.insecure ? { rejectUnauthorized: false } : {}),
-      },
-      networkConfig(options, secrets, io.env, io.cwd),
+      options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
+      network,
     )
+    const browserLaunch = cliBrowserLaunch(options, network)
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
+    const snapshots = new FileSnapshotStore(options.snapshotsPath)
     const runScheduler = new RunScheduler({
       runs: repos.runs,
       workflows: repos.workflows,
@@ -402,6 +501,13 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       rng,
       // One OAuth 2.0 token cache per invocation: iterations reuse a client-credentials token.
       oauthTokens: new Map(),
+      ...(options.contract !== undefined ? { contract: options.contract } : {}),
+      snapshots,
+      ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
+      // The in-memory run's screenshot is kept for the life of this process,
+      // like the run row itself; nothing reads it back after the report.
+      saveArtifact: (artifact) => repos.runArtifacts.save(artifact),
+      browser: () => browserLaunch,
       resolveSecret: async (name) => {
         const plaintext = secrets.get(name)
         return plaintext === undefined ? { plaintext: null, scopeType: null } : { plaintext, scopeType: "workspace" }
@@ -410,6 +516,15 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     scheduler = runScheduler
     const runTarget = (target: CliTarget, data?: IterationRow): Promise<SingleReportInput> =>
       runOnce(runScheduler, target, workspaceId, environmentId, repos, data)
+    if (options.concurrency !== undefined) {
+      const target = targets[0]!
+      if (imported.title !== undefined || targets.length !== 1 || target.kind !== "workflow") {
+        throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
+      }
+      const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
+      writeReports(mask(input), options, io)
+      return input.loadRun.status === "completed" ? EXIT_PASSED : EXIT_FAILED
+    }
     const { input, passed } = imported.title === undefined
       ? await runIterations((data) => runTarget(targets[0]!, data), rows, options.bail)
       : await runProjects(imported.title, targets, runTarget, options.bail)
@@ -418,13 +533,62 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     // Mask the report's input, not its output: node labels and names can hold
     // a secret the run never masked, and the formats escape `<SECRET>` only if
     // it is there before they are built.
-    writeReports(mask(input), options, io)
+    const masked = mask(input)
+    const evidence =
+      options.evidenceDir === undefined
+        ? undefined
+        : writeEvidence(options.evidenceDir, masked, {
+            artifact: (id) => repos.runArtifacts.get(id),
+            // Masked like the report input: a called workflow's name and labels reach the reports as step names.
+            loadRun: (runId) => mask(repos.runs.getById(runId)),
+            loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
+          })
+    writeReports(masked, options, io, evidence)
     return passed ? EXIT_PASSED : EXIT_FAILED
   } finally {
     await scheduler?.shutdown(0)
     await http?.close()
     database.close()
   }
+}
+
+/** The data rows a load run cycles through: all of `--iteration-data` (never cut to `--iteration-count`), else one empty row. */
+function dataRows(options: CliOptions): IterationRow[] {
+  return readIterationRows({ ...options, iterationCount: undefined }) ?? [{}]
+}
+
+/** One load run of the workflow, as a report input. The thresholds decide the status. */
+async function runLoad(
+  scheduler: RunScheduler,
+  options: CliOptions,
+  workflowId: string,
+  workspaceId: string,
+  environmentId: string | undefined,
+  { workflows }: CliRepositories,
+  rows: readonly IterationRow[],
+): Promise<Extract<ReportInput, { kind: "load" }>> {
+  const concurrency = options.concurrency!
+  const iterations = options.iterationCount ?? (options.iterationData === undefined ? undefined : rows.length) ?? (options.durationMs === undefined ? undefined : MAX_LOAD_ITERATIONS)
+  if (iterations === undefined) throw new UsageError("load mode needs --iteration-count, --iteration-data or --duration to know how long to run")
+  const workflow = workflows.getById(workflowId)!
+  const nodeInfo = new Map(workflow.nodes.map((node) => [node.nodeId, { label: node.label || node.nodeId, type: node.type }]))
+  const startedAt = new Date().toISOString()
+  const handle = startLoadRun(
+    scheduler,
+    { workspaceId, workflowId, ...(environmentId === undefined ? {} : { selectedEnvironmentId: environmentId }) },
+    rows,
+    { iterations, concurrency, ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }), ...(options.rampUpMs === undefined ? {} : { rampUpMs: options.rampUpMs }) },
+    options.thresholds,
+    nodeInfo,
+  )
+  const result = await handle.done
+  const settings = {
+    concurrency,
+    durationMs: options.durationMs ?? null,
+    rampUpMs: options.rampUpMs ?? null,
+    thresholds: options.thresholds.map((threshold) => formatThreshold(threshold)),
+  }
+  return { kind: "load", title: workflow.name, loadRun: buildLoadRun({ workspaceId, workflowId, loadRunId: generateId() }, settings, startedAt, result) }
 }
 
 /** The workspace the run imports into. A repository keeps its own id: the importer refuses a snapshot for any other. */
@@ -578,18 +742,47 @@ function layerOverrides(
   }
 }
 
-/** Everything that is a configuration error rather than a failed test, found before anything is sent. */
-function checkBeforeRun(
+/**
+ * Everything that is a configuration error rather than a failed test, found
+ * before anything is sent: the environments the run needs, and every value it
+ * would read that has none. It is the check the app makes, with this run's
+ * sources — environments from the imported workspace, secrets from the process
+ * environment and the flags.
+ */
+async function checkBeforeRun(
   targets: readonly CliTarget[],
   savedEnvironments: boolean,
   where: string,
   workspaceId: string,
+  environmentId: string | undefined,
   secrets: ReadonlyMap<string, string>,
   repos: CliRepositories,
-): void {
+): Promise<void> {
   const roots = rootWorkflowIds(targets, workspaceId, repos)
   if (savedEnvironments) requireSavedEnvironments(roots, where, repos)
-  requireSecrets(roots, workspaceId, secrets, repos)
+  const checker = new RunInputChecker({
+    workflows: repos.workflows,
+    environments: repos.environments,
+    // A file carries secrets by name only: the CLI's are the workspace's,
+    // resolved the way the scheduler resolves them.
+    secretState: async (name) => {
+      const plaintext = secrets.get(name)
+      return secretStateOf(plaintext === undefined ? { plaintext: null, scopeType: null } : { plaintext, scopeType: "workspace" })
+    },
+  })
+  const checks = await Promise.all([...new Set(roots)].map((workflowId) => checker.check(workspaceId, workflowId, environmentId)))
+  const lacking = checks.filter((check) => check.missing.length > 0)
+  if (lacking.length === 0) return
+  const missing = lacking.flatMap((check) => check.missing)
+  const secretsMissing = [...new Set(missing.flatMap((item) => (item.kind === "secret" ? [item.name] : [])))]
+  const fix = [
+    missing.some((item) => item.kind === "env") ? "Set environment variables in the environment, or pass --var NAME=value or --env-file." : "",
+    secretsMissing.length === 0
+      ? ""
+      : `Set ${secretsMissing.map((name) => SECRET_ENV_PREFIX + name).join(", ")}, or pass --secret NAME=value or --secrets-file.`,
+  ].filter((sentence) => sentence !== "")
+  const summary = missingRunInputsSummary({ target: { kind: "workflow", name: lacking[0]!.workflowName }, checks: lacking })
+  throw new UsageError(fix.length === 0 ? summary : `${summary} ${fix.join(" ")}`)
 }
 
 /** The workflows a run starts: the targets themselves, and the enabled members of a project target in its order. */
@@ -616,15 +809,6 @@ function requireSavedEnvironments(roots: readonly string[], where: string, { wor
   }
 }
 
-function requireSecrets(roots: readonly string[], workspaceId: string, secrets: ReadonlyMap<string, string>, { workflows }: CliRepositories): void {
-  const missing = referencedSecrets(roots, workspaceId, workflows).filter((name) => !secrets.has(name))
-  if (missing.length > 0) {
-    throw new UsageError(
-      `missing secret${missing.length === 1 ? "" : "s"} ${missing.join(", ")}. ` +
-        `Set ${missing.map((name) => SECRET_ENV_PREFIX + name).join(", ")}, or pass --secret NAME=value or --secrets-file.`,
-    )
-  }
-}
 /** One run of the target: a workflow run, or a project run. `data` is the iteration's row. */
 async function runOnce(
   scheduler: RunScheduler,
@@ -694,18 +878,36 @@ function statusOf(one: SingleReportInput): string {
   return one.kind === "run" ? one.run.status : one.projectRun.status
 }
 
-function writeReports(masked: ReportInput, options: CliOptions, io: CliIo): void {
+/** The reports asked for; evidence files are named relative to the HTML file's folder in HTML, and to the working directory elsewhere. */
+function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, evidence?: WrittenEvidence): void {
   const color = io.stdout.isTTY === true && io.env["NO_COLOR"] === undefined
-  if (options.reporters.has("cli")) io.stdout.write(buildConsoleReport(masked, color))
+  const fromCwd = evidence?.relativeTo(io.cwd)
+  if (options.reporters.has("cli")) io.stdout.write(buildConsoleReport(masked, color, fromCwd))
   for (const [format, filePath] of [["junit", options.junitPath], ["html", options.htmlPath]] as const) {
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, buildReport(format, masked), "utf8")
+    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd), "utf8")
     if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }
 
-/** `--timeout-request` and `--insecure` apply to every request, over each node's own setting. */
+/**
+ * How browser steps start their browser: `--browser`, `--headed`, and the
+ * network flags that apply to a page — the proxy and the client certificates
+ * (`--proxy`, `--client-cert`), and `--insecure`. Trusted CAs do not reach the
+ * browser: Playwright offers no way to trust one besides accepting every
+ * certificate, which is what `--insecure` does.
+ */
+function cliBrowserLaunch(options: CliOptions, network: NetworkConfig): BrowserLaunchSettings {
+  return {
+    headless: !options.headed,
+    ...(options.browser === undefined ? {} : { channel: options.browser }),
+    ...browserNetwork(network),
+    ...(options.insecure ? { ignoreHttpsErrors: true } : {}),
+  }
+}
+
+/** `--timeout-request` applies to every request, over each node's own setting. `--insecure` is in the network config, so WebSocket and gRPC honour it too. */
 class CliHttp extends SafeHttp {
   public constructor(private readonly overrides: SafeFetchOptions, network: NetworkConfig) {
     super({ network })
@@ -754,24 +956,6 @@ function projectWorkflowIds(projectId: string, workspaceId: string, collections:
   return planProjectRun(collections.getById(projectId)!, members).map((item) => item.workflowId)
 }
 
-/** Every `{{secrets.NAME}}` in the workflows that will run, Call Workflow targets included. */
-function referencedSecrets(roots: readonly string[], workspaceId: string, workflows: WorkflowRepository): string[] {
-  const names = new Set<string>()
-  const seen = new Set<string>()
-  const pending = [...roots]
-  for (let workflowId = pending.pop(); workflowId !== undefined; workflowId = pending.pop()) {
-    if (seen.has(workflowId)) continue
-    seen.add(workflowId)
-    const workflow = workflows.getByIdInWorkspace(workflowId, workspaceId)
-    for (const node of workflow?.nodes ?? []) {
-      for (const name of extractSecretRefsFromString(JSON.stringify(node.config ?? {}))) names.add(name)
-      const callTarget: unknown = node.type === "workflow" ? node.config?.targetWorkflowId : undefined
-      if (typeof callTarget === "string") pending.push(callTarget)
-    }
-  }
-  return [...names].sort()
-}
-
 function isDirectory(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isDirectory()
@@ -806,8 +990,9 @@ function readKeyValueFile(filePath: string, flag: string): Record<string, JsonVa
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    throw new UsageError(`${flag}: ${filePath} is not valid JSON: ${errorMessage(error)}`)
+  } catch {
+    // The parser's message quotes the file, which holds secret values, before any masker knows them.
+    throw new UsageError(`${flag}: ${filePath} is not valid JSON`)
   }
   if (!isRecord(parsed)) throw new UsageError(`${flag}: ${filePath} must hold a JSON object`)
   return parsed as Record<string, JsonValue>

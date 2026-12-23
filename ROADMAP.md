@@ -2,8 +2,8 @@
 
 This roadmap is subject to change. The current product is the local-first
 Electron desktop app, with git sync of a workspace — tracking, a remote, sync
-status in the header, and a per-field merge. Priorities shift based on user
-feedback.
+status in the header, and a merge view for settling clashes. Priorities shift
+based on user feedback.
 
 ## Shipped
 
@@ -17,7 +17,7 @@ HAR and cURL import, and auto-update through the GitHub release channel.
 **Reuse primitives (v0.6.0):** a **Call Workflow** node that runs another
 workflow inline as one step, **environment inheritance** from a base environment
 for plain variables, and a workspace-scoped **node preset** library. Presets
-remain desktop-local and never sync.
+and base environments sync with a tracked workspace's repository since 1.0.
 
 **Testing and observability (v0.7.x):** **expected status** on HTTP Request
 nodes for negative tests, the **visualization and debugging** surface (run
@@ -39,15 +39,46 @@ private CA and client-certificate support.
 **Git sync (v0.20.0):** a workspace is tracked by a local git repository and
 every change becomes a commit; `apiweave run` reads the repository, and a
 workspace connected to a remote you own is kept in step from the header's sync
-status. Two sides that both changed merge by record, node and field, with a
-per-field picker for real clashes.
+status. Two sides that both changed merge by record, node and field; real
+clashes are settled in a merge view (which replaced the earlier per-field
+picker), keeping either copy or a value you type.
 
 **Agents and local automation (v0.21–v0.22):** sign in to GitHub or GitLab from
 the header, create the workspace repository from the app, launch a coding agent
 beside the canvas, keep the app in the tray so the MCP bridge and git sync stay
 reachable, and give agents an outline-first, paged MCP surface.
 
+**1.0 (v1.0.0):** **base environments and node presets sync** with the
+workspace repository (format version 2), **choosing the branch to track and
+switching it later**, the standalone **`@apiweave/cli`** package attached to
+every release, the **1.x compatibility policy** for MCP tools, repository
+files, bundles and the CLI, an **MCP stdio launcher** that lets agents reach
+APIWeave while it is closed, **Connect your agents** for six MCP clients, the
+**`/apiweave:e2e`** prompt, opening an account's `apiweave-workspace`-tagged
+repositories after signing in, **GitHub profile pictures** in the accounts
+menu, and a release pipeline ready for macOS Developer ID and Windows code
+signing. The 1.0.0 installers themselves are unsigned.
+
+**1.1 (v1.1.0):** **browser steps** recorded, run and repaired in a real
+Chrome, Edge or Playwright Chromium, with pass-or-fail evidence agents can read
+and `--evidence-dir` files for CI reports; **gRPC** (unary and
+server-streaming), **WebSocket**, **SOAP/XML with WSDL import** and
+**JSON-RPC** nodes; **snapshot assertions**; **RFC 9535 JSONPath** and **XPath**
+paths; **for-each on Call Workflow**; **load runs** in the app and the CLI with
+percentile thresholds; **contract checks** against imported OpenAPI schemas;
+and a nine-chapter, 35-lesson tutorial set.
+
+**1.4 (v1.4.0):** the **interface rework** — one sidebar and no top bar, seven
+themes with a self-painting gallery under Settings › Appearance, the **Runs
+tab** beside the canvas replacing both run modals, **Move to project…** on the
+canvas, a rebuilt node layer, and accessible names on form fields throughout.
+
 ## Next
+
+- **Signed desktop builds.** Ship installers signed with an Apple Developer ID
+  (notarized) and a Windows code-signing certificate, so first launch needs no
+  SmartScreen or Gatekeeper workaround and macOS updates in place. The pipeline
+  already supports it; it waits on the certificates.
 
 - **MCP tool surface expansion.** Additional local-only MCP tools that map to
   existing IPC handlers, staying inside the loopback bridge and the per-install

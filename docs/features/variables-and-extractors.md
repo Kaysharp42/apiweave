@@ -1,11 +1,11 @@
 # Variables and Extractors
 
-*How to pass data between steps in a workflow: the four placeholder namespaces, how to extract values from responses, and how to manage workflow-level variables. This guide also explains how `{{secrets.NAME}}` resolves through the local scope chain.*
+*How to pass data between steps in a workflow: the five placeholder namespaces, how to extract values from responses, and how to manage workflow-level variables. This guide also explains how `{{secrets.NAME}}` resolves through the local scope chain.*
 
 ## Prerequisites
 
 - [Concepts](../getting-started/concepts.md) for the basic variable and extractor definitions.
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP Request node where extractors live.
+- [HTTP Request Node](nodes/http.md#extractors) for the HTTP request node where extractors live.
 - [Placeholders Reference](../reference/placeholders.md) for the full placeholder grammar, resolution order, and edge cases.
 - [Environments and Secrets](environments-and-secrets.md) for how the local secret store is set up.
 
@@ -17,7 +17,7 @@ Every placeholder uses double curly braces. APIWeave resolves them before the re
 {{namespace.name}}
 ```
 
-Four namespaces are available. They are tried in a fixed order, see the [Placeholders Reference](../reference/placeholders.md) for the exact rules.
+Five namespaces are available. They are tried in a fixed order, see the [Placeholders Reference](../reference/placeholders.md) for the exact rules.
 
 | Namespace     | Source                                  | Typical use                                          |
 | ------------- | --------------------------------------- | ---------------------------------------------------- |
@@ -25,6 +25,7 @@ Four namespaces are available. They are tried in a fixed order, see the [Placeho
 | `env.*`       | Selected environment                    | Base URL, API version                                |
 | `prev.*`      | Previous node result                    | Read a field from the upstream response              |
 | `secrets.*`   | Local scope chain                       | API key, client secret (write-only at rest)          |
+| `data.*`      | The current row of a data-driven run    | A column from a CSV or JSON row, see [Data-Driven Runs](data-driven-runs.md) |
 
 Dynamic functions such as `{{uuid()}}` and `{{timestamp()}}` are also available; see [Dynamic Functions Reference](../reference/dynamic-functions.md).
 
@@ -43,7 +44,7 @@ Combine them with literal path segments to build a full URL:
 {{env.BASE_URL}}/users/{{variables.userId}}
 ```
 
-Environment values are plain text. Do not put secrets there; use the `secrets.*` namespace instead.
+Environment values are plain text. Do not put secrets there; use the `secrets.*` namespace instead. In the app, a run that would read an `{{env.NAME}}` the selected environment does not define, or defines as `null`, is refused before anything is sent; see [Before a run: missing variables and secrets](environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 
 ## Workflow Variables
 
@@ -86,19 +87,21 @@ Secret values are write-only at every layer. The renderer encrypts the value wit
 {{secrets.CLIENT_SECRET}}  # same chain, same masking
 ```
 
-There is no runtime secret prompt. The value must exist in the scope before the run starts. See [Environments and Secrets](environments-and-secrets.md) for the full write flow.
+There is no runtime secret prompt. The value must exist in the scope before the run starts, or the run is refused before anything is sent and the **Missing environment variables and secrets** dialog lists it. See [Environments and Secrets](environments-and-secrets.md) for the full write flow.
 
-## Adding Extractors in an HTTP Request
+## Adding Extractors in an HTTP request
 
 An extractor pulls a value out of an HTTP response and stores it as a workflow variable. After the node runs, the value is reachable as `{{variables.name}}` in any later node.
 
 The quickest way is to pick the value straight out of a response you already have:
 
-1. Run the workflow once, so the **Response** pane of the HTTP Request node holds a body from the last run.
+1. Run the workflow once, so the **Response** pane of the HTTP request node holds a body from the last run.
 2. Open the node and, on the **Tree** tab, hover the row you want. Two buttons appear at the end of it: **Copy** and **Save as variable**. Click **Save as variable**.
 3. Accept or edit the suggested name and press Enter.
 
 The value is now stored. The row keeps a `{{name}}` chip so the mapping stays visible in the response, and clicking that chip removes the variable again. The **Settings** tab counts what the node stores and lists each entry with what it captured from the last response.
+
+![Choosing Save as variable in the response Tree, then reading the value as {{variables.name}} in the next node](https://apiweave.app/media/docs/variables-save-as-variable.webp)
 
 To write a path by hand — for a field the current response does not contain, for instance — use **Settings -> Store response as variables -> Add manually**:
 
@@ -110,7 +113,7 @@ To write a path by hand — for a field the current response does not contain, f
 A typical login-then-call flow looks like this:
 
 ```text
-HTTP Request: POST /login  ->  200 OK { "access_token": "abc123" }
+HTTP request: POST /login  ->  200 OK { "access_token": "abc123" }
 
 Extractor:
   name = token
@@ -124,7 +127,11 @@ You can add more than one extractor per node. Each extractor writes to its own w
 
 ## Path Syntax
 
-Paths are written in dot notation with `[index]` for arrays. They start with `response.` because every extractor reads from a node's response object. This is not JSONPath: there is no `$` root, no wildcards (`*`), no recursive descent (`..`), no filters, no bracketed keys (`['a.b']`) and no nested array indices (`[0][1]`). A key that contains a dot cannot be addressed.
+An extractor path selects a value from the node's response object. Two grammars are supported and are chosen by the first character of the path.
+
+### Dot notation (default)
+
+Paths are written in dot notation with `[index]` for arrays. They start with `response.` because every extractor reads from a node's response object. This grammar is deliberately small: there are no wildcards, no recursive descent, no filters, no bracketed keys (`['a.b']`) and no nested array indices (`[0][1]`). A key that contains a dot cannot be addressed.
 
 ```text
 response.statusCode                 # integer status code
@@ -139,7 +146,39 @@ response.body.errors[0].message     # first error message
 response.headers.x-request-id       # custom header
 ```
 
-For a full grammar, see the [Placeholders Reference](../reference/placeholders.md).
+### JSONPath (`$`-prefixed)
+
+A path beginning with `$` is evaluated as an RFC 9535 JSONPath expression rooted at the same node result, so `$.response.body.items[0].id` addresses the same value as `response.body.items[0].id`. JSONPath adds what dot notation lacks: recursive descent, wildcards, filters, unions, slices and bracketed keys.
+
+```text
+$.response.body.items[*].id                    # every item id, as an array
+$.response.body.items[?@.active].name          # names of active items, as an array
+$.response.body.items[0].id                    # first item id (a scalar)
+$.response.body..id                            # every "id" anywhere in the body
+$.response.body.store.book[-1].title           # last book (a negative index)
+$.duration                                     # response time in milliseconds
+```
+
+The root is the node result. The response lives under `response` (`body`, `headers`, `statusCode`), while the response time is at the top level as `duration`, so write `$.duration`, not `$.response.duration`. Recursive descent from the root (`$..id`) searches the whole node result, not only the body.
+
+A JSONPath query that is singular (only child, name and index selectors) returns the selected value directly; a non-singular query (a wildcard, recursive descent, filter, union or slice anywhere in the path) returns an array of every match, so `count` and `contains` assertions operate on it. A query that matches nothing is reported as `path-missing`, and an expression the parser rejects is a distinct `invalid-path` failure, surfaced in the node's extractor row and in the graph diagnostics.
+
+The same `$` grammar applies everywhere a path appears — extractors, Assertion rules, stream finish conditions and the response-tree preview — so the runner and the editor always agree on what a path addresses.
+
+For the full placeholder grammar and resolution order, see the [Placeholders Reference](../reference/placeholders.md).
+
+### XPath (`xpath:`-prefixed)
+
+A path beginning with `xpath:` is evaluated as XPath 1.0 against the response body parsed as XML, which is how a SOAP response is read. A node-set selecting one node returns its text, several return an array of texts, and a number, string or boolean result is returned as is.
+
+```text
+xpath://*[local-name()="Total"]/text()          # the text of every Total element
+xpath://*[local-name()="Total"]/@unit           # an attribute
+xpath:count(//*[local-name()="Reading"])        # a number
+xpath[s=http://schemas.xmlsoap.org/soap/envelope/;t=urn:x]:/s:Envelope/s:Body/t:Result
+```
+
+XPath 1.0 has no default namespace, so an unprefixed name never matches a namespaced element. Use `*[local-name()="Name"]`, or declare prefixes inline in square brackets (`xpath[prefix=uri;other=uri]:`); prefixes the document declares are bound automatically, an inline declaration winning. A body that is not XML is `type-mismatch`, a DTD is refused outright (SOAP forbids one, and a DTD is where entity attacks live), and an expression the parser rejects is `invalid-path`.
 
 ## Managing Variables
 
@@ -154,15 +193,15 @@ The Variables panel is also where to confirm the exact placeholder syntax for a 
 
 ## Troubleshooting
 
-- **If a placeholder comes back as plain text in the request or response**, the namespace is misspelled or the key does not exist. The most common typo is `{{variable.token}}` (singular) instead of `{{variables.token}}` (plural). Open the Variables panel or the environment editor and confirm the key exists with the exact name.
+- **If a placeholder comes back as plain text in the request or response**, the namespace is misspelled or the key does not exist. The most common typo is `{{variable.token}}` (singular) instead of `{{variables.token}}` (plural). Open the Variables panel or the environment editor and confirm the key exists with the exact name. An `{{env.*}}` or `{{secrets.*}}` key that does not exist is caught before the run instead, in the **Missing environment variables and secrets** dialog; a workflow variable, `prev.*` or `data.*` key that does not exist is sent as literal text.
 - **If an extractor did not set a value**, the path does not match the real response shape. Inspect the node's response body for the actual field name (including case) and update the path. Arrays use zero-based indices, so `response.body.items[0].id` reads the first element only.
 - **If a `prev.*` reference is empty after a Merge node**, the index does not match a branch. Branch indices start at 0 and follow the canvas order. Check the run results to confirm how many branches completed and which index each one received.
-- **If `{{secrets.NAME}}` is not resolved at run time**, no scope in the chain declares the key. Open **Secrets** for the selected environment or the workspace, and add the key through the Libsodium write flow. The plaintext never appears in the canvas, run history, or `.aweproject` bundle.
+- **If a run stops with the Missing environment variables and secrets dialog naming a `{{secrets.NAME}}`**, no scope in the chain declares the key, or the value that wins is blank. Click **Add secret** or **Set value** on its row, or open **Secrets** for the selected environment or the workspace and add the key through the Libsodium write flow. The plaintext never appears in the canvas, run history, or `.aweproject` bundle.
 
 ## Related
 
 - [Concepts](../getting-started/concepts.md)
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [HTTP Request Node](nodes/http.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [Placeholders Reference](../reference/placeholders.md)
 - [Dynamic Functions Reference](../reference/dynamic-functions.md)

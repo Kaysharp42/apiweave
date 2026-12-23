@@ -39,7 +39,7 @@ export function TutorialCodeBlock({
   return (
     <figure className={["min-w-0", className].filter(Boolean).join(" ")}>
       <figcaption className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="min-w-0 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
+        <span className="min-w-0 text-xs font-medium text-text-secondary">
           {example.caption}
         </span>
         <IconButton
@@ -49,7 +49,7 @@ export function TutorialCodeBlock({
           onClick={copy}
         >
           {state === "copied" ? (
-            <Check className="h-3.5 w-3.5 text-status-success dark:text-(--aw-status-success)" />
+            <Check className="h-3.5 w-3.5 text-status-success" />
           ) : (
             <Copy className="h-3.5 w-3.5" />
           )}
@@ -57,20 +57,16 @@ export function TutorialCodeBlock({
       </figcaption>
       <pre
         tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-xs border border-border bg-surface-overlay p-3 text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:border-border-dark dark:bg-surface-dark-overlay"
+        className="max-w-full overflow-x-auto rounded-(--aw-radius-md) bg-well p-3 text-xs leading-relaxed shadow-inset focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
       >
-        <code className="font-mono text-text-primary dark:text-text-primary-dark">
-          {example.code}
-        </code>
+        <code className="font-mono text-text-primary">{example.code}</code>
       </pre>
       <span
         role="status"
         aria-live="polite"
         className={[
           "mt-1 block text-2xs",
-          state === "error"
-            ? "text-status-error dark:text-(--aw-status-error)"
-            : "sr-only",
+          state === "error" ? "text-status-error" : "sr-only",
         ].join(" ")}
       >
         {state === "copied"

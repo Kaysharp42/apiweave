@@ -130,6 +130,44 @@ describe("planProjectRun", () => {
     expect(new Set(plan.slice(2).map((item) => item.workflowId))).toEqual(new Set([d, e]))
     expect(plan[0]).toEqual({ workflowId: c, workflowName: "c", continueOnFail: false, runId: null, status: "pending", durationMs: null })
   })
+
+  it("does not run a workflow the Manage workflows dialog removed, whose membership is cleared", () => {
+    const projectId = collections.create({ workspaceId, name: "P" }).collectionId
+    const kept = seedWorkflow("kept", "pass", projectId)
+    const removed = seedWorkflow("removed", "pass", projectId)
+    collections.update(projectId, {
+      workflowOrder: [
+        { workflowId: removed, order: 0, enabled: true, continueOnFail: true },
+        { workflowId: kept, order: 1, enabled: true, continueOnFail: true },
+      ],
+    })
+    // Remove writes the unassign at once (the dialog's Save order only rewrites
+    // `workflowOrder`), so the saved order still names the workflow here.
+    workflows.update(removed, { collectionId: null })
+
+    const project = collections.getById(projectId)!
+    const plan = planProjectRun(project, workflows.listByCollection(workspaceId, projectId).items)
+    expect(plan.map((item) => item.workflowId)).toEqual([kept])
+  })
+
+  it("never runs a workflow that is only in the saved order, not a member", () => {
+    // What "Add more workflows" used to save: it wrote workflowOrder and no
+    // membership. Plan reads members from listByCollection, so an order row
+    // for a workflow outside the project can only ever be ignored.
+    const projectId = collections.create({ workspaceId, name: "P" }).collectionId
+    const member = seedWorkflow("member", "pass", projectId)
+    const outsider = seedWorkflow("outsider", "pass")
+    collections.update(projectId, {
+      workflowOrder: [
+        { workflowId: outsider, order: 0, enabled: true, continueOnFail: true },
+        { workflowId: member, order: 1, enabled: true, continueOnFail: true },
+      ],
+    })
+    const project = collections.getById(projectId)!
+    expect(planProjectRun(project, workflows.listByCollection(workspaceId, projectId).items).map((item) => item.workflowId)).toEqual([
+      member,
+    ])
+  })
 })
 
 describe("ProjectRunner", () => {
@@ -216,8 +254,12 @@ describe("ProjectRunner", () => {
       cancel: (runId) => scheduler.cancel(runId),
       whenFinished: (runId) => scheduler.whenFinished(runId),
     }
-    await makeRunner({ scheduler: spy }).start({ workspaceId, projectId, environmentId: null, agent: "claude-code" }).done
+    const final = await makeRunner({ scheduler: spy }).start({ workspaceId, projectId, environmentId: null, agent: "claude-code" }).done
     expect(agents).toEqual(["claude-code", "claude-code"])
+    // Each workflow's run records the project run that started it, and the agent behind that.
+    for (const item of final.items) {
+      expect(runs.getById(item.runId!)?.startedBy).toEqual({ kind: "project", projectRunId: final.projectRunId, agent: "claude-code" })
+    }
   })
 
   it("refuses a project or environment from another workspace, and a project with nothing enabled", () => {

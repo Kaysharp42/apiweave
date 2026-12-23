@@ -11,6 +11,7 @@ interface UseKeyboardShortcutsParams {
    */
   enabled?: boolean;
   onNewWorkflow?: () => void;
+  onFocusSearch?: () => void;
   onCloseTab?: () => void;
   onNextTab?: () => void;
   onPrevTab?: () => void;
@@ -20,6 +21,7 @@ interface UseKeyboardShortcutsParams {
 
 interface ShortcutCallbacks {
   onNewWorkflow?: (() => void) | undefined;
+  onFocusSearch?: (() => void) | undefined;
   onCloseTab?: (() => void) | undefined;
   onNextTab?: (() => void) | undefined;
   onPrevTab?: (() => void) | undefined;
@@ -31,6 +33,7 @@ const WORKSPACE_ACTIONS: Partial<
   Record<ShortcutAction, keyof ShortcutCallbacks>
 > = {
   newWorkflow: "onNewWorkflow",
+  focusSearch: "onFocusSearch",
   closeTab: "onCloseTab",
   nextTab: "onNextTab",
   prevTab: "onPrevTab",
@@ -41,6 +44,7 @@ const WORKSPACE_ACTIONS: Partial<
 export default function useKeyboardShortcuts({
   enabled = true,
   onNewWorkflow,
+  onFocusSearch,
   onCloseTab,
   onNextTab,
   onPrevTab,
@@ -52,6 +56,7 @@ export default function useKeyboardShortcuts({
   useEffect(() => {
     callbacks.current = {
       onNewWorkflow,
+      onFocusSearch,
       onCloseTab,
       onNextTab,
       onPrevTab,
@@ -73,9 +78,13 @@ export default function useKeyboardShortcuts({
       }
       const action = matchShortcut(e);
       const name = action === null ? undefined : WORKSPACE_ACTIONS[action];
-      if (name === undefined) return;
+      // Several surfaces mount this hook with different subsets (the shell
+      // owns Ctrl+B, the canvas the rest): a chord only the other surface
+      // handles is not this one's to swallow.
+      const callback = name === undefined ? undefined : callbacks.current[name];
+      if (callback === undefined) return;
       e.preventDefault();
-      callbacks.current[name]?.();
+      callback();
     };
 
     document.addEventListener("keydown", onKeyDown);

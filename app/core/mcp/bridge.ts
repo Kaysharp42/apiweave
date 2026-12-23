@@ -6,13 +6,13 @@ import {
   WorkflowDebugContextSchema,
   WorkflowDiagnosisSchema,
   WorkflowNodeTypeSchema,
-  WorkflowNodesViewSchema,
   WorkflowOutlineViewSchema,
   WorkflowSchema,
 } from "@shared/zod-schemas"
 import type { IpcRouter } from "../ipc/router"
-import { RUN_WAIT_DEFAULT_MS } from "../services/read_budgets"
-import { projectRunToolResult } from "./run-projection"
+import { MCP_OVERVIEW_RUNS_PER_WORKFLOW, RUN_WAIT_DEFAULT_MS } from "../services/read_budgets"
+import { RunArtifactSchema } from "@shared/zod-schemas/RunArtifactSchema"
+import { projectRunToolResult, type RunToolReadOptions } from "./run-projection"
 import { MCP_TOOLS, toolAnnotations, toolName, type McpToolSpec } from "./tools"
 import { encodeMcpResult } from "./result-encoding"
 import {
@@ -21,6 +21,7 @@ import {
   projectRunHistoryPage,
   projectWorkflowSearchPage,
 } from "./projections/list-rows"
+import { McpWorkflowNodesViewSchema, projectWorkflowGet } from "./projections/workflow-read"
 import { projectMcpError } from "./error-projection"
 import {
   compactWorkflowDiagnosis,
@@ -76,6 +77,22 @@ const ADVERTISED_NODE_INPUT: ReadonlyMap<string, { readonly field: string; reado
   ["workflows_patch", { field: "upsertNodes", node: AdvertisedNodePatchSchema }],
 ])
 
+/**
+ * Input keys an agent must not send even though the renderer does, keyed by
+ * public tool name. `advertisedInput` omits them from the *advertised* schema,
+ * and the strict object then rejects the key at the SDK layer before dispatch —
+ * a tightening, never a weakening: the router's own schema still governs the
+ * renderer path unchanged.
+ *
+ * `workflows.importOpenapi`'s `dryRun` selects the import dialog's preview
+ * shape (http nodes plus availableServers/availableTags, no start/end/edges);
+ * the MCP tool is single-purpose — the node-template bundle its output schema
+ * advertises, ready to pass to workflows_create/workflows_patch.
+ */
+const ADVERTISED_INPUT_OMITTED: ReadonlyMap<string, readonly string[]> = new Map([
+  ["workflows_importOpenapi", ["dryRun"]],
+])
+
 /** `_meta` key Claude Code reads to load a tool up front instead of behind tool search. */
 const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const
 
@@ -85,13 +102,14 @@ const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const
  */
 const ADVERTISED_OUTPUT: ReadonlyMap<string, z.ZodTypeAny> = new Map<string, z.ZodTypeAny>([
   // `full` is the whole stored graph — everything but node internals stays
-  // typed. `outline` and `nodes` keep their exact schemas, so the partial-read
+  // typed. `outline` keeps its exact schema and `nodes` everything but its
+  // position-less nodes (see projections/workflow-read), so the partial-read
   // markers (`view`, `partial: true`) stay advertised and enforced.
   [
     "workflows_get",
     z.union([
       WorkflowOutlineViewSchema,
-      WorkflowNodesViewSchema,
+      McpWorkflowNodesViewSchema,
       WorkflowSchema.extend({ nodes: z.array(AdvertisedNodeSchema) }),
     ]),
   ],
@@ -147,15 +165,23 @@ export function registerBridgeTools(server: McpServer, router: IpcRouter): void 
 
 /**
  * The input schema a tool advertises: the router's own, except that node items
- * on the graph-write tools are swapped for the loose shape above. Extending
+ * on the graph-write tools are swapped for the loose shape above, and keys in
+ * ADVERTISED_INPUT_OMITTED are dropped so an agent cannot send them. Extending
  * the complete object keeps its strictness and every other field verbatim.
  */
 function advertisedInput(name: string, input: z.ZodObject): z.ZodObject {
+  const omitted = ADVERTISED_INPUT_OMITTED.get(name)
+  let base = input
+  if (omitted !== undefined) {
+    const mask: Record<string, true> = {}
+    for (const key of omitted) mask[key] = true
+    base = input.omit(mask)
+  }
   const loose = ADVERTISED_NODE_INPUT.get(name)
-  if (loose === undefined) return input
-  const description = input.shape[loose.field]?.description
+  if (loose === undefined) return base
+  const description = base.shape[loose.field]?.description
   const list = z.array(loose.node).optional()
-  return input.extend({ [loose.field]: description === undefined ? list : list.describe(description) })
+  return base.extend({ [loose.field]: description === undefined ? list : list.describe(description) })
 }
 
 // fallow-ignore-next-line complexity
@@ -184,6 +210,13 @@ async function dispatchAsTool(
   // lives on the MCP transport, never on the shared IPC handler.
   if (spec.domain === "runs" && spec.action === "create" && payload["waitMs"] === undefined) {
     payload["waitMs"] = RUN_WAIT_DEFAULT_MS
+  }
+  // MCP default: `runs_overview` returns a few marks per workflow, not the
+  // renderer's 30: every mark carries a failure message, so a large workspace
+  // would otherwise push megabytes into an agent's context. Pace (flaky,
+  // flips, failingSince) is computed on the full history either way.
+  if (spec.domain === "runs" && spec.action === "overview" && payload["runsPerWorkflow"] === undefined) {
+    payload["runsPerWorkflow"] = MCP_OVERVIEW_RUNS_PER_WORKFLOW
   }
   // MCP default: `workflows_get` returns the bounded outline. The handler (and
   // therefore the renderer) defaults to the whole graph, which on a large
@@ -219,7 +252,7 @@ async function dispatchAsTool(
     // projection or diagnosis failure must not swallow a change that is
     // already durable.
     if (spec.intent === "write") {
-      const workspaceId = payload["workspaceId"]
+      const workspaceId = writtenWorkspaceId(spec, payload, result.data)
       router.notifyAgentWrite({
         domain: spec.domain,
         action: spec.action,
@@ -240,7 +273,7 @@ async function dispatchAsTool(
         structuredContent: response,
       }
     }
-    const data = projectResult(spec, result.data)
+    const { data, image } = withoutImage(spec, projectResult(spec, result.data, payload))
     const text = encodeMcpResult(data)
     if (spec.domain === "workflows" && spec.action === "get" && payload["view"] === "full" && Buffer.byteLength(text) > WORKFLOW_FULL_VIEW_MAX_BYTES) {
       const error = projectMcpError(
@@ -252,7 +285,7 @@ async function dispatchAsTool(
       return { content: [{ type: "text", text: encodeMcpResult({ error }) }], isError: true }
     }
     return {
-      content: [{ type: "text", text }],
+      content: [{ type: "text", text }, ...(image !== undefined ? [{ type: "image" as const, data: image.base64, mimeType: image.mime }] : [])],
       structuredContent: { result: data },
     }
   }
@@ -263,17 +296,56 @@ async function dispatchAsTool(
   }
 }
 
-function projectResult(spec: McpToolSpec, data: unknown): unknown {
+/**
+ * The workspace a write touched: the one the call named, or, for a new
+ * workspace, the one it created — which the renderer needs to offer that
+ * workspace a repository, since an agent cannot create one itself.
+ */
+function writtenWorkspaceId(spec: McpToolSpec, payload: Record<string, unknown>, data: unknown): string | undefined {
+  const named = payload["workspaceId"]
+  if (typeof named === "string") return named
+  if (spec.domain !== "workspaces" || spec.action !== "create" || typeof data !== "object" || data === null) return undefined
+  const created = (data as { workspaceId?: unknown }).workspaceId
+  return typeof created === "string" ? created : undefined
+}
+
+/**
+ * A tool that returns a picture (`imageResult`) carries it as a `screenshot`
+ * field; an agent gets it as MCP image content, which a model sees as an image,
+ * rather than as a base64 string it would read as text.
+ */
+function withoutImage(spec: McpToolSpec, data: unknown): { data: unknown; image?: { mime: string; base64: string } } {
+  if (spec.imageResult !== true || typeof data !== "object" || data === null || !("screenshot" in data)) return { data }
+  const { screenshot, ...rest } = data
+  const image = RunArtifactSchema.safeParse(screenshot)
+  return image.success ? { data: rest, image: image.data } : { data: rest }
+}
+
+function projectResult(spec: McpToolSpec, data: unknown, payload: Record<string, unknown>): unknown {
   switch (spec.resultProjection) {
     case "run":
-      return projectRunToolResult(data)
+      return projectRunToolResult(data, runToolReadOptions(spec, payload))
     case "workflowSearch":
       return projectWorkflowSearchPage(data)
+    case "workflowGet":
+      return projectWorkflowGet(data)
     case "runHistory":
       return projectRunHistoryPage(data)
     default:
       return data
   }
+}
+
+/**
+ * The MCP-only options a run projection honours. `runs_get`'s `variables`
+ * opt-in is one: the flag changes what the projection carries, not what the
+ * shared handler returns, so it is read here from the tool payload — the one
+ * place that knows a call came from an agent.
+ */
+function runToolReadOptions(spec: McpToolSpec, payload: Record<string, unknown>): RunToolReadOptions {
+  return spec.domain === "runs" && spec.action === "get" && payload["variables"] === true
+    ? { variables: true }
+    : {}
 }
 
 /**

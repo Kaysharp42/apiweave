@@ -8,5 +8,4 @@ export interface RunMiniMapPaint<
   nodeColor?: string | ((node: Node<TData>) => string);
   nodeStrokeColor?: string | ((node: Node<TData>) => string);
   nodeStrokeWidth?: number;
-  maskColor?: string;
 }

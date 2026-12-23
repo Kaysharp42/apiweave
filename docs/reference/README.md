@@ -1,6 +1,6 @@
 # Reference
 
-*Lookup pages for the moving parts of APIWeave: architecture, placeholder syntax, dynamic functions, environment variables, releases, compatibility, known limitations, and the typed IPC surface. Use these docs to find a name, a default, or a channel, not to learn a workflow.*
+*Lookup pages for the moving parts of APIWeave: architecture, node editor internals, placeholder syntax, dynamic functions, environment variables, releases, compatibility, known limitations, and the typed IPC surface. Use these docs to find a name, a default, or a channel, not to learn a workflow.*
 
 ## Prerequisites
 
@@ -9,10 +9,11 @@ None. Reference docs assume you already know what you are looking for. If you ar
 ## Architecture
 
 - [Architecture](architecture.md): the components (renderer, Electron main process, IPC handler registry, repositories, runner, MCP bridge, embedded SQLite), and how a workflow run moves through them.
+- [Node Editor Internals](node-editor.md): how the node editor's dialog is layered, how Previous/Next pick their targets, and the rendering rules that keep a step from flashing.
 
 ## Placeholders and Functions
 
-- [Placeholders](placeholders.md): the four placeholder namespaces (`{{variables}}`, `{{env}}`, `{{prev}}`, `{{secrets}}`, function calls) and the order the runner resolves them in.
+- [Placeholders](placeholders.md): the five placeholder namespaces (`{{variables}}`, `{{env}}`, `{{prev}}`, `{{secrets}}`, `{{data}}`, function calls) and the order the runner resolves them in.
 - [Dynamic Functions](dynamic-functions.md): the public functions you can call inside a placeholder (`uuid`, `randomString`, `timestamp`, `randomEmail`, and others), with signatures and examples.
 
 ## Configuration

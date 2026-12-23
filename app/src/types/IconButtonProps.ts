@@ -8,7 +8,6 @@ export interface IconButtonProps
     | "ghost"
     | "primary"
     | "secondary"
-    | "outline"
     | "error"
     | "warning"
     | "success"

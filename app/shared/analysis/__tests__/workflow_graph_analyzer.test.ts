@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { RunSchema } from "../../zod-schemas/RunSchema"
 import { WorkflowSchema } from "../../zod-schemas/WorkflowSchema"
+import type { Run } from "../../types/Run"
 import type { Workflow } from "../../types/Workflow"
 import { analyzeVariableProvenance, analyzeWorkflowGraph, cycleNodeIds, findCycles, successorMap, wouldCreateCycle } from "../workflow_graph_analyzer"
 
@@ -93,6 +94,208 @@ describe("workflow graph analyzer", () => {
       summary: { errors: 0, warnings: 0, notices: 0 },
       diagnostics: [],
     })
+  })
+
+  it("accepts a $-prefixed JSONPath extractor and assertion path", () => {
+    const workflow = healthyWorkflow()
+    const jsonPathWorkflow = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "login"
+        ? {
+            ...node,
+            config: {
+              ...node.config,
+              extractors: { firstId: "$.response.body.items[*].id" },
+            },
+          }
+        : node.nodeId === "assert-login"
+          ? {
+              ...node,
+              config: {
+                assertions: [{ source: "prev", path: "$.response.body.items[?@.id==3].name", operator: "exists" }],
+              },
+            }
+          : node),
+    })
+
+    const codes = analyzeWorkflowGraph(jsonPathWorkflow).diagnostics.map((item) => item.code)
+    expect(codes).not.toContain("extractor_path_invalid")
+    expect(codes).not.toContain("assertion_source_path_invalid")
+  })
+
+  it("flags an invalid $-prefixed JSONPath as an invalid path", () => {
+    const workflow = healthyWorkflow()
+    const jsonPathWorkflow = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "login"
+        ? {
+            ...node,
+            config: {
+              ...node.config,
+              extractors: { bad: "$.response.body[" },
+            },
+          }
+        : node.nodeId === "assert-login"
+          ? {
+              ...node,
+              config: {
+                assertions: [{ source: "prev", path: "$.response.body[", operator: "exists" }],
+              },
+            }
+          : node),
+    })
+
+    const codes = analyzeWorkflowGraph(jsonPathWorkflow).diagnostics.map((item) => item.code)
+    expect(codes).toContain("extractor_path_invalid")
+    expect(codes).toContain("assertion_source_path_invalid")
+  })
+
+  /**
+   * FB-003. The executor treats two outgoing edges as a branch and runs the
+   * target once per edge, concurrently — so one connection drawn twice doubles
+   * every side effect of the node behind it. Stored graphs predate the write
+   * refusal, so diagnosis has to name it; a different branch handle is not one.
+   */
+  it("flags two edges that are the same connection, and only those", () => {
+    const workflow = healthyWorkflow()
+    const duplicated = WorkflowSchema.parse({
+      ...workflow,
+      edges: [...workflow.edges, { edgeId: "e1-copy", source: "start", target: "login" }],
+    })
+
+    const duplicates = analyzeWorkflowGraph(duplicated).diagnostics.filter((item) => item.code === "duplicate_edge")
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({
+      severity: "error",
+      category: "topology",
+      nodeIds: ["login", "start"],
+      remediation: { kind: "remove_duplicate_edge", edgeId: "e1-copy" },
+      evidence: { edgeId: "e1-copy", duplicateOfEdgeId: "e1", source: "start", target: "login" },
+    })
+
+    // The assertion's two outcomes are two branches of one node pair.
+    const otherBranch = WorkflowSchema.parse({
+      ...workflow,
+      edges: [...workflow.edges, { edgeId: "e5", source: "assert-login", target: "profile", sourceHandle: "fail" }],
+    })
+    expect(analyzeWorkflowGraph(otherBranch).diagnostics.map((item) => item.code)).not.toContain("duplicate_edge")
+
+    // Two inputs of one merge node are two connections, not a duplicate.
+    const twoInputs = WorkflowSchema.parse({
+      ...workflow,
+      edges: [
+        ...workflow.edges,
+        { edgeId: "e6", source: "login", target: "profile", targetHandle: "left" },
+        { edgeId: "e7", source: "login", target: "profile", targetHandle: "right" },
+      ],
+    })
+    expect(analyzeWorkflowGraph(twoInputs).diagnostics.map((item) => item.code)).not.toContain("duplicate_edge")
+  })
+
+  // A namespaced XPath declaration sits in a prefix block before the colon:
+  // `xpath[prefix=uri;…]:<expression>`. The runtime evaluates it (see
+  // `xpathQuery.ts`), so rejecting it here blocked a SOAP workflow that ran.
+  const namespacedXPath =
+    "xpath[s=http://schemas.xmlsoap.org/soap/envelope/;t=urn:temperature]:/s:Envelope/s:Body/t:GetTemperatureResponse/t:Reading"
+
+  it("accepts a namespaced XPath extractor and assertion path", () => {
+    const workflow = healthyWorkflow()
+    const withXPath = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "login"
+        ? { ...node, config: { ...node.config, extractors: { reading: namespacedXPath } } }
+        : node.nodeId === "assert-login"
+          ? { ...node, config: { assertions: [{ source: "prev", path: namespacedXPath, operator: "exists" }] } }
+          : node),
+    })
+
+    const codes = analyzeWorkflowGraph(withXPath).diagnostics.map((item) => item.code)
+    expect(codes).not.toContain("extractor_path_invalid")
+    expect(codes).not.toContain("assertion_source_path_invalid")
+  })
+
+  it("still rejects a namespaced XPath whose prefix block does not parse", () => {
+    const workflow = healthyWorkflow()
+    const badXPath = "xpath[soap]:/soap:Envelope"
+    const withBadXPath = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "login"
+        ? { ...node, config: { ...node.config, extractors: { bad: badXPath } } }
+        : node.nodeId === "assert-login"
+          ? { ...node, config: { assertions: [{ source: "prev", path: badXPath, operator: "exists" }] } }
+          : node),
+    })
+
+    const codes = analyzeWorkflowGraph(withBadXPath).diagnostics.map((item) => item.code)
+    expect(codes).toContain("extractor_path_invalid")
+    expect(codes).toContain("assertion_source_path_invalid")
+  })
+
+  // The executor stores a parsed SOAP fault at `response.fault`, so
+  // `response.fault.code` is a real path even though `fault` is not a body root.
+  it("accepts response.fault paths for a SOAP fault assertion", () => {
+    const workflow = healthyWorkflow()
+    const withFaultAssertions = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "assert-login"
+        ? {
+            ...node,
+            config: {
+              assertions: [
+                { source: "prev", path: "response.fault.code", operator: "equals", expectedValue: "soap:Server" },
+                { source: "prev", path: "response.fault.reason", operator: "contains", expectedValue: "unavailable" },
+              ],
+            },
+          }
+        : node),
+    })
+
+    expect(analyzeWorkflowGraph(withFaultAssertions).diagnostics.map((item) => item.code))
+      .not.toContain("assertion_source_path_invalid")
+  })
+
+  // Bare `fault.code` reads the top-level result, which carries no fault — the
+  // executor only stores it on the response object.
+  it("rejects an unprefixed fault path", () => {
+    const workflow = healthyWorkflow()
+    const withBareFault = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "assert-login"
+        ? { ...node, config: { assertions: [{ source: "prev", path: "fault.code", operator: "exists" }] } }
+        : node),
+    })
+
+    expect(analyzeWorkflowGraph(withBareFault).diagnostics.map((item) => item.code))
+      .toContain("assertion_source_path_invalid")
+  })
+
+  it("still rejects a path rooted at a member no result carries", () => {
+    const workflow = healthyWorkflow()
+    const withUnknownRoot = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "assert-login"
+        ? { ...node, config: { assertions: [{ source: "prev", path: "response.faults.code", operator: "exists" }] } }
+        : node),
+    })
+
+    expect(analyzeWorkflowGraph(withUnknownRoot).diagnostics.map((item) => item.code))
+      .toContain("assertion_source_path_invalid")
+  })
+
+  // `matchesSnapshot` compares against the baseline its first run records, so
+  // it takes no expectedValue — flagging it missing blocked a valid rule.
+  it("does not flag matchesSnapshot as missing an expected value", () => {
+    const workflow = healthyWorkflow()
+    const withSnapshot = WorkflowSchema.parse({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => node.nodeId === "assert-login"
+        ? { ...node, config: { assertions: [{ source: "prev", path: "response.body", operator: "matchesSnapshot" }] } }
+        : node),
+    })
+
+    const diagnosis = analyzeWorkflowGraph(withSnapshot)
+    expect(diagnosis.diagnostics.map((item) => item.code)).not.toContain("assertion_expected_missing")
+    expect(diagnosis.summary.errors).toBe(0)
   })
 
   it("accepts an assertion immediately downstream from an SSE stream", () => {
@@ -704,6 +907,262 @@ describe("workflow graph analyzer", () => {
     expect(failure?.nodeIds).toContain("login")
     expect(failure?.nodeIds).not.toContain("end")
   })
+
+  // "An error status" is only one way an http-request node fails. The others —
+  // a contract violation, an expectedStatus mismatch, a JSON-RPC error member,
+  // a SOAP Fault — all arrive on a 2xx, and one message for all of them sent
+  // agents to inspect a request configuration that was fine. Each cause now
+  // names itself in the message and in `evidence.cause`, and a contract
+  // violation is its own code because its evidence is structured.
+  describe("http_request_failed causes", () => {
+    function failedRun(loginResult: Record<string, unknown>) {
+      return RunSchema.parse({
+        runId: "run-causes",
+        workspaceId: "workspace-1",
+        workflowId: "workflow-1",
+        status: "failed",
+        trigger: "manual",
+        variables: {},
+        results: [
+          { nodeId: "start", status: "passed", duration: 1 },
+          { nodeId: "login", status: "failed", duration: 5, ...loginResult },
+        ],
+        nodeStatuses: {},
+        failedNodes: ["login"],
+        rev: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+    }
+
+    function failureDiagnostic(workflow: Workflow, loginResult: Record<string, unknown>, code = "http_request_failed") {
+      const diagnosis = analyzeWorkflowGraph(workflow, failedRun(loginResult))
+      return diagnosis.diagnostics.find((item) => item.code === code)
+    }
+
+    it("reports a transport failure when no response status was recorded", () => {
+      const failure = failureDiagnostic(healthyWorkflow(), { error: "Request to example.test failed" })
+      expect(failure?.message).toBe("An HTTP request failed before a response status was available.")
+      expect(failure?.evidence["cause"]).toBe("transport")
+      expect(failure?.evidence["statusCode"]).toBeUndefined()
+    })
+
+    it("reports an error status only when the recorded status is one", () => {
+      const failure = failureDiagnostic(healthyWorkflow(), { response: { statusCode: 500 } })
+      expect(failure?.message).toBe("An HTTP request returned an error status.")
+      expect(failure?.evidence).toMatchObject({ cause: "status", statusCode: 500 })
+    })
+
+    it("reports an expectedStatus mismatch, including on a 2xx", () => {
+      const failure = failureDiagnostic(healthyWorkflow(), { expectedStatus: 409, response: { statusCode: 200, body: { ok: true } } })
+      expect(failure?.message).toBe("An HTTP request returned 200, which the node's expectedStatus does not allow.")
+      expect(failure?.evidence).toMatchObject({ cause: "expected_status", statusCode: 200, expectedStatus: 409 })
+    })
+
+    it("diagnoses a failed responseSchemas check as contract_violation and points at its schemaErrors", () => {
+      const contractFailure = {
+        response: { statusCode: 200, body: { name: "Rex" } },
+        error: "Response does not match the schema for status 200",
+        assertions: [{
+          ruleIndex: 0,
+          source: "prev",
+          path: "response.body",
+          operator: "matchesSchema",
+          sourceNodeId: "login",
+          expectedState: "literal",
+          expectedType: "object",
+          actualState: "present",
+          actualType: "object",
+          outcome: "fail",
+          reasonCode: "comparison-failed",
+          schemaErrors: [{ path: "", message: "must have required property 'id'" }],
+        }],
+      }
+      const failure = failureDiagnostic(healthyWorkflow(), contractFailure, "contract_violation")
+      expect(failure?.message).toBe(
+        "A response failed the node's responseSchemas contract check; the violations are recorded in the run result's assertions.",
+      )
+      expect(failure?.evidence).toMatchObject({ cause: "contract", statusCode: 200 })
+      expect(failure?.remediation).toEqual({ kind: "read_schema_violations", nodeId: "login" })
+      // The generic request-failure code no longer fires for a contract failure.
+      expect(failureDiagnostic(healthyWorkflow(), contractFailure, "http_request_failed")).toBeUndefined()
+    })
+
+    it("reports a JSON-RPC error member on a 200", () => {
+      const workflow = WorkflowSchema.parse({
+        ...healthyWorkflow(),
+        nodes: healthyWorkflow().nodes.map((node) => node.nodeId === "login"
+          ? { ...node, config: { ...node.config, bodyType: "jsonrpc" as const } }
+          : node),
+      }) as unknown as Workflow
+      const failure = failureDiagnostic(workflow, {
+        response: { statusCode: 200, body: { jsonrpc: "2.0", error: { code: -32000, message: "Server error" }, id: 1 } },
+      })
+      expect(failure?.message).toBe("A JSON-RPC response carried an error member.")
+      expect(failure?.evidence).toMatchObject({ cause: "rpc_error", statusCode: 200 })
+    })
+
+    it("does not report a JSON-RPC error member the node opted into with allowRpcError", () => {
+      const workflow = WorkflowSchema.parse({
+        ...healthyWorkflow(),
+        nodes: healthyWorkflow().nodes.map((node) => node.nodeId === "login"
+          ? { ...node, config: { ...node.config, bodyType: "jsonrpc" as const, allowRpcError: true } }
+          : node),
+      }) as unknown as Workflow
+      // allowRpcError means the error member did not fail the node; a failure
+      // recorded anyway is classified from what else the result says.
+      const failure = failureDiagnostic(workflow, {
+        response: { statusCode: 200, body: { jsonrpc: "2.0", error: { code: -32000, message: "Server error" }, id: 1 } },
+      })
+      expect(failure?.evidence["cause"]).toBe("post_response")
+    })
+
+    it("reports a SOAP Fault on a 200", () => {
+      const failure = failureDiagnostic(healthyWorkflow(), {
+        response: { statusCode: 200, body: "<xml>…</xml>", fault: { code: "s:Client", reason: "Invalid request" } },
+      })
+      expect(failure?.message).toBe("A SOAP response carried a Fault.")
+      expect(failure?.evidence).toMatchObject({ cause: "soap_fault", statusCode: 200 })
+    })
+
+    it("reports a post-response failure without claiming the status was an error", () => {
+      // What the executor records for a failed post-response script (or a retry
+      // whose `until` condition never held): a non-error response that still
+      // failed the node, with nothing status-shaped to blame.
+      const failure = failureDiagnostic(healthyWorkflow(), {
+        response: { statusCode: 200, body: { ok: true } },
+        scripts: [{ phase: "postResponse", duration: 1, logs: [], tests: [{ name: "checks out", passed: false }] }],
+      })
+      expect(failure?.message).toBe("An HTTP request failed after a response arrived.")
+      expect(failure?.evidence).toMatchObject({ cause: "post_response", statusCode: 200 })
+    })
+  })
+
+  /** A caller workflow whose one step calls `wf-child`. */
+  function callerWorkflow(): Workflow {
+    return WorkflowSchema.parse({
+      workflowId: "workflow-1",
+      workspaceId: "workspace-1",
+      name: "Caller",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "call", type: "workflow", position: { x: 100, y: 0 }, config: { targetWorkflowId: "wf-child" } },
+        { nodeId: "end", type: "end", position: { x: 200, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "call" },
+        { edgeId: "e2", source: "call", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }
+
+  function runOver(results: unknown[], failedNodes: string[]): Run {
+    return RunSchema.parse({
+      runId: "run-call",
+      workspaceId: "workspace-1",
+      workflowId: "workflow-1",
+      status: "failed",
+      trigger: "manual",
+      variables: {},
+      results,
+      nodeStatuses: {},
+      failedNodes,
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }
+
+  it("diagnoses a failed Call Workflow node with the child run to inspect", () => {
+    const run = runOver([
+      { nodeId: "start", status: "passed", duration: 1 },
+      {
+        nodeId: "call",
+        status: "failed",
+        duration: 7,
+        error: 'Sub-workflow Login failed at "Fill password": Status 404',
+        subWorkflow: {
+          workflowId: "wf-child",
+          runId: "run-child-9",
+          status: "failed",
+          nodeCount: 3,
+          failedNodeCount: 1,
+          outputVariableNames: [],
+        },
+      },
+    ], ["call"])
+
+    const call = analyzeWorkflowGraph(callerWorkflow(), run).diagnostics
+      .find((item) => item.code === "workflow_call_failed")
+    expect(call).toMatchObject({ severity: "error", category: "execution", nodeIds: ["call"] })
+    expect(call?.message).toContain("inside the called workflow")
+    expect(call?.evidence).toEqual({
+      targetWorkflowId: "wf-child",
+      childRunIds: ["run-child-9"],
+      childRunIdCount: 1,
+      childRunIdOmittedCount: 0,
+    })
+    expect(call?.remediation).toMatchObject({ kind: "inspect_child_run", nodeId: "call" })
+  })
+
+  it("diagnoses a failed for-each call with each failed iteration's run id, capped and counted", () => {
+    const iterations = Array.from({ length: 25 }, (_, index) => ({
+      index,
+      runId: `run-child-${index}`,
+      status: index % 2 === 1 ? ("failed" as const) : ("passed" as const),
+    }))
+    const run = runOver([
+      { nodeId: "start", status: "passed", duration: 1 },
+      {
+        nodeId: "call",
+        status: "failed",
+        duration: 70,
+        error: "Sub-workflow Login: 12 of 25 iteration(s) failed",
+        subWorkflow: {
+          workflowId: "wf-child",
+          status: "failed",
+          nodeCount: 3,
+          failedNodeCount: 0,
+          outputVariableNames: [],
+          forEach: { itemCount: 25, ranCount: 25, failedCount: 12, iterations },
+        },
+      },
+    ], ["call"])
+
+    const call = analyzeWorkflowGraph(callerWorkflow(), run).diagnostics
+      .find((item) => item.code === "workflow_call_failed")
+    // 12 failed children exceed the run-id cap; the first ten travel and the
+    // rest are counted, not silently dropped.
+    expect(call?.evidence).toMatchObject({
+      targetWorkflowId: "wf-child",
+      failedIterationCount: 12,
+      childRunIds: ["run-child-1", "run-child-3", "run-child-5", "run-child-7", "run-child-9", "run-child-11", "run-child-13", "run-child-15", "run-child-17", "run-child-19"],
+      childRunIdCount: 12,
+      childRunIdOmittedCount: 2,
+    })
+    expect(call?.message).toContain("iteration")
+  })
+
+  it("does not diagnose a call that passed", () => {
+    const run = runOver([
+      { nodeId: "start", status: "passed", duration: 1 },
+      {
+        nodeId: "call",
+        status: "passed",
+        duration: 7,
+        subWorkflow: { workflowId: "wf-child", runId: "run-child-9", status: "passed", nodeCount: 3, failedNodeCount: 0, outputVariableNames: [] },
+      },
+    ], [])
+
+    expect(analyzeWorkflowGraph(callerWorkflow(), run).diagnostics.map((item) => item.code))
+      .not.toContain("workflow_call_failed")
+  })
 })
 
 describe("cycle helpers", () => {
@@ -737,5 +1196,536 @@ describe("cycle helpers", () => {
     expect(wouldCreateCycle(chain, "b", "b")).toBe(true)
     expect(wouldCreateCycle(chain, "a", "c")).toBe(false)
     expect(wouldCreateCycle(chain, "c", "d")).toBe(false)
+  })
+})
+
+describe("analyzeWorkflowGraph — gRPC node", () => {
+  const grpcWorkflow = (extractors: Record<string, string>) => WorkflowSchema.parse({
+    workflowId: "workflow-g",
+    workspaceId: "workspace-1",
+    name: "gRPC",
+    nodes: [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+      { nodeId: "rpc", type: "grpc", position: { x: 100, y: 0 }, config: { target: "localhost:50051", service: "a.B", method: "C", extractors } },
+      { nodeId: "check", type: "assertion", position: { x: 200, y: 0 }, config: { assertions: [{ source: "prev", path: "response.status", operator: "equals", expectedValue: "OK" }] } },
+      { nodeId: "end", type: "end", position: { x: 300, y: 0 }, config: {} },
+    ],
+    edges: [
+      { edgeId: "e1", source: "start", target: "rpc" },
+      { edgeId: "e2", source: "rpc", target: "check" },
+      { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
+    ],
+    variables: {},
+    tags: [],
+    nodeTemplates: [],
+    rev: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  const codes = (workflow: Workflow) => analyzeWorkflowGraph(workflow).diagnostics.map((item) => item.code)
+
+  it("treats the call as the assertion's response source and accepts gRPC result paths", () => {
+    const diagnostics = codes(grpcWorkflow({ id: "response.body.id", code: "response.statusCode", trailer: "response.trailers.x-id", name: "response.statusMessage", jp: "$.response.body.items[0]" }))
+    expect(diagnostics).not.toContain("assertion_source_missing")
+    expect(diagnostics).not.toContain("extractor_path_invalid")
+  })
+
+  it("still rejects a path that addresses nothing in the result", () => {
+    expect(codes(grpcWorkflow({ x: "response.nonsense" }))).toContain("extractor_path_invalid")
+  })
+})
+
+describe("browser steps", () => {
+  const nav = { action: "navigate", url: "https://app.example.test/login" }
+  const click = (name: string) => ({ action: "click", locator: { kind: "role", role: "button", name } })
+  function browserWorkflow(
+    nodes: ReadonlyArray<{ nodeId: string; type: string; config?: Record<string, unknown> }>,
+    edges: ReadonlyArray<[string, string, string?]>,
+  ): Workflow {
+    return WorkflowSchema.parse({
+      workflowId: "workflow-browser",
+      workspaceId: "workspace-1",
+      name: "Web",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        ...nodes.map((node) => ({ position: { x: 0, y: 0 }, ...node })),
+        { nodeId: "end", type: "end", position: { x: 0, y: 0 }, config: {} },
+      ],
+      edges: edges.map(([source, target, sourceHandle], index) => ({ edgeId: `e${index}`, source, target, ...(sourceHandle ? { sourceHandle } : {}) })),
+      variables: {},
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }
+  const diagnose = (workflow: Workflow) => analyzeWorkflowGraph(workflow).diagnostics
+  /** The same check, with the Call Workflow targets the caller could read that have browser steps. */
+  const diagnoseWithCalls = (workflow: Workflow, browserStepWorkflowIds: readonly string[]) =>
+    analyzeWorkflowGraph({ ...workflow, browserStepWorkflowIds }).diagnostics
+
+  const saved = { action: "expect-visible", locator: { kind: "role", role: "status", hasText: "Saved" } }
+
+  it("accepts one ordered chain that opens a page first and ends on a check", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "save", type: "browser", config: click("Save") },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "save"], ["save", "saved"], ["saved", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code).filter((code) => code.startsWith("browser_"))).toEqual([])
+  })
+
+  it("rejects browser steps on parallel branches", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "left", type: "browser", config: click("A") },
+        { nodeId: "right", type: "browser", config: click("B") },
+      ],
+      [["start", "open"], ["open", "left"], ["open", "right"], ["left", "end"], ["right", "end"]],
+    )
+    const parallel = diagnose(workflow).find((item) => item.code === "browser_parallel_branches")
+    expect(parallel).toMatchObject({ severity: "error", nodeIds: ["left", "right"], remediation: { kind: "chain_browser_steps", nodeId: "left" } })
+  })
+
+  it("allows browser steps on the pass and fail sides of one assertion", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/flag" } },
+        { nodeId: "check", type: "assertion", config: { assertions: [{ source: "status", path: "", operator: "equals", expectedValue: 200 }] } },
+        { nodeId: "on", type: "browser", config: nav },
+        { nodeId: "off", type: "browser", config: nav },
+      ],
+      [["start", "api"], ["api", "check"], ["check", "on", "pass"], ["check", "off", "fail"], ["on", "end"], ["off", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_parallel_branches")
+  })
+
+  // A Call Workflow node into a workflow with browser steps drives the same
+  // page as a browser step, so the chain rule covers it too. The target ids a
+  // caller can read are named by `browserStepWorkflowIds`.
+  it("rejects two called workflows with browser steps on parallel branches", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "login-a", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+        { nodeId: "login-b", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+      ],
+      [["start", "login-a"], ["start", "login-b"], ["login-a", "end"], ["login-b", "end"]],
+    )
+    const parallel = diagnoseWithCalls(workflow, ["login-flow"]).find((item) => item.code === "browser_parallel_branches")
+    expect(parallel).toMatchObject({ severity: "error", nodeIds: ["login-a", "login-b"] })
+  })
+
+  it("rejects a called workflow with browser steps parallel to a browser step", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "login", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+        { nodeId: "open", type: "browser", config: nav },
+      ],
+      [["start", "login"], ["start", "open"], ["login", "end"], ["open", "end"]],
+    )
+    expect(diagnoseWithCalls(workflow, ["login-flow"]).find((item) => item.code === "browser_parallel_branches")).toMatchObject({
+      severity: "error",
+      nodeIds: ["login", "open"],
+    })
+  })
+
+  it("allows a called workflow and a browser step on the pass and fail sides of one assertion", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/flag" } },
+        { nodeId: "check", type: "assertion", config: { assertions: [{ source: "status", path: "", operator: "equals", expectedValue: 200 }] } },
+        { nodeId: "login", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+        { nodeId: "open", type: "browser", config: nav },
+      ],
+      [["start", "api"], ["api", "check"], ["check", "login", "pass"], ["check", "open", "fail"], ["login", "end"], ["open", "end"]],
+    )
+    expect(diagnoseWithCalls(workflow, ["login-flow"]).map((item) => item.code)).not.toContain("browser_parallel_branches")
+  })
+
+  it("ignores a call into a workflow without browser steps", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "login", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+        { nodeId: "report", type: "workflow", config: { targetWorkflowId: "report-flow" } },
+      ],
+      [["start", "login"], ["start", "report"], ["login", "end"], ["report", "end"]],
+    )
+    expect(diagnoseWithCalls(workflow, ["login-flow"]).map((item) => item.code)).not.toContain("browser_parallel_branches")
+  })
+
+  it("warns when the chain does not open a page first, unless a called workflow may have", () => {
+    const bare = browserWorkflow([{ nodeId: "save", type: "browser", config: click("Save") }], [["start", "save"], ["save", "end"]])
+    expect(diagnose(bare).find((item) => item.code === "browser_chain_starts_without_navigate")).toMatchObject({
+      severity: "warning",
+      nodeIds: ["save"],
+      remediation: { kind: "add_navigate_step", nodeId: "save" },
+    })
+
+    const afterLogin = browserWorkflow(
+      [{ nodeId: "login", type: "workflow", config: { targetWorkflowId: "login-flow" } }, { nodeId: "save", type: "browser", config: click("Save") }],
+      [["start", "login"], ["login", "save"], ["save", "end"]],
+    )
+    expect(diagnose(afterLogin).map((item) => item.code)).not.toContain("browser_chain_starts_without_navigate")
+  })
+
+  it("notes a raw recorded selector, also inside a parent locator", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "raw", type: "browser", config: { action: "click", locator: { kind: "role", role: "button", within: { kind: "selector", value: "internal:role=row >> nth=1" } } } },
+      ],
+      [["start", "open"], ["open", "raw"], ["raw", "end"]],
+    )
+    expect(diagnose(workflow).find((item) => item.code === "browser_selector_fallback")).toMatchObject({ severity: "notice", nodeIds: ["raw"] })
+  })
+
+  it("notes CSS that picks its element by position, but not plain CSS or a positioned role", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "nth", type: "browser", config: { action: "click", locator: { kind: "css", value: "div", hasText: "Plan", nth: 4 } } },
+        { nodeId: "inner", type: "browser", config: { action: "click", locator: { kind: "role", role: "button", within: { kind: "css", value: "li", nth: 0 } } } },
+        { nodeId: "plain", type: "browser", config: { action: "click", locator: { kind: "css", value: "#save" } } },
+        { nodeId: "row", type: "browser", config: { action: "click", locator: { kind: "role", role: "row", nth: 1 } } },
+      ],
+      [["start", "open"], ["open", "nth"], ["nth", "inner"], ["inner", "plain"], ["plain", "row"], ["row", "end"]],
+    )
+    const notes = diagnose(workflow).filter((item) => item.code === "browser_selector_fallback")
+    expect(notes.flatMap((item) => item.nodeIds).sort()).toEqual(["inner", "nth"])
+    expect(notes.find((item) => item.nodeIds[0] === "nth")).toMatchObject({ severity: "notice", remediation: { kind: "replace_locator", nodeId: "nth" } })
+  })
+
+  it("notes a chain that ends on an action, on each branch's last step", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "send", type: "browser", config: click("Envoyer au Client") },
+      ],
+      [["start", "open"], ["open", "send"], ["send", "end"]],
+    )
+    expect(diagnose(workflow).filter((item) => item.code === "browser_chain_without_check")).toEqual([
+      expect.objectContaining({
+        severity: "notice",
+        category: "execution",
+        nodeIds: ["send"],
+        evidence: { action: "click" },
+        remediation: { kind: "add_check_step", nodeId: "send" },
+      }),
+    ])
+
+    const branched = browserWorkflow(
+      [
+        { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/flag" } },
+        { nodeId: "check", type: "assertion", config: { assertions: [{ source: "status", path: "", operator: "equals", expectedValue: 200 }] } },
+        { nodeId: "on", type: "browser", config: nav },
+        { nodeId: "off", type: "browser", config: saved },
+      ],
+      [["start", "api"], ["api", "check"], ["check", "on", "pass"], ["check", "off", "fail"], ["on", "end"], ["off", "end"]],
+    )
+    expect(diagnose(branched).filter((item) => item.code === "browser_chain_without_check").flatMap((item) => item.nodeIds)).toEqual(["on"])
+  })
+
+  it("does not note a chain that ends on a check, an extract, or before an assertion or a called browser workflow", () => {
+    const endsOn = (config: Record<string, unknown>) =>
+      browserWorkflow(
+        [{ nodeId: "open", type: "browser", config: nav }, { nodeId: "last", type: "browser", config }],
+        [["start", "open"], ["open", "last"], ["last", "end"]],
+      )
+    const quiet = (workflow: Workflow, calls: readonly string[] = []) =>
+      diagnoseWithCalls(workflow, calls).map((item) => item.code).filter((code) => code === "browser_chain_without_check")
+    expect(quiet(endsOn(saved))).toEqual([])
+    expect(quiet(endsOn({ action: "expect-url", url: "/sent", match: "contains" }))).toEqual([])
+    expect(quiet(endsOn({ action: "extract", from: "url", variable: "address" }))).toEqual([])
+
+    const asserted = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "send", type: "browser", config: click("Send") },
+        { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/offers" } },
+        { nodeId: "check", type: "assertion", config: { assertions: [{ source: "status", path: "", operator: "equals", expectedValue: 200 }] } },
+      ],
+      [["start", "open"], ["open", "send"], ["send", "api"], ["api", "check"], ["check", "end", "pass"]],
+    )
+    expect(quiet(asserted)).toEqual([])
+
+    const handedOn = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "send", type: "browser", config: click("Send") },
+        { nodeId: "verify", type: "workflow", config: { targetWorkflowId: "verify-flow" } },
+      ],
+      [["start", "open"], ["open", "send"], ["send", "verify"], ["verify", "end"]],
+    )
+    expect(quiet(handedOn, ["verify-flow"])).toEqual([])
+
+    const noBrowser = browserWorkflow(
+      [{ nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/flag" } }],
+      [["start", "api"], ["api", "end"]],
+    )
+    expect(quiet(noBrowser)).toEqual([])
+  })
+
+  it("counts an extract step as the producer of its variable", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "read", type: "browser", config: { action: "extract", locator: { kind: "testId", value: "order" }, from: "attribute", attribute: "data-id", variable: "orderId" } },
+        { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://api.example.test/orders/{{variables.orderId}}" } },
+      ],
+      [["start", "open"], ["open", "read"], ["read", "api"], ["api", "end"]],
+    )
+    expect(analyzeVariableProvenance(workflow.nodes)["orderId"]?.producers).toEqual([{ nodeId: "read", nodeLabel: "read", path: "page.attribute.data-id" }])
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("variable_source_missing")
+  })
+})
+
+// A Call Workflow node's `outputMapping` writes its keys into the CALLER's
+// scope, so a variable used after the call has a producer even though no
+// extractor in this workflow names it.
+describe("Call Workflow output mapping", () => {
+  const workflow = WorkflowSchema.parse({
+    workflowId: "workflow-call",
+    workspaceId: "workspace-1",
+    name: "Caller",
+    nodes: [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+      {
+        nodeId: "auth",
+        type: "workflow",
+        label: "Sign in",
+        position: { x: 100, y: 0 },
+        config: { targetWorkflowId: "auth-flow", outputMapping: { token: "accessToken" } },
+      },
+      {
+        nodeId: "profile",
+        type: "http-request",
+        label: "Profile",
+        position: { x: 200, y: 0 },
+        config: {
+          method: "GET",
+          url: "https://example.test/profile",
+          headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
+        },
+      },
+      { nodeId: "end", type: "end", position: { x: 300, y: 0 }, config: {} },
+    ],
+    edges: [
+      { edgeId: "e1", source: "start", target: "auth" },
+      { edgeId: "e2", source: "auth", target: "profile" },
+      { edgeId: "e3", source: "profile", target: "end" },
+    ],
+    variables: {},
+    tags: [],
+    nodeTemplates: [],
+    rev: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+
+  it("registers each outputMapping key as a producer for its caller variable", () => {
+    expect(analyzeVariableProvenance(workflow.nodes)["token"]).toEqual({
+      producers: [{ nodeId: "auth", nodeLabel: "Sign in", path: "accessToken" }],
+      consumers: [{ nodeId: "profile", nodeLabel: "Profile", fields: ["headers"] }],
+    })
+  })
+
+  it("does not report the mapped variable as never produced or unresolved", () => {
+    const codes = analyzeWorkflowGraph(workflow).diagnostics.map((item) => item.code)
+    expect(codes).not.toContain("variable_source_missing")
+    expect(codes).not.toContain("variable_producer_not_upstream")
+  })
+})
+
+describe("analyzeWorkflowGraph — source handles", () => {
+  /**
+   * `start → source → after → end`. `after` is a plain HTTP node so the only
+   * thing under test is the edge leaving `source`.
+   */
+  function graph(source: { nodeId: string; type: string; config?: Record<string, unknown> }, sourceHandle?: string | null): Workflow {
+    return WorkflowSchema.parse({
+      workflowId: "workflow-handle",
+      workspaceId: "workspace-1",
+      name: "Handle",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { position: { x: 100, y: 0 }, ...source },
+        { nodeId: "after", type: "http-request", position: { x: 200, y: 0 }, config: { method: "GET", url: "https://example.test/after" } },
+        { nodeId: "end", type: "end", position: { x: 300, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: source.nodeId },
+        { edgeId: "e2", source: source.nodeId, target: "after", ...(sourceHandle === undefined ? {} : { sourceHandle }) },
+        { edgeId: "e3", source: "after", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }
+  const sse = { nodeId: "stream", type: "sse", config: { url: "https://example.test/events" } }
+  const streamingGrpc = { nodeId: "stream", type: "grpc", config: { callType: "server-streaming", target: "localhost:50051", service: "a.B", method: "Watch" } }
+  const unaryGrpc = { nodeId: "stream", type: "grpc", config: { target: "localhost:50051", service: "a.B", method: "Get" } }
+  const http = { nodeId: "stream", type: "http-request", config: { method: "GET", url: "https://example.test/x" } }
+  const codes = (workflow: Workflow) => analyzeWorkflowGraph(workflow).diagnostics.map((item) => item.code)
+
+  it.each<[string, { nodeId: string; type: string; config: Record<string, unknown> }, string | null]>([
+    ["an SSE ready edge", sse, "ready"],
+    ["an SSE complete edge", sse, "complete"],
+    ["a WebSocket complete edge", { nodeId: "stream", type: "websocket", config: { url: "wss://example.test" } }, "complete"],
+    ["a streaming gRPC complete edge", streamingGrpc, "complete"],
+    ["a unary gRPC edge with no handle", unaryGrpc, null],
+    ["an HTTP edge with no handle", http, null],
+  ])("accepts %s", (_case, source, handle) => {
+    const found = codes(graph(source, handle))
+    expect(found).not.toContain("stream_edge_handle_invalid")
+    expect(found).not.toContain("edge_source_handle_ignored")
+  })
+
+  it.each<[string, { nodeId: string; type: string; config: Record<string, unknown> }, string | null]>([
+    ["an SSE edge with no handle", sse, null],
+    ["an SSE edge from a handle it does not have", sse, "pass"],
+    ["a streaming gRPC edge with no handle", streamingGrpc, null],
+  ])("rejects %s", (_case, source, handle) => {
+    const diagnostic = analyzeWorkflowGraph(graph(source, handle)).diagnostics.find((item) => item.code === "stream_edge_handle_invalid")
+    expect(diagnostic).toMatchObject({
+      severity: "error",
+      category: "branch",
+      nodeIds: ["after", "stream"],
+      evidence: { edgeId: "e2", sourceType: source.type, sourceHandle: handle ?? "", expectedHandles: ["ready", "complete"] },
+      remediation: { kind: "set_edge_source_handle", edgeId: "e2" },
+    })
+    expect(diagnostic?.message).toContain('"ready" or "complete"')
+  })
+
+  it.each<[string, { nodeId: string; type: string; config: Record<string, unknown> }, string]>([
+    ["a unary gRPC edge from a handle it does not have", unaryGrpc, "complete"],
+    ["an HTTP edge from a handle it does not have", http, "pass"],
+  ])("warns about %s, which the canvas would not draw", (_case, source, handle) => {
+    const diagnostic = analyzeWorkflowGraph(graph(source, handle)).diagnostics.find((item) => item.code === "edge_source_handle_ignored")
+    expect(diagnostic).toMatchObject({
+      severity: "warning",
+      category: "topology",
+      evidence: { edgeId: "e2", sourceType: source.type, sourceHandle: handle },
+      remediation: { kind: "set_edge_source_handle", edgeId: "e2" },
+    })
+    expect(codes(graph(source, handle))).not.toContain("stream_edge_handle_invalid")
+  })
+})
+
+// What a node reads is the root of each placeholder, and what it writes
+// includes a script's `aw.variables.set`.
+describe("variable producers and readers", () => {
+  function chain(middle: readonly Record<string, unknown>[], variables: Record<string, unknown> = {}) {
+    const ids = ["start", ...middle.map((node) => node["nodeId"] as string), "end"]
+    return WorkflowSchema.parse({
+      workflowId: "workflow-vars",
+      workspaceId: "workspace-1",
+      name: "Variables",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        ...middle.map((node, index) => ({ position: { x: 100 * (index + 1), y: 0 }, ...node })),
+        { nodeId: "end", type: "end", position: { x: 900, y: 0 }, config: {} },
+      ],
+      edges: ids.slice(1).map((target, index) => ({ edgeId: `e${index}`, source: ids[index]!, target })),
+      variables,
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }
+  const request = (nodeId: string, config: Record<string, unknown>) =>
+    ({ nodeId, type: "http-request", config: { method: "GET", url: "https://api.example.test/x", ...config } })
+  const findings = (workflow: Workflow, callerVariableNames?: readonly string[]) =>
+    analyzeWorkflowGraph({ ...workflow, callerVariableNames }).diagnostics
+      .filter((item) => item.code.startsWith("variable_"))
+      .map((item) => [item.code, item.evidence?.["variableName"]])
+
+  it("counts a nested or indexed placeholder as a read of its root variable", () => {
+    const workflow = chain([
+      request("read", { url: "https://api.example.test/{{variables.order.items[0].sku}}/{{variables.pages[2]}}" }),
+    ], { pages: [1, 2, 3] })
+    expect(analyzeVariableProvenance(workflow.nodes)["order"]?.consumers).toEqual([{ nodeId: "read", nodeLabel: "read", fields: ["url"] }])
+    expect(findings(workflow)).toEqual([["variable_source_missing", "order"]])
+  })
+
+  it("counts aw.variables.set in an upstream script as the producer", () => {
+    const workflow = chain([
+      request("login", { scripts: { postResponse: 'aw.variables.set("session", aw.response.json().id)\naw.variables.set("session", "again")' } }),
+      request("profile", { headers: [{ key: "X-Session", value: "{{variables.session.id}}" }] }),
+    ])
+    expect(analyzeVariableProvenance(workflow.nodes)["session"]?.producers).toEqual([{ nodeId: "login", nodeLabel: "login", path: "scripts.postResponse" }])
+    expect(findings(workflow)).toEqual([])
+  })
+
+  it("still flags a script producer that is not upstream of its reader", () => {
+    const workflow = chain([
+      request("profile", { headers: [{ key: "X-Session", value: "{{variables.session}}" }] }),
+      request("login", { scripts: { postResponse: 'aw.variables.set("session", "s")' } }),
+    ])
+    expect(findings(workflow)).toEqual([["variable_producer_not_upstream", "session"]])
+  })
+
+  it("treats a post-response write of a variable the same node reads as a refresh", () => {
+    const workflow = chain([
+      request("login", { extractors: { token: "response.body.token" } }),
+      request("use", {
+        headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
+        scripts: { postResponse: 'aw.variables.set("token", aw.response.json().token)' },
+      }),
+    ])
+    expect(findings(workflow)).toEqual([])
+  })
+
+  it("still reports a variable whose only write is its own post-response refresh", () => {
+    const workflow = chain([
+      request("use", {
+        headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
+        scripts: { postResponse: 'aw.variables.set("token", aw.response.json().token)' },
+      }),
+    ])
+    expect(findings(workflow)).toEqual([["variable_source_missing", "token"]])
+  })
+
+  it("still flags a pre-request write of a variable the same node's placeholders read", () => {
+    // Placeholders resolve before the pre-request script runs, so this node
+    // reads the previous value and then adds a second producer of its own.
+    const workflow = chain([
+      request("login", { extractors: { token: "response.body.token" } }),
+      request("use", {
+        headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
+        scripts: { preRequest: 'aw.variables.set("token", "new")' },
+      }),
+    ])
+    expect(findings(workflow)).toEqual(expect.arrayContaining([
+      ["variable_producer_duplicate", "token"],
+      ["variable_producer_not_upstream", "token"],
+    ]))
+  })
+
+  it("still flags two separate nodes producing the same variable", () => {
+    const workflow = chain([
+      request("first", { extractors: { token: "response.body.token" } }),
+      request("second", { extractors: { token: "response.body.token" } }),
+      request("use", { headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }] }),
+    ])
+    expect(findings(workflow)).toContainEqual(["variable_producer_duplicate", "token"])
+  })
+
+  it("counts the variables a calling workflow passes in as set", () => {
+    const workflow = chain([
+      request("read", { url: "https://api.example.test/{{variables.case.title}}/{{variables.i}}/{{variables.tenant}}" }),
+    ])
+    expect(findings(workflow).map(([, name]) => name).sort()).toEqual(["case", "i", "tenant"])
+    expect(findings(workflow, ["case", "i", "tenant"])).toEqual([])
   })
 })

@@ -27,12 +27,21 @@ test.beforeEach(async ({ page }) => {
  */
 async function openWorkflowTab(page: Page): Promise<void> {
   await navigateDesktop(page, WORKSPACE_PATH);
-  const entry = page.getByRole("button", {
-    name: new RegExp(DESKTOP_WORKFLOW.name),
-  }).first();
+  const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+  const openedOverlay = await toggle.isVisible();
+  if (openedOverlay) await toggle.click();
+  const rowScope = openedOverlay
+    ? page.getByRole("dialog", { name: "Sidebar" })
+    : page.getByRole("complementary", { name: "Sidebar" });
+  const entry = rowScope
+    .getByRole("button", { name: new RegExp(DESKTOP_WORKFLOW.name) })
+    .first();
   await entry.waitFor({ state: "visible", timeout: 30_000 });
   await entry.click();
   await page.waitForSelector(".react-flow__node", { timeout: 30_000 });
+  if (await page.getByRole("dialog", { name: "Sidebar" }).isVisible()) {
+    await page.keyboard.press("Escape");
+  }
 }
 
 test.describe("tutorial library", () => {
@@ -256,10 +265,14 @@ test.describe("tutorial compact and dark presentations", () => {
   test("renders the dark presentation", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await navigateDesktop(page, LIBRARY_PATH);
-    await page.getByRole("button", { name: /switch to Dark$/ }).click();
-    await expect(
-      page.getByRole("button", { name: /switch to Light$/ }),
-    ).toBeVisible();
+
+    // Phase 1b replaced the sidebar footer's light/dark toggle with the
+    // eight-theme popover. Open it and pick Dark — the same user path the
+    // evidence screenshots are meant to show.
+    await page.getByRole("button", { name: /^Theme: / }).click();
+    await page.getByRole("radio", { name: "Dark" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+
     await captureEvidence(page, "tutorial-library-dark.png");
 
     await navigateDesktop(page, LESSON_PATH);
@@ -269,6 +282,7 @@ test.describe("tutorial compact and dark presentations", () => {
         name: "Build and run your first workflow",
       }),
     ).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/dark/);
     await captureEvidence(page, "tutorial-lesson-dark.png");
   });
 });

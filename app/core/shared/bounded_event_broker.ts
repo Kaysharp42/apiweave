@@ -47,41 +47,21 @@ export class BoundedEventBroker<TEvent, TState extends TrackedState> {
   }
 
   /**
-   * Stamp one event — monotonic sequence, ISO timestamp — without fanning it
-   * out. Split from {@link dispatch} so a broker that buffers events (the run
-   * broker's replay) can update its buffer *before* subscribers run: a
-   * subscriber asking for the replay from inside its own callback must see
-   * the event it was just handed. Protected for the same reason as
-   * {@link ensure}.
+   * Stamp one event — monotonic sequence, ISO timestamp — and fan it out to
+   * every subscriber, isolating each listener so a throwing one can neither
+   * strand the entry nor starve the others. Returns the stamped event.
+   * Protected for the same reason as {@link ensure}.
    */
-  protected stamp<TRaw extends object>(state: TState, event: TRaw): TEvent {
-    return { ...event, seq: ++state.seq, ts: this.now() } as TEvent
-  }
-
-  /**
-   * Fan one stamped event out to every subscriber, isolating each listener so
-   * a throwing one can neither strand the entry nor starve the others.
-   */
-  protected dispatch(event: TEvent): void {
+  protected publishStamped<TRaw extends object>(state: TState, event: TRaw): TEvent {
+    const stamped = { ...event, seq: ++state.seq, ts: this.now() } as TEvent
     for (const listener of this.subscribers) {
       try {
-        listener(event)
+        listener(stamped)
       } catch {
         // A single failing subscriber must never strand the entry or starve the
         // others. Swallow — there is no safe channel to report to from in here.
       }
     }
-  }
-
-  /**
-   * Stamp one event and fan it out. Returns the stamped event, because a
-   * broker that buffers events (the run broker's replay) needs the stamp the
-   * subscribers received, not a second one. Protected for the same reason as
-   * {@link ensure}.
-   */
-  protected publishStamped<TRaw extends object>(state: TState, event: TRaw): TEvent {
-    const stamped = this.stamp(state, event)
-    this.dispatch(stamped)
     return stamped
   }
 
@@ -100,11 +80,6 @@ export class BoundedEventBroker<TEvent, TState extends TrackedState> {
 
   isTerminal(id: string): boolean {
     return this.tracked.get(id)?.terminal ?? false
-  }
-
-  /** The tracked state for an id, without creating one — reads must never track. */
-  protected getState(id: string): TState | undefined {
-    return this.tracked.get(id)
   }
 }
 

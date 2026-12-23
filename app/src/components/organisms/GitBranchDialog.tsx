@@ -4,6 +4,7 @@ import { Button } from "../atoms/Button";
 import { Select } from "../atoms/Select";
 import { FormField } from "../molecules/FormField";
 import { Modal } from "../molecules/Modal";
+import { Notice } from "../molecules/Notice";
 import { Spinner } from "../atoms/Spinner";
 import { BranchOptions } from "./BranchOptions";
 import { git } from "../../utils/apiweaveClient";
@@ -92,9 +93,9 @@ export function GitBranchDialog({
       }
     >
       <div className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           This workspace currently tracks{" "}
-          <strong className="font-semibold text-text-primary dark:text-text-primary-dark">
+          <strong className="font-semibold text-text-primary">
             {currentBranch}
           </strong>
           . Switching loads another branch&apos;s files into the workspace. It
@@ -102,9 +103,12 @@ export function GitBranchDialog({
           nothing unpushed is left behind.
         </p>
         {loading ? (
-          <Spinner size="sm" />
+          <p className="flex items-center gap-2 text-body text-text-secondary">
+            <Spinner size="sm" />
+            Reading the remote&apos;s branches…
+          </p>
         ) : branches.length === 0 && error === null ? (
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary">
             The remote has no other branch to switch to.
           </p>
         ) : (
@@ -119,14 +123,7 @@ export function GitBranchDialog({
             </Select>
           </FormField>
         )}
-        {error !== null && (
-          <p
-            role="alert"
-            className="text-sm text-status-error dark:text-(--aw-status-error)"
-          >
-            {error}
-          </p>
-        )}
+        {error !== null && <Notice tone="error">{error}</Notice>}
       </div>
     </Modal>
   );

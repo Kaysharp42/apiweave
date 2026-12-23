@@ -9,13 +9,16 @@ import {
 import { Sidebar } from "../components/layout/Sidebar";
 import useSidebarStore from "../stores/SidebarStore";
 import useTabStore from "../stores/TabStore";
+import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 import type {
   ConfirmDialogProps,
   PromptDialogProps,
   ScopeContext,
   Workflow,
+  WorkflowListItem,
   WorkflowListProps,
 } from "../types";
+import { toWorkflowListItem } from "../utils/toWorkflowListItem";
 type TestIpcBridge = NonNullable<Window["__APIWEAVE_IPC__"]>;
 
 const mocks = vi.hoisted(() => ({
@@ -48,20 +51,29 @@ vi.mock("../components/layout/SidebarHeader", () => ({
   ),
 }));
 
+// The nav is not part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarNav", () => ({
+  SidebarNav: () => null,
+}));
+
+// The footer reads the workspace context, the git bridge and the theme. None
+// of it is part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarFooter", () => ({
+  SidebarFooter: () => null,
+}));
+
 vi.mock("../components/layout/sidebar/WorkflowList", () => ({
   WorkflowList: (props: WorkflowListProps) => {
-    const workflow: Workflow = {
+    const workflow: WorkflowListItem = {
       workflowId: "wf-open",
       workspaceId: "ws-personal",
       name: "Open Me",
-      nodes: [],
-      edges: [],
-      variables: {},
-      tags: [],
-      nodeTemplates: [],
+      description: null,
+      collectionId: null,
+      selectedEnvironmentId: null,
       rev: 0,
-      createdAt: "2026-06-18T00:00:00Z",
-      updatedAt: "2026-06-18T00:00:00Z",
+      nodeCount: 0,
+      callTargetIds: [],
     };
 
     return (
@@ -77,6 +89,12 @@ vi.mock("../components/layout/sidebar/WorkflowList", () => ({
           onClick={() => props.onDeleteWorkflow("wf-delete", "Delete Me")}
         >
           queue delete workflow
+        </button>
+        <button
+          type="button"
+          onClick={() => void props.onDuplicateWorkflow(workflow)}
+        >
+          duplicate workflow
         </button>
       </div>
     );
@@ -147,28 +165,33 @@ function scopeContext(
 function resetStores(): void {
   useSidebarStore.setState({
     workflows: [],
-    collections: [],
     projects: [],
     isRefreshing: false,
     searchQuery: "",
     workflowVersion: 0,
-    collectionVersion: 0,
     projectVersion: 0,
     activeWorkspaceId: null,
   });
   useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
+  useCanvasSurfaceStore.setState({ isCovered: false });
 }
 
-function installBridge(): ReturnType<typeof vi.fn<TestIpcBridge["invoke"]>> {
+function installBridge(
+  duplicateResult: Awaited<ReturnType<TestIpcBridge["invoke"]>> = {
+    ok: true,
+    data: makeWorkflow("wf-copy", "Open Me (copy)"),
+  },
+): ReturnType<typeof vi.fn<TestIpcBridge["invoke"]>> {
   const workflow = makeWorkflow("wf-created", "Scoped Smoke");
   const invoke = vi.fn<TestIpcBridge["invoke"]>(async (domain, action) => {
     const key = `${domain}.${action}`;
     if (key === "workflows.get")
       return { ok: true, data: makeWorkflow("wf-open", "Open Me") };
     if (key === "workflows.create") return { ok: true, data: workflow };
-    if (key === "workflows.list")
-      return { ok: true, data: { items: [workflow], total: 1 } };
+    if (key === "workflows.listItems")
+      return { ok: true, data: { items: [toWorkflowListItem(workflow)], total: 1 } };
     if (key === "workflows.delete") return { ok: true, data: null };
+    if (key === "workflows.duplicate") return duplicateResult;
     return { ok: true, data: { items: [], total: 0 } };
   });
   vi.stubGlobal("__APIWEAVE_IPC__", {
@@ -196,7 +219,7 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    expect(invoke).toHaveBeenCalledWith("workflows", "list", {
+    expect(invoke).toHaveBeenCalledWith("workflows", "listItems", {
       workspaceId: "ws-1",
       includeAttached: false,
     });
@@ -211,7 +234,13 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
 
@@ -229,7 +258,13 @@ describe("sidebar workflow IPC calls", () => {
   it("creates and opens workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
     fireEvent.click(screen.getByText("open workflow"));
@@ -247,10 +282,132 @@ describe("sidebar workflow IPC calls", () => {
     });
   });
 
+  it("leaves a page covering the canvas when a workflow is opened", async () => {
+    installBridge();
+    // A project's page (or Settings) is over the canvas.
+    useCanvasSurfaceStore.setState({ isCovered: true });
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("open workflow"));
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/personal/personal/workflows"),
+    );
+    expect(useTabStore.getState().activeTabIdByWorkspace["ws-personal"]).toBe(
+      "wf-open",
+    );
+  });
+
+  it("stays on the canvas when nothing covers it", async () => {
+    installBridge();
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("open workflow"));
+
+    await waitFor(() =>
+      expect(useTabStore.getState().tabs.map((tab) => tab.workflowId)).toEqual([
+        "wf-open",
+      ]),
+    );
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("duplicates a workflow in the scoped workspace and opens the copy", async () => {
+    const invoke = installBridge();
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("duplicate workflow"));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("workflows", "duplicate", {
+        workspaceId: "ws-1",
+        workflowId: "wf-open",
+      }),
+    );
+    // Opened the way a created workflow is: the copy gets a tab of its own.
+    await waitFor(() =>
+      expect(useTabStore.getState().tabs.map((tab) => tab.workflowId)).toEqual([
+        "wf-copy",
+      ]),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      'Duplicated as "Open Me (copy)"',
+    );
+  });
+
+  it("reports a failed duplicate and opens nothing", async () => {
+    installBridge({
+      ok: false,
+      error: { code: "not_found", message: "workflow not found" },
+    });
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("duplicate workflow"));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("workflow not found"),
+    );
+    expect(useTabStore.getState().tabs).toEqual([]);
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("does not duplicate before a workspace is selected", async () => {
+    mocks.useScopeContext.mockReturnValue(scopeContext(null, false));
+    const invoke = installBridge();
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("duplicate workflow"));
+
+    expect(invoke).not.toHaveBeenCalledWith(
+      "workflows",
+      "duplicate",
+      expect.anything(),
+    );
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Select a workspace before duplicating workflows.",
+    );
+  });
+
   it("deletes workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("queue delete workflow"));
     fireEvent.click(await screen.findByText(/^confirm/));
 

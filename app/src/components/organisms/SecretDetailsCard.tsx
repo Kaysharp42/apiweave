@@ -1,5 +1,5 @@
 import { Card } from "../molecules/Card";
-import { DetailField } from "../molecules/DetailField";
+import { KeyValueList } from "../molecules/KeyValueList";
 import { formatTimestamp } from "../../utils/formatTimestamp";
 import type { Secret } from "../../types";
 
@@ -15,26 +15,18 @@ interface SecretDetailsCardProps {
  */
 export function SecretDetailsCard({ secret, workspaceName }: SecretDetailsCardProps) {
   return (
-    <Card title={secret.name}>
-      <div className="space-y-3">
-        <DetailField label="Workspace">{workspaceName}</DetailField>
-        <DetailField label="Key name" mono>
-          {secret.name}
-        </DetailField>
-        <DetailField label="Scope">
-          <span className="capitalize">{secret.scopeType}</span>
-        </DetailField>
-        <DetailField label="Status">Set · encrypted and write-only</DetailField>
-        <DetailField label="Created">
-          {formatTimestamp(secret.createdAt)}
-        </DetailField>
-        <DetailField label="Updated">
-          {formatTimestamp(secret.updatedAt)}
-        </DetailField>
-        <DetailField label="Key ID" mono breakAll>
-          {secret.keyId}
-        </DetailField>
-      </div>
+    <Card title={secret.name} flush>
+      <KeyValueList
+        layout="stacked"
+        items={[
+          { label: "Workspace", value: workspaceName },
+          { label: "Key name", value: secret.name, mono: true },
+          { label: "Status", value: "Set · encrypted and write-only" },
+          { label: "Created", value: formatTimestamp(secret.createdAt) },
+          { label: "Updated", value: formatTimestamp(secret.updatedAt) },
+          { label: "Key ID", value: secret.keyId, mono: true, breakAll: true },
+        ]}
+      />
     </Card>
   );
 }

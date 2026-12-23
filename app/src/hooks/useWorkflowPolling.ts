@@ -24,6 +24,7 @@ import {
 } from "@shared/iteration-data/iterationData";
 import { analyzeWorkflowGraph } from "@shared/analysis/workflow_graph_analyzer";
 import type { WorkflowGraphInput } from "@shared/types/WorkflowGraphInput";
+import type { WorkflowDiagnostic } from "@shared/types/WorkflowDiagnostic";
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge";
 import type { WorkflowNode } from "@shared/types/WorkflowNode";
 import useRunChoreography from "./useRunChoreography";
@@ -31,6 +32,10 @@ import useRunStatusStore from "../stores/RunStatusStore";
 import type { PacedEvent } from "../utils/runChoreography";
 import type { RunCameraHandle } from "../types/RunCameraHandle";
 import type { RunResult } from "../types/RunResult";
+import type { LoadRunRequest } from "../types/LoadRunRequest";
+import { downloadReport } from "../utils/downloadFile";
+import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
+import { refusedRunInputs, workflowRefusal } from "../utils/refusedRunInputs";
 
 /** The canvas renders nodes by `executionStatus` in {running, success, error,
  * warning, skipped} (see `BaseNode`'s statusConfig). Normalise both vocabularies
@@ -234,6 +239,41 @@ function buildAnalyzerGraphInput(
   return { workflowId, nodes, edges };
 }
 
+/**
+ * A wired branch whose handle the source node does not have: the run never
+ * takes it. Unlike a topology error, this cannot be a half-dragged connection —
+ * ReactFlow only offers the sockets a node draws — so it is a graph that looks
+ * finished and silently does less than the picture says.
+ */
+const BRANCH_HANDLE_CODES = new Set([
+  "stream_edge_handle_invalid",
+  "assertion_branch_handle_invalid",
+]);
+
+/**
+ * The node a blocking diagnostic should mark. For a branch-handle error the
+ * edge itself is the problem, and `nodeIds` is sorted rather than ordered, so
+ * its first entry may be the target: read the source off the edge named in
+ * `evidence.edgeId`. Every other code marks its first node id as before.
+ */
+function blockingDiagnosticNodeId(
+  diagnostic: WorkflowDiagnostic,
+  edgeSources: ReadonlyMap<string, string>,
+): string | undefined {
+  if (!BRANCH_HANDLE_CODES.has(diagnostic.code)) {
+    return diagnostic.nodeIds[0];
+  }
+  const evidenceEdgeId = diagnostic.evidence["edgeId"];
+  const edgeId =
+    typeof evidenceEdgeId === "string"
+      ? evidenceEdgeId
+      : diagnostic.remediation?.edgeId;
+  return (
+    (edgeId === undefined ? undefined : edgeSources.get(edgeId)) ??
+    diagnostic.nodeIds[0]
+  );
+}
+
 interface FailedNodeOption {
   nodeId: string;
   label: string;
@@ -241,6 +281,8 @@ interface FailedNodeOption {
 }
 
 interface RunOptions {
+  /** Run many iterations in parallel: a load run. */
+  load?: LoadRunRequest;
   /** Run once per row: a data-driven run. */
   rows?: readonly IterationRow[];
   /** Rerun part of the workflow — see core/runner/resume.ts. */
@@ -290,11 +332,13 @@ interface UseWorkflowPollingResult {
   runWorkflow: () => Promise<void>;
   /** Parse a CSV or JSON data file and run the workflow once per row. */
   runWorkflowWithData: (file: File) => Promise<void>;
+  /** Run the workflow in parallel and report latency percentiles when it ends. */
+  runWorkflowLoad: (request: LoadRunRequest) => Promise<void>;
   cancelRun: () => Promise<void>;
   /** Run from `nodeId` on, reusing `fromRunId`'s results upstream (default: the latest run). */
   runFromNode: (nodeId: string, fromRunId?: string) => void;
-  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). */
-  rerunFailed: (fromRunId?: string) => void;
+  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). Resolves the new run's id, or null when the rerun was refused. */
+  rerunFailed: (fromRunId?: string) => Promise<string | null>;
   resumeOptions: FailedNodeOption[];
   resumeSourceRunId: string | null;
   isResumeLoading: boolean;
@@ -302,7 +346,14 @@ interface UseWorkflowPollingResult {
     runId: string | null;
     failedNodes: FailedNodeOption[];
   }>;
-  loadHistoricalRun: (run: { runId: string }) => Promise<void>;
+  /** Load a recorded run onto the canvas; false when it could not be read or a live run took the canvas first. */
+  loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
+  /**
+   * True once the mount-time `runs.history` check has finished. A jump waits
+   * for it: loading a past run just before this canvas adopts the run already
+   * in flight would paint the requested record and then overwrite it.
+   */
+  hasCheckedInProgressRun: boolean;
 }
 
 /**
@@ -330,6 +381,11 @@ export default function useWorkflowPolling({
   /** Failed iterations of the data-driven run on screen, for its closing summary. */
   const iterationFailuresRef = useRef<{ groupId: string; failed: number } | null>(null);
   const [isResumeLoading, setIsResumeLoading] = useState(false);
+  // Flips after the mount-time "is a run already in flight?" lookup settles, so
+  // a pending-run jump does not paint a record this canvas is about to adopt
+  // over.
+  const [hasCheckedInProgressRun, setHasCheckedInProgressRun] =
+    useState(false);
   const [latestFailedRun, setLatestFailedRun] = useState<{
     runId: string | null;
     failedNodes: FailedNodeOption[];
@@ -384,14 +440,20 @@ export default function useWorkflowPolling({
 
     setIsResumeLoading(true);
     try {
-      const run = await apiweave.runs.getLatestFailed(workspaceId, workflowId);
+      const page = await apiweave.runs.history({
+        workspaceId,
+        workflowId,
+        status: "failed",
+        limit: 1,
+      });
+      const run = page.items[0];
       if (!run) {
         latestFailedRunRef.current = null;
         setLatestFailedRun(null);
         return { runId: null, failedNodes: [] };
       }
 
-      const failedNodes = (run.failedNodes ?? []).map((nodeId) => {
+      const failedNodes = run.failedNodes.map((nodeId) => {
         const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
         const label = (node?.data as { label?: unknown } | undefined)?.label;
         return {
@@ -495,7 +557,8 @@ export default function useWorkflowPolling({
       stopStream();
       runFinishedRef.current = true;
       const iteration = currentIterationRef.current;
-      if (iteration !== null) {
+      if (iteration !== null && !iteration.load) {
+        // A load run reports through announceLoadResult, not this data-run summary.
         const tally =
           iterationFailuresRef.current?.groupId === iteration.groupId
             ? iterationFailuresRef.current
@@ -612,9 +675,50 @@ export default function useWorkflowPolling({
     [handleEvent, choreography, workflowId],
   );
 
+  /** Wait for a load run's aggregate, then say how it went and offer the report. */
+  const announceLoadResult = useCallback(
+    (loadWorkspaceId: string, groupId: string) => {
+      void (async () => {
+        for (let attempt = 0; attempt < 7200; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          try {
+            const loadRun = await apiweave.runs.loadResult(loadWorkspaceId, groupId);
+            if (loadRun === null) continue;
+            const failed = loadRun.nodeStats.reduce(
+              (sum, stats) => sum + stats.errorCount,
+              0,
+            );
+            const summary = `Load run ${loadRun.status}: ${loadRun.iterationCount} iterations, ${failed} failed steps${
+              loadRun.breachedThresholds.length > 0
+                ? `, ${loadRun.breachedThresholds.length} thresholds breached`
+                : ""
+            }`;
+            const action = {
+              label: "Save report",
+              onClick: () => {
+                void apiweave.runs
+                  .loadReport(loadWorkspaceId, groupId, "html")
+                  .then((html) =>
+                    downloadReport(`apiweave-load-${groupId}`, "html", html),
+                  )
+                  .catch(() => toast.error("Could not export the load report."));
+              },
+            };
+            if (loadRun.status === "completed") toast.success(summary, { action });
+            else toast.error(summary, { action });
+            return;
+          } catch {
+            return;
+          }
+        }
+      })();
+    },
+    [],
+  );
+
   const executeWorkflow = useCallback(
-    async (runOptions: RunOptions = {}) => {
-      if (!workspaceId || !workflowId) return;
+    async (runOptions: RunOptions = {}): Promise<string | null> => {
+      if (!workspaceId || !workflowId) return null;
 
       // One validator: the same `analyzeWorkflowGraph` that powers
       // `workflow_diagnose`, `assertion_validate` and `assertion_apply`. The
@@ -623,10 +727,16 @@ export default function useWorkflowPolling({
       // while the MCP `assertion_validate` accepted them, so a valid workflow
       // was unrunnable from the canvas and the two paths disagreed.
       //
-      // Scope the run-block to `assertion`-category errors — the per-rule
-      // validity that `assertion_validate` covers. Topology errors (missing
-      // start/end, unreachable nodes, etc.) are not a reason to block a
-      // half-edited graph from a Run: the executor reports them as a failed
+      // Scope the run-block to errors that make the wired graph wrong at run
+      // time rather than mid-edit: the per-rule `assertion` validity that
+      // `assertion_validate` covers, plus a branch edge whose source node has
+      // no such output (`stream_edge_handle_invalid`,
+      // `assertion_branch_handle_invalid`). A handle is not a mid-drag state —
+      // ReactFlow only offers the sockets a node draws, so a hand-made
+      // connection always carries the right one — and a branch wired to a
+      // nonexistent output is drawn but silently never run. Topology errors
+      // (missing start/end, unreachable nodes, etc.) are not a reason to block
+      // a half-edited graph from a Run: the executor reports them as a failed
       // run, and the canvas is a workspace where graphs live mid-edit.
       //
       // `assertion_source_missing`/`assertion_source_ambiguous` share the
@@ -640,16 +750,25 @@ export default function useWorkflowPolling({
       const blocking = diagnosis.diagnostics.filter(
         (d) =>
           d.severity === "error" &&
-          d.category === "assertion" &&
-          d.code !== "assertion_source_missing" &&
-          d.code !== "assertion_source_ambiguous",
+          (BRANCH_HANDLE_CODES.has(d.code) ||
+            (d.category === "assertion" &&
+              d.code !== "assertion_source_missing" &&
+              d.code !== "assertion_source_ambiguous")),
       );
 
       if (blocking.length > 0) {
+        const edgeSources = new Map<string, string>();
+        for (const edge of edges) {
+          edgeSources.set(
+            edge.id ?? `${edge.source}->${edge.target}`,
+            edge.source,
+          );
+        }
+        const blockerNodeIds = blocking.map((d) =>
+          blockingDiagnosticNodeId(d, edgeSources),
+        );
         const invalidIds = new Set(
-          blocking
-            .map((d) => d.nodeIds[0])
-            .filter((id): id is string => typeof id === "string"),
+          blockerNodeIds.filter((id): id is string => typeof id === "string"),
         );
         setNodes((nds) =>
           nds.map((node) =>
@@ -681,10 +800,10 @@ export default function useWorkflowPolling({
         }
 
         const details = blocking
-          .map((d) => {
-            const id = d.nodeIds[0] ?? "?";
-            return `${id}: ${d.message}`;
-          })
+          .map(
+            (d, index) =>
+              `${blockerNodeIds[index] ?? "?"}: ${d.message}`,
+          )
           .join(" | ");
 
         toast.error(`Run blocked: invalid workflow — ${details}`, {
@@ -707,15 +826,13 @@ export default function useWorkflowPolling({
           );
         }, 6000);
 
-        return;
+        return null;
       }
 
-      if (isStartingRef.current) return;
+      if (isStartingRef.current) return null;
       isStartingRef.current = true;
 
       try {
-        clearCanvasForRun(runOptions.resume !== undefined);
-
         const runEnvId =
           selectedEnvironment && selectedEnvironment.trim()
             ? selectedEnvironment.trim()
@@ -724,8 +841,25 @@ export default function useWorkflowPolling({
         // Flush pending canvas edits before the run. The scheduler loads the
         // graph from persisted storage by workflowId, so without this a click
         // less than one autosave debounce (700ms) after an edit would execute
-        // the stale graph against external systems.
+        // the stale graph against external systems. It also makes the input
+        // check below read the graph on screen.
         await saveWorkflowRef?.current?.(false);
+
+        // Every `{{env.*}}` and `{{secrets.*}}` the run reads must be set and
+        // not empty, or it goes out with the placeholder (or nothing) in it. `runs.create` refuses such a
+        // run too; asking first keeps the last run's results on the canvas
+        // and shows what is missing instead of an error toast.
+        const inputs = await apiweave.runs.checkInputs({
+          workspaceId,
+          workflowId,
+          ...(runEnvId ? { selectedEnvironmentId: runEnvId } : {}),
+        });
+        if (inputs.missing.length > 0) {
+          useMissingRunInputsStore.getState().show(workflowRefusal(inputs), null);
+          return null;
+        }
+
+        clearCanvasForRun(runOptions.resume !== undefined);
 
         const request = {
           workspaceId,
@@ -735,19 +869,33 @@ export default function useWorkflowPolling({
         // A data-driven run returns iteration 1; the main process starts each
         // next iteration when the previous one ends, and this canvas adopts it
         // from the run-started broadcast like any run it did not start.
-        const run = runOptions.rows
+        const run = runOptions.load
+          ? await apiweave.runs.createLoad({ ...request, ...runOptions.load })
+          : runOptions.rows
           ? await apiweave.runs.createIterations({ ...request, rows: runOptions.rows })
           : await apiweave.runs.create(
               runOptions.resume ? { ...request, resume: runOptions.resume } : request,
             );
 
         attachToRun(run.runId, run.iteration ?? null);
+        if (runOptions.load && run.iteration) {
+          announceLoadResult(workspaceId, run.iteration.groupId);
+        }
+        return run.runId;
       } catch (error) {
+        // A value removed between the check and the run: the refusal carries
+        // the same check, so it opens the same dialog.
+        const refused = refusedRunInputs(error);
+        if (refused !== null) {
+          useMissingRunInputsStore.getState().show(refused, null);
+          return null;
+        }
         const detail =
           error instanceof IpcError
             ? error.message
             : "Failed to trigger workflow run";
         toast.error(detail);
+        return null;
       } finally {
         isStartingRef.current = false;
       }
@@ -762,6 +910,7 @@ export default function useWorkflowPolling({
       reactFlowInstanceRef,
       clearCanvasForRun,
       attachToRun,
+      announceLoadResult,
     ],
   );
 
@@ -839,19 +988,29 @@ export default function useWorkflowPolling({
     let cancelled = false;
     void (async () => {
       try {
-        const run = await apiweave.runs.getLatest(workspaceId, workflowId);
+        const page = await apiweave.runs.history({ workspaceId, workflowId, limit: 1 });
+        const run = page.items[0];
         if (cancelled || !run) return;
         if (run.status !== "running" && run.status !== "pending") return;
         if (!canAdoptRun(run.runId)) return;
         adoptRunRef.current(run.runId, run.iteration ?? null);
       } catch {
         // No readable run history is not a reason to fail opening a workflow.
+      } finally {
+        if (!cancelled) setHasCheckedInProgressRun(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [workspaceId, workflowId, canAdoptRun]);
+
+  const runWorkflowLoad = useCallback(
+    async (request: LoadRunRequest) => {
+      await executeWorkflow({ load: request });
+    },
+    [executeWorkflow],
+  );
 
   const runWorkflow = useCallback(async () => {
     if (!workspaceId || !workflowId) return;
@@ -912,22 +1071,26 @@ export default function useWorkflowPolling({
   );
 
   const rerunFailed = useCallback(
-    (fromRunId?: string) => {
+    (fromRunId?: string): Promise<string | null> => {
       const source = fromRunId ?? latestFailedRunRef.current?.runId;
       if (!source) {
         toast.error("No failed run to rerun");
-        return;
+        return Promise.resolve(null);
       }
-      void executeWorkflow({ resume: { fromRunId: source } });
+      return executeWorkflow({ resume: { fromRunId: source } });
     },
     [executeWorkflow],
   );
 
   const loadHistoricalRun = useCallback(
-    async (run: { runId: string }) => {
-      if (!workspaceId || !workflowId) return;
+    async (run: { runId: string }): Promise<boolean> => {
+      if (!workspaceId || !workflowId) return false;
       try {
         const fullRun = await apiweave.runs.get(workspaceId, run.runId);
+        // A live run attached while the record was in flight (a jump into a
+        // workflow whose run this canvas adopts on mount): painting the record
+        // now would mix it into the run being narrated. The live run wins.
+        if (unsubscribeRef.current !== null) return false;
         const resolvedSecrets = fullRun.resolvedSecrets;
         const statuses: NodeStatuses = {};
         applyRunNodeStatuses(statuses, fullRun.nodeStatuses);
@@ -941,8 +1104,9 @@ export default function useWorkflowPolling({
         currentRunIdRef.current = fullRun.runId;
         setCurrentIteration(fullRun.iteration ?? null);
         currentIterationRef.current = fullRun.iteration ?? null;
+        return true;
       } catch {
-        // ignore
+        return false;
       }
     },
     [workspaceId, workflowId, setNodes, choreography],
@@ -974,6 +1138,7 @@ export default function useWorkflowPolling({
     currentIteration,
     runWorkflow,
     runWorkflowWithData,
+    runWorkflowLoad,
     cancelRun,
     runFromNode,
     rerunFailed,
@@ -982,5 +1147,6 @@ export default function useWorkflowPolling({
     isResumeLoading,
     refreshLatestFailedRun,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   };
 }

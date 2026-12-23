@@ -42,7 +42,7 @@ function seedWorkspace(): string {
 describe("WorkspaceRepository", () => {
   it("applies defaults on create", () => {
     const workspace = workspaces.create({ name: "Personal", slug: "personal" })
-    expect(workspace).toMatchObject({ isPersonal: true, rev: 1 })
+    expect(workspace).toMatchObject({ isPersonal: false, rev: 1 })
     expect(workspace.workspaceId).toHaveLength(26)
     expect(workspace.createdAt).toEqual(expect.any(String))
   })
@@ -172,6 +172,110 @@ describe("WorkflowRepository", () => {
     expect(described?.description).toBe("new")
   })
 
+  it("drops Start and End from node templates on create and on update", () => {
+    const workspaceId = seedWorkspace()
+    const start = { nodeId: "t-start", type: "start", label: "Start", position: { x: 0, y: 0 }, config: {} }
+    const request = {
+      nodeId: "t-list",
+      type: "http-request",
+      label: "List users",
+      position: { x: 0, y: 0 },
+      config: { method: "GET", url: "https://api.test/users", headers: [], queryParams: [], cookies: [], timeout: 30, followRedirects: true, extractors: {} },
+    }
+    const end = { nodeId: "t-end", type: "end", label: "End", position: { x: 0, y: 0 }, config: {} }
+
+    const created = workflows.create({
+      workspaceId,
+      name: "templates",
+      nodeTemplates: [start, request, end],
+    })
+    expect(created.nodeTemplates).toEqual([request])
+
+    const updated = workflows.update(created.workflowId, {
+      nodeTemplates: [start, request, end],
+    })
+    expect(updated?.nodeTemplates).toEqual([request])
+  })
+
+  it("keeps a template with no type through create and update", () => {
+    const workspaceId = seedWorkspace()
+    const bare = { name: "Login request", config: { method: "GET", url: "https://api.test/login" } }
+
+    const created = workflows.create({
+      workspaceId,
+      name: "templates",
+      nodeTemplates: [bare],
+    })
+    expect(created.nodeTemplates).toEqual([bare])
+
+    const updated = workflows.update(created.workflowId, { name: "renamed" })
+    expect(updated?.nodeTemplates).toEqual([bare])
+  })
+
+  it("treats an update whose content is already stored as a no-op: same rev, no revision kept, no notification", () => {
+    const workspaceId = seedWorkspace()
+    const changes: string[] = []
+    const observed = new WorkflowRepository(db.kvStore, (event) => {
+      if (event.kind !== "upsert") return
+      changes.push(`${event.workflow.workflowId}:${event.workflow.rev}`)
+    })
+    const created = observed.create({
+      workspaceId,
+      name: "demo",
+      nodes: [{ nodeId: "n1", type: "start", position: { x: 0, y: 0 } }],
+      variables: { base: "https://api.test" },
+      tags: ["smoke"],
+    })
+    expect(changes).toEqual([`${created.workflowId}:1`])
+
+    // The canvas auto-save shape: the whole stored graph re-sent unchanged.
+    const resent = observed.update(created.workflowId, {
+      name: created.name,
+      nodes: created.nodes,
+      edges: created.edges,
+      variables: created.variables,
+      tags: created.tags,
+    })
+    const empty = observed.update(created.workflowId, {})
+    for (const result of [resent, empty]) {
+      expect(result).toMatchObject({ rev: created.rev, updatedAt: created.updatedAt })
+    }
+    expect(observed.getById(created.workflowId)).toMatchObject({ rev: created.rev, updatedAt: created.updatedAt })
+    expect(observed.revisions.list(created.workflowId)).toEqual([])
+    expect(changes).toEqual([`${created.workflowId}:1`])
+  })
+
+  it("still bumps rev by exactly one and keeps one revision when content really changes", () => {
+    const workspaceId = seedWorkspace()
+    const created = workflows.create({ workspaceId, name: "demo" })
+
+    const renamed = workflows.update(created.workflowId, { name: "demo2" })
+    expect(renamed?.rev).toBe(created.rev + 1)
+    expect(renamed?.updatedAt).not.toBe(created.updatedAt)
+
+    const revisions = workflows.revisions.list(created.workflowId)
+    expect(revisions).toHaveLength(1)
+    expect(revisions[0]).toMatchObject({ workflowRev: created.rev, source: "canvas" })
+  })
+
+  it("refuses a stale expectedRevision even when the content already matches the stored row", () => {
+    const workspaceId = seedWorkspace()
+    const created = workflows.create({ workspaceId, name: "demo" })
+    const renamed = workflows.update(created.workflowId, { name: "renamed" })
+    expect(renamed?.rev).toBe(created.rev + 1)
+
+    // The compare-and-swap check runs before the no-op short-circuit: a caller
+    // whose revision lost the race is told so, whatever its write would do.
+    expect(workflows.updateAtRevision(created.workflowId, created.rev, { name: "renamed" })).toBeUndefined()
+    expect(workflows.getById(created.workflowId)?.rev).toBe(created.rev + 1)
+
+    // At the current revision the same content is a clean no-op that returns the row.
+    const noop = workflows.updateAtRevision(created.workflowId, renamed!.rev, { name: "renamed" })
+    expect(noop).toMatchObject({ rev: renamed!.rev })
+    expect(workflows.getById(created.workflowId)?.rev).toBe(renamed!.rev)
+    expect(workflows.revisions.list(created.workflowId)).toHaveLength(1)
+  })
+
   it("filters collection-attached workflows from the default workspace listing", () => {
     const workspaceId = seedWorkspace()
     workflows.create({ workspaceId, name: "loose" })
@@ -186,6 +290,93 @@ describe("WorkflowRepository", () => {
 
     expect(workflows.listByCollection(workspaceId, "col-1").total).toBe(1)
     expect(workflows.countByCollection(workspaceId, "col-1")).toBe(1)
+
+    // Another workspace's row under the same collectionId must not leak in.
+    const otherWorkspace = seedWorkspace()
+    workflows.create({ workspaceId: otherWorkspace, name: "foreign", collectionId: "col-1" })
+    expect(workflows.listByCollection(workspaceId, "col-1").total).toBe(1)
+    expect(workflows.countByCollection(workspaceId, "col-1")).toBe(1)
+    expect(workflows.listByCollection(otherWorkspace, "col-1").total).toBe(1)
+  })
+
+  it("listItems projects: same ids, order and attachment filter as listByWorkspace", () => {
+    const workspaceId = seedWorkspace()
+    const loose = workflows.create({ workspaceId, name: "loose" })
+    const grouped = workflows.create({ workspaceId, name: "grouped", collectionId: "col-1" })
+
+    for (const includeAttached of [false, true]) {
+      const list = workflows.listByWorkspace(workspaceId, includeAttached)
+      const items = workflows.listItems(workspaceId, includeAttached)
+      expect(items.items.map((item) => item.workflowId)).toEqual(list.items.map((row) => row.workflowId))
+      expect(items.total).toBe(list.total)
+    }
+    expect(workflows.listItems(workspaceId).items.map((item) => item.workflowId)).toEqual([loose.workflowId])
+    expect(workflows.listItems(workspaceId, true).items.map((item) => item.workflowId).sort()).toEqual(
+      [loose.workflowId, grouped.workflowId].sort(),
+    )
+  })
+
+  it("listItems projects every sidebar field without the graph", () => {
+    const workspaceId = seedWorkspace()
+    const full = workflows.create({
+      workspaceId,
+      name: "calls",
+      description: "Calls two workflows",
+      collectionId: "col-1",
+      selectedEnvironmentId: "env-1",
+      nodes: [
+        { nodeId: "c1", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-2" } },
+        { nodeId: "c2", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-3" } },
+        { nodeId: "c3", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-2" } },
+        { nodeId: "c4", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: null } },
+        { nodeId: "s1", type: "start", position: { x: 0, y: 0 } },
+      ],
+    })
+    const plain = workflows.create({ workspaceId, name: "plain" })
+
+    const items = workflows.listItems(workspaceId, true).items
+    expect(items.find((item) => item.workflowId === full.workflowId)).toEqual({
+      workflowId: full.workflowId,
+      workspaceId,
+      name: "calls",
+      description: "Calls two workflows",
+      collectionId: "col-1",
+      selectedEnvironmentId: "env-1",
+      rev: full.rev,
+      nodeCount: 5,
+      callTargetIds: ["wf-2", "wf-3", "wf-2"],
+    })
+    expect(items.find((item) => item.workflowId === plain.workflowId)).toEqual({
+      workflowId: plain.workflowId,
+      workspaceId,
+      name: "plain",
+      description: null,
+      collectionId: null,
+      selectedEnvironmentId: null,
+      rev: plain.rev,
+      nodeCount: 0,
+      callTargetIds: [],
+    })
+  })
+
+  it("listItems orders newest first with the id tie-break", () => {
+    const workspaceId = seedWorkspace()
+    const a = workflows.create({ workspaceId, name: "A" })
+    const b = workflows.create({ workspaceId, name: "B" })
+    const c = workflows.create({ workspaceId, name: "C" })
+    db.kvStore.set("UPDATE workflows SET createdAt = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?, ?)", [
+      a.workflowId,
+      b.workflowId,
+      c.workflowId,
+    ])
+    expect(workflows.listItems(workspaceId).items.map((item) => item.name)).toEqual(
+      workflows.listByWorkspace(workspaceId).items.map((row) => row.name),
+    )
+    db.kvStore.set("UPDATE workflows SET createdAt = CASE id WHEN ? THEN '2026-01-01T00:00:01.000Z' WHEN ? THEN '2026-01-01T00:00:02.000Z' ELSE '2026-01-01T00:00:03.000Z' END", [
+      a.workflowId,
+      b.workflowId,
+    ])
+    expect(workflows.listItems(workspaceId).items.map((item) => item.name)).toEqual(["C", "B", "A"])
   })
 
   it("scopes getByIdInWorkspace and cascades when its workspace is deleted", () => {
@@ -229,14 +420,63 @@ describe("RunRepository", () => {
     const { runId } = seedRun()
     expect(runs.getById(runId)?.status).toBe("pending")
 
-    const running = runs.updateStatus(runId, "running")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    const running = runs.getById(runId)
     expect(running?.status).toBe("running")
     expect(running?.startedAt).toEqual(expect.any(String))
     expect(running?.completedAt).toBeNull()
+    const startedAt = running?.startedAt
 
-    const done = runs.updateStatus(runId, "completed")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    expect(runs.getById(runId)?.startedAt).toBe(startedAt)
+
+    expect(runs.updateStatus(runId, "completed")).toBe(true)
+    const done = runs.getById(runId)
     expect(done?.completedAt).toEqual(expect.any(String))
     expect(done?.duration).toBeGreaterThanOrEqual(0)
+  })
+
+  it("keeps an earlier error when a later status write passes none", () => {
+    const { runId } = seedRun()
+    expect(runs.updateStatus(runId, "failed", "kaboom")).toBe(true)
+    expect(runs.updateStatus(runId, "cancelled")).toBe(true)
+    expect(runs.getById(runId)?.error).toBe("kaboom")
+  })
+
+  it("returns false and writes nothing for a missing run id", () => {
+    expect(runs.updateStatus("nope", "completed")).toBe(false)
+  })
+
+  it("leaves per-node results and node statuses untouched on a status write", () => {
+    const { runId } = seedRun()
+    runs.upsertNodeResult(runId, { nodeId: "a", status: "passed", duration: 1 })
+    runs.appendNodeStatus(runId, "a", { status: "passed" })
+    const before = runs.getById(runId)
+
+    expect(runs.updateStatus(runId, "completed")).toBe(true)
+
+    const after = runs.getById(runId)
+    expect(after?.results).toEqual(before?.results)
+    expect(after?.nodeStatuses).toEqual(before?.nodeStatuses)
+  })
+
+  it("reads a run's status alone, or undefined for a missing id", () => {
+    const { runId } = seedRun()
+    expect(runs.getStatus(runId)).toBe("pending")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    expect(runs.getStatus(runId)).toBe("running")
+    expect(runs.getStatus("nope")).toBeUndefined()
+  })
+
+  it("records the workflow revision a run executes after it was created", () => {
+    const { workflowId, runId } = seedRun()
+    const rev = workflows.getById(workflowId)!.rev
+    expect(runs.getById(runId)?.workflowRev).toBeNull()
+
+    runs.setWorkflowRev(runId, rev + 1)
+
+    expect(runs.getById(runId)?.workflowRev).toBe(rev + 1)
+    expect(runs.listByWorkflow(workflowId, workflows.getById(workflowId)!.workspaceId).items[0]?.workflowRev).toBe(rev + 1)
   })
 
   it("spills a large node body to the side table and cascades on delete (QA: side-table-cascade)", () => {
@@ -318,6 +558,60 @@ describe("RunRepository", () => {
       actualState: "not-evaluated",
     })])
     expect(JSON.stringify(run?.results[0]?.assertions)).not.toContain("sensitive-value")
+  })
+
+  it("getNodeResults returns undefined for unknown runs and foreign workspaces", () => {
+    const { runId } = seedRun()
+    const otherWorkspaceId = seedWorkspace()
+    expect(runs.getNodeResults("unknown-run", otherWorkspaceId, ["n"])).toBeUndefined()
+    expect(runs.getNodeResults(runId, otherWorkspaceId, ["n"])).toBeUndefined()
+  })
+
+  it("getNodeResults returns the header and no results for an empty node id list", () => {
+    const { workspaceId, workflowId, runId } = seedRun()
+    expect(runs.getNodeResults(runId, workspaceId, [])).toEqual({
+      runId,
+      workflowId,
+      status: "pending",
+      results: [],
+    })
+  })
+
+  it("getNodeResults binds requested ids safely, keeps rowid order, ignores unknown ids and dedups", () => {
+    const { workspaceId, runId } = seedRun()
+    const ids = ["a'b", "100%", "x'; DROP TABLE runs; --", "other"]
+    for (const nodeId of ids) runs.upsertNodeResult(runId, { nodeId, status: "passed", duration: 1 })
+    const selected = runs.getNodeResults(runId, workspaceId, [
+      "x'; DROP TABLE runs; --",
+      "missing",
+      "a'b",
+      "x'; DROP TABLE runs; --",
+      "100%",
+    ])
+    expect(selected?.results.map((result) => result.nodeId)).toEqual([
+      "a'b",
+      "100%",
+      "x'; DROP TABLE runs; --",
+    ])
+    expect(selected?.results.map((result) => result.nodeId)).not.toContain("other")
+    expect(runs.getById(runId)).toBeDefined()
+  })
+
+  it("getNodeResults normalizes legacy aggregate assertions like the full read", () => {
+    const { workspaceId, runId } = seedRun()
+    db.kvStore.set("INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?)", [
+      runId,
+      "assert_1",
+      JSON.stringify({
+        nodeId: "assert_1",
+        status: "failed",
+        duration: 4,
+        assertions: [{ outcome: "fail", message: "actual: sensitive-value" }],
+      }),
+    ])
+    const selected = runs.getNodeResults(runId, workspaceId, ["assert_1"])
+    expect(selected?.results[0]).toEqual(runs.getById(runId)?.results[0])
+    expect(JSON.stringify(selected?.results[0]?.assertions)).not.toContain("sensitive-value")
   })
 
   it("reads an old run row whose metadata blob is empty", () => {
@@ -482,6 +776,127 @@ describe("RunRepository storage and retention", () => {
     for (const runId of iterations) expect(runs.getById(runId)).toBeDefined()
     expect(runs.getById(singles[0]!)).toBeUndefined()
     for (const runId of singles.slice(1)) expect(runs.getById(runId)).toBeDefined()
+  })
+
+  const at = (runId: string, second: number): void =>
+    db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString(), runId])
+  const groupCount = (workflowId: string): number =>
+    count("SELECT count(DISTINCT coalesce(response_metadata_json ->> '$.iteration.groupId', id)) AS n FROM runs WHERE workflow_id = ?", [workflowId])
+  function seedSingles(workspaceId: string, workflowId: string, n: number): string[] {
+    const singles: string[] = []
+    for (let i = 0; i < n; i += 1) {
+      const runId = runs.create({ workspaceId, workflowId }).runId
+      at(runId, i)
+      runs.updateStatus(runId, "completed")
+      singles.push(runId)
+    }
+    return singles
+  }
+
+  it("skips history pruning when a load run iteration finishes", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } })
+    at(runId, 1000)
+    runs.updateStatus(runId, "running")
+    runs.updateStatus(runId, "completed")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(runs.getById(singles[0]!)).toBeDefined()
+  })
+
+  it("prunes history when a data-driven iteration finishes", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1 } })
+    at(runId, 1000)
+    runs.updateStatus(runId, "completed")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(runs.getById(singles[0]!)).toBeUndefined()
+  })
+
+  it("prunes on demand, keeping the newest groups, live rows and other workflows", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const other = workflows.create({ workspaceId, name: "other" }).workflowId
+    const otherRun = runs.create({ workspaceId, workflowId: other }).runId
+    runs.updateStatus(otherRun, "completed")
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    for (const runId of singles.slice(0, 2)) {
+      runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
+      runs.putNodeBody(runId, "n", Buffer.alloc(SIDE_TABLE_THRESHOLD_BYTES, "x"))
+    }
+    const live = runs.create({ workspaceId, workflowId, status: "running" }).runId
+    at(live, 500)
+    const liveLoad = runs.create({ workspaceId, workflowId, status: "running", iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(liveLoad, 501)
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 2)
+
+    runs.pruneHistory(workflowId)
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(runs.getById(live)).toBeDefined()
+    expect(runs.getById(liveLoad)).toBeDefined()
+    for (const runId of singles.slice(0, 2)) {
+      expect(runs.getById(runId)).toBeUndefined()
+      expect(count("SELECT count(*) AS n FROM run_node_results WHERE run_id = ?", [runId])).toBe(0)
+      expect(count("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])).toBe(0)
+    }
+    expect(runs.getById(otherRun)).toBeDefined()
+  })
+
+  it("lets a load group finish without pruning, then prunes once on demand", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const loadIds: string[] = []
+    for (let i = 0; i < 150; i += 1) {
+      const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "load", index: i + 1, count: 150, load: true } }).runId
+      at(runId, 1000 + i)
+      runs.updateStatus(runId, "completed")
+      loadIds.push(runId)
+    }
+    for (const runId of loadIds) expect(runs.getById(runId)).toBeDefined()
+    for (const runId of singles) expect(runs.getById(runId)).toBeDefined()
+
+    runs.pruneHistory(workflowId)
+    for (const runId of loadIds) expect(runs.getById(runId)).toBeDefined()
+    expect(runs.getById(singles[0]!)).toBeUndefined()
+    for (const runId of singles.slice(1)) expect(runs.getById(runId)).toBeDefined()
+  })
+
+  it("does not prune when a load iteration is interrupted or cancelled", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const interrupted = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(interrupted, 1000)
+    runs.updateStatus(interrupted, "interrupted")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    const cancelled = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(cancelled, 1001)
+    runs.updateStatus(cancelled, "cancelled")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+  })
+
+  it("round-trips the load marker on iterations", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const loadRun = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 2, load: true } }).runId
+    expect(runs.getById(loadRun)?.iteration?.load).toBe(true)
+    expect(runs.getEventIdentity(loadRun)?.iteration?.load).toBe(true)
+    const summary = runs.listRunSummaries(workspaceId, { workflowId }, undefined, 10).items.find((row) => row.runId === loadRun)
+    expect(summary?.iteration?.load).toBe(true)
+
+    const dataRun = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 2, count: 2 } }).runId
+    expect(runs.getById(dataRun)?.iteration).toEqual({ groupId: "g", index: 2, count: 2 })
+  })
+
+  it("pruneHistory deletes nothing when there is little or no history", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    expect(runs.pruneHistory(workflowId)).toBeUndefined()
+    const ids = Array.from({ length: 5 }, (_, i) => {
+      const runId = runs.create({ workspaceId, workflowId }).runId
+      at(runId, i)
+      runs.updateStatus(runId, "completed")
+      return runId
+    })
+    runs.pruneHistory(workflowId)
+    for (const runId of ids) expect(runs.getById(runId)).toBeDefined()
   })
 
   it("deletes one finished run or clears a workflow's finished runs, scoped to the workspace, sparing live runs", () => {

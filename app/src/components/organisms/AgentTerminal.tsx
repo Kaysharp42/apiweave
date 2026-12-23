@@ -20,6 +20,8 @@ import { agents, desktop } from "../../utils/apiweaveClient";
  */
 const PAUSE_ABOVE_BYTES = 128 * 1024;
 const RESUME_BELOW_BYTES = 16 * 1024;
+const TERMINAL_FONT_FAMILY = '"JetBrains Mono", "Fira Code", Consolas, monospace';
+const TERMINAL_FONT_SIZE = 12;
 
 interface AgentTerminalProps {
   readonly sessionId: string;
@@ -103,8 +105,8 @@ export function AgentTerminal({
       // is CPU taken from the canvas the user is trying to pan at the time.
       // See `screenReaderArgs` in electron/main.ts for the detection.
       screenReaderMode: desktop.hasScreenReader(),
-      fontFamily: '"JetBrains Mono", "Fira Code", Consolas, monospace',
-      fontSize: 12,
+      fontFamily: TERMINAL_FONT_FAMILY,
+      fontSize: TERMINAL_FONT_SIZE,
       lineHeight: 1.35,
       // Deep enough to scroll back through a test run, bounded because every
       // line is retained in the renderer's heap.
@@ -180,7 +182,12 @@ export function AgentTerminal({
     // ── geometry ────────────────────────────────────────────────────────
     // The PTY is told the size after the fit, never before: the child renders
     // to whatever geometry it was last given, and a stale one is a TUI drawn to
-    // the wrong width.
+    // the wrong width. Only a change is forwarded, because each call crosses
+    // IPC and resolves the session.
+    // Last geometry sent to the PTY. Local to this effect run, so a rebuilt terminal
+    // (new session, or a resumed one remounted by the dock key) sends its size again.
+    let sentCols = -1;
+    let sentRows = -1;
     const syncSize = (): void => {
       if (disposed) return;
       try {
@@ -190,11 +197,28 @@ export function AgentTerminal({
         // hidden tab. The observer fires again when it gets one.
         return;
       }
-      void agents.resize(sessionId, terminal.cols, terminal.rows);
+      const { cols, rows } = terminal;
+      if (cols === sentCols && rows === sentRows) return;
+      sentCols = cols;
+      sentRows = rows;
+      void agents.resize(sessionId, cols, rows);
     };
     const observer = new ResizeObserver(syncSize);
     observer.observe(wrapper);
     syncSize();
+    // The bundled mono may still be loading. When it lands xterm's cell size changes
+    // but the wrapper's box does not, so no ResizeObserver fires and the PTY would
+    // keep the geometry measured with the fallback font. xterm ignores an option set
+    // to its current value, so the family is moved off and back to force a re-measure.
+    void document.fonts
+      ?.load(`${String(TERMINAL_FONT_SIZE)}px ${TERMINAL_FONT_FAMILY}`)
+      .then(() => {
+        if (disposed) return;
+        terminal.options.fontFamily = "monospace";
+        terminal.options.fontFamily = TERMINAL_FONT_FAMILY;
+        syncSize();
+      })
+      .catch(() => undefined);
 
     // ── output ──────────────────────────────────────────────────────────
     let detach: (() => void) | null = null;

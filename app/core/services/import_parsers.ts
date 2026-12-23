@@ -32,6 +32,9 @@ export interface HttpRequestNode {
     readonly queryParams: KeyValuePair[]
     readonly cookies: KeyValuePair[]
     readonly body?: string | undefined
+    /** Present on a WSDL-imported operation, which sends a SOAP envelope. */
+    readonly bodyType?: "soap" | undefined
+    readonly soap?: { readonly version: "1.1" | "1.2"; readonly action?: string | undefined; readonly envelope: string } | undefined
     readonly timeout: number
     readonly followRedirects: boolean
     readonly extractors: Record<string, string>
@@ -126,12 +129,12 @@ export interface OpenApiPreviewData {
     readonly apiVersion: string
     readonly totalEndpoints: number
     /** Definitions imported / discovered-but-unusable (multi-definition Swagger UIs). */
-    readonly definitionCount?: number
-    readonly failedDefinitionCount?: number
+    readonly definitionCount?: number | undefined
+    readonly failedDefinitionCount?: number | undefined
   }
   readonly workflow: { readonly nodeCount: number }
   /** Definitions that were discovered but could not be fetched/parsed. */
-  readonly warnings?: readonly string[]
+  readonly warnings?: readonly string[] | undefined
 }
 
 /** What a Swagger UI page (or its initializer script / swagger-config JSON) points at. */

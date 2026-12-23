@@ -1,13 +1,12 @@
 import { getSidebarItemLabel } from "./sidebarItemLabel";
-import type { Project } from "../types/Project";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
-import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 import type { WorkflowRowLabels } from "../types/WorkflowRowLabels";
 
 /**
- * The three labels a sidebar workflow row shows.
+ * The two labels a sidebar workflow row shows.
  *
- * Pulled out of `WorkflowItem` because resolving them is five chained
+ * Pulled out of `WorkflowItem` because resolving them is a chain of
  * "present or not" decisions that say nothing about how the row renders, and
  * leaving them inline put the component over the cognitive-complexity budget.
  *
@@ -16,8 +15,7 @@ import type { WorkflowRowLabels } from "../types/WorkflowRowLabels";
  * per-workflow pick there, and this row reflects what the canvas will use.
  */
 export function workflowRowLabels(
-  workflow: Workflow,
-  collections: readonly Project[],
+  workflow: Pick<WorkflowListItem, "workflowId" | "name">,
   environments: readonly ScopedEnvironment[],
 ): WorkflowRowLabels {
   const environmentId = localStorage.getItem(
@@ -26,17 +24,9 @@ export function workflowRowLabels(
   const environmentName = environmentId
     ? environments.find((env) => env.environmentId === environmentId)?.name
     : undefined;
-  const collectionName = workflow.collectionId
-    ? collections.find(
-        (collection) => collection.collectionId === workflow.collectionId,
-      )?.name
-    : undefined;
 
   return {
     name: getSidebarItemLabel(workflow.name, "Untitled workflow"),
-    collection: collectionName
-      ? getSidebarItemLabel(collectionName, "Project")
-      : null,
     environment: environmentName
       ? getSidebarItemLabel(environmentName, "Environment")
       : null,

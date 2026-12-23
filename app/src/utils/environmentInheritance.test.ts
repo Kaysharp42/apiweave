@@ -12,7 +12,6 @@ function env(overrides: Partial<ScopedEnvironment> & { environmentId: string }):
     scopeType: "workspace",
     scopeId: "ws-1",
     isDefault: false,
-    allowedWorkspaceIds: [],
     createdAt: "",
     updatedAt: "",
     ...overrides,

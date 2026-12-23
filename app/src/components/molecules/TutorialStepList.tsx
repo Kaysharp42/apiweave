@@ -21,25 +21,25 @@ export function TutorialStepList({
           {ordered ? (
             <span
               aria-hidden="true"
-              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-overlay font-mono text-2xs font-semibold text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark"
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-raised font-mono text-2xs font-semibold text-text-secondary shadow-lit"
             >
               {index + 1}
             </span>
           ) : (
             <span
               aria-hidden="true"
-              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-text-secondary dark:bg-text-secondary-dark"
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-text-secondary"
             />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+            <p className="text-body font-semibold text-text-primary">
               {step.title}
             </p>
-            <p className="mt-0.5 text-sm leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+            <p className="mt-0.5 text-body leading-relaxed text-text-secondary">
               {step.instruction}
             </p>
             {step.detail !== undefined && (
-              <p className="mt-1 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
                 {step.detail}
               </p>
             )}

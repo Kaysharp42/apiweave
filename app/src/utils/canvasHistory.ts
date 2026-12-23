@@ -43,7 +43,7 @@ export function captureCanvasHistory(
 
   const persistedEdges: CanvasEdge[] = edges.map((edge) => {
     // Only string labels are persisted; `label` is a ReactNode on the type and
-    // a React element would not survive `JSON.stringify` below.
+    // a React element would not survive `canvasHistorySignature`.
     const label =
       typeof edge.label === "string" || edge.label === null
         ? edge.label
@@ -59,21 +59,27 @@ export function captureCanvasHistory(
     };
   });
 
-  return {
-    nodes: persistedNodes,
-    edges: persistedEdges,
-    variables,
-    sig: JSON.stringify({
-      nodes: persistedNodes,
-      edges: persistedEdges,
-      variables,
-    }),
-  };
+  return { nodes: persistedNodes, edges: persistedEdges, variables };
+}
+
+/**
+ * The persisted shape, serialised. Equal signatures are the same edit. Only
+ * the current entry's signature is ever kept: it is compared against the next
+ * capture, never against a past entry, so the ring holds snapshots and one
+ * string rather than a copy of the whole graph per entry.
+ */
+export function canvasHistorySignature(entry: CanvasHistoryEntry): string {
+  return JSON.stringify({
+    nodes: entry.nodes,
+    edges: entry.edges,
+    variables: entry.variables,
+  });
 }
 
 /**
  * Add an entry to the ring, or don't.
  *
+ * `headSig` is the signature of `entries[index]`, or `null` for an empty ring.
  * Returns the *same* array reference when the graph has not changed, so the
  * caller can skip the re-render on identity alone. A record after an undo
  * drops the redo tail — the future you didn't take is gone the moment you
@@ -82,12 +88,14 @@ export function captureCanvasHistory(
 export function recordCanvasHistory(
   entries: readonly CanvasHistoryEntry[],
   index: number,
+  headSig: string | null,
   entry: CanvasHistoryEntry,
   depth: number = CANVAS_HISTORY_DEPTH,
-): { entries: readonly CanvasHistoryEntry[]; index: number } {
-  if (entries[index]?.sig === entry.sig) return { entries, index };
+): { entries: readonly CanvasHistoryEntry[]; index: number; sig: string } {
+  const sig = canvasHistorySignature(entry);
+  if (headSig === sig) return { entries, index, sig };
 
   const kept = entries.slice(Math.max(0, index + 2 - depth), index + 1);
   kept.push(entry);
-  return { entries: kept, index: kept.length - 1 };
+  return { entries: kept, index: kept.length - 1, sig };
 }

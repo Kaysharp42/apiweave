@@ -3,8 +3,10 @@ import {
   NODE_FALLBACK_HEIGHT,
   NODE_FALLBACK_WIDTH,
 } from "@shared/layout/dagreLayout";
+import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { GroupOutcome } from "../types/GroupOutcome";
+import { nodeBounds } from "./nodeBounds";
 
 export { FRAME_NODE_TYPE, isFrameNode };
 
@@ -180,25 +182,15 @@ export function groupSelection(
   }
 
   const pad = Math.max(GROUP_PAD, options.gridSize ?? 0);
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const node of members) {
-    const { width, height } = nodeSize(node);
-    minX = Math.min(minX, node.position.x);
-    minY = Math.min(minY, node.position.y);
-    maxX = Math.max(maxX, node.position.x + width);
-    maxY = Math.max(maxY, node.position.y + height);
-  }
+  const box = nodeBounds(members);
 
   const frame: CanvasNode = {
     id: options.frameId,
     type: FRAME_NODE_TYPE,
-    position: { x: minX - pad, y: minY - pad },
-    width: maxX - minX + pad * 2,
-    height: maxY - minY + pad * 2,
-    data: { label: "Group", config: {} },
+    position: { x: box.x - pad, y: box.y - pad },
+    width: box.width + pad * 2,
+    height: box.height + pad * 2,
+    data: { label: NODE_KIND_NAMES.group, config: {} },
     selectable: true,
     // The pill is the only grab handle; see `GroupNode`. Without this the
     // whole frame is draggable and a drag inside it moves the frame instead of

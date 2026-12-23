@@ -49,6 +49,31 @@ describe("hostMatches", () => {
   })
 })
 
+describe("NetworkDispatchers.proxyFor", () => {
+  const proxy = "http://proxy.test:8080"
+
+  it("is undefined without a configured proxy", () => {
+    expect(new NetworkDispatchers().proxyFor("api.example.com:50051")).toBeUndefined()
+    expect(new NetworkDispatchers({ noProxy: "localhost" }).proxyFor("api.example.com:50051")).toBeUndefined()
+  })
+
+  it("gives the configured proxy for a host no bypass entry names", () => {
+    const dispatchers = new NetworkDispatchers({ proxy, noProxy: "localhost,.internal" })
+    expect(dispatchers.proxyFor("api.example.com:50051")).toBe(proxy)
+    expect(dispatchers.proxyFor("localhost:50051")).toBeUndefined()
+    expect(dispatchers.proxyFor("svc.internal:443")).toBeUndefined()
+    expect(dispatchers.proxyFor("a.b.corp:443")).toBe(proxy)
+  })
+
+  it("reads wildcards, subdomains, ports and addresses", () => {
+    expect(new NetworkDispatchers({ proxy, noProxy: "*.corp" }).proxyFor("a.b.corp:443")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "api.example.com:8443" }).proxyFor("api.example.com:8443")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "api.example.com:8443" }).proxyFor("api.example.com:50051")).toBe(proxy)
+    expect(new NetworkDispatchers({ proxy, noProxy: "127.0.0.1,[::1]" }).proxyFor("[::1]:50051")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "*" }).proxyFor("api.example.com:50051")).toBeUndefined()
+  })
+})
+
 describe("custom CA", () => {
   it("fails against a server signed by an unknown CA, and succeeds once that CA is trusted", async () => {
     expect(await get({}, `${tlsServer.url}/`)).toMatch(/^Network error: TLS handshake with 127\.0\.0\.1:\d+ failed/)
@@ -127,6 +152,28 @@ describe("proxy", () => {
 
   it("reports an unreachable proxy as a network error", async () => {
     expect(await get({ proxy: "http://127.0.0.1:1" }, `${tlsServer.url}/`)).toMatch(/^Network error: connection refused/)
+  })
+})
+
+describe("network-wide TLS verification", () => {
+  it("accepts an untrusted certificate when the network config turns verification off", async () => {
+    expect(await get({ rejectUnauthorized: false }, `${tlsServer.url}/`)).toEqual({ status: "ok", client: null })
+  })
+
+  it("turns verification off for every dispatcher, whatever the caller passed", async () => {
+    const dispatchers = new NetworkDispatchers({ rejectUnauthorized: false })
+    // One insecure pool for every host: a caller asking to verify cannot get a verifying one.
+    const insecure = dispatchers.dispatcherFor("https://a.example.com/", true)
+    expect(insecure).toBeDefined()
+    expect(dispatchers.dispatcherFor("https://b.example.com/", true)).toBe(insecure)
+    await dispatchers.close()
+  })
+
+  it("carries the setting into the TLS options gRPC builds its secure context from", async () => {
+    const dispatchers = new NetworkDispatchers({ rejectUnauthorized: false })
+    expect(dispatchers.tlsOptionsFor("https://h.example.com/", true).rejectUnauthorized).toBe(false)
+    expect(new NetworkDispatchers({}).tlsOptionsFor("https://h.example.com/", true).rejectUnauthorized).toBe(true)
+    await dispatchers.close()
   })
 })
 

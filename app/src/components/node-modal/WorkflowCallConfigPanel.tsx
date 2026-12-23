@@ -1,21 +1,25 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Info, X } from "lucide-react";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
+import { Select } from "../atoms/Select";
 import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
-import { apiweave } from "../../utils/apiweaveClient";
-import type { Workflow } from "../../types/Workflow";
+import { Notice } from "../molecules/Notice";
+import { createCardIcon } from "./createCardIcon";
+import { useCallableWorkflows } from "./useCallableWorkflows";
+import { WorkflowCallForEachCard } from "./WorkflowCallForEachCard";
+import { writeDraftConfig } from "./writeDraftConfig";
+import type { WorkflowCallForEach } from "../../types";
 import type {
   NodeModalWorkflowCallConfig,
+  NodePanelDraftProps,
   WorkflowCallConfigPanelProps,
 } from "../../types";
 
-function InfoCardIcon({ className }: { className?: string }) {
-  return <Info className={className} />;
-}
+const InfoCardIcon = createCardIcon(Info);
 
 function MappingCard({
   title,
@@ -45,23 +49,19 @@ function MappingCard({
   onAdd: () => void;
 }) {
   return (
-    <Card title={title} icon={InfoCardIcon}>
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark mb-3">
-        {description}
-      </p>
-      <div className="space-y-2 mb-3">
+    <Card title={title} icon={InfoCardIcon} headingLevel={3}>
+      <p className="mb-3 text-xs text-text-secondary">{description}</p>
+      <div className="mb-3 space-y-2">
         {Object.entries(mapping).map(([key, expr]) => (
           <div
             key={key}
-            className="flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm"
+            className="flex items-center gap-2 rounded-(--aw-radius-md) bg-well p-2 shadow-inset"
           >
-            <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
+            <span className="shrink-0 font-mono text-body text-text-secondary">
               {key}
             </span>
-            <span className="text-text-muted dark:text-text-muted-dark">
-              =
-            </span>
-            <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
+            <span className="text-text-muted">=</span>
+            <span className="flex-1 truncate font-mono text-body text-text-primary">
               {expr}
             </span>
             <IconButton
@@ -82,6 +82,7 @@ function MappingCard({
           size="sm"
           className="flex-1"
           placeholder={keyPlaceholder}
+          aria-label={`New ${title.toLowerCase()} key`}
         />
         {exprUsesTemplate ? (
           <TemplateInput
@@ -90,6 +91,7 @@ function MappingCard({
             size="sm"
             className="flex-1 font-mono"
             placeholder={exprPlaceholder}
+            aria-label={`New ${title.toLowerCase()} value`}
           />
         ) : (
           <Input
@@ -98,6 +100,7 @@ function MappingCard({
             size="sm"
             className="flex-1 font-mono"
             placeholder={exprPlaceholder}
+            aria-label={`New ${title.toLowerCase()} value`}
           />
         )}
         <Button variant="ghost" size="sm" onClick={onAdd}>
@@ -113,7 +116,8 @@ export function WorkflowCallConfigPanel({
   workingDataRef,
   workspaceId,
   currentWorkflowId,
-}: WorkflowCallConfigPanelProps) {
+  onDraftChange,
+}: WorkflowCallConfigPanelProps & NodePanelDraftProps) {
   const [targetWorkflowId, setTargetWorkflowId] = useState<string | null>(
     initialConfig.targetWorkflowId ?? null,
   );
@@ -126,61 +130,34 @@ export function WorkflowCallConfigPanel({
   const [outputMapping, setOutputMapping] = useState<Record<string, string>>(
     initialConfig.outputMapping ?? {},
   );
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [forEach, setForEach] = useState<WorkflowCallForEach | undefined>(
+    initialConfig.forEach,
+  );
+  const { workflows, loading, loadError } = useCallableWorkflows(
+    workspaceId,
+    currentWorkflowId,
+  );
 
   const [newInputKey, setNewInputKey] = useState("");
   const [newInputExpr, setNewInputExpr] = useState("");
   const [newOutputKey, setNewOutputKey] = useState("");
   const [newOutputExpr, setNewOutputExpr] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!workspaceId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    apiweave.workflows
-      .list(workspaceId, true)
-      .then((result) => {
-        if (cancelled) return;
-        setWorkflows(
-          result.items.filter((w) => w.workflowId !== currentWorkflowId),
-        );
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          err instanceof Error ? err.message : "Failed to load workflows",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, currentWorkflowId]);
-
   function writeConfig(
     nextTargetId: string | null = targetWorkflowId,
     nextTargetName: string | null = targetWorkflowName,
     nextInputMapping: Record<string, string> = inputMapping,
     nextOutputMapping: Record<string, string> = outputMapping,
+    nextForEach: WorkflowCallForEach | undefined = forEach,
   ) {
     const nextConfig: NodeModalWorkflowCallConfig = {
       targetWorkflowId: nextTargetId,
       targetWorkflowName: nextTargetName,
       inputMapping: nextInputMapping,
       outputMapping: nextOutputMapping,
+      ...(nextForEach ? { forEach: nextForEach } : {}),
     };
-    workingDataRef.current = {
-      ...workingDataRef.current,
-      config: { ...nextConfig },
-    };
+    writeDraftConfig(workingDataRef, nextConfig, onDraftChange);
   }
 
   function handleTargetChange(workflowId: string) {
@@ -226,35 +203,37 @@ export function WorkflowCallConfigPanel({
     writeConfig(undefined, undefined, undefined, next);
   }
 
+  function updateForEach(next: WorkflowCallForEach | undefined) {
+    setForEach(next);
+    writeConfig(undefined, undefined, undefined, undefined, next);
+  }
+
   return (
     <div className="space-y-4">
-      <Card title="Target workflow" icon={InfoCardIcon}>
-        {loadError && (
-          <p className="text-xs text-status-error dark:text-status-error mb-2">
-            {loadError}
-          </p>
-        )}
+      <Card title="Target workflow" icon={InfoCardIcon} headingLevel={3}>
+        {loadError && <Notice tone="error">{loadError}</Notice>}
         <FormField
           label="Workflow"
           hint="Runs this workflow to completion as a single step, in-process."
         >
-          <select
+          <Select
             value={targetWorkflowId ?? ""}
             onChange={(e) => handleTargetChange(e.target.value)}
             disabled={loading}
-            className="w-full px-3 py-2 border border-border dark:border-border-dark rounded-sm bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark"
           >
             <option value="">
-              {loading ? "Loading workflows..." : "Select a workflow"}
+              {loading ? "Loading workflows…" : "Select a workflow"}
             </option>
             {workflows.map((w) => (
               <option key={w.workflowId} value={w.workflowId}>
                 {w.name}
               </option>
             ))}
-          </select>
+          </Select>
         </FormField>
       </Card>
+
+      <WorkflowCallForEachCard forEach={forEach} onChange={updateForEach} />
 
       <MappingCard
         title="Input mapping"

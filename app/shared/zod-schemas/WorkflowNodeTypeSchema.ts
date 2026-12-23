@@ -9,6 +9,9 @@ import { z } from "zod"
 export const WorkflowNodeTypeSchema = z.enum([
   "http-request",
   "sse",
+  "websocket",
+  "grpc",
+  "browser",
   "assertion",
   "delay",
   "merge",

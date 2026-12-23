@@ -60,11 +60,13 @@ let db: InitializedDatabase
 let router: IpcRouter
 let secretStore: FakeSecretStore
 let workspaces: WorkspaceRepository
+let workflowRepo: WorkflowRepository
 
 beforeEach(() => {
   db = initDatabase({ databasePath: ":memory:" })
   workspaces = new WorkspaceRepository(db.kvStore)
   const workflows = new WorkflowRepository(db.kvStore)
+  workflowRepo = workflows
   const runs = new RunRepository(db.kvStore)
   const environments = new EnvironmentRepository(db.kvStore)
   const nodePresets = new NodePresetRepository(db.kvStore)
@@ -157,6 +159,60 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
     expect(current).toMatchObject({ variables: { from: "canvas" }, rev: agentEdit.rev + 1 })
   })
 
+  it("round-trips workflows.listItems with the attachment filter and no graph keys", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workspaceId = workspace.workspaceId
+    const loose = await ok<{ workflowId: string }>("workflows", "create", { workspaceId, name: "loose" })
+    const attached = workflowRepo.create({ workspaceId, name: "attached", collectionId: "col-1" })
+
+    const defaultList = await ok<{ items: Array<Record<string, unknown>>; total: number }>("workflows", "listItems", {
+      workspaceId,
+    })
+    expect(defaultList.total).toBe(1)
+    expect(defaultList.items.map((item) => item.workflowId)).toEqual([loose.workflowId])
+    for (const item of defaultList.items) {
+      expect(item).not.toHaveProperty("nodes")
+      expect(item).not.toHaveProperty("edges")
+      expect(item).not.toHaveProperty("variables")
+    }
+
+    const all = await ok<{ items: Array<{ workflowId: string }>; total: number }>("workflows", "listItems", {
+      workspaceId,
+      includeAttached: true,
+    })
+    expect(all.total).toBe(2)
+    expect(all.items.map((item) => item.workflowId).sort()).toEqual([loose.workflowId, attached.workflowId].sort())
+  })
+
+  it("keeps workflows.listItems payload bounded for 100 workflows of 50 nodes", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workspaceId = workspace.workspaceId
+    const nodes = Array.from({ length: 50 }, (_, i) => ({
+      nodeId: `n-${i}`,
+      type: "http-request",
+      position: { x: 0, y: 0 },
+      config: { method: "GET", url: "https://api.example.test/items" },
+    }))
+    for (let i = 0; i < 100; i += 1) {
+      workflowRepo.create({ workspaceId, name: `wf-${i}`, nodes: nodes as never, edges: [] })
+    }
+
+    const items = await ok("workflows", "listItems", { workspaceId })
+    const full = await ok("workflows", "list", { workspaceId })
+    const itemsJson = JSON.stringify(items)
+    expect(itemsJson.length).toBeLessThan(50 * 1024)
+    expect(itemsJson.length).toBeLessThan(0.05 * JSON.stringify(full).length)
+  })
+
+  it("returns not_found for an unknown workspace on workflows.listItems", async () => {
+    const res = await router.dispatch({
+      domain: "workflows",
+      action: "listItems",
+      payload: { workspaceId: "ws-nope" },
+    })
+    expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
   it("returns not_found for an unknown workspace (existence-hiding, never denied)", async () => {
     const res = await router.dispatch({
       domain: "workflows",
@@ -169,6 +225,28 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
   it("returns not_found for a missing domain.action", async () => {
     const res = await router.dispatch({ domain: "workflows", action: "teleport", payload: {} })
     expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
+  it("fails the whole workflow read when a stored node's config no longer validates", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    // A row an older build saved: on disk it is not checked against the node
+    // schema, so it survives there; every full read validates its output.
+    const stored = workflowRepo.create({
+      workspaceId: workspace.workspaceId,
+      name: "legacy",
+      nodes: [
+        { nodeId: "m", type: "merge", position: { x: 0, y: 0 }, config: { mergeStrategy: "any" } },
+      ] as never,
+      edges: [],
+    })
+
+    await expect(
+      router.dispatch({
+        domain: "workflows",
+        action: "get",
+        payload: { workspaceId: workspace.workspaceId, workflowId: stored.workflowId },
+      }),
+    ).rejects.toThrow(/mergeStrategy/)
   })
 
   it("returns validation for a malformed payload", async () => {
@@ -239,6 +317,67 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
       payload: { workspaceId: source.workspaceId, workflowId: workflow.workflowId },
     })
     expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
+  it("duplicates a workflow in place, keeping its project and graph", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const project = await ok<{ collectionId: string }>("projects", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Checkout",
+    })
+    const source = await ok<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Login",
+      collectionId: project.collectionId,
+      variables: { token: "abc" },
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "end", type: "end", position: { x: 100, y: 0 } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "end" }],
+    })
+
+    const copy = await ok<{
+      workflowId: string
+      name: string
+      collectionId: string | null
+      variables: Record<string, unknown>
+      nodes: unknown[]
+      edges: unknown[]
+    }>("workflows", "duplicate", { workspaceId: workspace.workspaceId, workflowId: source.workflowId })
+
+    expect(copy.workflowId).not.toBe(source.workflowId)
+    expect(copy).toMatchObject({
+      name: "Login (copy)",
+      collectionId: project.collectionId,
+      variables: { token: "abc" },
+    })
+    expect(copy.nodes).toHaveLength(2)
+    expect(copy.edges).toHaveLength(1)
+  })
+
+  it("answers a duplicate of a workflow outside the workspace as not_found, and rejects stray keys", async () => {
+    const mine = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Mine", isPersonal: false })
+    const theirs = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Theirs", isPersonal: false })
+    const foreign = await ok<{ workflowId: string }>("workflows", "create", {
+      workspaceId: theirs.workspaceId,
+      name: "Foreign",
+    })
+
+    const missing = await router.dispatch({
+      domain: "workflows",
+      action: "duplicate",
+      payload: { workspaceId: mine.workspaceId, workflowId: foreign.workflowId },
+    })
+    expect(missing).toMatchObject({ ok: false, error: { code: "not_found" } })
+
+    // The copy's name is never the caller's to choose: a `name` is not accepted.
+    const stray = await router.dispatch({
+      domain: "workflows",
+      action: "duplicate",
+      payload: { workspaceId: theirs.workspaceId, workflowId: foreign.workflowId, name: "Mine now" },
+    })
+    expect(stray).toMatchObject({ ok: false, error: { code: "validation" } })
   })
 
   it("requires targetCollectionId on a workflow move — omitting it is not the same as null", async () => {
@@ -516,5 +655,87 @@ describe("IPC handlers — no secret plaintext in read responses (QA: task-13-ha
       workspaceId: workspace.workspaceId,
     })
     expect(listed.items.every((item) => Object.keys(item.secrets).length === 0)).toBe(true)
+  })
+
+  it("environments.setDefault moves the workspace default, returns the environment, and rejects a foreign or unknown one", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const other = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Other" })
+    const first = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "First",
+      isDefault: true,
+    })
+    const second = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Second",
+    })
+
+    const result = await ok<{ environmentId: string; isDefault: boolean; secrets: Record<string, unknown> }>(
+      "environments",
+      "setDefault",
+      { workspaceId: workspace.workspaceId, environmentId: second.environmentId },
+    )
+    expect(result).toMatchObject({ environmentId: second.environmentId, isDefault: true, secrets: {} })
+
+    const listed = await ok<{ items: { environmentId: string; isDefault: boolean }[] }>("environments", "list", {
+      workspaceId: workspace.workspaceId,
+    })
+    expect(listed.items.filter((item) => item.isDefault).map((item) => item.environmentId)).toEqual([second.environmentId])
+    expect(listed.items.find((item) => item.environmentId === first.environmentId)?.isDefault).toBe(false)
+
+    const foreign = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: other.workspaceId, environmentId: first.environmentId },
+    })
+    expect(foreign).toMatchObject({ ok: false, error: { code: "not_found" } })
+    const extra = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: workspace.workspaceId, environmentId: first.environmentId, isDefault: false },
+    })
+    expect(extra.ok).toBe(false)
+  })
+})
+
+describe("workflows.diagnose — variables a calling workflow passes in", () => {
+  const node = (nodeId: string, type: string, x: number, config: Record<string, unknown> = {}) =>
+    ({ nodeId, type, position: { x, y: 0 }, config })
+  const edges = (ids: readonly string[]) => ids.slice(1).map((target, index) => ({ edgeId: `e${index}`, source: ids[index]!, target }))
+
+  async function sourceMissing(workspaceId: string, workflowId: string): Promise<unknown[]> {
+    const diagnosis = await ok<{ diagnostics: { code: string; evidence?: { variableName?: unknown } }[] }>("workflows", "diagnose", { workspaceId, workflowId })
+    return diagnosis.diagnostics.filter((item) => item.code === "variable_source_missing").map((item) => item.evidence?.variableName).sort()
+  }
+
+  it("counts a caller's inputMapping keys and forEach variables as set in the called workflow", async () => {
+    const { workspaceId } = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Calls" })
+    const child = await ok<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "Per case",
+      nodes: [
+        node("start", "start", 0),
+        node("read", "http-request", 100, { method: "GET", url: "https://api.example.test/{{variables.case.title}}/{{variables.i}}/{{variables.tenant}}/{{variables.stray}}" }),
+        node("end", "end", 200),
+      ],
+      edges: edges(["start", "read", "end"]),
+    })
+    expect(await sourceMissing(workspaceId, child.workflowId)).toEqual(["case", "i", "stray", "tenant"])
+
+    await ok("workflows", "create", {
+      workspaceId,
+      name: "Every case",
+      nodes: [
+        node("start", "start", 0),
+        node("call", "workflow", 100, {
+          targetWorkflowId: child.workflowId,
+          inputMapping: { tenant: "north" },
+          forEach: { items: "[{\"title\":\"one\"}]", itemVariable: "case", indexVariable: "i" },
+        }),
+        node("end", "end", 200),
+      ],
+      edges: edges(["start", "call", "end"]),
+    })
+    expect(await sourceMissing(workspaceId, child.workflowId)).toEqual(["stray"])
   })
 })

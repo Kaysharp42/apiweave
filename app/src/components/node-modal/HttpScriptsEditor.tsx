@@ -4,6 +4,7 @@ import { Input } from "../atoms/Input";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import { MonacoEditor } from "./lazyMonaco";
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
@@ -60,21 +61,19 @@ function ScriptEditor({
   label,
   hint,
   value,
-  isDarkMode,
   onChange,
 }: {
   label: string;
   hint: string;
   value: string;
-  isDarkMode: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <FormField label={label} hint={hint}>
-      <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
+      <div className="overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset">
         <Suspense
           fallback={
-            <div className="flex h-60 items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex h-60 items-center justify-center text-body text-text-secondary">
               Loading editor…
             </div>
           }
@@ -82,7 +81,7 @@ function ScriptEditor({
           <MonacoEditor
             height="240px"
             language="javascript"
-            theme={isDarkMode ? "vs-dark" : "light"}
+            theme={MONACO_THEME}
             value={value}
             onChange={(next) => onChange(next ?? "")}
             options={{
@@ -106,24 +105,27 @@ function ScriptEditor({
  * The request's pre-request and post-response scripts: synchronous JavaScript
  * run by the runner in a sandbox, with the `aw` API listed beside them.
  */
-export function HttpScriptsEditor({ scripts, isDarkMode, onChange }: HttpScriptsEditorProps) {
+export function HttpScriptsEditor({ scripts, onChange }: HttpScriptsEditorProps) {
   const update = (patch: Partial<HttpScriptsConfig>) => onChange({ ...scripts, ...patch });
   return (
     <div className="space-y-4">
-      <Card title="Scripts" icon={ScriptCardIcon} className="overflow-visible">
+      <Card
+        title="Scripts"
+        icon={ScriptCardIcon}
+        className="overflow-visible"
+        headingLevel={3}
+      >
         <div className="space-y-4">
           <ScriptEditor
             label="Pre-request script"
             hint="Runs after placeholders are resolved, just before the request is sent. Change aw.request to sign or rewrite it."
             value={scripts?.preRequest ?? ""}
-            isDarkMode={isDarkMode}
             onChange={(preRequest) => update({ preRequest })}
           />
           <ScriptEditor
             label="Post-response script"
             hint="Runs once the response arrives (after any retries). Read aw.response, set variables, and check it with aw.test."
             value={scripts?.postResponse ?? ""}
-            isDarkMode={isDarkMode}
             onChange={(postResponse) => update({ postResponse })}
           />
           <FormField
@@ -141,13 +143,13 @@ export function HttpScriptsEditor({ scripts, isDarkMode, onChange }: HttpScripts
         </div>
       </Card>
 
-      <Card title="Script API" icon={ReferenceCardIcon} collapsible>
+      <Card title="Script API" icon={ReferenceCardIcon} collapsible headingLevel={3}>
         <div className="space-y-4">
           <dl className="space-y-2">
             {API_REFERENCE.map(([signature, description]) => (
               <div key={signature} className="grid gap-1 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:gap-3">
-                <dt className="font-mono text-xs text-primary dark:text-primary-light">{signature}</dt>
-                <dd className="text-xs text-text-secondary dark:text-text-secondary-dark">{description}</dd>
+                <dt className="font-mono text-xs text-text-primary">{signature}</dt>
+                <dd className="text-xs text-text-secondary">{description}</dd>
               </div>
             ))}
           </dl>

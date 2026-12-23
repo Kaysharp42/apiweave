@@ -9,20 +9,20 @@ import type { GitMergeValueProps } from "../../types";
 export function GitMergeValue({ value }: GitMergeValueProps) {
   if (value === undefined) {
     return (
-      <p className="text-xs italic text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs italic text-text-secondary">
         {NOT_PRESENT}
       </p>
     );
   }
   if (typeof value === "string") {
     return (
-      <p className="whitespace-pre-wrap wrap-break-word text-sm text-text-primary dark:text-text-primary-dark">
+      <p className="whitespace-pre-wrap wrap-break-word text-body text-text-primary">
         {value === "" ? '""' : value}
       </p>
     );
   }
   return (
-    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xs bg-surface-overlay p-2 font-mono text-2xs text-text-primary dark:bg-surface-dark-overlay dark:text-text-primary-dark">
+    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-(--aw-radius-md) bg-well p-2 font-mono text-2xs text-text-primary shadow-inset">
       {JSON.stringify(value, null, 2)}
     </pre>
   );

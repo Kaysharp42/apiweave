@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSync, readFileSync } from "node:fs"
@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
-import { AGENT_CHANNELS, GIT_CHANNELS, NETWORK_CHANNELS, OAUTH_CHANNELS } from "../../ipc/channels"
+import { AGENT_CHANNELS, BROWSER_CHANNELS, GIT_CHANNELS, NETWORK_CHANNELS, OAUTH_CHANNELS } from "../../ipc/channels"
 import { RunEventBroker } from "../../runner/run_event_broker"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import {
@@ -25,6 +25,7 @@ import { WorkflowService } from "../../services/workflow_service"
 import { WorkflowAnalysisService } from "../../services/workflow_analysis_service"
 import { AssertionAuthoringService } from "../../services/assertion_authoring_service"
 import { EnvironmentService } from "../../services/environment_service"
+import { ImportService } from "../../services/import_service"
 import { NodePresetService } from "../../services/node_preset_service"
 import { RunService } from "../../services/run_service"
 import { SecretService, type SecretWriteStore, type SecretUpsert } from "../../services/secret_service"
@@ -34,7 +35,7 @@ import { IpcRouter } from "../../ipc/router"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
 import { registerAllHandlers, type HandlerDeps } from "../../ipc/handlers"
 import { MCP_TOOLS, toolName } from "../tools"
-import { MCP_PROMPTS, AUTHOR_ASSERTIONS_PROMPT } from "../prompts"
+import { MCP_PROMPTS, AUTHOR_ASSERTIONS_PROMPT, E2E_PROMPT } from "../prompts"
 import { MCP_GUIDES, guideUri } from "../guide"
 import { createMcpServer } from "../server"
 import { McpHost } from "../host"
@@ -112,6 +113,8 @@ beforeEach(() => {
       secretStore,
       () => "2026-01-01T00:00:00.000Z",
     ),
+    // The parse-only importers are agent tools now, so the harness they need.
+    imports: new ImportService(workflows, environments, collections, scopeResolver),
   }
   agentWrites = []
   router = new IpcRouter({ onAgentWrite: (event) => agentWrites.push(event) })
@@ -178,6 +181,35 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     }
   })
 
+  it("publishes the recent API operations report as a read-only tool beside the overview", () => {
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")).toMatchObject({
+      domain: "runs",
+      action: "operations",
+      intent: "read",
+    })
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")).toMatchObject({ intent: "read" })
+  })
+
+  it("returns a few marks per workflow from runs_overview unless the agent asks for more, and says what that does not change", async () => {
+    const dispatch = vi.spyOn(router, "dispatch")
+    const client = await connectClient()
+    await client.callTool({ name: "runs_overview", arguments: { workspaceId: "w" } })
+    await client.callTool({ name: "runs_overview", arguments: { workspaceId: "w", runsPerWorkflow: 12 } })
+    await client.callTool({ name: "runs_operations", arguments: { workspaceId: "w" } })
+    await client.close()
+
+    const payloadOf = (action: string): Record<string, unknown>[] =>
+      dispatch.mock.calls.filter(([request]) => request.action === action).map(([request]) => request.payload as Record<string, unknown>)
+    expect(payloadOf("overview").map((payload) => payload["runsPerWorkflow"])).toEqual([5, 12])
+    // Operations samples are the run window itself, so it keeps its own default.
+    expect(payloadOf("operations")[0]).not.toHaveProperty("runsPerWorkflow")
+    const description = MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")?.description ?? ""
+    expect(description).toMatch(/default 5/)
+    expect(description).toMatch(/last 30 runs/)
+    expect(description).toMatch(/workflowIds \(at most 50\)/)
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")?.description).toMatch(/current graph/)
+  })
+
   it("publishes project runs: start and cancel as writes, reads as reads, and the agent approval stated", () => {
     const byName = new Map(MCP_TOOLS.map((spec) => [toolName(spec), spec]))
     // Starting one sends real requests, like runs_create; it never deletes anything.
@@ -218,11 +250,29 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       "secrets.moveToScope",
       "runs.report",
       "projects.runReport",
+      // The run resource reads this narrow snapshot through the router with
+      // redaction on; agents read runs through runs_get instead.
+      "runs.getSnapshot",
       // A background run per row; an agent passes one row per runs_create.
       "runs.createIterations",
+      // A load run fans the workflow out as up to thousands of parallel real
+      // requests: the user's call (Run options → Load run…, or the CLI's
+      // --concurrency), never an agent's. createLoad also never threads
+      // `context.agent`, so whitelisting it as-is would bypass the
+      // secret-approval gate runs_create waits behind.
+      "runs.createLoad",
+      "runs.loadResult",
+      "runs.loadReport",
+      // Accepting a changed snapshot baseline takes a caller-supplied value an
+      // agent only ever saw redacted/truncated: the user's call alone (Accept
+      // snapshot in the run inspector, or the CLI's --update-snapshots).
+      "runs.acceptSnapshot",
       // Deleting run history is irreversible and the user's call alone.
       "runs.delete",
       "runs.clearHistory",
+      // Expanded Home workflow detail is the renderer's on-demand read; the
+      // overview stays the agent-facing summary.
+      "runs.workflowDetail",
       // Phase 6: runs.history is the one run query (workspace/workflow/status
       // filtering, newest first, limit 1 for latest). The IPC handlers stay for
       // the renderer and debug-context; they are just not agent tools.
@@ -232,11 +282,10 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       "runs.getLatestFailed",
       // Phase 6: projects.listWorkflows returned an unbounded full-workflow
       // array (workflows.search with collectionId pages summaries instead), and
-      // projects.addWorkflow/removeWorkflow duplicate
+      // projects.addWorkflow duplicates
       // workflows.attachToCollection. IPC handlers stay for the renderer.
       "projects.listWorkflows",
       "projects.addWorkflow",
-      "projects.removeWorkflow",
       // Version history: an agent sees which revisions exist, but reading one
       // is the whole unredacted graph and restoring one replaces the workflow.
       // Both are the user's, from the Version history dialog.
@@ -269,6 +318,28 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       intent: "write",
       destructive: true,
     })
+  })
+
+  /** Choosing the workspace default is a reversible, repeatable write: idempotent, not destructive. */
+  it("publishes environments_setDefault as an idempotent, non-destructive write", () => {
+    const setDefault = MCP_TOOLS.find((spec) => toolName(spec) === "environments_setDefault")
+    expect(setDefault).toMatchObject({ intent: "write", idempotent: true })
+    expect(setDefault?.destructive ?? false).toBe(false)
+  })
+
+  /**
+   * A workflow duplicate is a server-side copy, which is what makes it worth a
+   * tool: an agent's own read-then-create would carry `<SECRET>` placeholders
+   * (every MCP read redacts) and cannot read a graph over 64 KiB. It only adds a
+   * row, so it is not destructive; calling it twice makes two copies, so it is
+   * not idempotent either.
+   */
+  it("publishes workflows_duplicate as a non-destructive, non-idempotent write", () => {
+    const duplicate = MCP_TOOLS.find((spec) => toolName(spec) === "workflows_duplicate")
+    expect(duplicate).toMatchObject({ domain: "workflows", action: "duplicate", intent: "write" })
+    expect(duplicate?.destructive ?? false).toBe(false)
+    expect(duplicate?.idempotent ?? false).toBe(false)
+    expect(duplicate?.resultProjection).toBe("workflowWrite")
   })
 
   /**
@@ -308,9 +379,51 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
    * world. None of them may be published as a tool, under its own name.
    */
   it("publishes no privileged channel as a tool", () => {
-    const privileged = [GIT_CHANNELS, NETWORK_CHANNELS, OAUTH_CHANNELS, AGENT_CHANNELS].flatMap((channels) => Object.values(channels))
+    const privileged = [GIT_CHANNELS, NETWORK_CHANNELS, BROWSER_CHANNELS, OAUTH_CHANNELS, AGENT_CHANNELS].flatMap((channels) => Object.values(channels))
     const published = new Set(MCP_TOOLS.map((spec) => `${spec.domain}:${spec.action}`))
     for (const channel of privileged) expect(published.has(channel), channel).toBe(false)
+  })
+
+  /**
+   * Settings > Browser decides which browser drives a run and whether a window
+   * appears on the user's screen — and finding out launches processes. An agent
+   * may start a run; it may never pop a window at the person using the machine.
+   * It lives off the router (BROWSER_CHANNELS, the `__APIWEAVE_BROWSER__` world).
+   * The one browser tool, `browser_inspect`, always runs headless.
+   */
+  it("exposes no browser settings tools — the browser choice is not on the router", () => {
+    expect(MCP_TOOLS.filter((spec) => spec.domain === "browser").map(toolName)).toEqual(["browser_inspect"])
+    const published = new Set(MCP_TOOLS.map((spec) => `${spec.domain}:${spec.action}`))
+    for (const channel of Object.values(BROWSER_CHANNELS)) {
+      expect(published.has(channel), channel).toBe(false)
+      expect(router.getRegistration(...(channel.split(":") as [string, string])), channel).toBeUndefined()
+    }
+  })
+
+  /**
+   * `browser_inspect` continues an inspection by runId instead of starting a
+   * second run: exactly one of workflowId and runId, and a runId names a run
+   * whose page is still kept.
+   */
+  it("browser_inspect takes exactly one of workflowId and runId", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const client = await connectClient()
+    const both = await client.callTool({
+      name: "browser_inspect",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: "wf", runId: "run-1" },
+    })
+    expect(both.isError).toBe(true)
+    expect(textOf(both as { content: Array<{ type: string; text?: string }> })).toContain("exactly one of workflowId")
+
+    const neither = await client.callTool({ name: "browser_inspect", arguments: { workspaceId: workspace.workspaceId } })
+    expect(neither.isError).toBe(true)
+    expect(textOf(neither as { content: Array<{ type: string; text?: string }> })).toContain("exactly one of workflowId")
+
+    // A runId that is not a kept inspection says how to start one.
+    const unknown = await client.callTool({ name: "browser_inspect", arguments: { workspaceId: workspace.workspaceId, runId: "run-1" } })
+    expect(unknown.isError).toBe(true)
+    expect(textOf(unknown as { content: Array<{ type: string; text?: string }> })).toContain("browser_inspect with a workflowId")
+    await client.close()
   })
 
   /**
@@ -349,12 +462,53 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     for (const spec of MCP_TOOLS) expect(`${spec.domain}.${spec.action}`.toLowerCase()).not.toMatch(/account|token|sign.?in|repositor|owner/)
   })
 
-  it("exposes no webhook or import tools (dropped/deferred surface)", () => {
-    for (const spec of MCP_TOOLS) {
-      expect(spec.domain).not.toBe("webhooks")
-      expect(spec.domain).not.toBe("imports")
-      expect(spec.domain).not.toBe("cloud")
+  /**
+   * The import handlers live on this router under the `workflows`/`projects`
+   * domains — the old "no `imports` domain" check passed vacuously while every
+   * handler sat one domain over. The two parse-only importers ARE agent tools;
+   * every other import/bundle handler is a real, registered exclusion,
+   * asserted by exact name (existence on the router is asserted too, so the
+   * exclusion can never go vacuous again). No webhook handlers exist on the
+   * router at all, so there is nothing to exclude under that name.
+   */
+  it("exposes the two parse-only importers, and excludes the rest of the import surface by name", () => {
+    const published = new Set(MCP_TOOLS.map((spec) => `${spec.domain}.${spec.action}`))
+    const byName = new Map(MCP_TOOLS.map((spec) => [toolName(spec), spec]))
+    for (const exposed of ["workflows.importOpenapi", "workflows.importWsdl"]) {
+      expect(published.has(exposed), exposed).toBe(true)
+      expect(router.getRegistration(...(exposed.split(".") as [string, string])), exposed).toBeDefined()
     }
+    // Read tools: parse-only, no destructive bit, and they send nothing (openWorld false).
+    for (const name of ["workflows_importOpenapi", "workflows_importWsdl"]) {
+      expect(byName.get(name), name).toMatchObject({ intent: "read" })
+      expect(byName.get(name)?.destructive).toBeUndefined()
+      expect(byName.get(name)?.openWorld).toBeUndefined()
+    }
+
+    for (const excluded of [
+      // Fetches remote URLs (Swagger UI config discovery); an agent reads the spec itself.
+      "workflows.importOpenapiUrl",
+      // Default mode writes a workflow outside the create/patch contract.
+      "workflows.importCurl",
+      // A captured-traffic dump; the renderer import dialog is its path.
+      "workflows.importHar",
+      // The renderer palette write; nodePresets_create is the agent surface.
+      "workflows.saveTemplates",
+      // The single-workflow bundle trio behind the Import/Export dialogs.
+      "workflows.import",
+      "workflows.export",
+      "workflows.dryRun",
+      // A whole project written in one transaction from untyped collection JSON.
+      "projects.previewPostman",
+      "projects.importPostman",
+      // The renderer sidebar's graph-free rows; agents use workflows_search.
+      "workflows.listItems",
+    ]) {
+      expect(published.has(excluded), excluded).toBe(false)
+      expect(router.getRegistration(...(excluded.split(".") as [string, string])), excluded).toBeDefined()
+    }
+    // The old comment's "webhook tools" never existed as handlers either.
+    expect(router.keys().filter((key) => key.startsWith("webhooks."))).toEqual([])
   })
 })
 
@@ -505,6 +659,156 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  // FB-019: runs_get is metadata-only unless the caller opts in; the opt-in
+  // returns the run's stored variables masked and bounded, never sliced.
+  it("runs_get exposes stored variables only on the variables opt-in, masked and bounded", async () => {
+    const secret = "opaque-value-that-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "final variables",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "completed",
+      variables: {
+        token: secret,
+        petName: "Rex",
+        bigField: "x".repeat(12 * 1024),
+      },
+    })
+
+    const client = await connectClient()
+    const withoutOptIn = await client.callTool({
+      name: "runs_get",
+      arguments: { workspaceId: workspace.workspaceId, runId: run.runId },
+    })
+    const plain = JSON.parse(textOf(withoutOptIn as { content: Array<{ type: string; text?: string }> })) as Record<string, unknown>
+    expect(plain).not.toHaveProperty("variables")
+    expect(textOf(withoutOptIn as { content: Array<{ type: string; text?: string }> })).not.toContain(secret)
+
+    const withOptIn = await client.callTool({
+      name: "runs_get",
+      arguments: { workspaceId: workspace.workspaceId, runId: run.runId, variables: true },
+    })
+    const text = textOf(withOptIn as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as {
+      variables: {
+        values: Record<string, unknown>
+        omittedVariableNames: string[]
+        budgetBytes: number
+        budgetLimitBytes: number
+      }
+    }
+    // A secret-named key never crosses: the transport redaction blanks it, and
+    // an ordinary value arrives as stored.
+    expect(parsed.variables.values).toMatchObject({ token: "<SECRET>", petName: "Rex" })
+    // The 12 KiB entry cannot fit the 8 KiB budget: named, not sliced.
+    expect(parsed.variables.values).not.toHaveProperty("bigField")
+    expect(parsed.variables.omittedVariableNames).toEqual(["bigField"])
+    expect(parsed.variables.budgetLimitBytes).toBe(8192)
+    expect(parsed.variables.budgetBytes).toBeLessThanOrEqual(8192)
+    expect(text).not.toContain(secret)
+    await client.close()
+  })
+
+  it("names a failed browser step's page and its own error, with the evidence read to open next", async () => {
+    const secret = "opaque-browser-error-that-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "browser summary",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      failedNodes: ["fill-email", "raw-error"],
+      results: [
+        {
+          nodeId: "fill-email",
+          status: "failed",
+          duration: 10_003,
+          error: "Browser step: fill on getByLabel('Email') timed out after 10s: it was not found",
+          browser: {
+            action: "fill",
+            url: "https://app.example.test/login",
+            title: "Sign in",
+            detail: "locator.fill: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByLabel('Email')",
+            ariaSnapshot: '- heading "Sign in" [level=1]\n- textbox "Email"',
+            screenshotArtifactId: "shot-1",
+          },
+        },
+        {
+          // A stored error that is not the runner's own browser-step diagnosis:
+          // the summary keeps it behind hasError instead of republishing it.
+          nodeId: "raw-error",
+          status: "failed",
+          duration: 5,
+          error: secret,
+          browser: { action: "click" },
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const result = await client.callTool({
+      name: "runs_get",
+      arguments: { workspaceId: workspace.workspaceId, runId: run.runId },
+    })
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as {
+      failedNodeDetails: Array<{
+        nodeId: string
+        status: string
+        durationMs: number
+        unresolvedPlaceholders: string[]
+        hasError: boolean
+        browser?: { action: string; url?: string; title?: string; error?: string }
+        nextRead?: { tool: string; args: Record<string, unknown> }
+      }>
+    }
+
+    expect(parsed.failedNodeDetails).toHaveLength(2)
+    const step = parsed.failedNodeDetails[0]!
+    const raw = parsed.failedNodeDetails[1]!
+    expect(step).toEqual({
+      nodeId: "fill-email",
+      status: "failed",
+      durationMs: 10_003,
+      unresolvedPlaceholders: [],
+      hasError: true,
+      browser: {
+        action: "fill",
+        url: "https://app.example.test/login",
+        title: "Sign in",
+        error: "Browser step: fill on getByLabel('Email') timed out after 10s: it was not found",
+      },
+      nextRead: {
+        tool: "runs_getNodeResult",
+        args: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["fill-email"], sections: ["browser"] },
+      },
+    })
+    expect(raw).toEqual({
+      nodeId: "raw-error",
+      status: "failed",
+      durationMs: 5,
+      unresolvedPlaceholders: [],
+      hasError: true,
+      browser: { action: "click" },
+      nextRead: {
+        tool: "runs_getNodeResult",
+        args: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["raw-error"], sections: ["browser"] },
+      },
+    })
+    // Playwright's own account, the page's ARIA snapshot and the screenshot's id
+    // stay in the evidence tool; an unmasked stored error stays out entirely.
+    expect(text).not.toContain("ariaSnapshot")
+    expect(text).not.toContain("shot-1")
+    expect(text).not.toContain("waiting for")
+    expect(text).not.toContain(secret)
+    await client.close()
+  })
+
   it("runs_getNodeResult returns bounded evidence for one node, with secret-looking values redacted", async () => {
     const responseSecret = "Bearer sensitive-token-that-must-leave-redacted"
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
@@ -533,7 +837,7 @@ describe("MCP bridge — second transport, parity by construction", () => {
     const client = await connectClient()
     const toolResult = await client.callTool({
       name: "runs_getNodeResult",
-      arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeId: "mc-create" },
+      arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["mc-create"] },
     })
     const text = textOf(toolResult as { content: Array<{ type: string; text?: string }> })
     const parsed = JSON.parse(text) as {
@@ -571,6 +875,66 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  it("runs_getNodeResult names the cookies a request sent (even secret-named ones), never a value, and runs_get leaves them out", async () => {
+    const cookieValue = "opaque-cookie-value-that-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "sent-cookies",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      results: [
+        {
+          nodeId: "me",
+          status: "failed",
+          duration: 4,
+          sentCookies: [
+            { name: "session", source: "jar" },
+            { name: "theme", source: "node" },
+          ],
+          request: { method: "GET", url: "https://example.test/me" },
+          response: { statusCode: 401, headers: { "set-cookie": `session=${cookieValue}; Path=/` }, body: {} },
+          error: "Request failed",
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const evidenceText = textOf(
+      (await client.callTool({
+        name: "runs_getNodeResult",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["me"] },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    const parsed = JSON.parse(evidenceText) as { items: Array<{ request: { sentCookies: unknown } }> }
+    expect(parsed.items[0]!.request.sentCookies).toEqual([
+      { name: "session", source: "jar" },
+      { name: "theme", source: "node" },
+    ])
+    expect(evidenceText).not.toContain(cookieValue)
+
+    // A caller that did not ask for the request section does not get them.
+    const responseOnly = textOf(
+      (await client.callTool({
+        name: "runs_getNodeResult",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["me"], sections: ["response"] },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    expect(responseOnly).not.toContain("sentCookies")
+
+    // The run summary stays free of cookie names, as it is of headers and URLs.
+    const summary = textOf(
+      (await client.callTool({
+        name: "runs_get",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    expect(summary).not.toContain("sentCookies")
+    expect(summary).not.toContain("session")
+    await client.close()
+  })
+
   it("runs_getNodeResult reports unknown node ids as missing instead of not_found", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
@@ -582,7 +946,7 @@ describe("MCP bridge — second transport, parity by construction", () => {
     const client = await connectClient()
     const result = await client.callTool({
       name: "runs_getNodeResult",
-      arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeId: "nope" },
+      arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["nope"] },
     })
     expect((result as { isError?: boolean }).isError).toBeFalsy()
     const parsed = JSON.parse(textOf(result as { content: Array<{ type: string; text?: string }> })) as {
@@ -605,26 +969,27 @@ describe("MCP bridge — second transport, parity by construction", () => {
     const client = await connectClient()
     const result = await client.callTool({
       name: "runs_getNodeResult",
-      arguments: { workspaceId: "ws-not-mine", runId: run.runId, nodeId: "nope" },
+      arguments: { workspaceId: "ws-not-mine", runId: run.runId, nodeIds: ["nope"] },
     })
     expect((result as { isError?: boolean }).isError).toBe(true)
     expect(textOf(result as { content: Array<{ type: string; text?: string }> })).toContain("not_found")
     await client.close()
   })
 
-  it("runs_get uses runRev rather than the workflow revision name", async () => {
+  it("runs_get exposes the workflow revision the run executed", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
-    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+    const workflow = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
       workspaceId: workspace.workspaceId,
       name: "run revision name",
     })
-    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId, workflowRev: workflow.rev })
 
     const client = await connectClient()
     const result = await client.callTool({ name: "runs_get", arguments: { workspaceId: workspace.workspaceId, runId: run.runId } })
     const parsed = JSON.parse(textOf(result as { content: Array<{ type: string; text?: string }> })) as Record<string, unknown>
 
-    expect(parsed["runRev"]).toBe(run.rev)
+    expect(parsed["workflowRev"]).toBe(workflow.rev)
+    expect(parsed).not.toHaveProperty("runRev")
     expect(parsed).not.toHaveProperty("rev")
     await client.close()
   })
@@ -855,6 +1220,59 @@ describe("MCP guides — the conventions are discoverable without reverse-engine
   })
 
   /**
+   * Post-1.0 features an agent cannot discover anywhere else: SOAP bodies and
+   * the Call Workflow for-each are not in tools/list, and the full path
+   * grammar — dot, `$` JSONPath, `xpath:` — is summarized away in the schemas.
+   */
+  it("teaches SOAP, the Call Workflow for-each, and the full path grammar", async () => {
+    const client = await connectClient()
+    const authoring = (await client.readResource({ uri: guideUri("workflow-authoring") }))
+      .contents[0] as { text: string }
+    const assertions = (await client.readResource({ uri: guideUri("assertions") }))
+      .contents[0] as { text: string }
+
+    // SOAP rides the http-request section: bodyType, the fault fields, XPath.
+    expect(authoring.text).toContain('"bodyType": "soap"')
+    expect(authoring.text).toContain("response.fault.code")
+    expect(authoring.text).toContain("xpath:")
+    // The for-each paragraph: item grammar, bounds and the output mapping.
+    expect(authoring.text).toContain("forEach")
+    expect(authoring.text).toContain("1000 items")
+    expect(authoring.text).toContain("$.fetch.response.body.items")
+    // Extractors and assertions state all three path grammars.
+    expect(authoring.text).toContain("$.response.body.items[?@.id==3].name")
+    expect(assertions.text).toContain("$.response.body.items[?@.id==3].name")
+    expect(assertions.text).toContain("xpath://*[local-name()=")
+    await client.close()
+  })
+
+  it("teaches the browser authoring loop, its locator order and the repair recipe", async () => {
+    const client = await connectClient()
+    const authoring = (await client.readResource({ uri: guideUri("workflow-authoring") }))
+      .contents[0] as { text: string }
+
+    // The page is inspected, not guessed from source, and `selector` is never written by hand.
+    expect(authoring.text).toContain("browser_inspect")
+    expect(authoring.text).toContain("beforeNodeId")
+    expect(authoring.text).toContain('kind: "selector"')
+    expect(authoring.text).toContain('{"kind": "role", "role": "button", "name": "Sign in"}')
+    // Repair: evidence, then one patched node, then a rerun that restarts the chain.
+    expect(authoring.text).toContain("sections: [\"browser\"]")
+    expect(authoring.text).toContain("resume: { nodeId }")
+    // The replace recipe — a merged patch cannot drop keys, so a locator-kind
+    // or action change is removeNodeIds + a complete upsert of the same id.
+    expect(authoring.text).toContain("Re-pick element")
+    expect(authoring.text).toContain("Turn into extract")
+    expect(authoring.text).toContain("removeNodeIds")
+    // What a scoped snapshot left out is named, a still-changing page says so
+    // in its own evidence, and inspection replays side effects.
+    expect(authoring.text).toContain("scopeNote")
+    expect(authoring.text).toContain("The page was still changing")
+    expect(authoring.text).toContain("replays side effects")
+    await client.close()
+  })
+
+  /**
    * `instructions` rides in the `initialize` result, so it is the only
    * documentation a client is handed without asking. Most of the agent roster
    * has no CLI flag for standing instructions, which makes this the whole of
@@ -897,6 +1315,27 @@ describe("MCP guides — the conventions are discoverable without reverse-engine
     expect(createSchema).toContain("workflows_nodeSchema")
     const assertion = await client.callTool({ name: "workflows_nodeSchema", arguments: { type: "assertion" } })
     expect(textOf(assertion as { content: Array<{ type: string; text?: string }> })).toContain("response.body")
+    await client.close()
+  })
+
+  /**
+   * FB-004. Reusing an edgeId replaces the stored edge, endpoints included —
+   * that is what the service does, but an agent that read "matched by edgeId"
+   * as "re-point this connection" could not have known. Both surfaces it reads
+   * say so: the field description in the tool schema and the authoring guide.
+   */
+  it("says that a new connection needs a new edgeId, and a reused one replaces that edge", async () => {
+    const client = await connectClient()
+    const tools = (await client.listTools()).tools
+    const patchSchema = JSON.stringify(tools.find((tool) => tool.name === "workflows_patch")?.inputSchema)
+    expect(patchSchema).toContain("a new connection needs a new edgeId")
+    expect(patchSchema).toContain("reusing one replaces that edge, including its source and target")
+
+    const authoring = MCP_GUIDES.find((guide) => guide.slug === "workflow-authoring")?.text ?? ""
+    expect(authoring).toContain("reusing one replaces that edge, including its source and target")
+    // FB-005: the shape a chain has, and how to re-check it after removals.
+    expect(authoring).toContain("has one edge fewer than")
+    expect(authoring).toContain("read the outline back")
     await client.close()
   })
 })
@@ -1331,6 +1770,171 @@ describe("MCP graph writes — mistakes surface statically, before any live requ
       auth: { type: "bearer", bearer: { token: "{{secrets.API_TOKEN}}" } },
       timeout: 30,
     })
+    await client.close()
+  })
+
+  /**
+   * The replace recipe. A merged patch cannot drop config keys, so changing a
+   * browser step's locator kind — or its action — must replace the config, not
+   * merge into it: the id leaves in `removeNodeIds` and returns as a complete
+   * node in the same call, and its edges are filtered against the final node
+   * set, which still contains the id.
+   */
+  it("replaces a browser step's locator by remove+upsert of the same id in one workflows_patch", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "locator repair",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://example.test/login" } },
+        {
+          nodeId: "email",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: { action: "fill", locator: { kind: "role", role: "textbox", name: "Email" }, value: "a@example.test" },
+        },
+        { nodeId: "end", type: "end", position: { x: 300, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "email" },
+        { edgeId: "e3", source: "email", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    // The naive merge leaves the role locator's `role`/`name` under the new
+    // kind, and the strict locator union rejects the leftover keys. This is
+    // the failure the recipe exists to bypass.
+    const merged = await client.callTool({
+      name: "workflows_patch",
+      arguments: {
+        workspaceId: workspace.workspaceId,
+        workflowId: created.workflowId,
+        upsertNodes: [{ nodeId: "email", config: { locator: { kind: "label", value: "Email address" } } }],
+      },
+    })
+    expect((merged as { isError?: boolean }).isError).toBe(true)
+    const mergedError = JSON.parse(textOf(merged as { content: Array<{ type: string; text?: string }> })) as {
+      error: { details?: { issues: Array<{ message: string }> } }
+    }
+    expect(mergedError.error.details?.issues.some((issue) => issue.message.includes("role"))).toBe(true)
+
+    const patched = JSON.parse(
+      textOf(
+        (await client.callTool({
+          name: "workflows_patch",
+          arguments: {
+            workspaceId: workspace.workspaceId,
+            workflowId: created.workflowId,
+            // The failed merge wrote nothing, so the rev never moved.
+            expectedRevision: created.rev,
+            removeNodeIds: ["email"],
+            upsertNodes: [
+              {
+                nodeId: "email",
+                type: "browser",
+                position: { x: 200, y: 0 },
+                config: { action: "fill", locator: { kind: "label", value: "Email address" }, value: "a@example.test" },
+              },
+            ],
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ),
+    ) as { result: { rev: number; touchedNodeIds: string[] }; diagnosis: { summary: { errors: number } } }
+
+    // One write: rev+1, the replaced id touched, the graph still valid.
+    expect(patched.result.rev).toBe(created.rev + 1)
+    expect(patched.result.touchedNodeIds).toEqual(["email"])
+    expect(patched.diagnosis.summary.errors).toBe(0)
+
+    const persisted = await dispatchOk<{
+      nodes: Array<{ nodeId: string; position: { x: number; y: number }; config: { locator?: Record<string, unknown> } }>
+      edges: Array<{ edgeId: string; source: string; target: string }>
+    }>("workflows", "get", { workspaceId: workspace.workspaceId, workflowId: created.workflowId })
+
+    const replaced = persisted.nodes.find((node) => node.nodeId === "email")!
+    expect(replaced.config.locator).toEqual({ kind: "label", value: "Email address" })
+    expect(replaced.position).toEqual({ x: 200, y: 0 })
+    // The replaced node keeps its incoming and outgoing edges.
+    expect(persisted.edges).toEqual([
+      { edgeId: "e1", source: "start", target: "open" },
+      { edgeId: "e2", source: "open", target: "email" },
+      { edgeId: "e3", source: "email", target: "end" },
+    ])
+    await client.close()
+  })
+
+  it("turns a browser step into an extract by remove+upsert of the same id in one workflows_patch", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "turn into extract",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://example.test/orders" } },
+        {
+          nodeId: "reference",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: { action: "expect-text", locator: { kind: "role", role: "cell", name: "Order number" }, text: "ORD-7", match: "equals" },
+        },
+        { nodeId: "end", type: "end", position: { x: 300, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "reference" },
+        { edgeId: "e3", source: "reference", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    const patched = JSON.parse(
+      textOf(
+        (await client.callTool({
+          name: "workflows_patch",
+          arguments: {
+            workspaceId: workspace.workspaceId,
+            workflowId: created.workflowId,
+            expectedRevision: created.rev,
+            removeNodeIds: ["reference"],
+            upsertNodes: [
+              {
+                nodeId: "reference",
+                type: "browser",
+                position: { x: 200, y: 0 },
+                config: {
+                  action: "extract",
+                  from: "text",
+                  locator: { kind: "role", role: "cell", name: "Order number" },
+                  variable: "orderNumber",
+                },
+              },
+            ],
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ),
+    ) as { result: { rev: number; touchedNodeIds: string[] }; diagnosis: { summary: { errors: number } } }
+
+    expect(patched.result.rev).toBe(created.rev + 1)
+    expect(patched.result.touchedNodeIds).toEqual(["reference"])
+    expect(patched.diagnosis.summary.errors).toBe(0)
+
+    const persisted = await dispatchOk<{ nodes: Array<{ nodeId: string; config: Record<string, unknown> }>; edges: Array<{ edgeId: string }> }>(
+      "workflows", "get", { workspaceId: workspace.workspaceId, workflowId: created.workflowId },
+    )
+    const replaced = persisted.nodes.find((node) => node.nodeId === "reference")!
+    // The element stays; the old action's own fields are gone.
+    expect(replaced.config).toMatchObject({
+      action: "extract",
+      from: "text",
+      locator: { kind: "role", role: "cell", name: "Order number" },
+      variable: "orderNumber",
+    })
+    expect(replaced.config).not.toHaveProperty("text")
+    expect(replaced.config).not.toHaveProperty("match")
+    expect(persisted.edges.map((edge) => edge.edgeId)).toEqual(["e1", "e2", "e3"])
     await client.close()
   })
 
@@ -1817,6 +2421,214 @@ describe("MCP assertions — one path rule, agreed on by validate and diagnose",
   })
 })
 
+describe("MCP imports — spec/WSDL text in, node templates out, nothing written", () => {
+  const OPENAPI_SPEC = JSON.stringify({
+    openapi: "3.0.0",
+    info: { title: "Pets API", version: "1.0.0" },
+    servers: [{ url: "https://pets.example.test" }],
+    paths: {
+      "/pets": {
+        get: {
+          operationId: "listPets",
+          summary: "List pets",
+          tags: ["pets"],
+          parameters: [{ name: "limit", in: "query", schema: { type: "integer", example: 5 } }],
+          responses: {
+            "200": {
+              description: "ok",
+              content: {
+                "application/json": {
+                  schema: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  // The same fixture shape wsdl_parsers.test.ts proves the parser with.
+  const WSDL = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:tns="urn:orders"
+             targetNamespace="urn:orders">
+  <portType name="OrdersPortType">
+    <operation name="GetOrder"><input message="tns:GetOrderInput"/></operation>
+    <operation name="CancelOrder"><input message="tns:CancelOrderInput"/></operation>
+  </portType>
+  <binding name="OrdersBinding" type="tns:OrdersPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="GetOrder">
+      <soap:operation soapAction="urn:orders/GetOrder"/>
+    </operation>
+    <operation name="CancelOrder">
+      <soap:operation soapAction="urn:orders/CancelOrder"/>
+    </operation>
+  </binding>
+  <service name="OrdersService">
+    <port name="OrdersPort" binding="tns:OrdersBinding">
+      <soap:address location="http://orders.example.test/soap"/>
+    </port>
+  </service>
+</definitions>`
+
+  type ImportedBundle = {
+    readonly name: string
+    readonly description: string
+    readonly nodes: ReadonlyArray<{
+      readonly nodeId: string
+      readonly type: string
+      readonly label: string
+      readonly position: { readonly x: number; readonly y: number }
+      readonly config: Record<string, unknown>
+    }>
+    readonly edges: ReadonlyArray<{ readonly edgeId: string; readonly source: string; readonly target: string; readonly label: null }>
+  }
+
+  async function callToolJson(name: string, arguments_: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const client = await connectClient()
+    const result = await client.callTool({ name, arguments: arguments_ })
+    await client.close()
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    if ((result as { isError?: boolean }).isError === true) throw new Error(`tool ${name} failed: ${text}`)
+    return JSON.parse(text) as Record<string, unknown>
+  }
+
+  it("workflows_importOpenapi returns templates carrying responseSchemas and openapiMeta, and writes nothing", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const parsed = await callToolJson("workflows_importOpenapi", {
+      workspaceId: workspace.workspaceId,
+      spec: OPENAPI_SPEC,
+    }) as ImportedBundle
+
+    // The whole template bundle, typed end to end.
+    expect(parsed.nodes.map((node) => node.type)).toEqual(["start", "http-request", "end"])
+    expect(parsed.edges).toHaveLength(2)
+    expect(parsed.description).toContain("OpenAPI")
+    const http = parsed.nodes[1]!.config
+    expect(http["method"]).toBe("GET")
+    expect(http["url"]).toBe("https://pets.example.test/pets")
+    expect(http["openapiMeta"]).toMatchObject({ operationId: "listPets", method: "GET", path: "/pets" })
+    // The contract payload the executor turns into a fail-by-default schema check.
+    expect(http["responseSchemas"]).toMatchObject({
+      "200": { type: "object", properties: { id: { type: "integer" } } },
+    })
+
+    // Parse-only by construction: no workflow appeared, no agent-write fired.
+    const search = await dispatchOk<{ items: unknown[] }>("workflows", "search", { workspaceId: workspace.workspaceId })
+    expect(search.items).toEqual([])
+    expect(agentWrites).toEqual([])
+  })
+
+  it("the OpenAPI templates pass straight into workflows_create with their contract intact", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const imported = await callToolJson("workflows_importOpenapi", {
+      workspaceId: workspace.workspaceId,
+      spec: OPENAPI_SPEC,
+    }) as ImportedBundle
+
+    const client = await connectClient()
+    const created = await client.callTool({
+      name: "workflows_create",
+      arguments: {
+        workspaceId: workspace.workspaceId,
+        name: "Pets contract",
+        nodes: imported.nodes,
+        edges: imported.edges,
+      },
+    })
+    expect((created as { isError?: boolean }).isError).toBeFalsy()
+    const body = JSON.parse(textOf(created as { content: Array<{ type: string; text?: string }> })) as {
+      result: { workflowId: string }
+      diagnosis: { summary: { errors: number } }
+    }
+    await client.close()
+
+    const stored = await dispatchOk<{ nodes: Array<{ config: Record<string, unknown> }> }>(
+      "workflows", "get", { workspaceId: workspace.workspaceId, workflowId: body.result.workflowId },
+    )
+    expect(stored.nodes[1]!.config["openapiMeta"]).toMatchObject({ operationId: "listPets" })
+    expect(stored.nodes[1]!.config["responseSchemas"]).toMatchObject({ "200": { type: "object" } })
+    expect(body.diagnosis.summary.errors).toBe(0)
+  })
+
+  it("workflows_importWsdl returns one SOAP node per operation with its generated envelope", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const parsed = await callToolJson("workflows_importWsdl", {
+      workspaceId: workspace.workspaceId,
+      wsdlText: WSDL,
+    }) as ImportedBundle
+
+    expect(parsed.name).toBe("OrdersService")
+    expect(parsed.nodes.map((node) => node.type)).toEqual(["start", "http-request", "http-request", "end"])
+    const getOrder = parsed.nodes[1]!
+    expect(getOrder.config["method"]).toBe("POST")
+    expect(getOrder.config["url"]).toBe("http://orders.example.test/soap")
+    expect(getOrder.config["bodyType"]).toBe("soap")
+    expect(getOrder.config["soap"]).toMatchObject({ version: "1.1", action: "urn:orders/GetOrder" })
+    expect((getOrder.config["soap"] as { envelope: string }).envelope).toContain("<tns:GetOrder")
+
+    const search = await dispatchOk<{ items: unknown[] }>("workflows", "search", { workspaceId: workspace.workspaceId })
+    expect(search.items).toEqual([])
+  })
+
+  it("rejects the renderer-only dryRun key, an unknown workspace, and malformed or oversized text", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const client = await connectClient()
+
+    // dryRun is the import dialog's shape, not this tool's; the advertised input rejects it.
+    const preview = await client.callTool({
+      name: "workflows_importOpenapi",
+      arguments: { workspaceId: workspace.workspaceId, spec: OPENAPI_SPEC, dryRun: true },
+    })
+    expect((preview as { isError?: boolean }).isError).toBe(true)
+    expect(textOf(preview as { content: Array<{ type: string; text?: string }> })).toContain("dryRun")
+
+    // Existence parity with every other workspace-scoped read.
+    const foreign = await client.callTool({
+      name: "workflows_importWsdl",
+      arguments: { workspaceId: "ws-not-mine", wsdlText: WSDL },
+    })
+    expect((foreign as { isError?: boolean }).isError).toBe(true)
+    expect(textOf(foreign as { content: Array<{ type: string; text?: string }> })).toContain("not_found")
+
+    // A spec that does not parse is the input being wrong — validation, not an internal error.
+    const malformed = await client.callTool({
+      name: "workflows_importOpenapi",
+      arguments: { workspaceId: workspace.workspaceId, spec: "not a spec at all" },
+    })
+    expect((malformed as { isError?: boolean }).isError).toBe(true)
+    const malformedBody = JSON.parse(textOf(malformed as { content: Array<{ type: string; text?: string }> })) as {
+      error: { code: string; message: string }
+    }
+    expect(malformedBody.error.code).toBe("validation")
+    expect(malformedBody.error.message).toContain("Invalid spec format")
+
+    const notWsdl = await client.callTool({
+      name: "workflows_importWsdl",
+      arguments: { workspaceId: workspace.workspaceId, wsdlText: "<note><to>x</to></note>" },
+    })
+    expect((notWsdl as { isError?: boolean }).isError).toBe(true)
+    const notWsdlBody = JSON.parse(textOf(notWsdl as { content: Array<{ type: string; text?: string }> })) as {
+      error: { code: string; message: string }
+    }
+    expect(notWsdlBody.error.code).toBe("validation")
+    expect(notWsdlBody.error.message).toContain("Not a WSDL")
+
+    // The shared 10 MiB text cap is part of the advertised input, so the SDK
+    // rejects an oversized document before any parsing starts.
+    const oversized = await client.callTool({
+      name: "workflows_importWsdl",
+      arguments: { workspaceId: workspace.workspaceId, wsdlText: "x".repeat(10 * 1024 * 1024 + 1) },
+    })
+    expect((oversized as { isError?: boolean }).isError).toBe(true)
+    expect(textOf(oversized as { content: Array<{ type: string; text?: string }> })).toContain("10485760")
+    await client.close()
+  })
+})
+
 describe("MCP resources — read-only safe run snapshot", () => {
   const runUri = (workspaceId: string, runId: string): string =>
     `apiweave://workspaces/${workspaceId}/runs/${runId}`
@@ -1884,6 +2696,101 @@ describe("MCP resources — read-only safe run snapshot", () => {
     await client.close()
   })
 
+  it("pins the exact snapshot payload across redaction and node-status/result merging", async () => {
+    const secret = "resource-secret-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "snapshot-parity",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      duration: 1234,
+      startedAt: "2026-07-27T12:00:00.000Z",
+      completedAt: "2026-07-27T12:00:01.234Z",
+      variables: { token: secret, nested: { password: secret } },
+      error: secret,
+      failureMessage: `failed with ${secret}`,
+      nodeStatuses: {
+        login: { status: "passed", statusCode: 200, variables: { token: secret } },
+        fetch: "passed",
+        token: "passed",
+        password: { status: "failed", statusCode: 401, variables: { password: secret } },
+        kek: { status: "passed", statusCode: 200 },
+        statusOnly: { status: "running", variables: { body: secret } },
+        nullEntry: null,
+        numberEntry: 7,
+      },
+      results: [
+        {
+          nodeId: "login",
+          status: "passed",
+          duration: 184,
+          request: { method: "GET", url: `https://user:${secret}@example.test/?token=${secret}` },
+          response: { statusCode: 200, headers: { authorization: `Bearer ${secret}` }, body: { token: secret } },
+        },
+        {
+          nodeId: "password",
+          status: "failed",
+          duration: 42,
+          expectedStatus: 201,
+          response: { statusCode: 401, body: { password: secret } },
+        },
+        {
+          nodeId: "resultOnly",
+          status: "passed",
+          duration: 12,
+          expectedStatus: [200, 201],
+          response: { statusCode: true, body: "x".repeat(2048), headers: { authorization: `Bearer ${secret}` } },
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const uri = runUri(workspace.workspaceId, run.runId)
+    const result = await client.readResource({ uri })
+    const content = result.contents[0] as { text: string }
+    expect(content.text).not.toContain(secret)
+    expect(content.text).toBe(
+      `{"runId":"${run.runId}","workspaceId":"${workspace.workspaceId}","workflowId":"${workflow.workflowId}",`
+      + "\"status\":\"failed\",\"terminal\":true,\"latestSequence\":0,"
+      + "\"startedAt\":\"2026-07-27T12:00:00.000Z\",\"completedAt\":\"2026-07-27T12:00:01.234Z\",\"durationMs\":1234,\"hasError\":true,"
+      + "\"nodes\":{\"login\":{\"status\":\"passed\",\"statusCode\":200,\"durationMs\":184},"
+      + "\"fetch\":{\"status\":\"passed\"},\"token\":{\"status\":\"<SECRET>\"},"
+      + "\"password\":{\"status\":\"failed\",\"statusCode\":401,\"durationMs\":42,\"expectedStatus\":201},"
+      + "\"statusOnly\":{\"status\":\"running\"},"
+      + "\"resultOnly\":{\"status\":\"passed\",\"durationMs\":12,\"expectedStatus\":[200,201]}}}",
+    )
+    await client.close()
+  })
+
+  it("reads the narrow snapshot without loading the full run record; runs_get still does", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "narrow",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.appendNodeStatus(run.runId, "n1", { status: "passed", statusCode: 200, variables: { token: "x" } })
+    runRepository.upsertNodeResult(run.runId, {
+      nodeId: "n1",
+      status: "passed",
+      duration: 12,
+      response: { statusCode: 200, body: { secret: "x".repeat(4096) } },
+    })
+
+    const getById = vi.spyOn(runRepository, "getById")
+    const client = await connectClient()
+    await client.readResource({ uri: runUri(workspace.workspaceId, run.runId) })
+    expect(getById).not.toHaveBeenCalled()
+
+    await client.callTool({ name: "runs_get", arguments: { workspaceId: workspace.workspaceId, runId: run.runId } })
+    expect(getById).toHaveBeenCalled()
+    getById.mockRestore()
+    await client.close()
+  })
+
   it("hides a run in another workspace (existence-hiding read)", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
@@ -1944,6 +2851,40 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as { latestSequence: number }
     expect(snapshot.latestSequence).toBe(broker.getLatestSequence(runId))
     expect(snapshot.latestSequence).toBeGreaterThan(0)
+    await client.close()
+  })
+
+  it("delivers every running and terminal node transition and the read sees the persisted status", async () => {
+    const broker = new RunEventBroker({ now: () => "t" })
+    const { workspaceId, runId } = await seedRun()
+    const uri = runUri(workspaceId, runId)
+
+    const client = await connectClientWithBroker(broker)
+    const notified: string[] = []
+    client.setNotificationHandler(ResourceUpdatedNotificationSchema, (note) => {
+      notified.push(note.params.uri)
+    })
+    await client.subscribeResource({ uri })
+
+    const readNodes = async (): Promise<Record<string, { status?: string; statusCode?: number }>> => {
+      const read = await client.readResource({ uri })
+      const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as {
+        nodes: Record<string, { status?: string; statusCode?: number }>
+      }
+      return snapshot.nodes
+    }
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "running", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(1)
+    expect((await readNodes())["n1"]).toEqual({ status: "running" })
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "passed", statusCode: 200, variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(2)
+    expect((await readNodes())["n1"]).toEqual({ status: "passed", statusCode: 200 })
     await client.close()
   })
 
@@ -2206,11 +3147,110 @@ describe("MCP bridge — reuse primitives reach agents (presets, sub-workflows, 
     expect(textOf(rejected)).toContain("cannot call its own workflow")
     await client.close()
   })
+
+  it("workflows_duplicate copies a graph with its credential-shaped values intact, which a read-then-create cannot", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const source = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Checkout",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "map", type: "workflow", position: { x: 120, y: 0 }, config: { targetWorkflowId: null, outputMapping: { token: "accessToken" } } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "map" }],
+    })
+
+    const client = await connectClient()
+    const response = (await client.callTool({
+      name: "workflows_duplicate",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: source.workflowId },
+    })) as { isError?: boolean; content: Array<{ type: string; text?: string }> }
+    expect(response.isError).not.toBe(true)
+    const { result, diagnosis } = JSON.parse(textOf(response)) as {
+      result: { workflowId: string; nodeCount: number; edgeCount: number }
+      diagnosis: { status: string }
+    }
+    expect(result).toMatchObject({ nodeCount: 2, edgeCount: 1 })
+    expect(result.workflowId).not.toBe(source.workflowId)
+    expect(diagnosis.status).toBeDefined()
+
+    // The copy holds the stored value, not the `<SECRET>` an MCP read shows.
+    const stored = await dispatchOk<{ name: string; nodes: Array<{ nodeId: string; config?: Record<string, unknown> }> }>(
+      "workflows",
+      "get",
+      { workspaceId: workspace.workspaceId, workflowId: result.workflowId },
+    )
+    expect(stored.name).toBe("Checkout (copy)")
+    expect(stored.nodes.find((node) => node.nodeId === "map")?.config?.["outputMapping"]).toEqual({ token: "accessToken" })
+    await client.close()
+  })
+})
+
+describe("MCP prompts — /apiweave:e2e", () => {
+  const textOfPrompt = (task?: string): string =>
+    E2E_PROMPT.build(task === undefined ? {} : { task })
+      .messages.map((m) => (m.content.type === "text" ? m.content.text : ""))
+      .join("")
+
+  it("names only tools the bridge publishes", () => {
+    const published = new Set([...MCP_TOOLS.map(toolName), "server_info"])
+    const named = [...textOfPrompt("x y").matchAll(/`([a-z]+_[a-zA-Z]+)`/g)].map((match) => match[1])
+    expect(named.length).toBeGreaterThan(10)
+    for (const name of named) expect(published, name).toContain(name)
+  })
+
+  it("asks what to test when nothing was typed, and never invents a task", () => {
+    for (const blank of [undefined, "", "   "]) {
+      const text = textOfPrompt(blank)
+      expect(text).toContain("No task was typed")
+      expect(text).not.toContain("The user asked")
+    }
+  })
+
+  it("quotes a typed task, and flags a lone word as possibly cut short by the client", () => {
+    const sentence = textOfPrompt("invoice create and list")
+    expect(sentence).toContain("> invoice create and list")
+    expect(sentence).not.toContain("only its first word")
+
+    expect(textOfPrompt("invoice")).toContain("only its first word")
+    // OpenCode 1.x sends `$1` and substitutes the full text into the output itself.
+    expect(textOfPrompt("$1")).toContain("> $1")
+    expect(textOfPrompt("$1")).not.toContain("only its first word")
+  })
+
+  it("keeps the test-integrity and secret rules", () => {
+    const text = textOfPrompt("x y")
+    expect(text).toContain("Never loosen or delete an assertion")
+    expect(text).toContain("{{secrets.NAME}}")
+    expect(text).toContain("Do not write test scripts")
+  })
+
+  it("treats a page or user flow as a browser task and inspects the page first", () => {
+    const text = textOfPrompt("log in and check the dashboard heading")
+    expect(text).toContain("browser_inspect")
+    expect(text).toContain("beforeNodeId")
+    expect(text).toContain("{{env.BASE_URL}}")
+    expect(text).toContain("{{secrets.NAME}}")
+    expect(text).toContain("resume: { nodeId }")
+  })
+
+  it("is listed first and reads over an MCP client with its task", async () => {
+    expect(MCP_PROMPTS[0]?.name).toBe("e2e")
+    const client = await connectClient()
+    const { prompts } = await client.listPrompts()
+    expect(prompts.find((p) => p.name === "e2e")?.arguments).toEqual([
+      expect.objectContaining({ name: "task", required: false }),
+    ])
+    const result = await client.getPrompt({ name: "e2e", arguments: { task: "pets crud" } })
+    const text = result.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("")
+    expect(text).toContain("> pets crud")
+    await client.close()
+  })
 })
 
 describe("MCP prompts — agent-mediated assertion authoring (no embedded LLM)", () => {
-  it("ships exactly the author_assertions prompt with canonical guidance", () => {
-    expect(MCP_PROMPTS.map((p) => p.name)).toEqual(["author_assertions"])
+  it("ships the e2e and author_assertions prompts, the latter with canonical guidance", () => {
+    expect(MCP_PROMPTS.map((p) => p.name)).toEqual(["e2e", "author_assertions"])
     const { messages } = AUTHOR_ASSERTIONS_PROMPT.build({})
     const text = messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("")
     // Canonical sources + operators are pulled from the shared enums — assert a few hold.
@@ -2667,13 +3707,28 @@ describe("MCP writes announce themselves — the renderer's only notice", () => 
     await client.close()
   })
 
-  it("omits workspaceId when the tool does not take one — the renderer refetches anyway", async () => {
+  it("names the workspace an agent created, so the app can offer it a repository", async () => {
     const client = await connectClient()
     agentWrites = []
 
-    await client.callTool({ name: "workspaces_create", arguments: { name: "Fresh" } })
+    const result = await client.callTool({ name: "workspaces_create", arguments: { name: "Fresh" } })
+    const created = JSON.parse((result.content as Array<{ text: string }>)[0]?.text ?? "{}") as { workspaceId?: string }
 
-    expect(agentWrites).toEqual([{ domain: "workspaces", action: "create" }])
+    expect(agentWrites).toEqual([{ domain: "workspaces", action: "create", workspaceId: created.workspaceId }])
+    expect(created.workspaceId).toEqual(expect.any(String))
+    await client.close()
+  })
+
+  it("creates a new workspace beside the personal one, rather than handing the personal one back", async () => {
+    const personal = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Personal", slug: "personal", isPersonal: true })
+    const client = await connectClient()
+
+    const result = await client.callTool({ name: "workspaces_create", arguments: { name: "Browser checks" } })
+    const created = JSON.parse((result.content as Array<{ text: string }>)[0]?.text ?? "{}") as { workspaceId?: string; isPersonal?: boolean; slug?: string }
+
+    expect(created.workspaceId).toBeDefined()
+    expect(created.workspaceId).not.toBe(personal.workspaceId)
+    expect(created).toMatchObject({ slug: "browser-checks", isPersonal: false })
     await client.close()
   })
 })

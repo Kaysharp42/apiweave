@@ -23,16 +23,22 @@ function copyMigrations(outDir = "desktop") {
 
 // BrowserWindow's `icon` option is read at runtime (see electron/main.ts) so the
 // taskbar/dock icon is correct even in dev and on Linux, where the packaged
-// executable's embedded icon resource doesn't cover it. Ship it next to
-// main.cjs the same way migrations are shipped above.
-function copyIcon() {
-  const src = path.join(__dirname, "build", "icon.png")
-  const dest = path.join(__dirname, "dist", "desktop", "icon.png")
-  try {
-    fs.copyFileSync(src, dest)
-  } catch {
-    // Windows file locking: dest may be held open by a running dev instance.
-    console.log("[copyIcon] dest locked, skipping copy")
+// executable's embedded icon resource doesn't cover it. The tray reads its own
+// 16px mark from here too; `tray@2x.png` is the retina representation Electron
+// pairs with it by file name. Ship them next to main.cjs the same way
+// migrations are shipped above.
+const WINDOW_ART = ["icon.png", "tray.png", "tray@2x.png"]
+
+function copyWindowArt() {
+  for (const name of WINDOW_ART) {
+    const src = path.join(__dirname, "build", name)
+    const dest = path.join(__dirname, "dist", "desktop", name)
+    try {
+      fs.copyFileSync(src, dest)
+    } catch {
+      // Windows file locking: dest may be held open by a running dev instance.
+      console.log(`[copyWindowArt] ${name} dest locked, skipping copy`)
+    }
   }
 }
 
@@ -56,8 +62,20 @@ const common = {
   // - electron-updater: runs as the plain CommonJS package electron-builder
   //   expects, sharing the one hoisted builder-util-runtime that wrote
   //   latest.yml at build time.
+  // - playwright-core: resolves its own injected scripts, driver files and
+  //   browser registry relative to its package directory at runtime. It loads
+  //   unchanged from inside app.asar and under plain Node (the CLI).
   external: ["electron", ...Object.keys(dependencies)],
+  // jsonc-parser's `main` is a UMD build whose factory requires its own
+  // `./impl/*` files at runtime, which esbuild cannot follow: the bundle then
+  // throws "Cannot find module './impl/format'" on launch. Its ESM build
+  // imports them statically and bundles whole.
+  alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
   format: "cjs",
+  // A lazy `await import("pkg")` of an external package becomes a `require`,
+  // the loader a CommonJS bundle and app.asar are known to work with, instead
+  // of a real ESM import() resolved by Node's or Electron's ESM loader.
+  supported: { "dynamic-import": false },
   logLevel: "info",
   platform: "node",
   sourcemap: true,
@@ -72,12 +90,17 @@ const noElectron = {
   name: "no-electron",
   setup(build) {
     build.onResolve({ filter: /^electron$/ }, (args) => ({
-      errors: [{ text: `the CLI must not import electron (imported by ${args.importer})` }],
+      errors: [{ text: `plain-Node bundles must not import electron (imported by ${args.importer})` }],
     }))
   },
 }
 
 const buildDesktop = () => Promise.all([
+  esbuild.build({
+    ...common,
+    entryPoints: ["core/db/startup_worker.ts"],
+    outfile: "dist/desktop/database-worker.cjs",
+  }),
   esbuild.build({
     ...common,
     entryPoints: ["electron/main.ts"],
@@ -89,7 +112,7 @@ const buildDesktop = () => Promise.all([
     outfile: "dist/desktop/preload.cjs",
   }),
   // The PTY host runs as an Electron utilityProcess, forked by
-  // core/agents/agent_process_manager.ts from `__dirname` next to main.cjs. A
+  // electron/agent_process_manager.ts from `__dirname` next to main.cjs. A
   // third entry point rather than a lazy import inside main: the whole point of
   // the utility process is that node-pty's native addon is loaded in a process
   // that can crash without taking main or a renderer with it.
@@ -107,9 +130,29 @@ const buildDesktop = () => Promise.all([
     entryPoints: ["core/runner/script_worker.ts"],
     outfile: "dist/desktop/script-worker.cjs",
   }),
-]).then(() => copyMigrations()).then(copyIcon)
+  // The stdio MCP launcher an agent runs with `node`. Main copies it out of
+  // app.asar into the user-data folder, where no node_modules sit beside it,
+  // so it bundles every dependency and must not reach for electron.
+  esbuild.build({
+    ...common,
+    external: [],
+    plugins: [noElectron],
+    sourcemap: false,
+    entryPoints: ["core/mcp/launcher/bin.ts"],
+    outfile: "dist/desktop/apiweave-mcp.cjs",
+  }),
+]).then(() => copyMigrations()).then(copyWindowArt)
 
-const cli = { ...common, external: Object.keys(dependencies), plugins: [noElectron], logLevel: "warning" }
+// The CLI leaves only the packages it cannot bundle (see the file's reasons)
+// as plain requires; every other dependency is bundled into the one file. That
+// same list is what build-cli-package.mjs publishes, so an installed tarball
+// carries exactly the modules the bundle still reaches for.
+const cli = {
+  ...common,
+  external: require("./scripts/cli-runtime-dependencies.cjs"),
+  plugins: [noElectron],
+  logLevel: "warning",
+}
 const buildCli = () =>
   Promise.all([
     esbuild.build({

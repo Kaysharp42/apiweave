@@ -8,8 +8,7 @@ import {
   useRef,
 } from "react";
 import { usePalette } from "./PaletteContext";
-import useSidebarStore from "../stores/SidebarStore";
-import { apiweave } from "../utils/apiweaveClient";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import type { JsonValue } from "@shared/types/JsonValue";
 import type {
   WorkflowAction,
@@ -61,18 +60,6 @@ function workflowReducer(
         ...current,
         variables: resolveSetStateAction(current.variables, action.value),
       };
-    case "set-collections":
-      return { ...current, collections: action.value };
-    case "set-loading-collections":
-      return { ...current, isLoadingCollections: action.value };
-    case "set-current-collection-id":
-      return {
-        ...current,
-        currentCollectionId: resolveSetStateAction(
-          current.currentCollectionId,
-          action.value,
-        ),
-      };
     case "update-variable":
       return {
         ...current,
@@ -93,32 +80,13 @@ function workflowReducer(
     }
     case "update-variables":
       return { ...current, variables: action.value };
-    case "register-extractors": {
-      if (shallowEqual(current.extractorVariables, action.value)) {
-        return current;
-      }
-
-      const prevExtractorVarNames = Object.keys(current.extractorVariables);
-      const manualVariables: WorkflowVariables = {};
-      Object.entries(current.variables).forEach(([key, value]) => {
-        if (!prevExtractorVarNames.includes(key)) {
-          manualVariables[key] = value;
-        }
-      });
-
-      const merged = {
-        ...manualVariables,
-        ...action.value,
-      };
-
-      return {
-        ...current,
-        extractorVariables: action.value,
-        variables: shallowEqual(current.variables, merged)
-          ? current.variables
-          : merged,
-      };
-    }
+    case "register-extractors":
+      // Never touches `variables`: an extractor's name is derived from the
+      // graph, and writing it into the persisted map made the canvas differ
+      // from every snapshot that did not seed it, so autosave bumped `rev`.
+      return shallowEqual(current.extractorVariables, action.value)
+        ? current
+        : { ...current, extractorVariables: action.value };
     default:
       return current;
   }
@@ -132,8 +100,8 @@ export const WorkflowProvider = ({
   const wf = initialWorkflow as
     | {
         variables?: WorkflowVariables;
-        collectionId?: string | null;
         nodeTemplates?: {
+          type?: string;
           label?: string;
           config?: {
             url?: string;
@@ -158,29 +126,9 @@ export const WorkflowProvider = ({
   const [state, dispatch] = useReducer(workflowReducer, {
     variables: wf?.variables ?? {},
     extractorVariables: {},
-    collections: [],
-    isLoadingCollections: false,
-    currentCollectionId: wf?.collectionId ?? null,
   });
 
   const { addImportedGroup, removeImportedGroup } = usePalette();
-
-  const fetchCollections = useCallback(async () => {
-    dispatch({ type: "set-loading-collections", value: true });
-    const workspaceId = useSidebarStore.getState().activeWorkspaceId;
-    if (!workspaceId) {
-      dispatch({ type: "set-loading-collections", value: false });
-      return;
-    }
-    try {
-      const data = await apiweave.projects.list(workspaceId);
-      dispatch({ type: "set-collections", value: [...data.items] });
-    } catch {
-      // ignore
-    } finally {
-      dispatch({ type: "set-loading-collections", value: false });
-    }
-  }, []);
 
   useEffect(() => {
     const templateGroupId = `workflow-templates-${workflowId}`;
@@ -197,11 +145,17 @@ export const WorkflowProvider = ({
   }, [workflowId, removeImportedGroup]);
 
   useEffect(() => {
-    if (!wf?.nodeTemplates || wf.nodeTemplates.length === 0) {
+    // A template is an imported request. Start/End nodes a previous import
+    // stored as templates are not: they would return as a GET "Start". A
+    // template without a `type` stays — the palette can still drop it.
+    const templateNodes = (wf?.nodeTemplates ?? []).filter(
+      (node) => !isWorkflowBoundaryNode(node),
+    );
+    if (templateNodes.length === 0) {
       return;
     }
 
-    const templateItems = wf.nodeTemplates.map((node) => ({
+    const templateItems = templateNodes.map((node) => ({
       label: node.label ?? node.config?.url ?? "Request",
       url: node.config?.url ?? "",
       method: node.config?.method ?? "GET",
@@ -218,22 +172,11 @@ export const WorkflowProvider = ({
     }));
 
     addImportedGroup({
-      title: "Workflow Templates",
+      title: "Workflow templates",
       id: `workflow-templates-${workflowId}`,
       items: templateItems,
     });
   }, [workflowId, wf, addImportedGroup]);
-
-  useEffect(() => {
-    fetchCollections();
-  }, [fetchCollections]);
-
-  const collectionVersion = useSidebarStore((s) => s.collectionVersion);
-  useEffect(() => {
-    if (collectionVersion > 0) {
-      fetchCollections();
-    }
-  }, [collectionVersion, fetchCollections]);
 
   const updateVariable = useCallback((varName: string, varValue: JsonValue) => {
     dispatch({ type: "update-variable", varName, varValue });
@@ -258,70 +201,42 @@ export const WorkflowProvider = ({
     dispatch({ type: "register-extractors", value: extractors });
   }, []);
 
-  const currentCollection = useMemo(
-    () =>
-      state.currentCollectionId
-        ? (state.collections.find(
-            (c) => c.collectionId === state.currentCollectionId,
-          ) ?? null)
-        : null,
-    [state.collections, state.currentCollectionId],
-  );
-
-  const refreshCollectionsAndWorkflows = useCallback(() => {
-    fetchCollections();
-    useSidebarStore.getState().signalWorkflowsRefresh();
-  }, [fetchCollections]);
-
   const setVariables = useCallback(
     (value: React.SetStateAction<WorkflowVariables>) =>
       dispatch({ type: "set-variables", value }),
     [],
   );
 
-  const setCurrentCollectionId = useCallback(
-    (value: React.SetStateAction<string | null>) =>
-      dispatch({ type: "set-current-collection-id", value }),
-    [],
-  );
-
   // Memoized so a provider re-render that changes nothing here does not
   // re-render every consumer — the canvas and each HTTP node among them.
+  const availableVariables = useMemo<WorkflowVariables>(
+    () => ({ ...state.variables, ...state.extractorVariables }),
+    [state.variables, state.extractorVariables],
+  );
+
   const contextValue = useMemo<WorkflowContextValue>(
     () => ({
       workflowId,
       variables: state.variables,
-      collections: state.collections,
-      isLoadingCollections: state.isLoadingCollections,
-      currentCollectionId: state.currentCollectionId,
-      currentCollection,
+      availableVariables,
       setVariables,
-      setCurrentCollectionId,
       updateVariable,
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
       registerExtractors,
-      fetchCollections,
-      refreshCollectionsAndWorkflows,
       onVariablesDeletedRef,
     }),
     [
       workflowId,
       state.variables,
-      state.collections,
-      state.isLoadingCollections,
-      state.currentCollectionId,
-      currentCollection,
+      availableVariables,
       setVariables,
-      setCurrentCollectionId,
       updateVariable,
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
       registerExtractors,
-      fetchCollections,
-      refreshCollectionsAndWorkflows,
     ],
   );
 

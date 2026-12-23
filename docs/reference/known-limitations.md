@@ -12,6 +12,7 @@ it.*
 - [Git Sync](#git-sync)
 - [Imports](#imports)
 - [Network](#network)
+- [Browser Steps](#browser-steps)
 - [Execution](#execution)
 - [MCP and Agents](#mcp-and-agents)
 - [Secrets and Local Data](#secrets-and-local-data)
@@ -24,6 +25,7 @@ it.*
 | macOS | macOS 13 Ventura or newer, on Intel and Apple Silicon. Electron 44 does not run on macOS 11 or 12. |
 | Linux | x86_64 with glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+, Fedora 35+). There is no Linux arm64 build. |
 | CLI | Node.js 22.12 or newer. The `@apiweave/cli` tarball runs without Electron and without an APIWeave data folder. |
+| MCP launcher | Node.js 20 or newer on the `PATH` your MCP client runs with. Only the stdio launcher needs it; the direct HTTP config does not. |
 | Source builds | Node.js 22.12 or newer and npm. On Linux, `node-pty` builds a native addon, so a C++ toolchain is needed (`build-essential` on Debian/Ubuntu, or `make`, `python3` and `g++`/`clang++`). The prebuilt installers do not need it. |
 
 The Linux AppImage needs FUSE 2, or `--appimage-extract-and-run` where FUSE is
@@ -81,8 +83,6 @@ platform can self-install.
   projects, workflows, workspace-scoped environments and node presets. It never
   holds secret values, ciphertext, keys, the local list of stored secret names,
   run history, agent sessions, workflow revisions or user-scoped environments.
-  An environment's base id and the workspace's node presets do sync in format
-  version 2.
 - **One remote per workspace, and only committed changes travel.** Auto mode
   commits about 30 seconds after the last edit; manual mode commits only on
   **Sync now** / **Commit now**. A machine that has not pushed has not shared
@@ -90,6 +90,17 @@ platform can self-install.
 - **Git must be installed.** `gh` and `glab` are optional, and a GitLab sign-in
   needs GitLab 17.9 or later plus a `glab` whose account output APIWeave can
   read.
+- **One GitLab account per host.** `glab` keeps a single signed-in account for
+  each GitLab host, so APIWeave can use only that one there. Signing in to a
+  second account on the same host replaces the first in `glab`, and a workspace
+  set to sync as the earlier account reports it as unavailable until you sign
+  in as it again. GitHub accounts are not limited this way.
+- **Repository and owner lists stop at 100.** When you connect a remote or open
+  from git, the list shows at most 100 repositories for each GitHub owner (your
+  account and each organization) and 100 in all on GitLab, and the owners
+  offered for a new repository are your account plus your first 100 GitHub
+  organizations or GitLab groups. A list that reaches the cap says so. Use
+  **Use a URL instead** for a repository that is not listed.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
   is the app's working copy. Do not edit or commit in it by hand, and set its
   remote through **Connect to remote** / **Disconnect**.
@@ -112,7 +123,7 @@ platform can self-install.
   them to the request's **Scripts** tab by hand.
 - **Variables do not pass between imported workflows.** An extracted variable
   lives in the workflow that extracted it. Keep a login and its dependent
-  requests in one folder/workflow, or connect them with **Call Workflow**.
+  requests in one folder/workflow, or connect them with **Call workflow**.
 - **HAR import is linear.** The import dialog offers only the linear mode it
   performs: recorded requests become one start-to-end chain. There is no
   parallel HAR import.
@@ -120,7 +131,7 @@ platform can self-install.
   `$ref` to another file is not fetched, and a converted response schema larger
   than 256 KB is not attached.
 - **cURL commands become nodes, not a workflow.** Pasting cURL commands in the
-  **Add Nodes** panel parses them into request nodes; it does not create a
+  **Add nodes** panel parses them into request nodes; it does not create a
   workflow.
 
 ## Network
@@ -134,17 +145,141 @@ platform can self-install.
   variables and also takes `--proxy`.
 
 Private certificate authorities, the operating system certificate store and
-client certificates (mTLS) are supported and configured in the same settings
-page or through the CLI flags.
+client certificates (mTLS) are supported for requests, and configured in the
+same settings page or through the CLI flags. Client certificates also reach
+browser steps, for the exact hosts they name; trusted CAs do not, because the
+browser uses its own trust store. A portless entry covers port 443 only in the
+browser, and a wildcard host entry is skipped there.
+
+- **Snapshot baselines do not travel in `.aweproject` exports.** The app keeps
+  them in its local database; the CLI keeps them in `.apiweave-snapshots.json`,
+  which is meant to be committed beside the workflows it runs.
+- **gRPC only goes through an `http://` proxy.** gRPC calls and schema discovery
+  use the configured proxy, but an `https://` one cannot carry them, and the
+  node fails saying so. TLS to the target stays end to end inside the tunnel,
+  `NO_PROXY` applies, and the CA, client certificate and TLS verification
+  settings are used as before.
+- **gRPC is unary or server streaming.** A client-streaming or bidirectional
+  method is refused, and a server stream is a bounded probe: it captures at most
+  1 MiB of decoded responses and closes on the finish rules, the response limit,
+  the deadline or the server ending the stream.
+
+## Browser Steps
+
+- **One browser per run, and one page for all its steps.** The first browser
+  step launches it, every browser step of the run shares that page, Call workflow
+  children included, and the run closes it at the end. Because the steps share a
+  page they must form a single ordered chain: steps on parallel branches are
+  reported as `browser_parallel_branches`, and a load run refuses a workflow with
+  browser steps. The run is recorded complete before the browser finishes
+  closing, so a headed window can linger briefly after the run reads finished.
+- **Chromium family only.** Runs drive an installed Chrome or Edge, or
+  Playwright's own Chromium. Firefox and WebKit are not supported.
+- **One page at a time.** Popups and new tabs are not supported: a step that opens
+  one closes it and fails with "the step opened a new tab or window".
+- **No file upload, download or drag and drop.** None of the three has a step.
+- **No visual diffs.** A step compares text, field values and visibility; there
+  is no pixel comparison and no baseline image.
+- **Every run starts signed out.** The browser opens a fresh, empty profile, so
+  the user's own browsing data, logins and extensions are never touched, and
+  there is no saved login state to reuse. Sign in with steps, ideally once, in a
+  sub-workflow called through Call workflow.
+- **Runs are not isolated from the application's own session rules.** Each run
+  has its own browser profile, but the application under test sees the same
+  account. If it allows one session per account, or ends the older session on a
+  new sign-in, two runs that sign in with the same account (up to four run at
+  once) can sign each other out mid-run. Wait for one run to finish before
+  starting another that shares its login, or give each its own test account.
+- **The proxy and client certificates reach the browser; trusted CAs do not.**
+  The proxy configured in **Settings → Network** — or `--proxy`, `HTTPS_PROXY`
+  and `NO_PROXY` on the CLI — is used by browser steps, recording, re-pick and
+  re-record as well as by HTTP nodes. A configured client certificate is
+  presented to the exact host it names (port 443 when it names none; a wildcard
+  entry is skipped). Trusted CAs are not passed to the browser, which uses its
+  own trust store, so a dev server with a private CA needs that CA installed
+  there, or `--insecure` on the CLI to skip verification. A client certificate
+  does not make the browser trust that CA. A proxy login is Basic only (like
+  HTTP nodes), and a wrong login fails with `Browser step: the proxy refused
+  its login. Check Settings → Network, or --proxy.`
+- **A screenshot covers only part of what the page displays.** Password fields
+  are painted over, in every frame, and so is every field a secret was typed into
+  and every element whose text or field value contains a value the run masks — a
+  secret, a typed password, an OAuth token — because an image cannot be masked
+  after it is taken. The value-matching reads the page, its iframes and open
+  shadow roots; text inside a closed shadow root cannot be read from script, so
+  it is not painted over, and a frame that cannot be read at all means no
+  screenshot is taken. Other sensitive text the page renders is still visible. A
+  step's screenshot is stored with the run and never travels in an
+  export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
+  for the reports to link, `browser_inspect` takes one only when asked, and hands
+  it to the agent without storing it.
+- **Recording covers one page.** The recorder follows the page it opened:
+  actions in a popup or a new tab are not recorded.
+- **File uploads and two toolbar checks are not recorded yet.** A file chosen
+  for an upload, and the recorder toolbar's checkbox-state and ARIA snapshot
+  checks, are left out of the recording; each shows a warning toast once per
+  recording. A check whose expected text would hold a secret, or a password
+  field's value, is dropped instead.
+- **A recording always clicks OK on a dialog.** Playwright answers every
+  `alert()`, `confirm()` and `prompt()` with OK while recording, and the step
+  that opened it is recorded to do the same. To record the path where it is
+  cancelled, record the flow and then set that step to Click Cancel.
+- **Only password fields are treated as passwords.** Text typed into a field
+  that was never an `<input type="password">` is stored as text; save the value
+  as a secret first and it is recorded as `{{secrets.NAME}}`.
+- **Some password typing is not covered while recording.** A password typed in a
+  popup is not tracked; a password already filled in before recording is not
+  known because it was never typed; and while a password is retyped in a
+  visible field, its start can be recorded.
+- **`playwright-core` stays pinned to an exact version.** Recording uses
+  Playwright's own recorder through an internal API, so the dependency is not
+  moved by a range bump.
+- **Re-record replaces a straight line of browser steps only.** It replaces
+  the step and the browser steps after it until another kind of step, a branch
+  or a merge; the steps after that are kept. The new steps go back into the
+  recording frame the replaced step was in; a step in a group you made gets a
+  fresh `Re-recorded …` frame, and the group goes if the replacement leaves it
+  empty.
+- **Re-pick, re-record and record-after need the steps they replay to pass.**
+  Each replays the workflow up to the step first (through it, for **Record
+  after this step**), so a failing earlier step has to be fixed, or re-picked,
+  before any can continue.
+- **Record after this step inserts, and never branches.** A run drives every
+  branch on one page, one step at a time, so a parallel branch of browser
+  steps would act on the page the other branch left; the action is not offered
+  on a step with more than one way out.
+- **Recording is a desktop-app feature.** It is not available over MCP and not in
+  the CLI, and neither are **Re-pick element**, **Re-record from here** and
+  **Record after this step**.
+- **`browser_inspect` has no `url` mode.** It reads the page a workflow run left
+  open, so inspecting an address means adding an `Open a page` step and
+  inspecting after it. The run it makes is an ordinary run: it sends real
+  traffic, waits for the user's approval when it would send secrets, and appears
+  in history as `completed` when it stopped at the step it was given.
+- **`browser_inspect` replays the workflow for real, side effects included.** A
+  page cannot be seeded from an earlier run, so every inspection runs the
+  browser chain from its first step again: a step that submits, deletes or pays
+  does so on every call. When a finished run already shows the page — every
+  step stores its own URL, title, ARIA snapshot and screenshot — read that
+  stored evidence with `runs_getNodeResult` instead of inspecting again.
+  `beforeNodeId` stops before a named step, so the step itself does not run,
+  but the steps before it still do.
 
 ## Execution
 
 - **Workflows have no loops.** A connection that leads back to an earlier node
   is refused on the canvas, and a graph that contains a cycle fails before any
   request. To poll an async API, use the HTTP node's **Retry** rules instead of
-  a loop.
+  a loop. To repeat a step over a list, use **For each** on a Call workflow
+  node; it runs the target once per item, at most 1000 items (further items are
+  not run) and at most 16 at once, and the nesting limit of 8 still applies.
 - **A Delay runs once.** It pauses the run for a fixed time and continues; a
   workflow cannot loop back through it.
+- **WebSocket and SSE nodes are bounded probes.** They collect up to 100
+  messages (1 MiB) and close; there is no long-lived or interactive session. A
+  WebSocket node sends no cookies from the run's cookie jar, does not read the
+  upgrade response's headers, and does not support Digest or AWS Signature V4
+  auth.
 - **There is no local scheduling.** Runs start from the app, from a local MCP
   client, or from `apiweave run` in your own CI. APIWeave does not run a
   workflow on a timer on your machine in 1.0.
@@ -161,19 +296,49 @@ page or through the CLI flags.
 
 - **The MCP bridge is loopback only and off by default.** It binds
   `127.0.0.1`, requires a per-install bearer token, and has no remote endpoint,
-  public port, webhook or bundled stdio server. You enable it in Settings.
+  public port or webhook. You enable it in Settings.
+- **The stdio MCP launcher needs Node.js 20 or newer.** It is the recommended
+  client config because it starts APIWeave when it is not running, but the
+  client runs it with your own `node`, which APIWeave does not install. Without
+  Node.js, use the direct HTTP config, and start APIWeave before the client.
+- **Connect your agents covers six clients, at user level only.** It
+  configures Claude Code, Codex, OpenCode, Cursor, VS Code (default profile)
+  and Claude Desktop, and only when you click. It never writes a project's
+  config. Other clients, other VS Code profiles and VS Code Insiders are set up
+  by hand.
 - **Agent CLIs are yours to install.** APIWeave launches a local agent only
   when its CLI is already installed and authenticated on the machine. It does
   not bundle, proxy or resell access to Claude Code, Codex, OpenCode, Gemini or
-  any other agent.
+  any other agent. See [Coding Agents](../features/coding-agents.md).
+- **Not every agent is wired to the MCP server or briefed.** Cursor Agent,
+  Aider, Crush and Pi have no per-launch way to receive the MCP server, and only
+  Claude Code, OpenCode, Aider and Pi receive the session briefing. APIWeave
+  never writes either into your repository or into a configuration file shared
+  by every session.
 - **Resume support varies by agent.** A finished session is resumable only when
   that agent's CLI exposes a session id and a resume flag APIWeave has confirmed.
-  For other agents, the session runs but no **Resume** action is offered.
+  Cursor Agent and Aider never offer **Resume**, and Codex CLI, OpenCode and
+  Crush offer it only once the agent has printed its session id.
+- **Open at login on Linux uses XDG autostart.** It writes
+  `~/.config/autostart/apiweave.desktop` (under `$XDG_CONFIG_HOME` when set),
+  which GNOME, KDE, XFCE, Cinnamon and systemd's autostart generator read. A
+  compositor that reads none of them, such as Hyprland or Sway without uwsm,
+  needs `exec-once = apiweave --hidden` (or its equivalent) in its own config.
+  Some desktops, such as stock GNOME, show no tray icon at all.
 - **Agent runs that send secrets ask first.** A run an agent starts that would
   send stored secrets waits for a native approval naming the agent, workflow,
   secrets and destinations. **Skip secret approval for agent runs** can turn the
   question off for all agent-started runs, but the destination and script limits
   still apply.
+- **Load runs and snapshot acceptance are not agent tools.** A load run — one
+  workflow fanned out as up to thousands of parallel iterations — is started
+  from **Run options → Load run…** or with the CLI's `--concurrency`, and a
+  changed `matchesSnapshot` baseline is accepted with **Accept snapshot #N** in
+  the run inspector or the CLI's `--update-snapshots`. Neither has an MCP
+  tool; an agent asked for either hands it back to you. A load run's
+  iterations appear in `runs_history` with the `iteration` marker
+  (`groupId`, `index`, `count`) they share with data-driven runs — nothing on
+  the row names the group as a load run.
 
 ## Secrets and Local Data
 
@@ -199,6 +364,24 @@ page or through the CLI flags.
   credentials as `<SECRET>`; neither includes secret values or run history.
   JUnit and HTML run reports are built from the stored, masked run and leave out
   headers, bodies and variables.
+- **A secret that is itself a JSON object is not masked as a whole.** When a
+  response echoes its fields as ordinary values, each field is treated like any
+  other text, so a short field name or value can stay readable. Keep secrets
+  that are JSON objects out of fields that are echoed back.
+- **Some escaped and wrapped forms are not recognized.** Masking decodes
+  percent/`+`, backslash (JSON, YAML and JavaScript `\uXXXX`/`\xXX`), HTML
+  entity and YAML doubled-quote escapes, mixed and nested up to three decode
+  layers (`+` and `%XX` are decoded in the same layer). It does not decode
+  JavaScript `\u{...}` escapes, YAML block scalars or folded
+  multi-line values (so a PEM key echoed in a YAML block can stay readable),
+  base64 wrapped across lines at 76 columns, or a multi-line secret shown with
+  its line breaks removed.
+- **Short secrets are not recognized in base64.** A secret is looked for in
+  base64 only when its encoded run is at least 12 characters (some alignments
+  of a 9-character secret fall below that), and values shorter than four
+  characters are not masked at all.
+- **A hash or HMAC of a secret is not recognized.** Masking matches the secret
+  as written, escaped or in base64, not a derived value.
 - **There is no APIWeave Cloud.** The Cloud account, Cloud sync and hosted team
   workspaces are retired. Git is the only supported way to keep a workspace in
   sync between machines.
@@ -209,5 +392,6 @@ page or through the CLI flags.
 - [Releases and the Update Channel](release-and-updates.md) — signing, update paths and rollback
 - [Keep Tests in a Git Repository](../guides/git-workflows.md) — repository layout, branches and merge behaviour
 - [MCP Integration](../features/mcp-integration.md) — the loopback bridge and client setup
+- [Coding Agents](../features/coding-agents.md) — launching agent CLIs, Resume and the tray
 - [Compatibility and Deprecation Policy](compatibility.md) — what 1.x keeps stable
 - [Changelog](../../CHANGELOG.md) — what changed in 1.0.0

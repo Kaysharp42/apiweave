@@ -4,7 +4,6 @@ import {
   BookOpen,
   Copy,
   Info,
-  Search,
   Sparkles,
   CheckCircle,
   Type,
@@ -15,8 +14,10 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "./atoms/Badge";
 import { Button } from "./atoms/Button";
 import { EmptyState } from "./molecules/EmptyState";
+import { SearchInput } from "./molecules/SearchInput";
 import {
   PanelTipsButton,
   PanelTipsCode,
@@ -164,11 +165,11 @@ const categoryIcons: Record<FunctionCategory, ElementType> = {
 };
 
 const categoryTitles: Record<FunctionCategory, string> = {
-  string: "String Functions",
-  number: "Number Functions",
-  date: "Date Functions",
-  time: "Time Functions",
-  identifier: "Identifier Functions",
+  string: "String functions",
+  number: "Number functions",
+  date: "Date functions",
+  time: "Time functions",
+  identifier: "Identifier functions",
 };
 
 export default function DynamicFunctionsHelper() {
@@ -218,18 +219,21 @@ export default function DynamicFunctionsHelper() {
   ][];
 
   return (
-    <div className="relative w-full h-full flex flex-col bg-surface-raised dark:bg-surface-dark-raised overflow-hidden">
+    <div className="relative w-full h-full flex flex-col bg-surface-raised overflow-hidden">
       {/* Header — stays put; the function list below it is what scrolls */}
-      <div className="shrink-0 bg-surface-overlay dark:bg-surface-dark-overlay border-b border-border dark:border-border-dark p-3">
+      <div className="shrink-0 space-y-2 border-b border-border bg-surface-overlay p-3">
         <div className="flex items-start justify-between gap-2 min-w-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-5 h-5 shrink-0 text-(--aw-primary) dark:text-(--aw-primary-light)" />
-              <h2 className="font-bold text-sm text-text-primary dark:text-text-primary-dark min-w-0 truncate">
-                Dynamic Functions
+              <Sparkles
+                className="h-4 w-4 shrink-0 text-text-secondary"
+                aria-hidden="true"
+              />
+              <h2 className="min-w-0 truncate text-heading font-semibold text-text-primary">
+                Dynamic functions
               </h2>
             </div>
-            <p className="text-2xs text-text-secondary dark:text-text-secondary-dark mt-1">
+            <p className="mt-0.5 text-2xs text-text-secondary">
               Generate random data, dates, IDs on every run
             </p>
           </div>
@@ -241,17 +245,12 @@ export default function DynamicFunctionsHelper() {
             label="Dynamic function tips"
           />
         </div>
-        <div className="relative mt-2">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-text-muted-dark pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Search functions"
-            className="w-full pl-8 pr-2 py-1.5 border border-border dark:border-border-dark bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) transition-[border-color,box-shadow] duration-(--aw-transition-fast) ease-in-out"
-            aria-label="Search functions"
-          />
-        </div>
+        <SearchInput
+          value={searchTerm}
+          onChange={setSearchTerm}
+          placeholder="Search functions"
+          aria-label="Search functions"
+        />
       </div>
 
       {/* Scrollable content */}
@@ -263,54 +262,47 @@ export default function DynamicFunctionsHelper() {
           return (
             <div
               key={category}
-              className="border border-border dark:border-border-dark rounded-sm bg-surface dark:bg-surface-dark overflow-hidden"
+              className="overflow-hidden rounded-(--aw-radius-md) bg-surface-overlay"
             >
               <button
                 type="button"
                 onClick={() => setExpandedCategory(isOpen ? null : category)}
-                className="w-full flex items-center gap-2 p-2 cursor-pointer hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                className="flex w-full cursor-pointer items-center gap-2 p-2 transition-colors hover:bg-surface-hover motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
                 aria-expanded={isOpen}
                 aria-label={`Toggle ${categoryTitles[category]}`}
               >
                 <Icon
-                  className="w-4 h-4 shrink-0 text-text-secondary dark:text-text-secondary-dark"
+                  className="h-4 w-4 shrink-0 text-text-secondary"
                   aria-hidden="true"
                 />
-                <span className="text-xs font-semibold text-text-primary dark:text-text-primary-dark min-w-0 truncate flex-1 text-left">
+                <span className="min-w-0 flex-1 truncate text-left text-body font-medium text-text-primary">
                   {categoryTitles[category]}
                 </span>
-                <span className="inline-flex items-center justify-center text-2xs px-1.5 py-0.5 rounded-sm bg-surface-overlay dark:bg-surface-dark-overlay text-text-secondary dark:text-text-secondary-dark border border-border dark:border-border-dark shrink-0">
+                <Badge variant="secondary" size="xs">
                   {funcs.length}
-                </span>
+                </Badge>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 text-text-muted dark:text-text-muted-dark transition-transform duration-200 motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
+                  className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-200 motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
                   aria-hidden="true"
                 />
               </button>
 
               {isOpen && (
-                <div className="divide-y divide-border dark:divide-border-dark border-t border-border dark:border-border-dark">
+                <div className="divide-y divide-border border-t border-border">
                   {funcs.map((func) => (
                     <div
                       key={func.syntax}
-                      className="p-2 hover:bg-surface-overlay/50 dark:hover:bg-surface-dark-overlay/50 transition-colors motion-reduce:transition-none"
+                      className="p-2 transition-colors hover:bg-surface-hover motion-reduce:transition-none"
                     >
-                      <div className="flex items-start justify-between gap-2 mb-1 min-w-0">
-                        <code className="text-xs font-mono font-bold text-(--aw-primary) dark:text-(--aw-primary-light) break-all min-w-0">
+                      <div className="mb-1 flex items-start justify-between gap-2 min-w-0">
+                        <code className="min-w-0 break-all font-mono text-xs font-semibold text-text-primary">
                           {func.syntax}
                         </code>
                         <Button
                           type="button"
                           onClick={() => copyToClipboard(func.example)}
                           size="xs"
-                          variant={
-                            copiedFunc === func.example
-                              ? "primary"
-                              : "secondary"
-                          }
-                          intent={
-                            copiedFunc === func.example ? "success" : "default"
-                          }
+                          variant="secondary"
                           className="shrink-0"
                           icon={
                             copiedFunc === func.example ? (
@@ -324,29 +316,29 @@ export default function DynamicFunctionsHelper() {
                         </Button>
                       </div>
 
-                      <p className="text-2xs text-text-secondary dark:text-text-secondary-dark mb-1.5">
+                      <p className="mb-1.5 text-2xs text-text-secondary">
                         {func.description}
                       </p>
 
-                      <div className="bg-surface-overlay dark:bg-surface-dark-overlay p-1.5 rounded-sm mb-1.5 text-2xs space-y-0.5 border border-border/50 dark:border-border-dark/50 min-w-0">
+                      <div className="mb-1.5 min-w-0 space-y-0.5 rounded-(--aw-radius-md) bg-well p-1.5 text-2xs shadow-inset">
                         <div className="min-w-0">
-                          <span className="text-text-secondary dark:text-text-secondary-dark">Example: </span>
-                          <code className="text-text-primary dark:text-text-primary-dark font-mono break-all">
+                          <span className="text-text-secondary">Example: </span>
+                          <code className="break-all font-mono text-text-primary">
                             {`{{${func.example}}}`}
                           </code>
                         </div>
                         <div className="min-w-0">
-                          <span className="text-text-secondary dark:text-text-secondary-dark">Result: </span>
-                          <code className="text-status-success dark:text-(--aw-status-success) font-mono break-all">
+                          <span className="text-text-secondary">Result: </span>
+                          <code className="break-all font-mono text-text-primary">
                             {func.result}
                           </code>
                         </div>
                       </div>
 
                       {func.default !== "N/A" && (
-                        <div className="text-2xs text-text-secondary dark:text-text-secondary-dark flex items-start gap-1 min-w-0">
+                        <div className="flex min-w-0 items-start gap-1 text-2xs text-text-secondary">
                           <Info
-                            className="w-3 h-3 shrink-0 mt-0.5"
+                            className="mt-0.5 h-3 w-3 shrink-0"
                             aria-hidden="true"
                           />
                           <span className="break-all">
@@ -386,7 +378,7 @@ export default function DynamicFunctionsHelper() {
             ].map((tip) => (
               <li key={tip} className="flex items-start gap-1.5 min-w-0">
                 <CheckCircle
-                  className="w-3 h-3 shrink-0 mt-0.5 text-status-success dark:text-(--aw-status-success)"
+                  className="w-3 h-3 shrink-0 mt-0.5 text-text-secondary"
                   aria-hidden="true"
                 />
                 <span className="wrap-break-word">{tip}</span>
@@ -394,7 +386,7 @@ export default function DynamicFunctionsHelper() {
             ))}
             <li className="flex items-start gap-1.5 min-w-0">
               <CheckCircle
-                className="w-3 h-3 shrink-0 mt-0.5 text-status-success dark:text-(--aw-status-success)"
+                className="w-3 h-3 shrink-0 mt-0.5 text-text-secondary"
                 aria-hidden="true"
               />
               <span className="wrap-break-word">
@@ -440,7 +432,7 @@ export default function DynamicFunctionsHelper() {
           <p className="wrap-break-word">
             <Link
               to={tutorialHref}
-              className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-primary-light"
+              className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
             >
               Read the tutorial
             </Link>

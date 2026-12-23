@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- Something to run: a workspace repository (a folder holding `.apiweave/format.json`, see [Keep Tests in a Git Repository](git-workflows.md)), a workflow export (`.json`, from **Export** on the canvas) or a project bundle (`.aweproject`, from the project page). See [Projects](../features/projects.md) for exporting a bundle. A Postman Collection v2.1 runs too, converted on the fly; see [Migrate from Postman](migrating-from-postman.md).
+- Something to run: a workspace repository (a folder holding `.apiweave/format.json`, see [Keep Tests in a Git Repository](git-workflows.md)), a workflow export (`.json`, from **Export…** on the workflow's sidebar row, or the row's hover **Export workflow**) or a project bundle (`.aweproject`, from **Export…** on the project's sidebar row, or the row's hover **Export project**). See [Projects](../features/projects.md) for exporting a bundle. A Postman Collection v2.1 runs too, converted on the fly; see [Migrate from Postman](migrating-from-postman.md).
 - Node.js 22.12 or later on the machine that runs the tests.
 - The released CLI tarball (see [Install the CLI](#install-the-cli)), or a checkout of this repository if you are [building the CLI from source](#build-the-cli-from-source).
 
@@ -17,6 +17,8 @@
 | `0` | Every run passed. |
 | `1` | A test failed: a node or assertion failed, or the run was cancelled. |
 | `2` | Usage or configuration error. Nothing was run. |
+
+![apiweave run passing its steps in a terminal, writing JUnit XML and exiting 0](https://apiweave.app/media/docs/ci-loop.webp)
 
 A Postman collection is converted exactly as the app's [Postman import](migrating-from-postman.md) converts it, then runs as a project; a Postman environment passed to `--env-file` becomes its environment, named `Postman: <environment name>`.
 
@@ -84,19 +86,34 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `-r, --reporter <list>` | `cli`, `junit`, `html`, comma separated. Default `cli`. |
 | `--reporter-junit-export <path>` | Where to write JUnit XML (default `apiweave-report.xml`). Naming a path turns the JUnit report on. |
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
+| `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
 | `-n, --iteration-count <n>` | Run `n` times; with `--iteration-data`, its first `n` rows. |
+| `-c, --concurrency <n>` | Load mode: run `n` iterations at once and report latency percentiles. Needs one workflow (`--workflow`). See [Load runs](#load-runs). |
+| `--duration <time>` | Load mode: stop starting iterations after this long (`30s`, `500ms`, `2m`). |
+| `--ramp-up <time>` | Load mode: grow from 1 to `--concurrency` over this long. |
+| `--threshold <expr>` | Load mode: exit `1` when breached, e.g. `p95<500`, `errors<1%`. Repeatable. |
 | `--bail` | Stop a project run at its first failed workflow, whatever its row says, a repository run at the first project that did not complete, and a data-driven run at its first failed iteration. |
 | `--timeout-request <ms>` | Timeout for every request, replacing each node's own timeout. |
-| `-k, --insecure` | Do not verify TLS certificates (self-signed test servers). |
+| `--contract <off\|warn\|fail>` | Override every node's contract check against its `responseSchemas` (default: each node's own setting, `fail` for OpenAPI-imported nodes). |
+| `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Secrets in a baseline are stored as `<SECRET>`, so a snapshot does not notice one secret replacing another. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
+| `--update-snapshots` | Record every snapshot baseline again instead of comparing. Use it when a response change is intended, then commit the updated file. |
+| `-k, --insecure` | Do not verify TLS certificates, for HTTP, SSE, WebSocket and gRPC nodes and for browser steps (self-signed test servers). TLS is still used. |
 | `--proxy <url>` | Send every request through this proxy. Default: the `HTTPS_PROXY` (or `HTTP_PROXY`) variable. See [Network](#network-proxy-and-certificates). |
 | `--ca-cert <file>` | Also trust this CA certificate (PEM). Repeatable. |
 | `--use-system-ca` | Also trust the operating system's certificate store. |
 | `--client-cert <spec>` | Present a client certificate (mTLS) to a host. Repeatable. See [Network](#network-proxy-and-certificates). |
+| `--browser <chrome\|msedge\|chromium>` | Drive browser steps with this browser. Default: the first of `chrome`, `msedge` and `chromium` that starts on the machine. See [Browser steps](#browser-steps). |
+| `--headed` | Show the browser window while browser steps run. |
+| `-h, --help` | Print the usage text and exit `0`. |
 
-`--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports you ask for.
+`--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports and evidence files you ask for.
 
 The console report lists each workflow, a line per step with its time, and the failure message and failed assertion rules under a failed step, then a summary table. It uses colour only on a terminal, and never when `NO_COLOR` is set. The JUnit and HTML files are the same reports the app exports; see [Run reports](../features/visualization-and-debugging.md#5-run-reports-junit-and-html).
+
+This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
+
+[![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
 ## Data-driven runs
 
@@ -109,6 +126,18 @@ apiweave run api.aweproject --env Staging --iteration-data users.csv --reporter 
 A CSV file's header row names the columns; a JSON file is an array of objects. Iterations run one after another, each reading its row as `{{data.<column>}}`; a project bundle runs the whole project per row. A workspace repository runs one project per row, so with more than one project to run, pick it with `--project` (without it the CLI exits `2` and names the flag). The exit code is `1` if any iteration failed, and `--bail` stops at the first one that does. The console report adds an **Iterations** row to its summary, and the JUnit report has one `<testsuite>` per workflow per iteration, named `Health check [iteration 2]`.
 
 Data values are not masked. Keep credentials in secrets (`--secret`, `APIWEAVE_SECRET_<NAME>`), not in the data file. See [Data-Driven Runs](../features/data-driven-runs.md).
+
+## Load runs
+
+`--concurrency` turns the run into a load run of one workflow:
+
+```bash
+apiweave run api.aweproject --workflow "Search" --env Staging \
+  --concurrency 20 --duration 60s --ramp-up 10s \
+  --threshold "p95<500" --threshold "errors<1%" --reporter cli,html
+```
+
+The console report ends with a latency table, and the HTML report carries the same table. The exit code is `1` when any step failed in any iteration or a threshold is breached. See [Load Runs](../features/load-runs.md).
 
 ## Secrets
 
@@ -123,11 +152,17 @@ export APIWEAVE_SECRET_API_TOKEN="$TOKEN"
 apiweave run api.aweproject --env Staging
 ```
 
-Before anything is sent, the CLI checks every secret the workflows that will run reference, Call Workflow targets included. If one is missing it exits `2` and names it:
+Before anything is sent, the CLI checks every `{{env.NAME}}` and `{{secrets.NAME}}` the workflows that will run reference — Call workflow targets included — and every secret a script reads with `aw.secrets.get("NAME")`. An environment variable counts as missing when no environment in the run's chain defines it, including the ones it extends, or its value is `null`; an empty string is a value and is sent as written. A secret counts as missing when no scope holds it, or the value in the scope that wins is blank. If any are missing the run is refused with exit code `2`, and nothing is sent:
 
 ```text
-apiweave: missing secret API_TOKEN. Set APIWEAVE_SECRET_API_TOKEN, or pass --secret NAME=value or --secrets-file.
+apiweave: Run not started: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent. environment variables {{env.API_BASE}} are not set (missing, or null) in environment 'CI' (env_ci). Set environment variables in the environment, or pass --var NAME=value or --env-file.
 ```
+
+```text
+apiweave: Run not started: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent. secrets {{secrets.API_TOKEN}} have no value in environment 'CI' or the workspace. Set APIWEAVE_SECRET_API_TOKEN, or pass --secret NAME=value or --secrets-file.
+```
+
+A run with no environment says so instead: `environment variables {{env.NAME}} need an environment, and this run has none.` Pass `--env <name>`, or supply the value with `--var` or `--env-file`.
 
 Secret values are masked in everything the CLI writes: console output, error messages and report files. As in the app, values shorter than four characters are not masked.
 
@@ -176,11 +211,155 @@ apiweave run api.aweproject --env Staging \
   --client-cert "*.partner.example=partner.pfx,CLIENT_PFX_PASSPHRASE"
 ```
 
-- **Proxy.** `--proxy <url>`, or else the `HTTPS_PROXY` / `https_proxy` variable, or else `HTTP_PROXY` / `http_proxy`, carries every request, http and https, through an http(s) proxy with `CONNECT`. Credentials go in the URL. `NO_PROXY` lists the hosts sent directly.
+- **Proxy.** `--proxy <url>`, or else the `HTTPS_PROXY` / `https_proxy` variable, or else `HTTP_PROXY` / `http_proxy`, carries every request, http and https, through an http(s) proxy with `CONNECT`. Credentials go in the URL. `NO_PROXY` lists the hosts sent directly. gRPC calls and schema discovery go through it too; for those, only an `http://` proxy can carry them, and an `https://` one is refused.
 - **CAs.** `--ca-cert` adds a PEM CA certificate to the bundled roots; `--use-system-ca` adds the operating system's store, which is where a CI image usually installs a corporate root. `NODE_EXTRA_CA_CERTS` works too, as it does for any Node program.
-- **Client certificates.** `--client-cert host=cert.pem,key.pem[,SECRET]` or `--client-cert host=client.pfx[,SECRET]`. The host may be `*.example.com` and may end in `:port`; the first matching flag is used. `SECRET` names the secret holding the key's or PFX's passphrase, supplied like any other secret (`APIWEAVE_SECRET_<NAME>`, `--secret`, `--secrets-file`), so it is masked in the output.
+- **Client certificates.** `--client-cert host=cert.pem,key.pem[,SECRET]` or `--client-cert host=client.pfx[,SECRET]`. The host may be `*.example.com` and may end in `:port`; the first matching flag is used. `SECRET` names the secret holding the key's or PFX's passphrase, supplied like any other secret (`APIWEAVE_SECRET_<NAME>`, `--secret`, `--secrets-file`), so it is masked in the output. Browser steps present the same certificates, with two exceptions: a certificate is given to the browser only for the exact origin it names (a host without a port covers 443, and a wildcard host is skipped there).
 
 A file that cannot be read, a key that does not match its certificate or a wrong passphrase exits `2` before any request is sent.
+
+## Browser steps
+
+A workflow with `browser` nodes runs headless with the same one-browser-per-run rules as the app. A failed browser step fails the run, so the CLI exits `1`; a browser that cannot start fails its step, and the error names the browser.
+
+```bash
+apiweave run api.aweproject --env Staging                       # first browser that starts
+apiweave run api.aweproject --env Staging --browser msedge --headed
+```
+
+### Which browser
+
+`--browser chrome|msedge|chromium` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine. `--headed` opens its window, for watching a run locally. No display is needed when headless.
+
+GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. On every pull request and push to `main`, the Quality workflow runs the built CLI on a browser workflow with `--browser chrome`. You can also run Quality manually on a branch before opening a pull request.
+
+A container or a machine without Chrome or Edge needs Playwright's Chromium at the exact version the CLI uses, `playwright-core` 1.64.1:
+
+```bash
+npx playwright@1.64.1 install --with-deps chromium
+apiweave run api.aweproject --env Staging --browser chromium
+```
+
+`--with-deps` installs the Linux system libraries the browser needs, so it wants root or `sudo`. A different version is not found, and the step fails with `no supported browser was found on this machine`. The alternative is the image `mcr.microsoft.com/playwright:v1.64.1-noble`, which holds that Chromium and Node.
+
+### Credentials
+
+Keep the test account out of the workflow file. The email comes from an environment variable and the password from a secret:
+
+```bash
+apiweave run api.aweproject --env Dev --var TEST_EMAIL="$TEST_EMAIL"
+```
+
+```bash
+export APIWEAVE_SECRET_TEST_PASSWORD="$TEST_PASSWORD"
+```
+
+The workflow reads the password as `{{secrets.TEST_PASSWORD}}`. A missing secret, or an environment variable the workflow reads and the environment does not set, exits `2` before anything runs, as for any other node (see [Secrets](#secrets)).
+
+### Evidence
+
+`--evidence-dir <dir>` writes what each browser step left behind, so the files outlive the run and a pipeline can publish them:
+
+```bash
+apiweave run api.aweproject --env Dev \
+  --reporter cli,junit,html \
+  --reporter-junit-export reports/apiweave.xml \
+  --reporter-html-export reports/apiweave.html \
+  --evidence-dir reports/evidence
+```
+
+For each browser step, passed or failed, the CLI writes `<dir>/<runId>/<nodeId>.jpg`, the screenshot, and `<dir>/<runId>/<nodeId>.aria.yml`, the page's ARIA (accessibility) snapshot. A character in an id that is not a letter, a digit, `.`, `_` or `-` becomes `_`. Every run has a new id and nothing in the folder is deleted. Without the flag nothing is written.
+
+A step that fails inside a workflow reached through Call workflow is written under that call's own run id — one per iteration of a `forEach` call — and linked from the Call workflow node's test case instead, labelled with the called workflow and step: `Screenshot (Login › Check heading)`.
+
+The screenshot has every element that shows a value the run masks painted over — a secret, a typed password — and the ARIA snapshot is masked like the rest of the run. Text the page displays that is not a known secret stays visible in the screenshot.
+
+The reports link the files and never hold the page's content:
+
+- **Console.** `Screenshot: <path>` and `ARIA snapshot: <path>` under the failed step.
+- **JUnit.** `[[ATTACHMENT|<path>]]` lines in the failed test case's `<system-out>`, the convention GitLab and Jenkins (JUnit Attachments plugin) read to show the screenshot beside the test.
+- **HTML.** The screenshot itself, and links to both files.
+
+Console and JUnit paths are relative to the working directory. HTML paths are relative to the HTML file, so upload the evidence folder with the report and keep their relative layout.
+
+Every report, the app's own report export included, also shows `Expected: "…"`, `Found: "…"` and `Page: <url>` under a failed browser step: what a check waited for, what the page showed last, and the page's address without its query string. Values are masked like assertion rule values.
+
+### Network
+
+The proxy and the client certificates reach browser steps too: `--proxy`, or else `HTTPS_PROXY` / `HTTP_PROXY`, is the browser's proxy, and `NO_PROXY` lists the hosts that bypass it; `--client-cert` presents a certificate to the exact host it names (port 443 when it names none; a wildcard entry is skipped); `--insecure` (`-k`) also makes the browser accept an untrusted TLS certificate, which is what a dev server with a self-signed certificate needs. In the desktop app, the proxy and client certificates in **Settings > Network** apply to browser steps, recording, re-pick and re-record.
+
+`--ca-cert` and `--use-system-ca` are not passed to the browser, and neither are the app's trusted CAs: the page uses the browser's own trust store. A client certificate does not change that, because Playwright verifies the server in Node against Node's roots even while presenting one. For a dev server with a private CA in CI, use `--insecure`, or install the CA into the browser's or the operating system's store yourself.
+
+### A GitHub Actions job
+
+This job runs a browser workflow on the Chrome the runner already has:
+
+```yaml
+name: API tests
+on: [push, pull_request]
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the APIWeave CLI
+        run: |
+          curl -fsSL -o apiweave-cli.tgz \
+            https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
+          npm install -g ./apiweave-cli.tgz
+      - name: Run API tests
+        env:
+          APIWEAVE_SECRET_TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+        run: >
+          apiweave run .
+          --env Dev
+          --var TEST_EMAIL=${{ vars.TEST_EMAIL }}
+          --reporter cli,junit,html
+          --reporter-junit-export reports/apiweave.xml
+          --reporter-html-export reports/apiweave.html
+          --evidence-dir reports/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apiweave-reports
+          path: reports/
+```
+
+The run step fails the job on exit code `1` or `2`. `if: always()` keeps the reports and the evidence when it does, and the JUnit file carries the attachment lines.
+
+### A GitLab CI job
+
+The `mcr.microsoft.com/playwright:v1.64.1-noble` image already holds the Chromium the CLI drives, so no install step is needed:
+
+```yaml
+api-tests:
+  image: mcr.microsoft.com/playwright:v1.64.1-noble
+  variables:
+    APIWEAVE_SECRET_TEST_PASSWORD: $TEST_PASSWORD
+  script:
+    - >
+      curl -fsSL -o apiweave-cli.tgz
+      https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
+    - npm install -g ./apiweave-cli.tgz
+    - >
+      apiweave run . --env Dev --browser chromium
+      --var TEST_EMAIL="$TEST_EMAIL"
+      --reporter cli,junit,html
+      --reporter-junit-export reports/apiweave.xml
+      --reporter-html-export reports/apiweave.html
+      --evidence-dir reports/evidence
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    reports:
+      junit: reports/apiweave.xml
+```
+
+GitLab reads the `<system-out>` attachments and shows the screenshot with the test in its report. See [Browser Steps](../features/browser-steps.md).
 
 ## Run a workspace repository
 
@@ -242,14 +421,17 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 
 ## Troubleshooting
 
-- **If every request fails with an unresolved `{{env.…}}` placeholder**, the run had no environment holding that variable. Pass `--env <name>`, or supply the value with `--var` or `--env-file`.
+- **If `apiweave run` exits `2` saying the run was not started and names an `{{env.…}}` or `{{secrets.…}}`**, the run reads a value that is not set: pass `--env <name>` for an environment that defines it, or supply it with `--var`/`--env-file` or `--secret`/`--secrets-file`. Nothing was sent.
 - **If you get `environment 'X' is not in the file` (or `in the repository`)**, the message lists the environments it has. A workflow export only carries the environment it was saved with, and only when it was exported with its environment.
 - **If the CLI exits `2` with `workflow 'X' is saved with environment '…', which is not in the repository`**, the workflow was saved with an environment a repository does not hold (a user-scoped one is never written). Pass `--env <name>` to run it against one of the repository's.
 - **If the CLI exits `2` naming a file as `must be a plain file` or `must be a plain folder`**, a link or something that is not a regular file stands where the format expects a file or folder; the CLI never follows a link out of the repository. A file it does not know under `projects/`, `workflows/` or `environments/` (a subfolder, `x.json.orig`, `X.JSON`) is refused by name the same way, so a test that cannot run never passes silently.
 - **If the CLI exits `2` with `.apiweave/format.json is missing`**, the folder is not a workspace repository: point `apiweave run` at the folder that holds `.apiweave/`.
 - **If a variable shows `<SECRET>` in the request**, the export replaced a secret-looking environment value with a placeholder. Supply the real value with `--var`, or move it to a secret.
 - **If the CLI exits `2` with `Unknown option`**, check the spelling against `apiweave --help`.
-- **If a Call Workflow node fails with `Call Workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call Workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
+- **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.64.1 install --with-deps chromium`, because a different version is not found.
+- **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
+- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. A wrong proxy login shows `Browser step: the proxy refused its login. Check Settings → Network, or --proxy.`; proxy authentication is Basic only, matching HTTP nodes. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
+- **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
 
 ## Related
 

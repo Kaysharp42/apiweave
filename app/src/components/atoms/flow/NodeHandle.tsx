@@ -1,12 +1,14 @@
 import { Handle, Position } from "@xyflow/react";
+import { SocketLabel } from "./SocketLabel";
 import type { NodeHandleProps } from "../../../types/NodeHandleProps";
 
 /**
  * A connection socket — the plug an edge visibly lands in.
  *
  * At rest this reads as a socket, not a button: an 8px neutral dot, no ring.
- * The teal accent means "you can touch this", so it appears on node hover and
- * while a connection is being dragged — not permanently (DESIGN.md §7).
+ * The selection ink means "you can touch this", so it appears while the
+ * pointer is on the node and while a connection is being dragged — not
+ * permanently (DESIGN.md §7).
  *
  * **The element is 8px, and that is deliberate.** ReactFlow derives an edge's
  * attachment point from this box's *outer face*, not its centre, so the box is
@@ -16,12 +18,18 @@ import type { NodeHandleProps } from "../../../types/NodeHandleProps";
  * connecting and focus states — lives in `index.css` next to the other
  * `.react-flow__handle` rules, since it keys off ReactFlow's own classes and
  * off the parent node's hover.
+ *
+ * A `label` is rendered as a child of the element (see `SocketLabel`): an
+ * absolutely positioned child does not change `offsetWidth`, so the socket
+ * stays 8px and the edge keeps landing on its face.
  */
 export function NodeHandle({
   type = "source",
   position = "right",
   id,
   color,
+  label,
+  labelTone,
   className = "",
   style,
   ...rest
@@ -55,6 +63,15 @@ export function NodeHandle({
           style: { "--aw-handle-color": color } as React.CSSProperties,
         })}
       />
+      {label && (
+        <SocketLabel
+          // The label opens into the node, mirroring the socket's edge.
+          side={position === "left" ? "left" : "right"}
+          {...(labelTone && { tone: labelTone })}
+        >
+          {label}
+        </SocketLabel>
+      )}
     </Handle>
   );
 }

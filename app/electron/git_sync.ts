@@ -20,6 +20,7 @@ import type { HostCliService } from "../core/git/accounts/host_cli_service"
 import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
+import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
 import { GIT_CHANNELS } from "../core/ipc/channels"
 import { getLogger } from "../core/logging/logger"
 
@@ -31,7 +32,7 @@ type TrustedSenderGuard = <Args extends unknown[], R>(
 ) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
 
 /** What an import from the remote can rewrite: every domain the renderer refetches for an agent's write that the workspace's tree holds. */
-const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments"] as const
+const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments", "nodePresets"] as const
 
 /**
  * The sync service over the user's own git: clones under `userData/git`, and
@@ -64,6 +65,8 @@ export function createGitSync(
     onImported: (workspaceId) => {
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId })
     },
+    // A new workspace exists, so the switcher's list must refetch; nothing else in the app held its records yet.
+    onOpened: (workspaceId) => publishRefresh({ domain: "workspaces", action: "gitImport", workspaceId }),
     credentials: (account) => hostCli.token(account),
   })
 }
@@ -280,6 +283,10 @@ export function registerGitHandlers(
   ipcMain.handle(
     GIT_CHANNELS.listRepositories,
     guard((account: unknown, request: unknown) => hostCli.listRepositories(requiredAccountOf(account), listRequestOf(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.listTaggedWorkspaces,
+    guard((account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync })),
   )
   return signIns
 }

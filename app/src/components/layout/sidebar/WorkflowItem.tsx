@@ -5,32 +5,36 @@ import { SidebarRowActions } from "./SidebarRowActions";
 import { WorkflowItemBadges } from "./WorkflowItemBadges";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, workflowRowMenuItems } from "./rowContextMenus";
-import { rowIconColor, rowNameColor, rowSurface } from "./rowStyles";
+import {
+  ROW_BUTTON_FOCUS,
+  ROW_FOCUS_RING,
+  rowIconColor,
+  rowSurface,
+} from "./rowStyles";
 import { workflowRowLabels } from "../../../utils/workflowRowLabels";
 import type { WorkflowItemProps } from "../../../types";
 
 /**
  * Renders a single workflow item in the sidebar list.
- * Shows workflow name, node count, collection badge, environment badge, an
+ * Shows workflow name, node count, environment badge, an
  * export button visible on hover/focus, and a right-click menu carrying the
- * actions that need a name or a target picked (rename, move) plus the
- * destructive delete, which is deliberately not one click away.
+ * actions that need a name or a target picked (rename, move), duplicate, plus
+ * the destructive delete, which is deliberately not one click away.
  */
 export function WorkflowItem({
   workflow,
   isActive,
-  hideProject = false,
-  collections,
   environments,
   onWorkflowClick,
   onExportWorkflow,
   onDeleteWorkflow,
   onRenameWorkflow,
+  onDuplicateWorkflow,
   onMoveWorkflowToProject,
   onMoveWorkflowToWorkspace,
 }: WorkflowItemProps) {
   const contextMenu = useContextMenu();
-  const labels = workflowRowLabels(workflow, collections, environments);
+  const labels = workflowRowLabels(workflow, environments);
 
   const handleActivate = () => onWorkflowClick(workflow);
 
@@ -52,8 +56,9 @@ export function WorkflowItem({
       <div
         onContextMenu={contextMenu.openAt}
         className={[
-          "group relative flex w-full items-start gap-2 rounded-sm border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
+          "group relative flex w-full items-start gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(isActive, contextMenu.isOpen),
+          ROW_FOCUS_RING,
         ].join(" ")}
       >
         <button
@@ -63,8 +68,8 @@ export function WorkflowItem({
           onKeyDown={handleKeyDown}
           className={[
             "flex min-w-0 flex-1 items-start gap-2 text-left",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
-            "cursor-pointer rounded-sm",
+            "cursor-pointer rounded-(--aw-radius-md)",
+            ROW_BUTTON_FOCUS,
           ].join(" ")}
         >
           <FileText
@@ -76,25 +81,22 @@ export function WorkflowItem({
 
           <div className="min-w-0 flex-1 text-left overflow-hidden">
             <div
-              className={["truncate font-medium", rowNameColor(isActive)].join(
-                " ",
-              )}
+              className="truncate font-medium text-text-primary"
               title={labels.name}
             >
               {labels.name}
             </div>
 
             <WorkflowItemBadges
-              nodeCount={workflow.nodes?.length ?? 0}
+              nodeCount={workflow.nodeCount}
               labels={labels}
-              hideProject={hideProject}
             />
           </div>
         </button>
 
         {/* Overlaid rather than inline so the workflow name gets the full row
             width; the gradient keeps long names legible underneath. */}
-        <SidebarRowActions active={isActive}>
+        <SidebarRowActions active={isActive} menuOpen={contextMenu.isOpen}>
           <SidebarExportAction
             label="Export workflow"
             onExport={() => onExportWorkflow(workflow)}
@@ -108,6 +110,7 @@ export function WorkflowItem({
           label={`Workflow "${workflow.name}"`}
           items={workflowRowMenuItems(workflow, {
             onRenameWorkflow,
+            onDuplicateWorkflow,
             onMoveWorkflowToProject,
             onMoveWorkflowToWorkspace,
             onExportWorkflow,

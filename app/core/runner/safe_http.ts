@@ -1,6 +1,7 @@
 import type { CookieJar } from "tough-cookie"
-import { Headers, fetch, type RequestInit, type Response } from "undici"
-import { NetworkDispatchers, type NetworkConfig } from "./network"
+import type { SentCookie } from "@shared/types/SentCookie"
+import { Headers, fetch, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
+import { NetworkDispatchers, type NetworkConfig, type TlsClientOptions } from "./network"
 
 /**
  * The outbound HTTP client for the runner (HTTP request nodes) and URL imports.
@@ -50,6 +51,12 @@ export type SafeFetchOptions = {
    * request names itself wins over the jar's cookie of the same name.
    */
   readonly cookieJar?: CookieJar
+  /**
+   * Called before each hop is sent with the names of the cookies that hop
+   * carries and where each came from (the jar, or the request's own Cookie
+   * header) — whether or not a jar is in use. Never the values.
+   */
+  readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
 }
 
 export class SafeHttp {
@@ -79,6 +86,23 @@ export class SafeHttp {
     previous.close().catch(() => undefined)
   }
 
+  /** Throws unless this client may reach `host` (with port): always on an unrestricted client. Also gates gRPC, which does not go through `safeFetch`. */
+  public assertHostAllowed(host: string): void {
+    if (this.allowedHosts && !this.allowedHosts.has(host)) {
+      throw new SafeUrlError(`Refused: ${host} is not among the hosts this run was allowed to reach`)
+    }
+  }
+
+  /** TLS settings (CAs, client certificate, and verification after the network-wide setting) for a connection to `url` made outside undici, such as gRPC. */
+  public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
+    return this.network.tlsOptionsFor(url, rejectUnauthorized)
+  }
+
+  /** The proxy a connection to `target` (`host:port`) goes through, or undefined; gRPC asks, having no undici request. */
+  public proxyFor(target: string): string | undefined {
+    return this.network.proxyFor(target)
+  }
+
   /**
    * This client, refusing every request and redirect hop to a host (with
    * port) outside `hosts`. The view inherits from this instance through its
@@ -93,6 +117,17 @@ export class SafeHttp {
   /** Close the connection pools a network config opened (the global agent is not ours). */
   public close(): Promise<void> {
     return this.network.close()
+  }
+
+  /**
+   * The dispatcher (proxy, trusted CAs, client certificate) for a request to
+   * `url` (an http(s) URL), or undefined for undici's global agent. Exposed so
+   * a non-fetch protocol (WebSocket) can reuse the same network settings.
+   * A network-wide `rejectUnauthorized: false` turns verification off for
+   * every caller, whatever it passed.
+   */
+  public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
+    return this.network.dispatcherFor(url, rejectUnauthorized)
   }
 
   // -------------------- Pure validation (no I/O) --------------------
@@ -113,6 +148,26 @@ export class SafeHttp {
   public validateUrl(url: string): void {
     if (!this.isSafeUrl(url)) {
       throw new SafeUrlError(`Not a requestable http(s) URL: ${url}`)
+    }
+  }
+
+  /**
+   * Throw `SafeUrlError` if `url` is not a connectable ws(s) URL, or names a
+   * host this view was not allowed to reach. WebSocket nodes call it before
+   * connecting, since they do not go through `safeFetch`.
+   */
+  public validateWebSocketUrl(url: string): void {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      throw new SafeUrlError(`Not a WebSocket (ws:// or wss://) URL: ${url}`)
+    }
+    if ((parsed.protocol !== "ws:" && parsed.protocol !== "wss:") || stripIpv6Brackets(parsed.hostname).length === 0) {
+      throw new SafeUrlError(`Not a WebSocket (ws:// or wss://) URL: ${url}`)
+    }
+    if (this.allowedHosts && !this.allowedHosts.has(parsed.host)) {
+      throw new SafeUrlError(`Refused: ${parsed.host} is not among the hosts this run was allowed to reach`)
     }
   }
 
@@ -158,13 +213,12 @@ export class SafeHttp {
     let currentUrl = url
     for (let hop = 0; hop <= maxHops; hop++) {
       const host = new URL(currentUrl).host
-      if (this.allowedHosts && !this.allowedHosts.has(host)) {
-        throw new SafeUrlError(`Refused: ${host} is not among the hosts this run was allowed to reach`)
-      }
+      this.assertHostAllowed(host)
       const jar = opts.cookieJar
       // Per hop: a redirect to another host may need another client certificate, or bypass the proxy.
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)
-      const hopInit = jar ? withJarCookies(requestInit, jar, currentUrl) : requestInit
+      const { init: hopInit, sent } = withJarCookies(requestInit, jar, currentUrl)
+      opts.onCookiesSent?.(sent)
       const response = await this.fetchImpl(currentUrl, dispatcher ? { ...hopInit, dispatcher } : hopInit)
       if (jar) storeCookies(jar, response, currentUrl)
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
@@ -199,11 +253,6 @@ export class SafeHttp {
   /** GET — no redirect following, validates the URL once. */
   public async safeGet(url: string, init: RequestInit = {}): Promise<Response> {
     return this.safeFetch(url, { ...init, method: "GET", redirect: "manual" })
-  }
-
-  /** POST — no redirect following. */
-  public async safePost(url: string, init: RequestInit = {}): Promise<Response> {
-    return this.safeFetch(url, { ...init, method: "POST", redirect: "manual" })
   }
 
   /**
@@ -250,6 +299,22 @@ export const HTTPS_DOWNGRADE_MESSAGE = "Refused redirect from HTTPS to HTTP"
 
 /** Every message `describeNetworkError` returns starts with this. */
 export const NETWORK_ERROR_PREFIX = "Network error: "
+
+/**
+ * Response headers as a name → value record. Set-Cookie is the one header that
+ * cannot be comma-joined (an Expires date contains a comma), and `forEach`
+ * would keep only the last one, so every Set-Cookie is kept, one per line —
+ * a header value can never contain a newline itself.
+ */
+export function toHeaderRecord(headers: UndiciHeaders): Record<string, string> {
+  const record: Record<string, string> = {}
+  headers.forEach((value, key) => {
+    record[key] = value
+  })
+  const setCookies = headers.getSetCookie()
+  if (setCookies.length > 0) record["set-cookie"] = setCookies.join("\n")
+  return record
+}
 
 const TLS_ERROR_CODE = /CERT|SELF_SIGNED|ERR_TLS|ERR_SSL|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/
 
@@ -310,17 +375,16 @@ function stripIpv6Brackets(hostname: string): string {
  * redirect chain carries, so a cross-origin hop drops the user's own Cookie
  * header and still gets the jar's cookies for the new host.
  */
-function withJarCookies(init: RequestInit, jar: CookieJar, url: string): RequestInit {
+function withJarCookies(init: RequestInit, jar: CookieJar | undefined, url: string): { readonly init: RequestInit; readonly sent: readonly SentCookie[] } {
   const headers = new Headers(init.headers)
   const own = headers.get("cookie")
   const ownNames = new Set((own ?? "").split(";").map((pair) => pair.split("=")[0]!.trim()))
-  const fromJar = jar
-    .getCookiesSync(url)
-    .filter((cookie) => !ownNames.has(cookie.key))
-    .map((cookie) => cookie.cookieString())
-  if (fromJar.length === 0) return init
-  headers.set("cookie", [...fromJar, ...(own ? [own] : [])].join("; "))
-  return { ...init, headers }
+  const sentOwn = [...ownNames].filter((name) => name !== "").map((name): SentCookie => ({ name, source: "node" }))
+  const fromJar = (jar?.getCookiesSync(url) ?? []).filter((cookie) => !ownNames.has(cookie.key))
+  const sent = [...fromJar.map((cookie): SentCookie => ({ name: cookie.key, source: "jar" })), ...sentOwn]
+  if (fromJar.length === 0) return { init, sent }
+  headers.set("cookie", [...fromJar.map((cookie) => cookie.cookieString()), ...(own ? [own] : [])].join("; "))
+  return { init: { ...init, headers }, sent }
 }
 
 /** Store every Set-Cookie of `response`; one the jar refuses (another domain, a public suffix) is dropped. */

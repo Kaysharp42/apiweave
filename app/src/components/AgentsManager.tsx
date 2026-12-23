@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   CircleStop,
+  Eye,
   FolderOpen,
   TerminalSquare,
   Trash2,
@@ -12,6 +13,7 @@ import { Spinner } from "./atoms/Spinner";
 import { AgentSessionStatusBadge } from "./molecules/AgentSessionStatusBadge";
 import { ConfirmDialog } from "./molecules/ConfirmDialog";
 import { EmptyState } from "./molecules/EmptyState";
+import { Notice } from "./molecules/Notice";
 import { useAgentSessions } from "../contexts/AgentSessionsContext";
 import { useAgentDockSelection } from "../hooks/useAgentDockControls";
 import { useKillSessionAction } from "../hooks/useKillSessionAction";
@@ -105,7 +107,7 @@ export function AgentsManager({ className }: AgentsManagerProps) {
         <EmptyState
           icon={
             <Bot
-              className="h-12 w-12 text-text-muted dark:text-text-muted-dark"
+              className="h-12 w-12 text-text-muted"
               strokeWidth={1.5}
             />
           }
@@ -119,21 +121,15 @@ export function AgentsManager({ className }: AgentsManagerProps) {
   return (
     <div className={`flex min-h-0 flex-col ${className ?? ""}`}>
       {error !== null && (
-        <p
-          className="border-b border-status-error/40 px-3 py-2 text-xs text-status-error"
-          role="alert"
-        >
-          {error}
-        </p>
+        <div className="px-3 py-2">
+          <Notice tone="error">{error}</Notice>
+        </div>
       )}
 
       {actionError !== null && (
-        <p
-          className="border-b border-status-error/40 px-3 py-2 text-xs text-status-error"
-          role="alert"
-        >
-          {actionError}
-        </p>
+        <div className="px-3 py-2">
+          <Notice tone="error">{actionError}</Notice>
+        </div>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -145,7 +141,7 @@ export function AgentsManager({ className }: AgentsManagerProps) {
           <EmptyState
             icon={
               <TerminalSquare
-                className="h-12 w-12 text-text-muted dark:text-text-muted-dark"
+                className="h-12 w-12 text-text-muted"
                 strokeWidth={1.5}
               />
             }
@@ -217,8 +213,8 @@ function SessionRow({
   return (
     <li
       className={[
-        "border-b border-border dark:border-border-dark",
-        isOpen ? "bg-primary/5 dark:bg-primary-light/5" : "",
+        "border-b border-border",
+        isOpen ? "bg-surface-hover" : "",
       ].join(" ")}
     >
       <div className="flex items-start gap-2 px-3 py-2">
@@ -231,9 +227,10 @@ function SessionRow({
         */}
         <button
           type="button"
-          className="min-w-0 flex-1 text-left disabled:cursor-default"
+          className="min-w-0 flex-1 cursor-pointer rounded-(--aw-radius-md) text-left disabled:cursor-default focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
           onClick={onOpen}
           disabled={!canOpen}
+          aria-current={isOpen ? "true" : undefined}
           title={
             canOpen
               ? isLive
@@ -244,10 +241,10 @@ function SessionRow({
         >
           <span className="flex items-center gap-2">
             <Bot
-              className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark"
+              className="h-3.5 w-3.5 shrink-0 text-text-muted"
               aria-hidden="true"
             />
-            <span className="font-mono text-xs text-text-primary dark:text-text-primary-dark">
+            <span className="font-mono text-xs text-text-primary">
               {session.agentKey}
             </span>
             {/* The second badge that used to sit here said "own terminal" for
@@ -255,17 +252,24 @@ function SessionRow({
                 "handed off". The status now says `detached`, and two badges
                 making the same point crowd the agent's name off a 230px row. */}
             <AgentSessionStatusBadge session={session} busy={busy} />
+            {/* The open row is marked by shape as well as tint. */}
+            {isOpen && (
+              <Eye
+                className="h-3.5 w-3.5 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+            )}
           </span>
           {/* What the agent called the work. The only line that tells two
               sessions of the same agent in the same folder apart, which the row
               previously could not do at all — every one of them read
               "claude / F:\Work\test-backend". */}
           {session.title !== null && session.title !== undefined && (
-            <span className="mt-1 block truncate text-xs text-text-secondary dark:text-text-secondary-dark">
+            <span className="mt-1 block truncate text-xs text-text-secondary">
               {session.title}
             </span>
           )}
-          <span className="mt-1 flex items-center gap-1.5 truncate font-mono text-2xs text-text-secondary dark:text-text-secondary-dark">
+          <span className="mt-1 flex items-center gap-1.5 truncate font-mono text-2xs text-text-secondary">
             <FolderOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{session.cwd}</span>
           </span>
@@ -273,7 +277,7 @@ function SessionRow({
               without this every finished session below the fold is undated —
               and the row that reads identically to the one under it is usually
               the same agent in the same folder on a different day. */}
-          <span className="mt-0.5 block text-2xs text-text-secondary dark:text-text-secondary-dark">
+          <span className="mt-0.5 block text-2xs text-text-secondary">
             {formatTimestamp(session.startedAt)}
           </span>
           {session.error !== null && session.error !== undefined && (

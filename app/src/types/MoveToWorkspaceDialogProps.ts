@@ -10,7 +10,7 @@ export interface MoveToWorkspaceDialogProps {
   /**
    * What this move drops, already phrased for the user. Computed by the caller,
    * which is the side that knows the item's current project, environment and
-   * Call Workflow targets.
+   * Call workflow targets.
    */
   readonly warnings: readonly string[];
   readonly onClose: () => void;

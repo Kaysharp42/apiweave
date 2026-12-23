@@ -60,8 +60,59 @@ const KIND_CLASS: Record<TemplateSuggestion["kind"], string> = {
   env: "text-(--aw-primary)",
   secret: "text-(--aw-status-warning)",
   response: "text-(--aw-status-info)",
-  function: "text-text-muted dark:text-text-muted-dark",
+  function: "text-text-muted",
 };
+
+/** Text input types that ARIA allows to carry the `combobox` role. */
+const COMBOBOX_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel"]);
+
+/**
+ * How the popup is announced, from the element it is attached to. A combobox
+ * is the full pattern; a textarea keeps only what a textbox supports; anything
+ * else (a password input, a number field) gets no ARIA rather than an invalid
+ * role — axe rejected the old unconditional `role="combobox"` on exactly those
+ * fields.
+ */
+type CompletionAria = "combobox" | "textbox" | "none";
+
+function ariaModeFor(element: HTMLInputElement | HTMLTextAreaElement): CompletionAria {
+  if (element instanceof HTMLTextAreaElement) return "textbox";
+  if (COMBOBOX_INPUT_TYPES.has(element.type)) return "combobox";
+  return "none";
+}
+
+/** The keys that drive an open suggestion list. */
+const COMPLETION_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]);
+
+function completionAriaProps(
+  mode: CompletionAria,
+  isOpen: boolean,
+  listId: string,
+  activeIndex: number,
+) {
+  const activeDescendant = isOpen ? `${listId}-${activeIndex}` : undefined;
+  // The suggestion list makes a text input a combobox. aria-expanded and
+  // aria-activedescendant are only valid on that role; without it the
+  // browser exposes a plain textbox and ARIA rejects the attributes.
+  if (mode === "combobox") {
+    return {
+      role: "combobox" as const,
+      "aria-autocomplete": "list" as const,
+      "aria-expanded": isOpen,
+      "aria-controls": isOpen ? listId : undefined,
+      "aria-activedescendant": activeDescendant,
+    };
+  }
+  // A textarea is a textbox: it can say which suggestion is active, but it
+  // cannot claim the combobox role or its expanded/controls attributes.
+  if (mode === "textbox") {
+    return {
+      "aria-autocomplete": "list" as const,
+      "aria-activedescendant": activeDescendant,
+    };
+  }
+  return {};
+}
 
 export function useTemplateAutocomplete<
   E extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
@@ -74,6 +125,14 @@ export function useTemplateAutocomplete<
   const listId = useId();
   const [token, setToken] = useState<TemplateToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  // The element is only known after it mounts, so the first paint carries no
+  // ARIA; the commit's own re-render adds what the element can legitimately
+  // have. Nothing visible depends on this.
+  const [ariaMode, setAriaMode] = useState<CompletionAria>("none");
+  const attachField = useCallback((element: E | null): void => {
+    fieldRef.current = element;
+    setAriaMode(element === null ? "none" : ariaModeFor(element));
+  }, []);
   // Where the caret goes once the accepted text has come back through the
   // parent's state. Set during accept, consumed on the next paint.
   const pendingCaret = useRef<number | null>(null);
@@ -132,23 +191,22 @@ export function useTemplateAutocomplete<
       // Every handled key is also stopped: the canvas listens for its own
       // shortcuts on the document, and Enter in a textarea would otherwise
       // insert a newline behind the accepted reference.
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        event.stopPropagation();
-        const step = event.key === "ArrowDown" ? 1 : matches.length - 1;
-        setActiveIndex((current) => (current + step) % matches.length);
-        return;
-      }
-      if (event.key === "Enter" || event.key === "Tab") {
-        event.preventDefault();
-        event.stopPropagation();
-        accept(matches[activeIndex] ?? matches[0]!);
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setToken(null);
+      if (!COMPLETION_KEYS.has(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      switch (event.key) {
+        case "ArrowDown":
+        case "ArrowUp": {
+          const step = event.key === "ArrowDown" ? 1 : matches.length - 1;
+          setActiveIndex((current) => (current + step) % matches.length);
+          break;
+        }
+        case "Enter":
+        case "Tab":
+          accept(matches[activeIndex] ?? matches[0]!);
+          break;
+        default:
+          setToken(null);
       }
     },
     [isOpen, matches, activeIndex, accept],
@@ -156,7 +214,7 @@ export function useTemplateAutocomplete<
 
   return {
     props: {
-      ref: fieldRef,
+      ref: attachField,
       value,
       onChange: (event: ChangeEvent<E>) => {
         onValueChange(event.target.value);
@@ -165,14 +223,7 @@ export function useTemplateAutocomplete<
       onSelect: (event: SyntheticEvent<E>) => syncToken(event.currentTarget),
       onBlur: () => setToken(null),
       onKeyDown,
-      // The suggestion list makes this a combobox. aria-expanded and
-      // aria-activedescendant are only valid on that role; without it the
-      // browser exposes a plain textbox and ARIA rejects the attributes.
-      role: "combobox",
-      "aria-autocomplete": "list",
-      "aria-expanded": isOpen,
-      "aria-controls": isOpen ? listId : undefined,
-      "aria-activedescendant": isOpen ? `${listId}-${activeIndex}` : undefined,
+      ...completionAriaProps(ariaMode, isOpen, listId, activeIndex),
     },
     list: isOpen ? (
       <SuggestionList
@@ -291,7 +342,7 @@ function SuggestionList({
       id={id}
       role="listbox"
       aria-label="Reference suggestions"
-      className="fixed z-60 overflow-y-auto rounded-md border border-border bg-surface-raised py-1 shadow-(--aw-shadow-popover) dark:border-border-dark dark:bg-surface-dark-raised"
+      className="fixed z-60 overflow-y-auto p-1 rounded-(--aw-radius-lg) bg-surface-float shadow-float"
       style={{ ...verticalAnchor, left, width, maxHeight }}
     >
       {matches.map((suggestion, index) => (
@@ -313,15 +364,15 @@ function SuggestionList({
             }`}
           >
             <span
-              className={`w-10 shrink-0 font-mono text-2xs uppercase ${KIND_CLASS[suggestion.kind]}`}
+              className={`w-10 shrink-0 font-mono text-2xs ${KIND_CLASS[suggestion.kind]}`}
             >
               {KIND_LABEL[suggestion.kind]}
             </span>
-            <span className="shrink-0 font-mono text-text-primary dark:text-text-primary-dark">
+            <span className="shrink-0 font-mono text-text-primary">
               {suggestion.insert}
             </span>
             {suggestion.detail && (
-              <span className="truncate text-text-secondary dark:text-text-secondary-dark">
+              <span className="truncate text-text-secondary">
                 {suggestion.detail}
               </span>
             )}

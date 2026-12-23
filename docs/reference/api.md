@@ -1,10 +1,22 @@
 # IPC API Reference
 
-*A short tour of the typed IPC handler registry used by the renderer and the local MCP bridge. The bridge exposes an explicit, secret-safe whitelist over these handlers rather than the complete renderer surface.*
+*A tour of the typed IPC handler registry used by the renderer and the local MCP bridge, for contributors. The bridge publishes an explicit, secret-safe whitelist over these handlers rather than the complete renderer surface.*
+
+> **This is an internal surface.** IPC channel names and payloads are not a public API and may change in any release, including a patch. The public, versioned agent surface is the MCP tool list; see the [Compatibility and Deprecation Policy](compatibility.md).
 
 ## Prerequisites
 
-None. This is a reference doc for users who need to find an IPC handler or an MCP tool quickly.
+None. This is a reference doc for contributors who need to find an IPC handler or an MCP tool quickly.
+
+## Table of Contents
+
+- [Where to Find the Full Reference](#where-to-find-the-full-reference)
+- [Surface Shape](#surface-shape)
+- [MCP Naming and Exclusions](#mcp-naming-and-exclusions)
+- [Handler Files](#handler-files)
+- [Common Patterns](#common-patterns)
+- [Versioning](#versioning)
+- [Related](#related)
 
 ## Where to Find the Full Reference
 
@@ -14,34 +26,69 @@ For the local MCP bridge, the per-tool schema is in the running server's `tools/
 
 ## Surface Shape
 
-The IPC surface is grouped by resource. Every operation is a typed envelope with a single channel name. MCP tool names use the same groups, but only handlers listed in `app/core/mcp/tools.ts` are exposed.
+The surface is grouped by domain. A handler is registered as `router.register("<domain>", "<action>", …)`, so its channel is `<domain>.<action>`. There are 101 handlers in 12 domains. In the table, `*` marks a handler that `MCP_TOOLS` publishes as an MCP tool; the rest are renderer-only.
 
-| Group | Channel prefix | What it covers |
-|-------|---------------|----------------|
-| Workspaces | `workspaces.*` | CRUD for local workspaces |
-| Workflows | `workflows.*` | CRUD, project attachment, selected environment, plus OpenAPI/HAR/cURL import and `.aweproject` export/import/dry-run |
-| Runs | `runs.*` | Create, wait, metadata/results, per-node result, paged history, lists, latest, cancel, plus delete, clear history and JUnit/HTML report (renderer only) |
-| Projects | `projects.*` | CRUD, workflow membership, project runs, JUnit/HTML project-run report (renderer only), `.aweproject` export/import/dry-run |
-| Environments | `environments.*` | CRUD and variable mutation, including the `baseEnvironmentId` inheritance link |
-| Node presets | `nodePresets.*` | Workspace-scoped library of reusable node configurations (create, list, update, delete) |
-| Secrets | `secrets.*` | Metadata reads plus sealed-box writes for trusted renderer IPC |
-| Assertions | `assertions.*` | Suggest, validate, and apply assertion rules |
+| Domain | Handlers |
+|--------|----------|
+| `app` | `info`, `revealDataFolder` |
+| `assertions` | `suggest`\*, `validate`\*, `apply`\* |
+| `browser` | `inspect`\* |
+| `environments` | `create`\*, `get`\*, `list`\*, `update`\*, `setDefault`\*, `delete`\*, `duplicate`\*, `moveToWorkspace`\*, `setVariable`\*, `deleteVariable`\* |
+| `grpc` | `discover`\* |
+| `guides` | `get`\* |
+| `nodePresets` | `create`\*, `list`\*, `update`\*, `delete`\* |
+| `projects` | `create`\*, `get`\*, `list`\*, `update`\*, `delete`\*, `moveToWorkspace`\*, `addWorkflow`, `listWorkflows`, `run`\*, `getRun`\*, `listRuns`\*, `runReport`, `cancelRun`\*, `export`\*, `import`\*, `dryRun`\*, `previewPostman`, `importPostman` |
+| `runs` | `create`\*, `checkInputs`\*, `createIterations`, `createLoad`, `loadResult`, `loadReport`, `wait`\*, `get`\*, `getArtifact`, `getNodeResult`\*, `acceptSnapshot`, `history`\*, `listByWorkflow`, `listByWorkspace`, `getLatest`, `getLatestFailed`, `cancel`\*, `delete`, `clearHistory`, `report` |
+| `secrets` | `set`, `publicKey`, `list`\*, `delete`, `duplicate`, `moveToScope`, `resolve`\* |
+| `workflows` | `create`\*, `get`\*, `nodeSchema`\*, `diagnose`\*, `debugContext`\*, `list`, `listItems`, `search`\*, `searchNodes`\*, `update`, `patch`\*, `duplicate`\*, `layout`\*, `listRevisions`\*, `getRevision`, `restoreRevision`, `delete`\*, `attachToCollection`\*, `moveToWorkspace`\*, `setEnvironment`\*, `export`, `import`, `dryRun`, `importOpenapi`\*, `importOpenapiUrl`, `importHar`, `importCurl`, `importWsdl`\*, `saveTemplates` |
+| `workspaces` | `list`\*, `create`\*, `get`\*, `map`\*, `update`\*, `delete`\* |
 
 The renderer never calls services directly. Every renderer call routes through a handler in `app/core/ipc/handlers/`, and the handler delegates to a service. The MCP bridge follows the same rule: every tool call maps to a handler, and the handler delegates to the same service.
 
-## Handler Groups
+## MCP Naming and Exclusions
 
-| Group | Path | What it covers |
+A tool is named `<domain>_<action>` by default, keeping camelCase in the action: `workspaces_map`, `environments_moveToWorkspace`, `runs_getNodeResult`. Four tools carry a hand-written name because their domain reads better as part of it:
+
+| Handler | MCP tool |
+|---------|----------|
+| `workflows.diagnose` | `workflow_diagnose` |
+| `assertions.suggest` | `assertion_suggest` |
+| `assertions.validate` | `assertion_validate` |
+| `assertions.apply` | `assertion_apply` |
+
+`server_info` is not a handler: the bridge answers it itself, with the server's name, version, transport and guide list.
+
+The exclusions are deliberate and listed with their reasons in the header of `app/core/mcp/tools.ts`. In short:
+
+- **Keystore writes** — `secrets.set`, `secrets.delete`, `secrets.duplicate` and `secrets.moveToScope` never reach an agent. Its secret surface is the metadata reads `secrets_list` and `secrets_resolve`, and duplicate/move would carry sealed bytes between scopes.
+- **Reports and artifacts** — `runs.report`, `projects.runReport` and `runs.getArtifact` return a whole report or a base64 image. An agent reads the same facts through `runs_get`, `runs_getNodeResult` and `projects_getRun`, with images as MCP image content.
+- **Bulk runs** — `runs.createIterations`, `runs.createLoad`, `runs.loadResult` and `runs.loadReport` fan a workflow out across rows or thousands of parallel requests. The user starts those from **Run with data**, **Run options → Load run…**, or the CLI.
+- **Snapshot acceptance** — `runs.acceptSnapshot` overwrites a baseline with a value only the user has seen.
+- **History deletion** — `runs.delete` and `runs.clearHistory` are irreversible and stay in the **Runs** tab.
+- **Superseded reads** — `runs.listByWorkflow`, `runs.listByWorkspace`, `runs.getLatest`, `runs.getLatestFailed`, `projects.listWorkflows` and `workflows.list` return what `runs_history` or `workflows_search` now pages.
+- **Version restore** — `workflows.getRevision` and `workflows.restoreRevision` would hand an agent an unredacted earlier graph and let it replace the current one. An agent may list versions with `workflows_listRevisions`.
+- **Whole-graph and project-centric writes** — `workflows.update` replaces the whole graph, and `projects.addWorkflow` attaches from the project side. Agents use `workflows_patch` and `workflows_attachToCollection`.
+- **Import dialogs** — the parse-only `workflows.importOpenapi` and `workflows.importWsdl` are read tools. The rest of the import surface (`workflows.importOpenapiUrl`, `importHar`, `importCurl`, `import`, `export`, `dryRun`, `saveTemplates`, `projects.previewPostman`, `projects.importPostman`) writes rows, fetches remote URLs or returns a file artifact, so it stays in the renderer.
+
+Everything a local agent must never invoke at all is off the router and lives in a privileged preload world: `mcp:*` (enable, token, approvals), `updates:*`, `agents:*`, `oauth:*`, `network:*`, the browser recorder and browser settings (only `browser.inspect` is a router handler), `git:*`, `window:*` and the desktop controls. Each is a direct `ipcMain.handle` behind `requireTrustedSender`, exposed through `__APIWEAVE_MCP__`, `__APIWEAVE_UPDATES__`, `__APIWEAVE_AGENTS__`, `__APIWEAVE_OAUTH__`, `__APIWEAVE_NETWORK__`, `__APIWEAVE_BROWSER__`, `__APIWEAVE_GIT__` or `__APIWEAVE_DESKTOP__`, so the bridge cannot reach them.
+
+## Handler Files
+
+| Domain | Path | What it covers |
 |-------|------|----------------|
-| Workflows | `app/core/ipc/handlers/workflows.ts` | List, get, create, update, patch, delete, diagnose, project attachment, selected environment |
-| Imports | `app/core/ipc/handlers/imports.ts` | OpenAPI/Swagger/HAR/cURL import, `.aweproject` export/import/dry-run, template saving |
-| Runs | `app/core/ipc/handlers/runs.ts` | Create, wait, get, getNodeResult, history, list, latest, latest failed, cancel, delete, clearHistory, report |
-| Projects | `app/core/ipc/handlers/projects.ts` | CRUD, workflow membership, project runs, runReport, export, import, import dry-run |
-| Environments | `app/core/ipc/handlers/environments.ts` | List, get, create, update, delete, setVariable, deleteVariable |
+| Workflows | `app/core/ipc/handlers/workflows.ts` | CRUD, search, node schema, diagnose, debug context, patch, duplicate, layout, revisions, project attachment, workspace move, selected environment |
+| Imports | `app/core/ipc/handlers/imports.ts` | OpenAPI/Swagger/HAR/cURL/WSDL import, `.aweproject` and workflow export/import/dry-run, template saving |
+| Runs | `app/core/ipc/handlers/runs.ts` | Create, input check, iterations, load, wait, get, node results, artifact, accept snapshot, history, latest, cancel, delete, clear history, report |
+| Projects | `app/core/ipc/handlers/projects.ts` | CRUD, membership, project runs, run report, `.aweproject` export/import/dry run, Postman preview/import |
+| Environments | `app/core/ipc/handlers/environments.ts` | CRUD, default, duplicate, workspace move, variable set/delete |
 | Node presets | `app/core/ipc/handlers/node-presets.ts` | Create, list, update, delete; config canonicalised and validated per node type |
-| Secrets | `app/core/ipc/handlers/secrets.ts` | Metadata list/resolve, sealed-box set, delete, public key |
+| Secrets | `app/core/ipc/handlers/secrets.ts` | Metadata list/resolve, sealed-box set, delete, duplicate, scope move, public key |
 | Assertions | `app/core/ipc/handlers/assertions.ts` | Suggest, validate, and apply assertion rules |
-| Workspaces | `app/core/ipc/handlers/workspaces.ts` | List, get, create, update, delete |
+| Workspaces | `app/core/ipc/handlers/workspaces.ts` | List, get, create, update, delete, workspace map |
+| Browser | `app/core/ipc/handlers/browser.ts` | `browser.inspect`: replay a workflow headless and return the page it left open |
+| gRPC | `app/core/ipc/handlers/grpc.ts` | `grpc.discover`: reflection or inline `.proto` files in, services and methods out |
+| Guides | `app/core/ipc/handlers/guides.ts` | `guides.get`: one authoring guide by slug, for clients that cannot read MCP resources |
+| App | `app/core/ipc/handlers/app.ts` | `app.info` and `app.revealDataFolder`, registered only when there is an Electron app to describe |
 | Common | `app/core/ipc/handlers/common.ts` | Shared types, error shapes, helpers |
 | Index | `app/core/ipc/handlers/index.ts` | Registration entry point for `registerAllHandlers` |
 
@@ -49,7 +96,7 @@ The renderer never calls services directly. Every renderer call routes through a
 
 **Authentication.** There is no per-call auth between the renderer and the main process. The preload script is the only bridge: the renderer cannot call arbitrary Node.js APIs. The desktop app is single-user on this machine; work is organized into local workspaces. The MCP bridge uses a per-install bearer token that can be regenerated from Settings; see [MCP Integration](../features/mcp-integration.md).
 
-**Error format.** Every error returns a JSON shape: `{"error": {"code": "string", "message": "string", "details": {...}}}`. The IPC contract has four codes: `not_found`, `validation`, `conflict`, and `denied`. HTTP status codes appear only at the MCP transport boundary, where the HTTP server maps failures onto statuses such as 400, 401, 403, 404, 405, 413, and 503.
+**Result envelope.** Every call resolves to a result envelope. Success is `{"ok": true, "data": ...}`; a failure the caller can act on is `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}}`, where `details` is optional (for a validation failure it holds the schema issues). The contract has four codes: `not_found`, `validation`, `conflict`, and `denied`. Any other failure is an internal bug: it is logged and the call is rejected rather than returned as one of the four codes. HTTP status codes appear only at the MCP transport boundary, where the HTTP server maps failures onto statuses such as 400, 401, 403, 404, 405, 413, and 503.
 
 **Write-only secrets.** Secret write channels accept a Libsodium sealed-box payload encrypted against the install's public key. The plaintext value never crosses the IPC boundary. Secret read channels return metadata only. There is no API to read a stored secret value back.
 
@@ -57,19 +104,17 @@ The renderer never calls services directly. Every renderer call routes through a
 
 The same run transitions also reach MCP through a shared event broker: a session client that subscribes to the run resource receives `notifications/resources/updated` change signals and re-reads the snapshot, while simpler clients re-read the metadata-only `runs_get` tool while a run is active.
 
-## Rate Limits
-
-None at the IPC layer. The local MCP bridge has no call-rate limit, but it requires bearer authentication, validates browser origins, and rejects request bodies above 10 MB.
+**Rate limits.** None at the IPC layer. The local MCP bridge has no call-rate limit, but it requires bearer authentication, validates browser origins, and rejects request bodies above 10 MB.
 
 ## Versioning
 
-The IPC channel is unversioned. Channel names are stable; new arguments or new envelope fields are added without renaming existing channels. Breaking changes are documented in the project changelog and announced in release notes before the next tag is cut.
+The IPC channel is internal and unversioned. Handler names and payloads change whenever the renderer needs them to, with no deprecation window, because the renderer and the main process always ship together. Build against the MCP tools instead: their names, arguments and results are the public contract described in the [Compatibility and Deprecation Policy](compatibility.md).
 
 ## Related
 
 - [Documentation Hub](../README.md)
 - [Architecture Reference](architecture.md)
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [Node Reference](../features/nodes/README.md)
 - [Projects](../features/projects.md)
 - [Environments and Secrets](../features/environments-and-secrets.md)
 - [MCP Integration](../features/mcp-integration.md)

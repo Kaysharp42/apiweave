@@ -1,4 +1,5 @@
 import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 import type { Project } from "../types/Project";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
 
@@ -7,7 +8,7 @@ import type { ScopedEnvironment } from "../types/ScopedEnvironment";
  *
  * The rules here restate the ones the server enforces in
  * `core/services/workspace_move.ts` and `WorkflowService.moveToWorkspace` — a
- * workspace is the scope an environment, a project and a Call Workflow target
+ * workspace is the scope an environment, a project and a Call workflow target
  * resolve in, so none of them can follow the item across. That duplication is
  * deliberate: this side turns the rule into a sentence the user reads *before*
  * confirming, and the server clears the references whether or not anyone looked.
@@ -15,17 +16,12 @@ import type { ScopedEnvironment } from "../types/ScopedEnvironment";
  * clears is worse than no dialog at all.
  */
 
-/** Call Workflow nodes whose target is not itself part of the move. */
+/** Call workflow nodes whose target is not itself part of the move. */
 function departingCallTargets(
-  workflow: Workflow,
+  callTargetIds: readonly string[],
   movingWorkflowIds: ReadonlySet<string>,
 ): number {
-  return (workflow.nodes ?? []).filter(
-    (node) =>
-      node.type === "workflow" &&
-      typeof node.config?.targetWorkflowId === "string" &&
-      !movingWorkflowIds.has(node.config.targetWorkflowId),
-  ).length;
+  return callTargetIds.filter((id) => !movingWorkflowIds.has(id)).length;
 }
 
 function plural(count: number, singular: string): string {
@@ -45,7 +41,7 @@ function environmentName(
 
 /** Warnings for moving one workflow out of its workspace. */
 export function workflowMoveWarnings(
-  workflow: Workflow,
+  workflow: WorkflowListItem,
   projects: readonly Project[],
   environments: readonly ScopedEnvironment[],
 ): string[] {
@@ -57,7 +53,7 @@ export function workflowMoveWarnings(
   if (workflow.collectionId) {
     const currentProject = projects.find(
       (project) =>
-        (project.projectId ?? project.collectionId) === workflow.collectionId,
+        project.collectionId === workflow.collectionId,
     );
     warnings.push(
       currentProject
@@ -76,14 +72,14 @@ export function workflowMoveWarnings(
   }
 
   // A lone workflow takes no call targets with it, so every one of them departs.
-  const callTargets = departingCallTargets(workflow, new Set());
+  const callTargets = departingCallTargets(workflow.callTargetIds, new Set());
   if (callTargets === 1) {
     warnings.push(
-      "1 Call Workflow node loses its target and needs a new one picked.",
+      "1 Call workflow node loses its target and needs a new one picked.",
     );
   } else if (callTargets > 1) {
     warnings.push(
-      `${callTargets} Call Workflow nodes lose their targets and need new ones picked.`,
+      `${callTargets} Call workflow nodes lose their targets and need new ones picked.`,
     );
   }
 
@@ -141,9 +137,25 @@ export function environmentMoveWarnings(
   return warnings;
 }
 
+/**
+ * Warnings for moving a workspace secret out of its workspace.
+ *
+ * Restates the run-input refusal in `core/services/run_service.ts`
+ * (`refuseMissingInputs`) and `core/services/run_input_check.ts`
+ * (`RunInputChecker`): a run whose scope no longer holds a value for a
+ * referenced secret is refused before anything is sent, never sent with the
+ * placeholder in it.
+ */
+export function secretMoveWarnings(secretName: string): string[] {
+  return [
+    "The encrypted value moves with it — it stops resolving in the workspace it leaves.",
+    `Runs there that use {{secrets.${secretName}}} are refused until a secret named ${secretName} has a value in their scope again.`,
+  ];
+}
+
 /** Warnings for moving a project, and the workflows in it, out of its workspace. */
 export function projectMoveWarnings(
-  members: readonly Workflow[],
+  members: readonly WorkflowListItem[],
   environments: readonly ScopedEnvironment[],
 ): string[] {
   const warnings: string[] = [];
@@ -177,16 +189,16 @@ export function projectMoveWarnings(
   );
   const callTargets = members.reduce(
     (total, workflow) =>
-      total + departingCallTargets(workflow, movingWorkflowIds),
+      total + departingCallTargets(workflow.callTargetIds, movingWorkflowIds),
     0,
   );
   if (callTargets === 1) {
     warnings.push(
-      "1 Call Workflow node targets a workflow outside this project and loses that target.",
+      "1 Call workflow node targets a workflow outside this project and loses that target.",
     );
   } else if (callTargets > 1) {
     warnings.push(
-      `${callTargets} Call Workflow nodes target a workflow outside this project and lose those targets.`,
+      `${callTargets} Call workflow nodes target a workflow outside this project and lose those targets.`,
     );
   }
 

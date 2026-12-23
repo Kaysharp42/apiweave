@@ -1,60 +1,49 @@
 name: Fallow analysis
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
-  security-events: write
+
+# Main pushes never share a group: each audits only its own commits, so one
+# replaced while pending would leave its commits unaudited.
+concurrency:
+  group: fallow-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fallow:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
-        run: npm install
+        working-directory: app
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # Findings show up as annotations on the diff and in the job summary. They
+      # are not sent to Code Scanning, which rejects an audit's SARIF: it holds
+      # one run per analysis under a single tool name, and duplication results
+      # carry no location.
       - name: Run fallow audit
-        id: fallow-audit
-        uses: fallow-rs/fallow@3d63c430df08c1fbc1c97085db63b3d622ef82a0 # v3.38.0
+        uses: fallow-rs/fallow@24e8f4ba29795d510fa75364f3ed530817eb8e83 # v3.59.1
         with:
           root: app
           command: audit
-          format: sarif
+          # PRs use their own base automatically. On main compare the whole push.
+          changed-since: ${{ github.event_name == 'push' && github.event.before || '' }}
+          format: json
           gate: new-only
           annotations: true
-          review-comments: true
-          review-guidance: true
           fail-on-issues: true
-
-      - name: Debug - locate fallow results
-        if: always()
-        run: find / -xdev -iname 'fallow-results*' 2>/dev/null || true
-
-      - name: Debug - upload fallow results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fallow-debug-results
-          path: |
-            fallow-results.json
-            fallow-results-scoped.json
-            fallow-results.sarif
-            app/fallow-results.json
-            app/fallow-results-scoped.json
-            app/fallow-results.sarif
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - name: Upload SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
-        with:
-          sarif_file: fallow-results.sarif
-          category: fallow
-        if: always() && steps.fallow-audit.outputs.sarif_file
-        continue-on-error: true

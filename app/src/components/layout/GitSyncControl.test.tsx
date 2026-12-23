@@ -26,7 +26,7 @@ afterEach(() => {
   workspace.current = { workspaceId: "ws-1", slug: "acme" };
 });
 
-/** The control fed the way the header feeds it: the current workspace's status. */
+/** The control fed the way the sidebar footer feeds it: the current workspace's status. */
 function HeaderFeed() {
   return <GitSyncControl feed={useWorkspaceGitStatus(workspace.current.workspaceId)} />;
 }

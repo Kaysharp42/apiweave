@@ -1,15 +1,19 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import CollectionManager from "../CollectionManager";
 import AgentsManager from "../AgentsManager";
+import { SidebarHead } from "./SidebarHead";
+import { SidebarNav } from "./SidebarNav";
 import { SidebarHeader } from "./SidebarHeader";
+import { SidebarFooter } from "./SidebarFooter";
 import { WorkflowList } from "./sidebar/WorkflowList";
 import { ProjectList } from "./sidebar/ProjectList";
 import { SettingsContent } from "./sidebar/SettingsContent";
 import WorkflowExportImport from "../WorkflowExportImport";
 import CollectionExportImport from "../CollectionExportImport";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
+import { ProjectDeleteDialog } from "../molecules/ProjectDeleteDialog";
 import { PromptDialog } from "../molecules/PromptDialog";
 import { SidebarRowDialogs } from "./sidebar/SidebarRowDialogs";
 import { SidebarScrollPanel } from "./sidebar/SidebarScrollPanel";
@@ -17,18 +21,31 @@ import useSidebarStore from "../../stores/SidebarStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import useTabStore from "../../stores/TabStore";
 import { apiweave } from "../../utils/apiweaveClient";
-import type { Workflow } from "../../types/Workflow";
+import { createBlankWorkflow } from "../../utils/createBlankWorkflow";
+import type { WorkflowListItem } from "../../types/WorkflowListItem";
 import type { Project } from "../../types/Project";
 import { noteLocalWorkflowRemoval } from "../../utils/localWorkflowRemovals";
+import { projectInWorkspace } from "../../utils/projectInWorkspace";
+import { projectPagePath } from "../../utils/projectPagePath";
+import { projectDeleteFailureMessage } from "../../utils/projectDeletion";
 import useNavigationStore from "../../stores/NavigationStore";
 import { useScopeContext } from "../../hooks/useScopeContext";
+import { focusMainColumn } from "../../hooks/useSidebarChrome";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
 import { useSidebarRowActions } from "../../hooks/useSidebarRowActions";
+import { useShowWorkflow } from "../../hooks/useShowWorkflow";
 import { getLogger } from "../../utils/logger";
+import type { SidebarProps } from "../../types";
+import { SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 
 const sidebarLog = getLogger("Sidebar");
 
-export function Sidebar() {
+export function Sidebar({
+  collapsed,
+  onToggleCollapsed,
+  onRevealSection,
+  toggleLabel,
+}: SidebarProps) {
   const { navigationSelectedValue: selectedNav, setNavState } =
     useNavigationSelection();
   // fallow-ignore-next-line code-duplication -- the run of one `useState` per
@@ -71,7 +88,6 @@ export function Sidebar() {
   const workflows = useSidebarStore((s) => s.workflows);
   const allWorkflows = useSidebarStore((s) => s.allWorkflows);
   const projects = useSidebarStore((s) => s.projects);
-  const collections = useSidebarStore((s) => s.collections);
   const environments = useEnvironmentStore((s) => s.environments);
   const isRefreshing = useSidebarStore((s) => s.isRefreshing);
   const searchQuery = useSidebarStore((s) => s.searchQuery);
@@ -81,9 +97,10 @@ export function Sidebar() {
   const refreshAll = useSidebarStore((s) => s.refreshAll);
   const setActiveWorkspaceId = useSidebarStore((s) => s.setActiveWorkspaceId);
   const navigate = useNavigate();
+  const showWorkflow = useShowWorkflow();
 
   // Workspace context — scope sidebar data to the active workspace
-  const { workspaceId, isReady: isScopeReady } = useScopeContext();
+  const { workspaceId, workspaceSlug, isReady: isScopeReady } = useScopeContext();
 
   // Sync workspace ID to the sidebar store so fetches are workspace-scoped
   useEffect(() => {
@@ -142,24 +159,9 @@ export function Sidebar() {
     }
 
     try {
-      const workflow = await apiweave.workflows.create({
-        workspaceId,
-        name,
-        description: "",
-        nodes: [
-          {
-            nodeId: "start-1",
-            type: "start",
-            label: "Start",
-            position: { x: 100, y: 100 },
-            config: {},
-          },
-        ],
-        edges: [],
-        variables: {},
-      });
+      const workflow = await createBlankWorkflow(workspaceId, name);
       void refreshAll(selectedNav);
-      useTabStore.getState().openTab(workflow);
+      showWorkflow(workflow);
     } catch (error) {
       sidebarLog.error("Error creating workflow:", error);
     }
@@ -172,25 +174,9 @@ export function Sidebar() {
     }
 
     try {
-      const workflow = await apiweave.workflows.create({
-        workspaceId,
-        collectionId: addWorkflowToProjectTarget,
-        name,
-        description: "",
-        nodes: [
-          {
-            nodeId: "start-1",
-            type: "start",
-            label: "Start",
-            position: { x: 100, y: 100 },
-            config: {},
-          },
-        ],
-        edges: [],
-        variables: {},
-      });
+      const workflow = await createBlankWorkflow(workspaceId, name, addWorkflowToProjectTarget);
       void refreshAll("projects");
-      useTabStore.getState().openTab(workflow);
+      showWorkflow(workflow);
       toast.success(`Workflow "${name}" created and added to project`);
     } catch (error) {
       sidebarLog.error("Error creating workflow in project:", error);
@@ -229,7 +215,7 @@ export function Sidebar() {
     }
   };
 
-  const handleWorkflowClick = async (workflow: Workflow) => {
+  const handleWorkflowClick = async (workflow: WorkflowListItem) => {
     if (!isScopeReady || !workspaceId) {
       toast.error("Select a workspace before opening workflows.");
       return;
@@ -238,33 +224,25 @@ export function Sidebar() {
     setSelectedWorkflowId(workflow.workflowId);
 
     try {
-      const fullWorkflow = await apiweave.workflows.get(
-        workspaceId,
-        workflow.workflowId,
-      );
-      if (selectedNav === "settings") {
-        setNavState("workflows");
-        navigate("/");
-      }
-      useTabStore.getState().openTab(fullWorkflow);
+      showWorkflow(await apiweave.workflows.get(workspaceId, workflow.workflowId));
     } catch (error) {
       toast.error("Unable to open workflow. Please retry.");
       sidebarLog.error("Error fetching full workflow payload:", error);
     }
   };
 
-  const handleExportWorkflow = (workflow: Workflow) => {
+  const handleExportWorkflow = (workflow: WorkflowListItem) => {
     setExportingWorkflowId(workflow.workflowId);
     setExportingWorkflowName(workflow.name);
   };
 
   const handleExportProject = (project: Project) => {
-    setExportingCollectionId(project.projectId ?? project.collectionId);
+    setExportingCollectionId(project.collectionId);
     setExportingCollectionName(project.name);
   };
 
   const handleCreateNew = () => {
-    if (selectedNav === "workflows") {
+    if (selectedNav === "workflows" || selectedNav === "home") {
       createNewWorkflow();
     } else if (selectedNav === "projects") {
       setShowCollectionManager(true);
@@ -320,7 +298,7 @@ export function Sidebar() {
       await refreshAll(selectedNav);
     } catch (error) {
       sidebarLog.error("Error deleting project:", error);
-      toast.error((error as Error).message || "Error deleting project");
+      toast.error(projectDeleteFailureMessage(error));
     } finally {
       setDeleteProjectTarget(null);
     }
@@ -353,10 +331,18 @@ export function Sidebar() {
   }, [workflows, searchQuery]);
 
   const filteredProjects = useMemo(() => {
-    if (!searchQuery) return projects;
+    // Dropped during render, not in the effect that clears the store: a
+    // workspace switch hands this component the new id and the previous
+    // workspace's rows in the same commit, and the one row that must not
+    // render from it is the one that would fire `agents:resolveLocalPath`
+    // with the new workspace and the old workspace's project.
+    const inWorkspace = projects.filter((p) =>
+      projectInWorkspace(p, workspaceId),
+    );
+    if (!searchQuery) return inWorkspace;
     const q = searchQuery.toLowerCase();
-    return projects.filter((p) => p.name?.toLowerCase().includes(q));
-  }, [projects, searchQuery]);
+    return inWorkspace.filter((p) => p.name?.toLowerCase().includes(q));
+  }, [projects, searchQuery, workspaceId]);
 
   const toggleProject = (projectId: string) => {
     setExpandedProjects((prev) => {
@@ -366,88 +352,153 @@ export function Sidebar() {
     });
   };
 
+  // Railing while focus is inside the body (Ctrl+B from a row or the filter)
+  // would leave focus on an element that just became inert, which the browser
+  // drops to `<body>`. Move it to the main column before that happens. Closing
+  // the overlay takes the same path, and `useSidebarChrome`'s effect then puts
+  // focus back on the overlay's trigger — this runs first, being the child.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!collapsed) return;
+    const body = bodyRef.current;
+    if (body !== null && body.contains(document.activeElement)) {
+      focusMainColumn();
+    }
+  }, [collapsed]);
 
   return (
     <>
       <aside
-        className="flex h-full w-full flex-col bg-surface-raised text-text-primary dark:bg-surface-dark-raised dark:text-text-primary-dark"
+        id={SIDEBAR_LABEL_ID}
+        data-collapsed={collapsed}
+        className="flex h-full w-full flex-col overflow-hidden bg-surface text-text-primary"
         aria-label="Sidebar"
       >
-        <SidebarHeader
-          selectedNav={selectedNav}
-          onCreateNew={handleCreateNew}
-          isRefreshing={isRefreshing}
+        <SidebarHead collapsed={collapsed} />
+
+        <SidebarNav
+          collapsed={collapsed}
+          onToggleCollapsed={onToggleCollapsed}
+          onRevealSection={onRevealSection}
+          {...(toggleLabel !== undefined && { toggleLabel })}
         />
 
-        <div className="flex-1 overflow-hidden">
-          {/* One scroll region per panel: the workflow list is the only
-              element that scrolls, and it owns the stable gutter. No second
-              scroll container sits beside it on the sidebar's right edge. */}
-          <SidebarScrollPanel
-            hidden={selectedNav !== "workflows"}
+        {/* The section panel and its header are the expanded sidebar's body.
+            The rail keeps the flex slot empty so the footer stays at the
+            bottom; no list is squeezed into 68px.
+
+            The body stays mounted while collapsed and is made invisible
+            instead: unmounting it threw away every list's scroll position and
+            each section's own state on every collapse/expand, and the overlay
+            opens and closes the same way. `visibility: hidden` (unlike
+            `display: none`) keeps the boxes laid out, so scroll offsets
+            survive, and stops it painting; `inert` takes the subtree out of
+            the tab order, the accessibility tree, pointer input and
+            programmatic `focus()`. Focus inside it when it railed is moved out
+            first (see `bodyRef`). The flex slot itself is unchanged, so the
+            rail's layout is exactly as before. */}
+        <div
+          ref={bodyRef}
+          className={[
+            "flex min-h-0 flex-1 flex-col overflow-hidden",
+            collapsed ? "invisible" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          inert={collapsed}
+        >
+          <SidebarHeader
+            selectedNav={selectedNav}
+            onCreateNew={handleCreateNew}
             isRefreshing={isRefreshing}
-          >
-            <WorkflowList
-              workflows={filteredWorkflows}
-              collections={collections}
-              environments={environments}
-              selectedWorkflowId={selectedWorkflowId}
+          />
+
+          <div className="flex-1 overflow-hidden">
+            {/* One scroll region per panel: the workflow list is the only
+                element that scrolls, and it owns the stable gutter. No
+                second scroll container sits beside it on the sidebar's
+                right edge. */}
+            {/* Home is a page in the main column; beside it the sidebar keeps
+                the workflow list, so the workspace stays one click away. */}
+            <SidebarScrollPanel
+              hidden={selectedNav !== "workflows" && selectedNav !== "home"}
               isRefreshing={isRefreshing}
-              searchQuery={searchQuery}
-              onWorkflowClick={handleWorkflowClick}
-              onExportWorkflow={handleExportWorkflow}
-              onDeleteWorkflow={(workflowId: string, name: string) =>
-                setDeleteWorkflowTarget({ workflowId, name })
-              }
-              onRenameWorkflow={rowActions.open.renameWorkflow}
-              onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
-              onMoveWorkflowToWorkspace={rowActions.open.moveWorkflowToWorkspace}
-              onCreateWorkflow={createNewWorkflow}
-            />
-          </SidebarScrollPanel>
-          <SidebarScrollPanel
-            hidden={selectedNav !== "projects"}
-            isRefreshing={isRefreshing}
-            className="p-2 motion-reduce:transition-none"
-          >
-            <ProjectList
-              projects={filteredProjects}
-              workflows={allWorkflows}
-              environments={environments}
-              selectedWorkflowId={selectedWorkflowId}
+            >
+              <WorkflowList
+                workflows={filteredWorkflows}
+                environments={environments}
+                selectedWorkflowId={selectedWorkflowId}
+                isRefreshing={isRefreshing}
+                searchQuery={searchQuery}
+                onWorkflowClick={handleWorkflowClick}
+                onExportWorkflow={handleExportWorkflow}
+                onDeleteWorkflow={(workflowId: string, name: string) =>
+                  setDeleteWorkflowTarget({ workflowId, name })
+                }
+                onRenameWorkflow={rowActions.open.renameWorkflow}
+                onDuplicateWorkflow={rowActions.duplicateWorkflow}
+                onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
+                onMoveWorkflowToWorkspace={
+                  rowActions.open.moveWorkflowToWorkspace
+                }
+                onCreateWorkflow={createNewWorkflow}
+              />
+            </SidebarScrollPanel>
+            <SidebarScrollPanel
+              hidden={selectedNav !== "projects"}
               isRefreshing={isRefreshing}
-              searchQuery={searchQuery}
-              expandedProjects={expandedProjects}
-              onToggleProject={toggleProject}
-              onWorkflowClick={handleWorkflowClick}
-              onExportWorkflow={handleExportWorkflow}
-              onDeleteWorkflow={(workflowId: string, name: string) =>
-                setDeleteWorkflowTarget({ workflowId, name })
-              }
-              onExportProject={handleExportProject}
-              onDeleteProject={(projectId: string, name: string) =>
-                setDeleteProjectTarget({ projectId, name })
-              }
-              onRenameProject={rowActions.open.renameProject}
-              onMoveProjectToWorkspace={rowActions.open.moveProjectToWorkspace}
-              onRenameWorkflow={rowActions.open.renameWorkflow}
-              onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
-              onMoveWorkflowToWorkspace={rowActions.open.moveWorkflowToWorkspace}
-              onCreateProject={() => setShowCollectionManager(true)}
-              onAddWorkflowToProject={(projectId: string) => {
-                setAddWorkflowToProjectTarget(projectId);
-              }}
-              onAssignWorkflowToProject={handleAssignWorkflowToProject}
-            />
-          </SidebarScrollPanel>
-          {selectedNav === "agents" && <AgentsManager className="h-full" />}
-          {selectedNav === "settings" && (
-            <SettingsContent
-              onNavigate={(path: string) => navigate(path)}
-              onSwitchNav={(section) => setNavState(section)}
-            />
-          )}
+              className="p-2 motion-reduce:transition-none"
+            >
+              <ProjectList
+                projects={filteredProjects}
+                workflows={allWorkflows}
+                environments={environments}
+                selectedWorkflowId={selectedWorkflowId}
+                isRefreshing={isRefreshing}
+                searchQuery={searchQuery}
+                expandedProjects={expandedProjects}
+                onToggleProject={toggleProject}
+                onOpenProject={(projectId) => {
+                  if (!workspaceSlug) return;
+                  navigate(projectPagePath(workspaceSlug, projectId));
+                }}
+                onWorkflowClick={handleWorkflowClick}
+                onExportWorkflow={handleExportWorkflow}
+                onDeleteWorkflow={(workflowId: string, name: string) =>
+                  setDeleteWorkflowTarget({ workflowId, name })
+                }
+                onExportProject={handleExportProject}
+                onDeleteProject={(projectId: string, name: string) =>
+                  setDeleteProjectTarget({ projectId, name })
+                }
+                onRenameProject={rowActions.open.renameProject}
+                onMoveProjectToWorkspace={
+                  rowActions.open.moveProjectToWorkspace
+                }
+                onRenameWorkflow={rowActions.open.renameWorkflow}
+                onDuplicateWorkflow={rowActions.duplicateWorkflow}
+                onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
+                onMoveWorkflowToWorkspace={
+                  rowActions.open.moveWorkflowToWorkspace
+                }
+                onCreateProject={() => setShowCollectionManager(true)}
+                onAddWorkflowToProject={(projectId: string) => {
+                  setAddWorkflowToProjectTarget(projectId);
+                }}
+                onAssignWorkflowToProject={handleAssignWorkflowToProject}
+              />
+            </SidebarScrollPanel>
+            {selectedNav === "agents" && <AgentsManager className="h-full" />}
+            {selectedNav === "settings" && (
+              <SettingsContent
+                onNavigate={(path: string) => navigate(path)}
+                onSwitchNav={(section) => setNavState(section)}
+              />
+            )}
+          </div>
         </div>
+
+        <SidebarFooter collapsed={collapsed} />
       </aside>
 
       {showCollectionManager && (
@@ -490,47 +541,35 @@ export function Sidebar() {
         open={!!deleteWorkflowTarget}
         onClose={() => setDeleteWorkflowTarget(null)}
         onConfirm={handleDeleteWorkflow}
-        title="Delete Workflow Permanently"
+        title="Delete workflow permanently"
         message={
           <span>
             Permanently delete workflow{" "}
-            <strong className="text-text-primary dark:text-text-primary-dark">
+            <strong className="text-text-primary">
               &quot;{deleteWorkflowTarget?.name ?? "Untitled workflow"}&quot;
             </strong>
             ? This removes its graph and run history links from this workspace
             and cannot be undone.
           </span>
         }
-        confirmLabel="Delete Permanently"
+        confirmLabel="Delete permanently"
         intent="error"
       />
 
-      <ConfirmDialog
+      <ProjectDeleteDialog
         open={!!deleteProjectTarget}
+        projectName={deleteProjectTarget?.name}
         onClose={() => setDeleteProjectTarget(null)}
         onConfirm={handleDeleteProject}
-        title="Delete Project Permanently"
-        message={
-          <span>
-            Permanently delete project{" "}
-            <strong className="text-text-primary dark:text-text-primary-dark">
-              &quot;{deleteProjectTarget?.name ?? "Untitled project"}&quot;
-            </strong>
-            ? Workflows will stay in your workspace but lose this project
-            assignment. This cannot be undone.
-          </span>
-        }
-        confirmLabel="Delete Permanently"
-        intent="error"
       />
 
       <PromptDialog
         open={showNewWorkflowPrompt}
         onClose={() => setShowNewWorkflowPrompt(false)}
         onSubmit={handleCreateWorkflow}
-        title="New Workflow"
+        title="New workflow"
         message="Enter a name for your workflow."
-        placeholder="My Workflow"
+        placeholder="My workflow"
         submitLabel="Create"
       />
 
@@ -538,10 +577,10 @@ export function Sidebar() {
         open={!!addWorkflowToProjectTarget}
         onClose={() => setAddWorkflowToProjectTarget(null)}
         onSubmit={handleCreateWorkflowInProject}
-        title="New Workflow in Project"
+        title="New workflow in project"
         message="Enter a name for the new workflow. It will be automatically assigned to this project."
-        placeholder="My Workflow"
-        submitLabel="Create & Assign"
+        placeholder="My workflow"
+        submitLabel="Create & assign"
       />
 
       <SidebarRowDialogs

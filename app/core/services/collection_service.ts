@@ -11,9 +11,8 @@ import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 
 /**
- * Workspace-scoped collection CRUD + workflow membership. Collapses Python
- * `collection_service` and `project_service` — "project" and "collection" are the
- * same aggregate here (the repo carries a `projectId` field). `workflowCount` is
+ * Workspace-scoped collection CRUD + workflow membership. "Project" and
+ * "collection" are the same aggregate here (the id is `collectionId`). `workflowCount` is
  * always recomputed from the workflow table, never trusted from the stored column.
  */
 export class CollectionService {
@@ -106,16 +105,6 @@ export class CollectionService {
     return this.updateWorkflow(workflowId, { collectionId })
   }
 
-  async removeWorkflow(workspaceId: string, collectionId: string, workflowId: string): Promise<Workflow> {
-    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    this.mustGet(workspaceId, collectionId)
-    const workflow = this.mustGetWorkflow(workspaceId, workflowId)
-    if (workflow.collectionId !== collectionId) {
-      throw new NotFoundError(`workflow ${workflowId} is not in collection ${collectionId}`)
-    }
-    return this.updateWorkflow(workflowId, { collectionId: null })
-  }
-
   async listWorkflows(workspaceId: string, collectionId: string): Promise<readonly Workflow[]> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     this.mustGet(workspaceId, collectionId)
@@ -131,7 +120,7 @@ export class CollectionService {
 
   private updateWorkflow(workflowId: string, patch: { readonly collectionId: string | null }): Workflow {
     const updated = this.workflows.update(workflowId, patch)
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -145,7 +134,7 @@ export class CollectionService {
 
   private mustGetWorkflow(workspaceId: string, workflowId: string): Workflow {
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     return workflow
   }
 }

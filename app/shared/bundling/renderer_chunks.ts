@@ -75,3 +75,16 @@ export function chunkForModule(id: string): string | undefined {
   if (vendor !== undefined) return vendor
   return id.includes(MONACO_ESM) ? chunkIn(id, MONACO_CHUNKS) : undefined
 }
+
+/**
+ * Rolldown code-splitting groups, in priority order. Vite's preload helper is
+ * imported by the entry chunk; left to the Monaco rules it lands in
+ * `monaco-browser-services` and drags every Monaco chunk into Home's initial
+ * modulepreload list. A higher-priority group gives it its own tiny chunk.
+ * (Matching the helper inside `chunkForModule` does NOT work: manualChunks
+ * callbacks never see it, but codeSplitting groups do.)
+ */
+export const RENDERER_CODE_SPLITTING_GROUPS = [
+  { name: "preload-helper", test: /vite\/preload-helper\.js$/, priority: 10 },
+  { name: chunkForModule },
+]
