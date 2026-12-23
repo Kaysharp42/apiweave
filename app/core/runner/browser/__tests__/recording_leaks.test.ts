@@ -12,6 +12,7 @@ const TEST_ID = "stage-user-alpha"
 const USERNAME = "ada@example.test"
 const UPLOAD_NAME = "m0-private-5521.pdf"
 const WAIT_MS = 5_000
+const PASSWORD_PLACEHOLDER = /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
 const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
@@ -70,6 +71,21 @@ function fillValues(steps: readonly RecordedBrowserStep[]): string[] {
   return steps.flatMap((step) => (step.config.action === "fill" ? [step.config.value] : []))
 }
 
+function expectSafePassword(steps: readonly RecordedBrowserStep[], warnings: readonly string[], literal?: string): void {
+  const transcript = JSON.stringify({ steps, warnings })
+  for (let index = 0; index <= MARKER.length - 4; index++) {
+    expect(transcript).not.toContain(MARKER.slice(index, index + 4))
+  }
+  const finalFills = new Map<string, string>()
+  for (const step of steps) if (step.config.action === "fill") finalFills.set(step.stepId, step.config.value)
+  const values = [...finalFills.values()]
+  if (literal !== undefined) expect(values).toContain(literal)
+  expect(values.length).toBeGreaterThan(0)
+  expect(values.every((value) => value === literal || PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(values.some((value) => PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(warnings).toEqual([])
+}
+
 async function capture(
   engine: Engine,
   path: string,
@@ -124,7 +140,7 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
   beforeEach(({ skip }) => { if (engine === "chromium" && channel === undefined) skip() })
 
   it.each(SCENARIOS)(
-    "characterizes the password leak when $name",
+    "keeps the password as a secret placeholder when $name",
     async ({ path, navigates }) => {
       const { steps, warnings } = await capture(engine, path, async (page, steps) => {
         const field = page.getByTestId(TEST_ID)
@@ -142,11 +158,7 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
         expect(await passwordField.inputValue()).toBe(MARKER)
         await expect.poll(() => steps.slice(secondStart).some((step) => step.config.action === "fill"), { timeout: WAIT_MS }).toBe(true)
       })
-      // Characterization of the current leak: M0.2 will flip these to assert no
-      // four-character fragment of MARKER in steps or warnings, and a {{secrets.UNSET_PASSWORD_*}} fill.
-      expect(fillValues(steps)).toContain(USERNAME)
-      expect(fillValues(steps)).toContain(MARKER)
-      expect(warnings).toEqual([])
+      expectSafePassword(steps, warnings, USERNAME)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
