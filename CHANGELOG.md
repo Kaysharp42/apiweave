@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security
+
+- **Change the password of a proxy login used with browser steps.** A configured proxy login could be sent to websites that asked for a sign-in during browser steps and recordings in Chrome, Edge and Chromium. Every release since 1.1.0 is affected. The browser no longer receives the login. If you set a proxy username and password for browser steps or recordings, change that password.
+
 ### Fixed
 
 - **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
