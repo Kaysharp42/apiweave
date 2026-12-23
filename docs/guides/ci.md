@@ -244,11 +244,11 @@ apiweave run api.aweproject --env Staging --browser chromium
 Playwright's Firefox is installed and chosen separately with the same version:
 
 ```bash
-npx playwright@1.64.1 install --with-deps firefox
+npx playwright@1.66.0 install --with-deps firefox
 apiweave run api.aweproject --env Staging --browser firefox
 ```
 
-It is Playwright's build of Firefox, not an ordinary Firefox installation. A machine without it fails with a message naming `npx playwright@1.64.1 install firefox`.
+It is Playwright's build of Firefox, not an ordinary Firefox installation. A machine without it fails with a message naming `npx playwright@1.66.0 install firefox`.
 
 ### Credentials
 
