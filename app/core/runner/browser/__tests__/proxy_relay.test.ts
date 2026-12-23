@@ -153,7 +153,8 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     const huge = await runWorkflow([`http://a.test/${"a".repeat(300000)}`], login(proxy))
     expect(huge.code).toBe(EXIT_FAILED)
     expect(huge.output).toMatch(/Browser step: the page could not be loaded: (?:net::|NS_ERROR_)/)
-    expect(huge.output).not.toContain("431")
+    // As a whole word: a duration such as "4.431s" is not the status.
+    expect(huge.output).not.toMatch(/\b431\b/)
   })
   it("delivers a whole slow read through a CONNECT tunnel", async () => {
     const target = net.createServer((socket) => {
