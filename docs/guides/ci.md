@@ -96,7 +96,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--bail` | Stop a project run at its first failed workflow, whatever its row says, a repository run at the first project that did not complete, and a data-driven run at its first failed iteration. |
 | `--timeout-request <ms>` | Timeout for every request, replacing each node's own timeout. |
 | `--contract <off\|warn\|fail>` | Override every node's contract check against its `responseSchemas` (default: each node's own setting, `fail` for OpenAPI-imported nodes). |
-| `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
+| `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Secrets in a baseline are stored as `<SECRET>`, so a snapshot does not notice one secret replacing another. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
 | `--update-snapshots` | Record every snapshot baseline again instead of comparing. Use it when a response change is intended, then commit the updated file. |
 | `-k, --insecure` | Do not verify TLS certificates, for HTTP, SSE, WebSocket and gRPC nodes and for browser steps (self-signed test servers). TLS is still used. |
 | `--proxy <url>` | Send every request through this proxy. Default: the `HTTPS_PROXY` (or `HTTP_PROXY`) variable. See [Network](#network-proxy-and-certificates). |
@@ -230,7 +230,7 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 `--browser chrome|msedge|chromium` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine. `--headed` opens its window, for watching a run locally. No display is needed when headless.
 
-GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. This repository proves it on every push: its quality workflow runs the built CLI on a browser workflow with `--browser chrome`.
+GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. On every pull request and push to `main`, the Quality workflow runs the built CLI on a browser workflow with `--browser chrome`. You can also run Quality manually on a branch before opening a pull request.
 
 A container or a machine without Chrome or Edge needs Playwright's Chromium at the exact version the CLI uses, `playwright-core` 1.64.1:
 
@@ -430,7 +430,7 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 - **If the CLI exits `2` with `Unknown option`**, check the spelling against `apiweave --help`.
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.64.1 install --with-deps chromium`, because a different version is not found.
 - **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
-- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
+- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. A wrong proxy login shows `Browser step: the proxy refused its login. Check Settings → Network, or --proxy.`; proxy authentication is Basic only, matching HTTP nodes. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
 - **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
 
 ## Related

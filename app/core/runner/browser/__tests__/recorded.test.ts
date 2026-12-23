@@ -518,6 +518,187 @@ describe("RecordingConverter rules", () => {
     expect(navigate.warnings).toHaveLength(1)
   })
 
+  it("refuses a typed password and its start in names Playwright shortens, with the 30 and punctuation limits", () => {
+    const cases: readonly [string, string, boolean][] = [
+      ["Pass!word", "The current secret v Pass!", false],
+      ["Pass!word", "The current secret Pass!", true],
+      ["Password1!", "The current secret Password1", false],
+      ["Password1!", "The current sec Password1", true],
+      ["hunter22", "Password hunter22", false],
+      ["Password1!", "Password", true],
+    ]
+    for (const [password, name, kept] of cases) {
+      const recording = converter()
+      recording.apply({
+        kind: "added",
+        action: { name: "fill", selector: 'internal:role=textbox[name="Password"i]', text: password },
+        onMainPage: true,
+        isPassword: true,
+      })
+      const click = recording.apply({
+        kind: "added",
+        action: { name: "click", selector: `internal:role=cell[name="${name}"i]` },
+        onMainPage: true,
+      })
+      expect(click.steps).toHaveLength(kept ? 1 : 0)
+    }
+  })
+
+  it("compares page text and typed or saved secrets with trimmed, collapsed whitespace including NBSP", () => {
+    const cases: readonly [RecordingValues, string | undefined, string, boolean][] = [
+      [{ env: {}, secrets: {} }, "hunter22 ", "Password hunter22", false],
+      [{ env: {}, secrets: {} }, "correct  horse", "Password correct horse", false],
+      [{ env: {}, secrets: {} }, "hunter\u00a022", "Password hunter 22", false],
+      [{ env: {}, secrets: { PWD: " hunter\u00a022 " } }, undefined, "Password hunter 22", false],
+      [{ env: {}, secrets: {} }, "  a  ", "Password a", true],
+    ]
+    for (const [values, password, name, kept] of cases) {
+      const recording = converter(values)
+      if (password !== undefined) {
+        recording.apply({
+          kind: "added",
+          action: { name: "fill", selector: "#pw", text: password },
+          onMainPage: true,
+          isPassword: true,
+        })
+      }
+      const click = recording.apply({
+        kind: "added",
+        action: { name: "click", selector: `internal:role=cell[name="${name}"i]` },
+        onMainPage: true,
+      })
+      expect(click.steps).toHaveLength(kept ? 1 : 0)
+    }
+  })
+
+  it("refuses a password in encoded addresses and selectors for both plus forms and latin-1", () => {
+    const cases: readonly [string, string][] = [
+      ["p@ss word", "https://a.test/?p=p%40ss+word"],
+      ["p+ss word", "https://a.test/#p+ss%20word"],
+      ["motdepass\u00e9", "https://a.test/?p=motdepass%E9"],
+      ["motdepasse\u20ac1", "https://a.test/?p=motdepasse%801"],
+      ["p@ss word", "https://a.test/?bad=%E0%A4%A&p=p%40ss+word"],
+    ]
+    for (const saved of [false, true]) {
+      for (const [password, url] of cases) {
+        const recording = converter(saved ? { env: {}, secrets: { PWD: password } } : { env: {}, secrets: {} })
+        if (!saved) {
+          recording.apply({
+            kind: "added",
+            action: { name: "fill", selector: "#pw", text: password },
+            onMainPage: true,
+            isPassword: true,
+          })
+        }
+        const navigate = recording.apply({ kind: "added", action: { name: "navigate", url }, onMainPage: true })
+        expect(navigate.steps).toEqual([])
+        expect(navigate.warnings).toEqual(["A page address contained a secret value, so it was not recorded."])
+        expect(
+          recording.apply({ kind: "added", action: { name: "click", selector: `a[href="${url}"]` }, onMainPage: true }).steps,
+        ).toEqual([])
+      }
+    }
+  })
+
+  it("keeps Enter in a password field whose selector stayed the same while typing", () => {
+    const cases: readonly [string, string][] = [
+      ["Password", 'internal:role=textbox[name="Password"i]'],
+      ["password", "#password"],
+    ]
+    for (const [password, selector] of cases) {
+      const recording = converter()
+      const warnings: string[] = []
+      for (let length = 1; length <= password.length; length++) {
+        warnings.push(
+          ...recording.apply({
+            kind: length === 1 ? "added" : "updated",
+            action: { name: "fill", selector, text: password.slice(0, length) },
+            onMainPage: true,
+            isPassword: true,
+          }).warnings,
+        )
+      }
+      const press = recording.apply({
+        kind: "added",
+        action: { name: "press", selector, key: "Enter" },
+        onMainPage: true,
+      })
+      expect(press.steps).toHaveLength(1)
+      expect(press.steps[0]?.config).toMatchObject({ action: "press", key: "Enter" })
+      expect(warnings).toEqual([])
+    }
+    const saved = converter({ env: {}, secrets: { SAVED: "password" } })
+    saved.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#password", text: "password" },
+      onMainPage: true,
+      isPassword: true,
+    })
+    expect(
+      saved.apply({ kind: "added", action: { name: "press", selector: "#password", key: "Enter" }, onMainPage: true }).steps,
+    ).toEqual([])
+  })
+
+  it("keeps a long note ending in a typed password's start, while saved secrets still withhold", () => {
+    const recording = converter()
+    recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#pw", text: "Password1!" },
+      onMainPage: true,
+      isPassword: true,
+    })
+    const note = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#note", text: "Please send a new link for Password" },
+      onMainPage: true,
+    })
+    expect(note.steps[0]?.config).toMatchObject({ action: "fill", value: "Please send a new link for Password" })
+    expect(note.warnings).toEqual([])
+    const saved = converter({ env: {}, secrets: { SAVED: "Password1!" } })
+    expect(
+      saved.apply({
+        kind: "added",
+        action: { name: "fill", selector: "#note", text: "Please send a new link for Password" },
+        onMainPage: true,
+      }).steps,
+    ).toEqual([])
+  })
+
+  it("refuses a remembered password in a password fill's own row and checks other steps", () => {
+    const recording = converter()
+    recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#pw", text: "hunter22" },
+      onMainPage: true,
+      isPassword: true,
+    })
+    recording.apply({ kind: "added", action: { name: "click", selector: "#other" }, onMainPage: true })
+    const old = recording.apply({
+      kind: "added",
+      action: {
+        name: "fill",
+        selector: 'internal:role=row[name="Password hunter22"i] >> internal:role=textbox',
+        text: "hunter99",
+      },
+      onMainPage: true,
+      isPassword: true,
+    })
+    expect(old.steps).toEqual([])
+    expect(old.warnings).toEqual(["A step was not recorded because it contained a secret value."])
+    const check = recording.apply({
+      kind: "added",
+      action: { name: "assertText", selector: "#x", text: "it is hunter22", substring: true },
+      onMainPage: true,
+    })
+    expect(check.steps).toEqual([])
+    const select = recording.apply({
+      kind: "added",
+      action: { name: "select", selector: "#plan", options: ["hunter22"] },
+      onMainPage: true,
+    })
+    expect(select.steps).toEqual([])
+  })
+
   it("does not record a step whose locator shows the start of a secret, as Playwright shortens names to a unique prefix", () => {
     const recording = converter({ env: {}, secrets: { TOKEN: "tok-123456" } })
     const click = (selector: string): RecordedBrowserStep[] =>

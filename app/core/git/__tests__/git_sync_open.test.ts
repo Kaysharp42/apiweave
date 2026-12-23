@@ -429,7 +429,7 @@ describe("GitSyncService.openFromGit", () => {
     const target = openHarness()
     target.repositories.collections.create({ collectionId: "proj-main", workspaceId: target.workspaceId, name: "Mine" })
 
-    await expect(target.sync.openFromGit(url)).rejects.toThrow(/already belong outside workspace/)
+    await expect(target.sync.openFromGit(url)).rejects.toThrow(/already belong outside this workspace/)
 
     expect(target.repositories.workspaces.listAll().map((workspace) => workspace.workspaceId)).toEqual([target.workspaceId])
     expect(entries(target.cloneRoot)).toEqual([])
