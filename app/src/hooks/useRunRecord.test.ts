@@ -53,7 +53,6 @@ function nodePassed(nodeId: string, seq: number): RunProgressEvent {
     runId: "run-1",
     nodeId,
     status: "passed",
-    variables: {},
     seq,
     ts: "2026-09-16T10:00:01.000Z",
   };
@@ -65,7 +64,6 @@ function nodeFailed(nodeId: string, seq: number): RunProgressEvent {
     runId: "run-1",
     nodeId,
     status: "failed",
-    variables: {},
     seq,
     ts: "2026-09-16T10:00:01.000Z",
   };

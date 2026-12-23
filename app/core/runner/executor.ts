@@ -26,7 +26,7 @@ import type { SchemaViolation } from "@shared/types/SchemaViolation"
 import { SECRET_PLACEHOLDER, extractSecretRefsFromString, scriptSecretNames } from "../services/secret_utils"
 import { createSecretMasker, withoutCutSecret, type SecretMasker } from "./secret_masker"
 import { isMasked, type ResumeSeed } from "./resume"
-import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
+import { MAX_RESPONSE_BODY_BYTES } from "../db"
 import type { RunEvent } from "@shared/types/RunProgressEvent"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import type { RunResult } from "@shared/types/RunResult"
@@ -465,7 +465,7 @@ export interface NodeResult {
     readonly status?: string
     readonly statusMessage?: string
     readonly trailers?: Record<string, string>
-    /** The body is the first SIDE_TABLE_THRESHOLD_BYTES bytes only. */
+    /** The body is the first MAX_RESPONSE_BODY_BYTES bytes only. */
     readonly truncated?: boolean
     /** The body is not UTF-8 text and is stored base64-encoded. */
     readonly bodyEncoding?: "base64"
@@ -1709,7 +1709,7 @@ export class WorkflowExecutor {
         await response.body?.cancel()
         return this.executeHttpRequest(node, cancelSignal, true)
       }
-      const { bytes, truncated } = await this.deps.http.readBodyCapped(response, SIDE_TABLE_THRESHOLD_BYTES)
+      const { bytes, truncated } = await this.deps.http.readBodyCapped(response, MAX_RESPONSE_BODY_BYTES)
       const statusCode = response.status
       const duration = Date.now() - startTime
       const decoded = decodeBody(bytes, response.headers.get("content-type") ?? "", truncated)
@@ -4044,7 +4044,6 @@ export class WorkflowExecutor {
         runId: this.activeRunId,
         nodeId,
         status,
-        variables: { ...this.workflowVariables },
         ...(status === "failed" && error ? { error } : {}),
         ...(status === "failed" && message ? { message } : {}),
         ...(status === "failed" && statusCode !== undefined ? { statusCode } : {}),

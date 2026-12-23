@@ -11,8 +11,8 @@ export type RunTerminalStatus = "completed" | "failed" | "cancelled" | "interrup
  *
  * - `run.started` — the run left the queue and began executing.
  * - `node.status` — one node status transition (pending → running →
- *   passed/failed). Carries the current variable snapshot and a tiny failure
- *   summary when a node fails. Full request/response bodies stay out.
+ *   passed/failed). Carries a tiny failure summary when a node fails.
+ *   Variables and full request/response bodies stay out.
  * - `run.finished` — the terminal event: the run reached a terminal status.
  */
 export type RunEvent =
@@ -25,7 +25,6 @@ export type RunEvent =
       readonly runId: string
       readonly nodeId: string
       readonly status: RunnerNodeStatus
-      readonly variables: Readonly<Record<string, unknown>>
       readonly error?: string
       readonly message?: string
       readonly statusCode?: number
