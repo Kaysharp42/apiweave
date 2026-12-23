@@ -25,13 +25,15 @@ Use the existing [empty Home](../features/app-tour.md#home-with-no-workflow-open
 
 **If setup stalls:** keep the existing panel’s error and retry action. For example, a missing Node.js 20+ prevents launcher setup; missing Git prevents tracking. A failed push may leave a working local repository. Resume at the failed step without recreating a repository. Never connect every client, change a file, create a repository or push on behalf of someone who only opened the checklist. Explain automatic commits and pushes before connecting a remote.
 
-**Leaving:** **Skip setup** hides the checklist immediately. Also retire the automatic checklist when the user creates/imports a workflow or opens another workspace. While the user is following a setup link, keep the return link available. On a later launch, use ordinary Home. Add **Settings → Getting started** to reopen the same list at any time, including on an existing installation. Resolve sync against the current workspace each time. Keep Network, Browser, Agents, Canvas and other preferences in their existing panels, reachable through Settings.
+**Leaving:** **Skip setup** hides the checklist immediately and for good. So does Home finding a workflow in the workspace, whether created, imported or cloned: from then on Home belongs to the runs table. Until one of those happens the checklist stays, across launches too, so quitting halfway through setup loses nothing. While the user is following a setup link, keep the return link available. Add **Settings → Getting started** to reopen the same list at any time, including on an existing installation. Resolve sync against the current workspace each time. Keep Network, Browser, Agents, Canvas and other preferences in their existing panels, reachable through Settings.
 
 ## 2. First launch after upgrading · Quiet notice
 
 ![A compact Home notice reads APIWeave 1.7.0 installed, with one new setting, What’s new and a close button.](onboarding/notice.png)
 
-Show a single inline row above Home’s latest runs **after the new version is running**. Leave the existing [download and install UI](../reference/release-and-updates.md) alone. Never open a dialog, switch tabs, interrupt a run, take focus or play a sound. If the app restores the canvas, wait for Home. Keep **What’s new** available in **Settings → Updates** even if Home is never visited.
+**Home’s runs table stays exactly as it is.** The headline, the **By workflow** and **By API call** tabs, search, filters, sort and each workflow’s strip of recent runs do not move or change. The notice is one row between the headline and the tabs, and the table gives up one row of height for it until the notice is opened or closed. The setup checklist never appears beside the table: it exists only while the workspace has no workflows, when there is no table to show.
+
+Show the row **after the new version is running**. Leave the existing [download and install UI](../reference/release-and-updates.md) alone. Never open a dialog, switch tabs, interrupt a run, take focus or play a sound. If the app restores the canvas, wait for Home. Keep **What’s new** available in **Settings → Updates** even if Home is never visited.
 
 | Event | Result |
 | --- | --- |
@@ -82,7 +84,7 @@ Use the main process’s knowledge of whether the local profile was just created
 | Existing, no reliable previous version on rollout | Show a quiet **What’s new in {installed}** notice for the installed release only. Offer **All releases**. Never invent a starting version or replay first launch. |
 | Downgrade, development placeholder or invalid version | Suppress new prompts and preserve the highest valid baseline. Avoid replay on re-upgrade. |
 
-Persist only the setup-offered flag, highest successfully launched version, latest interval (starting version may be unknown), notice visibility and saved setting IDs. Update the version and pending interval together so a crash cannot lose the notice. Write the setup flag when Home presents the checklist. Use one owner across windows. A state read failure must leave the app usable and must not overwrite saved choices.
+Persist only the setup-offered flag, highest successfully launched version, latest interval (starting version may be unknown), notice visibility and saved setting IDs. Update the version and pending interval together so a crash cannot lose the notice. Clear the setup flag on Skip, or once Home finds a workflow. Use one owner across windows. A state read failure must leave the app usable and must not overwrite saved choices.
 
 ### Release content and authoring
 

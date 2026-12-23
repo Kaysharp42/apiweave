@@ -664,3 +664,6 @@ export type { SettingsLoadingCardProps } from "./SettingsLoadingCardProps";
 export type { CanvasNodeMenuListProps } from "./CanvasNodeMenuListProps";
 export type { EdgeDeleteKeyProps } from "./EdgeDeleteKeyProps";
 export type { EdgeFillProps } from "./EdgeFillProps";
+export type { ReleaseSetting } from "./ReleaseSetting";
+export type { SettingsReturn } from "./SettingsReturn";
+export type { OnboardingStoreState } from "./OnboardingStoreState";
