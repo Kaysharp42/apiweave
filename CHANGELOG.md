@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- **A typed password could be stored in a recorded workflow.** When you typed a password that was not saved as a secret, the recording could keep it in plain text in another step's element name or page address, or in the password's own step. Steps that would show the typed password are now left out, and the recording warns you once. Check your recorded workflows, their exports and their Git history for passwords, and change any you find.
 - **Check snapshot baselines and `.apiweave-snapshots.json` for secrets.** A `matchesSnapshot` baseline kept any secret the response contained, in plain text. Baselines now store `<SECRET>`. If yours holds one, rotate it, then accept the snapshot again — in the app with **Accept snapshot #N** for that rule, in the CLI with `apiweave run --update-snapshots` and commit the file. In the app, old baselines stay in the local database until you accept them again; clearing run history does not remove them. Earlier copies of the database under `backups/` can hold old baselines and old run history; delete the copies you do not need. The old value stays in your Git history.
 - **Check CI logs if you pass very long secrets.** `apiweave run` could crash and print a secret of roughly 15,000 characters or more, such as a large JSON key. It now runs normally. An unreadable `--secrets-file` is no longer quoted in its error either.
 - **More secrets are masked in run history and reports.** Secrets returned as numbers, escaped in URL, form, JSON, JavaScript, HTML or YAML forms (including mixed and nested encodings), in base64, as a `Basic` credential, or cut off in long text could stay readable. Clear the history of affected workflows, delete saved reports, and rotate those secrets. A large response full of escaped text, such as 1 MB of logs, can take a second or more longer to store, and again when the run gets a new access token.
@@ -20,6 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
 - **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
 
 ## [1.6.1] — 2026-12-18
