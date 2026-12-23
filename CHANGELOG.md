@@ -39,6 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Importing cURL requests into a workflow no longer makes a loop.** The requests now run last, just before **End**. Before, they could be connected after **End** and back to it. A failed check that ends the run still does.
+- **A step or workflow picked from search on Home opens on the canvas.** Its tab opened, but Home stayed in front.
+- **Workflows of about 2,000 steps and more can be arranged.** Auto-layout failed on them.
+- **Canvas tips are readable again.** They were hidden behind the status bar.
 - **Agents no longer misplace steps inside a group**, and the group is resized to fit them.
 - **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
 - **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.
