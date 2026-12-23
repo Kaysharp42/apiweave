@@ -1,0 +1,203 @@
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { firefox, type Page } from "playwright-core"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
+import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { BrowserRecording } from "../recording"
+
+const MARKER = "M0PWLEAK73xzq"
+const TEST_ID = "stage-user-alpha"
+const USERNAME = "ada@example.test"
+const UPLOAD_NAME = "m0-private-5521.pdf"
+const WAIT_MS = 5_000
+const PASSWORD_PLACEHOLDER = /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/
+const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
+type Engine = "chromium" | "firefox"
+const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
+
+function stagePage(mode: "replace" | "mask" | "navigate"): string {
+  const next =
+    mode === "replace"
+      ? `document.getElementById("stage").innerHTML = '<label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">'`
+      : mode === "mask"
+        ? `const field = document.getElementById("field"); field.type = "password"; field.value = ""`
+        : `location.assign("/stage-second")`
+  return `<!doctype html><meta charset="utf-8"><title>Stage</title><section id="stage">
+<label for="field">Username</label><input id="field" data-testid="${TEST_ID}" type="text">
+<button type="button" id="next">Next</button>
+</section>
+<script>document.getElementById("next").onclick = () => { ${next} }</script>`
+}
+
+const PAGES: Readonly<Record<string, string>> = {
+  "/stage-replace": stagePage("replace"),
+  "/stage-mask": stagePage("mask"),
+  "/stage-navigate": stagePage("navigate"),
+  "/stage-second": `<!doctype html><meta charset="utf-8"><title>Stage second</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">`,
+  "/fast-submit": `<!doctype html><meta charset="utf-8"><title>Fast</title><form action="/after" method="post"><label for="password">Password</label><input id="password" name="secret" type="password"><button type="submit">Sign in</button></form>`,
+  "/after": `<!doctype html><meta charset="utf-8"><title>After</title><h1>After</h1>`,
+  "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file">`,
+}
+
+const SCENARIOS = [
+  { name: "the field is replaced under the same test id", path: "/stage-replace", navigates: false },
+  { name: "the same node changes type", path: "/stage-mask", navigates: false },
+  { name: "a second page reuses the selector", path: "/stage-navigate", navigates: true },
+] as const
+
+let channel: BrowserChannel | undefined
+let server: Server
+let base: string
+
+beforeAll(async () => {
+  server = createServer((request, response) => {
+    const path = (request.url ?? "/").split("?")[0] ?? "/"
+    const page = PAGES[path]
+    if (page === undefined) response.writeHead(404).end()
+    else response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page)
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  channel = await findTestBrowser()
+}, BROWSER_SEARCH_TIMEOUT_MS)
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+})
+
+function fillValues(steps: readonly RecordedBrowserStep[]): string[] {
+  return steps.flatMap((step) => (step.config.action === "fill" ? [step.config.value] : []))
+}
+
+function expectSafePassword(steps: readonly RecordedBrowserStep[], warnings: readonly string[], literal?: string): void {
+  const transcript = JSON.stringify({ steps, warnings })
+  for (let index = 0; index <= MARKER.length - 4; index++) {
+    expect(transcript).not.toContain(MARKER.slice(index, index + 4))
+  }
+  const finalFills = new Map<string, string>()
+  for (const step of steps) if (step.config.action === "fill") finalFills.set(step.stepId, step.config.value)
+  const values = [...finalFills.values()]
+  if (literal !== undefined) expect(values).toContain(literal)
+  expect(values.length).toBeGreaterThan(0)
+  expect(values.every((value) => value === literal || PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(values.some((value) => PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(warnings).toEqual([])
+}
+
+async function capture(
+  engine: Engine,
+  path: string,
+  drive: (page: Page, steps: RecordedBrowserStep[], warnings: string[]) => Promise<void>,
+): Promise<{ steps: RecordedBrowserStep[]; warnings: string[] }> {
+  const steps: RecordedBrowserStep[] = []
+  const warnings: string[] = []
+  let next = 0
+  const options = {
+    values: { env: {}, secrets: {} },
+    takenSecretNames: new Set<string>(),
+    newStepId: () => `m01-${engine}-${++next}`,
+    listener: {
+      step: (step: RecordedBrowserStep) => {
+        steps.push(step)
+      },
+      warning: (warning: string) => {
+        warnings.push(warning)
+      },
+      ended: () => undefined,
+    },
+    throttleMs: 20,
+  }
+  let recording: BrowserRecording
+  let page: Page
+  if (engine === "chromium") {
+    if (channel === undefined) throw new Error("Chromium is required")
+    recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: `${base}${path}`, ...options })
+    const opened = recording.page
+    if (opened === null) throw new Error("BrowserRecording started without a page")
+    page = opened
+  } else {
+    const browser = await firefox.launch({ headless: true })
+    try {
+      page = await browser.newPage()
+      await page.goto(`${base}${path}`, { waitUntil: "load" })
+      recording = await BrowserRecording.attach(page, options)
+    } catch (error) {
+      await browser.close().catch(() => undefined)
+      throw error
+    }
+  }
+  try {
+    await drive(page, steps, warnings)
+  } finally {
+    await recording.stop()
+  }
+  return { steps, warnings }
+}
+
+describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
+  beforeEach(({ skip }) => { if (engine === "chromium" && channel === undefined) skip() })
+
+  it.each(SCENARIOS)(
+    "keeps the password as a secret placeholder when $name",
+    async ({ path, navigates }) => {
+      const { steps, warnings } = await capture(engine, path, async (page, steps) => {
+        const field = page.getByTestId(TEST_ID)
+        await field.click()
+        await page.keyboard.type(USERNAME, { delay: 15 })
+        expect(await field.inputValue()).toBe(USERNAME)
+        await expect.poll(() => fillValues(steps).includes(USERNAME), { timeout: WAIT_MS }).toBe(true)
+        await page.getByRole("button", { name: "Next" }).click()
+        if (navigates) await page.waitForURL(`${base}/stage-second`, { timeout: WAIT_MS })
+        const passwordField = page.getByTestId(TEST_ID)
+        expect(await passwordField.getAttribute("type")).toBe("password")
+        await passwordField.click()
+        const secondStart = steps.length
+        await page.keyboard.type(MARKER, { delay: 15 })
+        expect(await passwordField.inputValue()).toBe(MARKER)
+        await expect.poll(() => steps.slice(secondStart).some((step) => step.config.action === "fill"), { timeout: WAIT_MS }).toBe(true)
+      })
+      expectSafePassword(steps, warnings, USERNAME)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps the fast submit password as a secret placeholder",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/fast-submit", async (page) => {
+        const field = page.getByLabel("Password")
+        await field.click()
+        await page.keyboard.type(MARKER, { delay: 15 })
+        expect(await field.inputValue()).toBe(MARKER)
+        await page.keyboard.press("Enter")
+        await page.waitForURL(`${base}/after`, { timeout: WAIT_MS })
+      })
+      expect(fillValues(steps).some((value) => /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/.test(value))).toBe(true)
+      const transcript = JSON.stringify({ steps, warnings })
+      for (let index = 0; index <= MARKER.length - 4; index++) expect(transcript).not.toContain(MARKER.slice(index, index + 4))
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "characterizes the upload leak from a real file chooser",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/upload", async (page, steps, warnings) => {
+        const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: WAIT_MS }), page.getByRole("button", { name: "Choose File" }).click()])
+        await chooser.setFiles({ name: UPLOAD_NAME, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") })
+        const selected = await page.getByLabel("Choose File").evaluate((input) => (input instanceof HTMLInputElement ? (input.files?.[0]?.name ?? null) : null))
+        expect(selected).toBe(UPLOAD_NAME)
+        await expect
+          .poll(() => warnings.some((warning) => warning.includes("File uploads are not supported")) || fillValues(steps).some((value) => value.includes(UPLOAD_NAME) || value.toLowerCase().includes("fakepath")), { timeout: WAIT_MS })
+          .toBe(true)
+      })
+      // Characterization of the current leak: M0.3 will flip these to assert no file name or
+      // fakepath in steps or warnings, and the upload warning.
+      expect(fillValues(steps)).toContain(`C:\\fakepath\\${UPLOAD_NAME}`)
+      expect(warnings).toEqual([])
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+})
