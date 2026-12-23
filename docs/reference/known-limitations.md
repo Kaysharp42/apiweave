@@ -177,13 +177,18 @@ browser, and a wildcard host entry is skipped there.
   build Playwright downloads, not the one you browse with. Safari and WebKit
   are not supported.
 - **Firefox's own limits.** A `NO_PROXY` entry with a port is not honoured,
-  and that page uses the proxy. An error answer with an empty body waits for
-  the step's timeout instead of failing at once. A frame that failed to load
-  is painted over in the screenshot, so the screenshot keeps the rest of the
-  page. **Settings > Browser** shows the same not-found warning and install
-  command whether Playwright Firefox is missing or its system libraries are
-  missing, because detection only reports which browsers start; a run or the
-  CLI's `--browser firefox` names the missing-libraries command.
+  and that page uses the proxy. An error answer with an empty body (a bare
+  404 or 500) opens as a blank page: the navigate step passes, run history
+  keeps the address, and a check that something is not visible passes there.
+  A frame that failed to load is painted over in the screenshot, so the
+  screenshot keeps the rest of the page. **Settings > Browser** shows the
+  same not-found warning and install command whether Playwright Firefox is
+  missing or its system libraries are missing, because detection only reports
+  which browsers start; a run or the CLI's `--browser firefox` names the
+  missing-libraries command.
+- **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
+  another site crashes (an advert, for instance), the page stops answering and
+  the step fails with `the page crashed`.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
   one closes it and fails with "the step opened a new tab or window". A window
   that opens while the step's evidence is taken fails that step too, and one that
