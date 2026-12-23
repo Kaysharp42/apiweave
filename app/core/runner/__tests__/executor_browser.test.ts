@@ -307,7 +307,7 @@ function expectErrorPageReadsFailed(stored: Run): void {
 function expectErrorPageNoMarkers(stored: Run, events: readonly string[], workflow: ReturnType<WorkflowRepository["getById"]>, markerList: readonly string[]): void {
   expect(stored.variables).not.toHaveProperty("leaked")
   const nodeIds = ["open", "land", "expectText", "extractText", "expectHidden", "missingClick", "ambiguous"]
-  const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds }) as never)
+  const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds }, () => true) as never)
   const input = { kind: "run", run: stored, workflow } as never
   const reports = [buildJUnitReport(input), buildHtmlReport(input), buildConsoleReport(input, false)]
   for (const text of [JSON.stringify(stored), JSON.stringify(events), JSON.stringify(agentRead), ...reports]) {
@@ -664,7 +664,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     for (const marker of [envUser, envPass, envQuery, literal]) expect(storedJson).not.toContain(marker)
     const eventsJson = JSON.stringify(events)
     for (const marker of allMarkers) expect(eventsJson).not.toContain(marker)
-    const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds: ["navigate"] }))
+    const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds: ["navigate"] }, () => true))
     const agentJson = JSON.stringify(agentRead)
     for (const marker of allMarkers) expect(agentJson).not.toContain(marker)
   })
