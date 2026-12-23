@@ -245,8 +245,8 @@ every check green.
   ```
   Stack: #110 0.1 ← #111 0.2 (this) ← #112 0.3
   ```
-- **CI runs on every PR whatever its base.** `quality.yml` triggers on
-  `pull_request: branches: ["**"]`. Each PR must pass `npm test`, `typecheck`,
+- **CI runs on every PR whatever its base.** `quality.yml` runs on
+  every `pull_request`, stacked ones included. Each PR must pass `npm test`, `typecheck`,
   `lint`, `build:app` and fallow on its own. No "fixed in the next PR".
 - **Updating a lower PR:** commit on its branch, then from the top branch run
   `git rebase --update-refs <lowest changed branch>` and

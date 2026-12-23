@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { MAX_BASE_ENVIRONMENT_CHAIN_DEPTH, baseEnvironmentProblem } from "../environments/environment_chain"
 
-const link = (environmentId: string, baseEnvironmentId: string | null) => ({ environmentId, baseEnvironmentId })
+const link = (environmentId: string, baseEnvironmentId: string | null) => ({ environmentId, name: `Env ${environmentId}`, baseEnvironmentId })
 
 describe("baseEnvironmentProblem", () => {
   it("accepts a root, a chain and several roots", () => {
@@ -16,8 +16,8 @@ describe("baseEnvironmentProblem", () => {
   })
 
   it("refuses a base that is not in the same list, a self-reference and a cycle", () => {
-    expect(baseEnvironmentProblem([link("a", "elsewhere")])).toMatch(/extends elsewhere, which is not in this workspace/)
-    expect(baseEnvironmentProblem([link("a", "a")])).toMatch(/extends itself through a/)
+    expect(baseEnvironmentProblem([link("a", "elsewhere")])).toMatch(/^environment 'Env a' extends an environment that is not in this workspace$/)
+    expect(baseEnvironmentProblem([link("a", "a")])).toMatch(/^environment 'Env a' extends itself through 'Env a':/)
     expect(baseEnvironmentProblem([link("a", "b"), link("b", "a")])).toMatch(/base environment chain would create a cycle/)
   })
 })
