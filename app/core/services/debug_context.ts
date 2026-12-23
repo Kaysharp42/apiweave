@@ -96,7 +96,7 @@ export class DebugContextService {
       ? []
       : detailedIds.flatMap((nodeId) => {
         const result = resultsByNode.get(nodeId)
-        return result === undefined ? [] : [buildEvidence(request.workspaceId, run.runId, result, errorBudget)]
+        return result === undefined ? [] : [buildEvidence(request.workspaceId, run.runId, result, errorBudget, (id) => this.runs.hasArtifact(id))]
       })
 
     const placeholders = collectPlaceholders(failureSummary, resultsByNode)
@@ -405,13 +405,14 @@ function buildEvidence(
   runId: string,
   result: RunResult,
   errorBudget: number,
+  hasArtifact: (artifactId: string) => boolean,
 ): WorkflowDebugContext["evidence"][number] {
   const error = typeof result.error === "string" ? result.error : ""
   const errorBytes = Buffer.byteLength(error, "utf8")
   const truncated = errorBytes > errorBudget
   const response = isRecord(result.response) ? result.response : null
   const statusCode = typeof response?.["statusCode"] === "number" ? response["statusCode"] : null
-  const browser = result.browser === undefined ? undefined : summarizeBrowser(result.browser)
+  const browser = result.browser === undefined ? undefined : summarizeBrowser(result.browser, hasArtifact)
   return {
     nodeId: result.nodeId,
     status: result.status,
@@ -461,13 +462,14 @@ const EVIDENCE_SECTIONS_WITH_BROWSER: DebugEvidenceSections = [...EVIDENCE_SECTI
  */
 function summarizeBrowser(
   browser: NonNullable<RunResult["browser"]>,
+  hasArtifact: (artifactId: string) => boolean,
 ): NonNullable<WorkflowDebugContext["evidence"][number]["browser"]> {
   const scoped = browser.ariaSnapshot === undefined ? undefined : scopeAriaSnapshot(browser.ariaSnapshot, "auto")
   const scopedBytes = scoped === undefined ? 0 : Buffer.byteLength(scoped.text, "utf8")
   const snapshotTruncated = scopedBytes > DEBUG_CONTEXT_BROWSER_TEXT_BYTES
   return {
     ...browserEvidenceSummary(browser, DEBUG_CONTEXT_BROWSER_TEXT_BYTES),
-    hasScreenshot: browser.screenshotArtifactId !== undefined,
+    hasScreenshot: browser.screenshotArtifactId !== undefined && hasArtifact(browser.screenshotArtifactId),
     ...(scoped === undefined ? {} : {
       ariaSnapshotPreview: snapshotTruncated ? truncateUtf8(scoped.text, DEBUG_CONTEXT_BROWSER_TEXT_BYTES) : scoped.text,
       ariaSnapshotScope: scoped.applied,
