@@ -113,7 +113,8 @@ Each phase ends with a usable result. The first-launch work and release content 
 - [x] Extend `HomePage` and its empty state. Reuse the existing new workflow, tutorial and clone actions. Add Skip and the persistent Getting started destination.
 - [x] Wire Appearance, MCP server, Git accounts and workspace Version history. Restore focus and refresh status on return, including account changes and workspace switches.
 - [x] Test skip/reopen and each row’s states.
-- [ ] By hand, from setup: a cancelled login, tracking without a remote and a failed remote connection.
+- [x] From setup: tracking without a remote and a failed remote connection.
+- [ ] By hand, from setup: a cancelled login.
 
 ### C · Release reader and notice
 
@@ -131,10 +132,11 @@ Each phase ends with a usable result. The first-launch work and release content 
 
 - [ ] Exercise a clean install and a retained profile on macOS and Linux (done on Windows). Verify desktop update and manual-install paths where supported. Use test profiles and disposable repositories.
 - [x] Check narrow windows and the dark and light themes.
-- [ ] Check keyboard-only use, a screen reader, 200% zoom and reduced motion. Verify no loss of unsaved canvas edits.
+- [x] Check keyboard-only use, 200% zoom and reduced motion.
+- [ ] Check a screen reader. Verify no loss of unsaved canvas edits.
 - [x] Update [installation](../getting-started/installation.md), [app tour](../features/app-tour.md) and [release instructions](../reference/release-and-updates.md). A test enforces the release notes and new-setting mappings.
 - [x] Run affected tests, typecheck, lint and type audit per the repo guide.
-- [ ] Verify a packaged build displays all included changes offline. Checked so far in the production bundle run by Electron, not an installer.
+- [x] Verify a packaged build displays all included changes offline (Windows, unpacked).
 
 **Ready to ship when:** a first-time user can start work in one click, an upgraded user can read every intervening release without leaving the app, and a deferred setting remains findable until the user resolves it. No path silently opts anyone into an integration.
 
