@@ -11,6 +11,7 @@ import { BrowserRecording } from "../recording"
 import { CLICK_POSITION_REASON } from "../recorded"
 import { BrowserSession, PAGE_VIEWPORT } from "../session"
 import { DEFAULT_STEP_TIMEOUT_MS, perform, runBrowserStep, type BrowserStepContext } from "../step"
+import { waitForRecordingMode } from "./support/recording_mode"
 
 const TEST_ID = "pad"
 const BUTTON_ID = "plain"
@@ -123,10 +124,17 @@ function logsFor(run: string): ClickLog[] {
   return clicks.filter((entry) => entry.run === run)
 }
 
-async function expectSuccess(result: ReplayResult, run: string): Promise<void> {
+async function waitForReplayLog(run: string): Promise<void> {
   await expect.poll(() => logsFor(run).length, { timeout: WAIT_MS }).toBe(1)
-  expect(result).toMatchObject({ passed: true, domClicks: 1 })
-  expect(result.error).toBeUndefined()
+}
+
+async function expectSuccess(result: ReplayResult, run: string): Promise<void> {
+  if (result.passed !== true || result.domClicks !== 1 || result.error !== undefined) {
+    throw new Error(
+      `replay result mismatch: passed=${result.passed} domClicks=${result.domClicks} error=${result.error === undefined ? "none" : "present"}`,
+    )
+  }
+  await waitForReplayLog(run)
 }
 
 function isClickConfig(config: BrowserNodeData): config is ClickConfig {
@@ -216,8 +224,8 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
     if (box === null) throw new Error("canvas has no bounding box")
     await page.mouse.click(box.x + CLICK.x, box.y + CLICK.y)
   }
-  // The recorder's overlay marks its script as installed in this document; input sent earlier is never seen.
-  const recorderReady = (): Promise<unknown> => page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
+  // Wait until the recorder's input mode is applied in this document; input sent earlier may be missed.
+  const recorderReady = (): Promise<void> => waitForRecordingMode(page, WAIT_MS)
   try {
     await recorderReady()
     await clickCanvas()
@@ -262,6 +270,7 @@ async function replayChromium(session: BrowserSession, fixturePath: string, run:
     if (open.error !== undefined) throw new Error(`navigate failed: ${open.error}`)
     const outcome = await runBrowserStep(page, config, ctx)
     const domClicks = Number((await page.getByTestId("clicks").textContent()) ?? "0")
+    if (domClicks > 0) await waitForReplayLog(run)
     return { passed: outcome.passed, error: outcome.error, domClicks }
   })
 }
@@ -280,6 +289,7 @@ async function replayFirefox(browser: Browser, fixturePath: string, run: string,
       error = caught instanceof Error ? caught.message : String(caught)
     }
     const domClicks = Number((await page.getByTestId("clicks").textContent()) ?? "0")
+    if (domClicks > 0) await waitForReplayLog(run)
     return { passed, error, domClicks }
   } finally {
     await context.close()
@@ -416,6 +426,19 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
       const result = await replay("/button", run, roundTrip(recorded.button))
       await expectSuccess(result, run)
       expect(logsFor(run)[0]).toMatchObject({ run, zone: "button" })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "negative control: a perform that does not click fails with domClicks 0, not a log timeout",
+    async () => {
+      const run = `${engine}-no-click`
+      const navigate = BrowserNodeDataSchema.parse({ action: "navigate", url: `${base}/button?run=${run}` })
+      const result = await replay("/canvas", run, navigate)
+      const started = Date.now()
+      await expect(expectSuccess(result, run)).rejects.toThrow(/domClicks=0/)
+      expect(Date.now() - started).toBeLessThan(1_000)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )

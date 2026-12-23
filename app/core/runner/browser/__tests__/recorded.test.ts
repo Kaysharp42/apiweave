@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
+import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import {
   CLICK_POSITION_REASON,
   RecordingConverter,
@@ -1688,6 +1689,43 @@ describe("RecordingConverter dispositions", () => {
     const transcript = JSON.stringify(output)
     expect(transcript).not.toContain("private-note.pdf")
     expect(transcript).not.toContain("fakepath")
+  })
+})
+
+describe("RecordingConverter end gaps", () => {
+  const deliveryWarning =
+    "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it."
+  const inputWarning = "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where."
+
+  it("emits one locator-less delivery-unproven gap and warning once, then nothing", () => {
+    const recording = converter()
+    expect(recording.apply({ kind: "added", action: { name: "click", selector: "#go" }, onMainPage: true }).steps).toHaveLength(1)
+    const first = recording.deliveryUnproven()
+    expect(first).toEqual({
+      steps: [{ stepId: "step-2", config: { action: "needs-review", reason: "delivery-unproven" } }],
+      warnings: [deliveryWarning],
+      disposition: "gap",
+    })
+    expect(BrowserNodeDataSchema.safeParse(first.steps[0]?.config).success).toBe(true)
+    expect(recording.deliveryUnproven()).toEqual({ steps: [], warnings: [], disposition: "noise" })
+  })
+
+  it("emits a fresh locator-less input-before-recorder gap per event and its warning once", () => {
+    const recording = converter()
+    const first = recording.inputBeforeRecorder()
+    expect(first).toEqual({
+      steps: [{ stepId: "step-1", config: { action: "needs-review", reason: "input-before-recorder" } }],
+      warnings: [inputWarning],
+      disposition: "gap",
+    })
+    recording.apply({ kind: "added", action: { name: "click", selector: "#go" }, onMainPage: true })
+    const second = recording.inputBeforeRecorder()
+    expect(second).toEqual({
+      steps: [{ stepId: "step-3", config: { action: "needs-review", reason: "input-before-recorder" } }],
+      warnings: [],
+      disposition: "gap",
+    })
+    expect(BrowserNodeDataSchema.safeParse(second.steps[0]?.config).success).toBe(true)
   })
 })
 

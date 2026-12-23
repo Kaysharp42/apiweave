@@ -15,6 +15,8 @@ describe("BrowserNeedsReviewReasonSchema", () => {
     "click-unmeasured",
     "processing-error",
     "unsupported-action",
+    "delivery-unproven",
+    "input-before-recorder",
   ] as const)(
     "accepts reason %s",
     (reason) => {
@@ -55,6 +57,8 @@ describe("BrowserNodeDataSchema needs-review", () => {
     "click-unmeasured",
     "processing-error",
     "unsupported-action",
+    "delivery-unproven",
+    "input-before-recorder",
   ] as const)(
     "accepts needs-review with reason %s",
     (reason) => {
@@ -66,6 +70,18 @@ describe("BrowserNodeDataSchema needs-review", () => {
           timeoutMs: 5000,
           description: "Recorded step needing attention",
           continueOnFail: true,
+        }).success,
+      ).toBe(true)
+    },
+  )
+
+  it.each(["delivery-unproven", "input-before-recorder"] as const)(
+    "accepts needs-review with reason %s and no locator",
+    (reason) => {
+      expect(
+        BrowserNodeDataSchema.safeParse({
+          action: "needs-review",
+          reason,
         }).success,
       ).toBe(true)
     },

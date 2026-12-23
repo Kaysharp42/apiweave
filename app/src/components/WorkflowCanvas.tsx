@@ -1708,6 +1708,7 @@ function WorkflowCanvas({
     edgesRef,
     setNodes,
     setEdges,
+    resetKey: hydrationVersionRef.current + hydrationVersion,
   });
 
   const turnIntoExtract = useTurnIntoExtract({ nodes, nodesRef, setNodes });

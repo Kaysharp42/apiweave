@@ -1,19 +1,29 @@
 import type { Page } from "playwright-core"
+import { canRepickNeedsReviewReason } from "@shared/browser/needs_review_repick"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
+import type { BrowserRecordingDiscard } from "@shared/types/BrowserRecordingDiscard"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { BrowserRecordingRequest } from "@shared/types/BrowserRecordingRequest"
+import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResume"
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus"
 import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest"
+import type { BrowserRerecordScope } from "@shared/types/BrowserRerecordScope"
+import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import { BrowserRecordingAckSchema } from "@shared/zod-schemas/BrowserRecordingAckSchema"
+import { BrowserRecordingDiscardSchema } from "@shared/zod-schemas/BrowserRecordingDiscardSchema"
 import { BrowserRecordingRequestSchema } from "@shared/zod-schemas/BrowserRecordingRequestSchema"
 import { BrowserReplayRequestSchema } from "@shared/zod-schemas/BrowserReplayRequestSchema"
 import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
+import { getLogger } from "../logging/logger"
+import type { RecordingOutboxRepository } from "../repositories"
 import { pickElement, type PickOutcome } from "../runner/browser/pick"
 import { BrowserRecording, type NewRecordingOptions, type RecordingListener, type RecordingOptions } from "../runner/browser/recording"
 import type { RecordingValues } from "../runner/browser/recording_values"
 import { BROWSER_STEP_PREFIX, type BrowserLaunchSettings } from "../runner/browser/session"
 import type { ReplayOutcome, ReplayRequest } from "./browser_replay"
+import { RecordingOutbox } from "./recording_outbox"
 import { extractSecretRefsFromString } from "./secret_utils"
 
 /** The secret store, as far as a recording needs it: names per scope, and the plaintext a run would use. */
@@ -28,6 +38,8 @@ interface RunningRecording {
 }
 
 export interface BrowserRecordingDeps {
+  /** Where an unsettled outbox is kept for the next launch when the app quits. */
+  readonly outbox?: RecordingOutboxRepository
   readonly workflows: { getByIdInWorkspace(workflowId: string, workspaceId: string): { readonly nodes: unknown } | undefined }
   readonly environments: {
     getById(environmentId: string): { readonly workspaceId: string } | undefined
@@ -49,15 +61,63 @@ export interface BrowserRecordingDeps {
   readonly pick?: (page: Page, values: RecordingValues) => Promise<PickOutcome>
 }
 
+/** How long quitting waits for the renderer to save and acknowledge the last recording. */
+export const QUIT_ACK_BUDGET_MS = 3_000
+
 const ENV_PLACEHOLDER = /\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
+const log = getLogger("browser-recording")
+const START_CANCELLED_MESSAGE = "The recording could not start: the recording was cancelled"
+const OUTBOX_SAVE_FAILED_MESSAGE = "could not persist the recording outbox during shutdown"
 
 /** Nodes a run never stops after: Start and End run nothing, a frame and a note never run. */
 const NOT_A_STEP: ReadonlySet<unknown> = new Set(["start", "end", "group", "note"])
 
+/** What a recorder reported, before the outbox assigns its step a sequence number. */
+type PendingRecordingEvent =
+  | { readonly kind: "step"; readonly step: RecordedBrowserStep }
+  | { readonly kind: "warning"; readonly message: string }
+  | { readonly kind: "ended" }
+
+/** How far an operation has progressed, and which stop cancellation applies to its current resource. */
+type RunPhase = "preparing" | "replaying" | "picking" | "acquiring" | "recording" | "done"
+
 /** The one operation in progress, and how to end it at whatever stage it has reached. */
 interface Active {
   readonly status: BrowserRecordingStatus
+  discarded: boolean
+  cancelled: boolean
+  stopRequested: boolean
+  phase: RunPhase
+  publisher: Publisher | null
+  replayAbort: AbortController | null
+  acquisitionAbort: AbortController | null
+  replayClose: (() => Promise<void>) | null
+  recording: RunningRecording | null
+  closedReplay: boolean
+  stoppedRecording: boolean
+  failed: boolean
   stop: () => Promise<void>
+}
+
+/**
+ * Holds one recorder's output until its start or attach succeeds, delivers it
+ * in order, or drops it silently. Also keeps the converter's template steps
+ * private so a quit that cannot prove delivery can salvage them.
+ */
+interface Publisher {
+  readonly listener: RecordingListener
+  release(): void
+  suppress(): void
+  salvage(box: RecordingOutbox): void
+  endedReceived(): boolean
+  terminalDelivered(): boolean
+}
+
+/** The recording steps waiting for a save, and the recorder still feeding them when it is attached. */
+interface OpenOutbox {
+  readonly status: BrowserRecordingStatus
+  readonly box: RecordingOutbox
+  readonly recording?: Active
 }
 
 /**
@@ -73,12 +133,112 @@ interface Active {
  */
 export class BrowserRecordingService {
   private active: Active | null = null
+  private opening: Active | null = null
   private starting = false
+  private outbox: OpenOutbox | null = null
+  private readonly quitWaiters = new Set<() => void>()
+  private readonly stepNumbers = new Map<string, number>()
+  private readonly lastSteps = new Map<string, RecordedBrowserStep>()
+  /** True from the moment quitting starts: no new operation may be claimed. */
+  private quitting = false
+  /** True once quitting has captured its final state: no continuation or read may touch the store. */
+  private sealed = false
+  private shutdownPromise: Promise<void> | null = null
+  private shutdownTimer: ReturnType<typeof setTimeout> | undefined
 
-  public constructor(private readonly deps: BrowserRecordingDeps) {}
+  public constructor(private readonly deps: BrowserRecordingDeps) {
+    const saved = deps.outbox?.load()
+    if (saved !== undefined) {
+      this.outbox = { status: saved.status, box: RecordingOutbox.restore(saved) }
+    }
+  }
 
-  public status(): BrowserRecordingStatus | null {
-    return this.active?.status ?? null
+  /**
+   * The active recording, else the last recording's steps that are still
+   * waiting for a save acknowledgement, else null.
+   */
+  public status(): BrowserRecordingResume | null {
+    if (this.sealed) {
+      const open = this.outbox
+      return open === null || open.box.settled() ? null : open.box.resume(open.status, false)
+    }
+    if (this.active !== null) {
+      const open = this.outbox !== null && this.outbox.status.recordingId === this.active.status.recordingId ? this.outbox : null
+      return open !== null
+        ? open.box.resume(this.active.status, true)
+        : { status: this.active.status, active: true, steps: [], lastSeq: 0, acknowledgedStepIds: [] }
+    }
+    const open = this.pendingOutbox()
+    if (open === null) return null
+    return open.box.resume(open.status, false)
+  }
+
+  /** The renderer confirms that every step up to `seq` is in the workflow's saved copy. */
+  public ack(input: unknown): void {
+    const parsed = BrowserRecordingAckSchema.safeParse(input)
+    if (!parsed.success) throw new ValidationError("This recorder acknowledgement is not valid", parsed.error.issues)
+    if (this.sealed) return
+    const open = this.outbox
+    if (open === null || open.status.recordingId !== parsed.data.recordingId) {
+      throw new ValidationError("This acknowledgement is not for the recording whose steps are waiting.")
+    }
+    open.box.ack(parsed.data.seq)
+    if (open.box.settled()) this.dropOutbox()
+  }
+
+  /**
+   * The user discarded the recording into a workflow. End any matching active
+   * recording, publish its single `ended` with no steps, drop its outbox and
+   * persisted copy, and request its browser stop without waiting on it. Any
+   * other workspace or workflow is a no-op.
+   */
+  public discard(input: unknown): void {
+    const target = this.discardTarget(input)
+    if (target === null) return
+    const active = matchActive(this.active, target)
+    const opening = matchActive(this.opening, target)
+    const open = matchOutbox(this.outbox, target)
+    if (active === null && opening === null && open === null) return
+    this.clearDiscarded(active, opening, open)
+    if (active !== null) void this.requestOperationStop(active, "discard").catch(() => undefined)
+    if (opening !== null && opening !== active) void this.requestOperationStop(opening, "discard").catch(() => undefined)
+    const ended = discardEndedStatus(active, opening)
+    if (ended !== undefined) {
+      this.safePublish({
+        kind: "ended",
+        recordingId: ended.recordingId,
+        workflowId: ended.workflowId,
+        lastSeq: 0,
+      })
+    }
+  }
+
+  private discardTarget(input: unknown): BrowserRecordingDiscard | null {
+    const parsed = BrowserRecordingDiscardSchema.safeParse(input)
+    if (!parsed.success) throw new ValidationError("This discard request is not valid", parsed.error.issues)
+    return this.sealed ? null : parsed.data
+  }
+
+  /** Clear the matching recording state before its stop can emit another event. */
+  private clearDiscarded(active: Active | null, opening: Active | null, open: OpenOutbox | null): void {
+    if (active !== null) {
+      active.discarded = true
+      active.publisher?.suppress()
+      if (this.active === active) this.active = null
+    }
+    if (opening !== null) {
+      opening.discarded = true
+      opening.publisher?.suppress()
+      if (this.opening === opening) this.opening = null
+    }
+    if (open !== null) {
+      if (open.recording !== undefined) {
+        open.recording.discarded = true
+        open.recording.publisher?.suppress()
+      }
+      this.dropOutbox()
+    }
+    this.notifyQuitWaiters()
   }
 
   /** Open a browser on the start address and record what the user does into steps. */
@@ -96,24 +256,32 @@ export class BrowserRecordingService {
    */
   public async repick(input: unknown): Promise<void> {
     const request = this.replayRequest(input)
-    const config = this.browserStep(request)
-    assertRepickable(config)
-    if (config.action === "click" && config.position !== undefined) {
-      throw new ValidationError("This click is positioned, so its target cannot be re-picked. Use Re-record from here to record a new target.")
-    }
-    await this.afterReplay(request, "repick", async ({ page, close, active, values }) => {
-      const { recordingId, workflowId } = active.status
-      try {
-        this.deps.publish({ kind: "replayed", recordingId, workflowId })
-        const locator = pickedLocator(await (this.deps.pick ?? pickElement)(page, values))
-        if (locator !== null) this.deps.publish({ kind: "picked", recordingId, workflowId, nodeId: request.nodeId, locator })
-      } finally {
-        try {
-          await close()
-        } finally {
-          this.end(active)
-        }
+    await this.exclusively(async () => {
+      this.assertNoRerecordScope(request)
+      const config = this.browserStep(request)
+      assertRepickable(config)
+      if (config.action === "click" && config.position !== undefined) {
+        throw new ValidationError("This click is positioned, so its target cannot be re-picked. Use Re-record from here to record a new target.")
       }
+      await this.afterReplay(request, "repick", async ({ page, active, values }) => {
+        const { recordingId, workflowId } = active.status
+        try {
+          if (!this.isStopped(active)) this.safePublish({ kind: "replayed", recordingId, workflowId })
+          active.phase = "picking"
+          const pick = this.deps.pick !== undefined ? await this.deps.pick(page, values) : await pickElement(page, values)
+          const locator = pickedLocator(pick)
+          if (locator !== null && !this.isStopped(active)) {
+            this.safePublish({ kind: "picked", recordingId, workflowId, nodeId: request.nodeId, locator })
+          }
+        } finally {
+          try {
+            await this.closeReplayPage(active)
+          } finally {
+            this.end(active)
+          }
+        }
+        return null
+      })
     })
   }
 
@@ -125,8 +293,11 @@ export class BrowserRecordingService {
    */
   public async rerecord(input: unknown): Promise<BrowserRecordingStatus | null> {
     const request = this.replayRequest(input)
-    if (this.browserNode(request).type !== "browser") throw new ValidationError("Only a browser step can be re-recorded from.")
-    return this.recordOnReplayedPage(request, "rerecord")
+    return this.exclusively(async () => {
+      this.requireRerecordScope(request)
+      if (this.browserNode(request).type !== "browser") throw new ValidationError("Only a browser step can be re-recorded from.")
+      return this.recordOnReplayedPage(request, "rerecord")
+    })
   }
 
   /**
@@ -137,38 +308,316 @@ export class BrowserRecordingService {
    */
   public async recordAfter(input: unknown): Promise<BrowserRecordingStatus | null> {
     const request = this.replayRequest(input)
-    if (NOT_A_STEP.has(this.browserNode(request).type)) throw new ValidationError("Steps can only be recorded after a step that runs.")
-    return this.recordOnReplayedPage(request, "record-after")
+    return this.exclusively(async () => {
+      this.assertNoRerecordScope(request)
+      if (NOT_A_STEP.has(this.browserNode(request).type)) throw new ValidationError("Steps can only be recorded after a step that runs.")
+      return this.recordOnReplayedPage(request, "record-after")
+    })
   }
 
   /** Stop whatever is in progress: cancel the replay, close the picking browser, or end the recording. */
   public async stop(): Promise<void> {
-    await this.active?.stop()
+    if (this.active !== null) {
+      await this.active.stop()
+      return
+    }
+    if (this.opening !== null) await this.opening.stop()
+  }
+
+  /**
+   * Quit-time shutdown: cancel whatever is opening, stop the recording, and
+   * wait until the 3000 ms budget ends for the renderer to acknowledge its last
+   * steps. At the deadline it seals, salvages any held converter steps for an
+   * unresolved acquisition or terminal, and persists the unsettled templates
+   * for the next launch. Concurrent calls share the one bounded promise.
+   */
+  public shutdown(): Promise<void> {
+    if (this.shutdownPromise === null) {
+      this.quitting = true
+      this.shutdownPromise = this.runShutdown()
+    }
+    return this.shutdownPromise
+  }
+
+  private async runShutdown(): Promise<void> {
+    this.beginQuitCancellation()
+    if (this.shutdownSettled()) {
+      this.seal(false)
+      return
+    }
+    const deadline = new Promise<"deadline">((resolve) => {
+      this.shutdownTimer = setTimeout(() => resolve("deadline"), QUIT_ACK_BUDGET_MS)
+    })
+    const finished = this.waitForShutdownFinish().then(() => "finished" as const)
+    const outcome = await Promise.race([finished, deadline])
+    if (this.shutdownTimer !== undefined) {
+      clearTimeout(this.shutdownTimer)
+      this.shutdownTimer = undefined
+    }
+    this.seal(outcome === "deadline")
+  }
+
+  /** Cancel pre-recorder stages at once; request stop on acquired or acquiring recorders. */
+  private beginQuitCancellation(): void {
+    for (const active of this.liveOperations()) this.cancelForQuit(active)
+    this.notifyQuitWaiters()
+  }
+
+  private cancelForQuit(active: Active): void {
+    const recorderPending = active.publisher !== null && (active.phase === "acquiring" || active.phase === "recording")
+    if (recorderPending) {
+      void this.requestOperationStop(active, "shutdown").catch(() => undefined)
+      return
+    }
+    active.cancelled = true
+    void this.requestOperationStop(active, "shutdown").catch(() => undefined)
+    if (active.phase === "picking") void this.closeReplayPage(active).catch(() => undefined)
+    if (this.active === active) this.active = null
+    if (this.opening === active) this.opening = null
+  }
+
+  private shutdownSettled(): boolean {
+    const open = this.outbox
+    if (open !== null && !open.box.settled()) return false
+    for (const active of [this.active, this.opening]) {
+      if (active !== null && this.unresolvedRecorder(active)) return false
+    }
+    return true
+  }
+
+  private unresolvedRecorder(active: Active): boolean {
+    return (
+      active.publisher !== null &&
+      !active.failed &&
+      !active.discarded &&
+      !active.publisher.terminalDelivered()
+    )
+  }
+
+  private waitForShutdownFinish(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const wake = (): void => {
+        if (!this.shutdownSettled()) return
+        this.quitWaiters.delete(wake)
+        resolve()
+      }
+      this.quitWaiters.add(wake)
+      wake()
+    })
+  }
+
+  /**
+   * Seal the quitting state once: capture unresolved recorder output or the
+   * missing acknowledgement, end the outbox, persist synchronously, then drop
+   * every live slot and cancel unresolved acquisitions without touching the DB.
+   */
+  private seal(deadline: boolean): void {
+    if (this.sealed) return
+    this.sealed = true
+    this.clearShutdownTimer()
+    const live = this.liveOperations()
+    if (deadline) this.salvageLive(live)
+    this.finishSealedOutbox()
+    this.active = null
+    this.opening = null
+    for (const active of live) this.releaseSealedOperation(active)
+    this.notifyQuitWaiters()
+  }
+
+  private liveOperations(): Active[] {
+    const live = new Set<Active>()
+    if (this.active !== null) live.add(this.active)
+    if (this.opening !== null) live.add(this.opening)
+    return [...live]
+  }
+
+  private clearShutdownTimer(): void {
+    if (this.shutdownTimer === undefined) return
+    clearTimeout(this.shutdownTimer)
+    this.shutdownTimer = undefined
+  }
+
+  private salvageLive(live: readonly Active[]): void {
+    for (const active of live) {
+      if (this.unresolvedRecorder(active)) this.salvageOperation(active)
+    }
+  }
+
+  private finishSealedOutbox(): void {
+    const open = this.outbox
+    if (open === null) return
+    open.box.end()
+    if (open.box.settled()) this.dropOutbox()
+    else this.persistOutbox(open)
+  }
+
+  private releaseSealedOperation(active: Active): void {
+    const pendingAcquisition = active.phase === "acquiring" && active.publisher !== null
+    active.publisher?.suppress()
+    active.cancelled = true
+    active.phase = "done"
+    this.abortAcquisition(active)
+    if (!pendingAcquisition && active.recording === null) void this.closeReplayPage(active).catch(() => undefined)
+  }
+
+  /** Save one unresolved operation's held converter steps plus one final delivery-unproven gap. */
+  private salvageOperation(active: Active): void {
+    const { status } = active
+    let open = this.outbox !== null && this.outbox.status.recordingId === status.recordingId ? this.outbox : null
+    let box: RecordingOutbox
+    if (open === null) {
+      box = new RecordingOutbox()
+      open = { status, box, recording: active }
+      this.outbox = open
+    } else {
+      box = open.box
+    }
+    active.publisher?.salvage(box)
+    this.appendDeliveryGap(box, status)
+    box.end()
+  }
+
+  /** One locator-free delivery-unproven gap, unless the recording already ends with one. */
+  private appendDeliveryGap(box: RecordingOutbox, status: BrowserRecordingStatus): void {
+    const last = this.lastSteps.get(status.recordingId)
+    if (last?.config.action === "needs-review" && last.config.reason === "delivery-unproven") return
+    const gap: RecordedBrowserStep = {
+      stepId: this.mintStepId(status.recordingId),
+      config: { action: "needs-review", reason: "delivery-unproven" },
+    }
+    this.lastSteps.set(status.recordingId, gap)
+    box.append(gap)
+  }
+
+  /** Persist only the outbox's unsettled templates and the IDs already acknowledged. */
+  private persistOutbox(open: OpenOutbox): void {
+    const pending = open.box.resume(open.status, false)
+    try {
+      this.deps.outbox?.save({
+        status: pending.status,
+        steps: pending.steps,
+        lastSeq: pending.lastSeq,
+        acknowledgedStepIds: pending.acknowledgedStepIds,
+      })
+    } catch {
+      log.error(OUTBOX_SAVE_FAILED_MESSAGE)
+    }
+  }
+
+  private createOperation(status: BrowserRecordingStatus): Active {
+    const active: Active = {
+      status,
+      discarded: false,
+      cancelled: false,
+      stopRequested: false,
+      phase: "preparing",
+      publisher: null,
+      replayAbort: null,
+      acquisitionAbort: null,
+      replayClose: null,
+      recording: null,
+      closedReplay: false,
+      stoppedRecording: false,
+      failed: false,
+      stop: () => Promise.resolve(),
+    }
+    active.stop = () => this.requestOperationStop(active, "stop")
+    return active
+  }
+
+  private requestOperationStop(active: Active, mode: "shutdown" | "stop" | "discard"): Promise<void> {
+    active.stopRequested = true
+    if (isPreRecordingPhase(active.phase)) active.cancelled = true
+    abortController(active.replayAbort)
+    if (active.phase === "recording") return this.stopRecordingOnce(active) ?? Promise.resolve()
+    if (active.phase === "picking") return this.closeReplayPage(active)
+    if (active.phase !== "acquiring" || mode === "shutdown") return Promise.resolve()
+    this.abortAcquisition(active)
+    return this.closeReplayPage(active)
+  }
+
+  private abortAcquisition(active: Active): void {
+    const controller = active.acquisitionAbort
+    if (controller !== null && !controller.signal.aborted) controller.abort()
+  }
+
+  private stopRecordingOnce(active: Active): Promise<void> | null {
+    if (active.stoppedRecording || active.recording === null) return null
+    active.stoppedRecording = true
+    const recording = active.recording
+    try {
+      return Promise.resolve(recording.stop())
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  private closeReplayPage(active: Active): Promise<void> {
+    if (active.closedReplay || active.replayClose === null) return Promise.resolve()
+    active.closedReplay = true
+    const close = active.replayClose
+    try {
+      return Promise.resolve(close()).catch(() => undefined)
+    } catch {
+      return Promise.resolve()
+    }
+  }
+
+  /** Claim the acquisition slot, signal and recording options shared by start and attach. */
+  private beginAcquisition(
+    active: Active,
+    values: RecordingValues,
+  ): { readonly publisher: Publisher; readonly options: RecordingOptions & { readonly signal: AbortSignal } } {
+    const publisher = this.createPublisher(active)
+    active.publisher = publisher
+    active.phase = "acquiring"
+    const acquisitionAbort = new AbortController()
+    active.acquisitionAbort = acquisitionAbort
+    return {
+      publisher,
+      options: { ...this.recordingOptions(active.status, values, publisher.listener), signal: acquisitionAbort.signal },
+    }
   }
 
   /** Replay to the request's step, then record on the page it left. Null when the user stopped the replay. */
   private recordOnReplayedPage(request: BrowserReplayRequest, operation: "rerecord" | "record-after"): Promise<BrowserRecordingStatus | null> {
-    return this.afterReplay(request, operation, async ({ page, close, active, values }) => {
-      const attach = this.deps.attach ?? ((target: Page, options: RecordingOptions) => BrowserRecording.attach(target, options))
-      const publisher = this.publisher(active)
+    return this.afterReplay(request, operation, async ({ page, active, values }) => {
+      if (this.isStopped(active)) {
+        await this.closeReplayPage(active)
+        this.end(active)
+        return null
+      }
+      const { publisher, options } = this.beginAcquisition(active, values)
+      let recording: RunningRecording
       try {
-        const recording = await attach(page, this.recordingOptions(active.status, values, publisher.listener))
-        active.stop = () => recording.stop()
-        // Only once the page is recordable: a `replayed` before a failed attach
-        // would move the canvas to "recording" and then toast that nothing was
-        // re-recorded on top of the error.
-        const { recordingId, workflowId } = active.status
-        this.deps.publish({ kind: "replayed", recordingId, workflowId })
-        publisher.release()
-        return publisher.wasEnded() ? null : active.status
+        recording =
+          this.deps.attach !== undefined
+            ? await this.deps.attach(page, options)
+            : await BrowserRecording.attach(page, options)
       } catch (error) {
+        publisher.suppress()
+        active.failed = true
+        active.phase = "done"
+        if (active.discarded || this.sealed) {
+          await this.closeReplayPage(active)
+          this.notifyQuitWaiters()
+          return null
+        }
         try {
-          await close()
+          await this.closeReplayPage(active)
         } finally {
           this.end(active)
         }
         throw new ValidationError(`The recording could not start: ${messageOf(error)}`)
       }
+      if (active.discarded || this.sealed) {
+        publisher.suppress()
+        this.requestStop(recording)
+        this.notifyQuitWaiters()
+        return null
+      }
+      this.activateRecording(active, recording, false)
+      return publisher.endedReceived() ? null : active.status
     })
   }
 
@@ -181,66 +630,186 @@ export class BrowserRecordingService {
    * moment the operation exists — a Stop in that window cancels it instead of
    * being ignored and then watching the replay and the picker start anyway.
    */
-  private afterReplay<T>(
+  private async afterReplay<T>(
     request: BrowserReplayRequest,
     operation: "repick" | "rerecord" | "record-after",
     then: (replayed: { page: Page; close: () => Promise<void>; active: Active; values: RecordingValues }) => Promise<T | null>,
   ): Promise<T | null> {
-    return this.exclusively(async () => {
-      const controller = new AbortController()
-      const active: Active = { status: this.newStatus(request, operation), stop: async () => controller.abort() }
-      this.active = active
-      let values: RecordingValues
-      try {
-        values = await this.values(request)
-      } catch (error) {
-        this.end(active)
-        throw error
-      }
-      if (controller.signal.aborted) {
-        this.end(active)
-        return null
-      }
-      const replayed = await this.replayToStep(active, request, controller.signal)
-      return replayed === null ? null : then({ ...replayed, values })
-    })
+    const active = this.createOperation(this.newStatus(request, operation))
+    this.active = active
+    const values = await this.readReplayValues(active, request)
+    if (values === null || this.isStopped(active)) {
+      this.end(active)
+      return null
+    }
+    const replayed = await this.replayToStep(active, request)
+    if (replayed === null) return null
+    if (this.isStopped(active)) return this.cancelReplayedPage(active)
+    return then({ ...replayed, values })
   }
 
-  /** Run `work` as the only operation, refusing one while another is starting or running. */
+  private async readReplayValues(active: Active, request: BrowserReplayRequest): Promise<RecordingValues | null> {
+    try {
+      return await this.values(request, () => this.recordingCancelled(active))
+    } catch (error) {
+      this.end(active)
+      if (this.recordingCancelled(active)) return null
+      throw error
+    }
+  }
+
+  private cancelReplayedPage(active: Active): null {
+    void this.closeReplayPage(active).catch(() => undefined)
+    this.end(active)
+    return null
+  }
+
+  /** Run `work` as the only operation, refusing one while another is starting, running, or not yet saved. */
   private async exclusively<T>(work: () => Promise<T>): Promise<T> {
+    this.assertAcceptingOperations()
     if (this.active !== null || this.starting) throw new ConflictError("A recording is already running. Stop it before starting another.")
+    if (this.pendingOutbox() !== null) {
+      throw new ConflictError("The steps of the last recording are not saved yet. Open its workflow and let it save, then try again.")
+    }
     this.starting = true
     try {
       return await work()
     } finally {
       this.starting = false
+      this.notifyQuitWaiters()
     }
+  }
+
+  private assertAcceptingOperations(): void {
+    if (this.quitting || this.sealed) {
+      throw new ConflictError("The app is shutting down, so no recording operation can start.")
+    }
+  }
+
+  /**
+   * The unsettled outbox whose workflow still exists, else null after dropping
+   * one that is settled or whose workflow was deleted. A failed workflow
+   * lookup keeps it: an error is not proof that the workflow is gone.
+   */
+  private pendingOutbox(): OpenOutbox | null {
+    const open = this.outbox
+    if (open === null) return null
+    if (this.sealed || this.quitting) return open.box.settled() ? null : open
+    if (open.box.settled()) {
+      this.dropOutbox()
+      return null
+    }
+    let workflow: { readonly nodes: unknown } | undefined
+    try {
+      workflow = this.deps.workflows.getByIdInWorkspace(open.status.workflowId, open.status.workspaceId)
+    } catch {
+      return open
+    }
+    if (workflow === undefined) {
+      this.dropOutbox()
+      return null
+    }
+    return open
   }
 
   private async begin(request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> {
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
     if (workflow === undefined) throw new NotFoundError("workflow not found")
     this.checkEnvironment(request)
-    const values = await this.values(request)
-    const startUrl = fillStartUrl(request.startUrl, values.env)
-    const active: Active = { status: this.newStatus(request, "record"), stop: async () => undefined }
-    const publisher = this.publisher(active)
-    const record = this.deps.record ?? ((options: NewRecordingOptions) => BrowserRecording.start(options))
+    const active = this.createOperation(this.newStatus(request, "record"))
+    this.opening = active
+    const prepared = await this.prepareStart(active, request)
+    if (prepared === null) {
+      if (this.userStoppedStart(active)) throw new ValidationError(START_CANCELLED_MESSAGE)
+      return active.status
+    }
+    return this.acquireStart(active, prepared)
+  }
+
+  /** A user's Stop, not Discard or shutdown, cancelled the start before acquisition began. */
+  private userStoppedStart(active: Active): boolean {
+    return active.stopRequested && !active.discarded && !this.quitting && !this.sealed
+  }
+
+  /** Read the start's values and URL while its opening discard stays matchable; null when cancelled. */
+  private async prepareStart(
+    active: Active,
+    request: BrowserRecordingRequest,
+  ): Promise<{ values: RecordingValues; startUrl: string } | null> {
+    try {
+      const values = await this.values(request, () => this.recordingCancelled(active))
+      if (values === null || this.recordingCancelled(active)) {
+        this.clearOpening(active)
+        return null
+      }
+      return { values, startUrl: fillStartUrl(request.startUrl, values.env) }
+    } catch (error) {
+      this.clearOpening(active)
+      if (this.recordingCancelled(active)) return null
+      throw error
+    }
+  }
+
+  private async acquireStart(
+    active: Active,
+    prepared: { readonly values: RecordingValues; readonly startUrl: string },
+  ): Promise<BrowserRecordingStatus> {
+    if (active.discarded || active.cancelled || this.sealed) {
+      this.clearOpening(active)
+      return active.status
+    }
+    const { publisher, options } = this.beginAcquisition(active, prepared.values)
     let recording: RunningRecording
     try {
-      recording = await record({
-        ...this.recordingOptions(active.status, values, publisher.listener),
+      const recordOptions: NewRecordingOptions = {
+        ...options,
         launch: { ...this.deps.launch(), headless: false },
-        startUrl,
-      })
+        startUrl: prepared.startUrl,
+      }
+      recording = this.deps.record !== undefined ? await this.deps.record(recordOptions) : await BrowserRecording.start(recordOptions)
     } catch (error) {
-      // What a failed start reported is held, and dropped with this frame.
-      throw new ValidationError(`The recording could not start: ${messageOf(error)}`)
+      this.failStart(active, publisher, error)
     }
-    active.stop = () => recording.stop()
-    publisher.release()
-    if (!publisher.wasEnded()) this.active = active
+    if (active.discarded || this.sealed) return this.stopLateStart(active, publisher, recording)
+    return this.activateRecording(active, recording, true)
+  }
+
+  private failStart(active: Active, publisher: Publisher, error: unknown): never {
+    publisher.suppress()
+    active.failed = true
+    active.phase = "done"
+    this.clearOpening(active)
+    throw new ValidationError(`The recording could not start: ${messageOf(error)}`)
+  }
+
+  private stopLateStart(active: Active, publisher: Publisher, recording: RunningRecording): BrowserRecordingStatus {
+    this.clearOpening(active)
+    publisher.suppress()
+    this.requestStop(recording)
+    this.notifyQuitWaiters()
     return active.status
+  }
+
+  /** Install the recorder's stop, publish started, then release held output in order. */
+  private activateRecording(active: Active, recording: RunningRecording, fromOpening: boolean): BrowserRecordingStatus {
+    active.recording = recording
+    active.phase = "recording"
+    if (fromOpening) this.clearOpening(active, false)
+    this.active = active
+    const { recordingId, workflowId } = active.status
+    this.safePublish({ kind: "started", recordingId, workflowId, status: active.status })
+    active.publisher?.release()
+    if (active.stopRequested) {
+      const stopping = this.stopRecordingOnce(active)
+      if (stopping !== null) void stopping.catch(() => undefined)
+    }
+    this.notifyQuitWaiters()
+    return active.status
+  }
+
+  private clearOpening(active: Active, notify = true): void {
+    if (this.opening === active) this.opening = null
+    if (notify) this.notifyQuitWaiters()
   }
 
   /**
@@ -250,99 +819,255 @@ export class BrowserRecordingService {
    * leaves no step, no warning and no end on the canvas. The user can close the
    * browser the moment it opens, so `ended` may come before the start returns.
    */
-  private publisher(active: Active): { listener: RecordingListener; release: () => void; wasEnded: () => boolean } {
+  private createPublisher(active: Active): Publisher {
     const { recordingId, workflowId } = active.status
     let holding = true
-    let ended = false
-    const held: BrowserRecordingEvent[] = []
-    const publish = (event: BrowserRecordingEvent): void => {
+    let endedReceived = false
+    let terminalDelivered = false
+    let suppressed = false
+    let box: RecordingOutbox | null = null
+    const held: PendingRecordingEvent[] = []
+    const ensureBox = (): RecordingOutbox => {
+      if (box === null) {
+        box = new RecordingOutbox()
+        this.outbox = { status: active.status, box, recording: active }
+      }
+      return box
+    }
+    const deliverStep = (step: RecordedBrowserStep): void => {
+      this.trackStep(recordingId, step)
+      const seq = ensureBox().append(step)
+      this.safePublish({ kind: "step", recordingId, workflowId, seq, step })
+    }
+    const deliverWarning = (message: string): void => {
+      this.safePublish({ kind: "warning", recordingId, workflowId, message })
+    }
+    const deliverEnded = (): void => {
+      const lastSeq = box === null ? 0 : box.end()
+      terminalDelivered = true
+      this.clearDelivered(active)
+      this.safePublish({ kind: "ended", recordingId, workflowId, lastSeq })
+      if (box !== null && box.settled() && this.outbox?.box === box) this.dropOutbox()
+      this.notifyQuitWaiters()
+    }
+    const deliver = (event: PendingRecordingEvent): void => {
+      if (suppressed || terminalDelivered) return
+      if (event.kind === "step") deliverStep(event.step)
+      else if (event.kind === "warning") deliverWarning(event.message)
+      else deliverEnded()
+    }
+    const receive = (event: PendingRecordingEvent): void => {
+      if (suppressed || terminalDelivered) return
+      if (event.kind === "ended") {
+        if (endedReceived) return
+        endedReceived = true
+      } else if (endedReceived) {
+        return
+      }
       if (holding) held.push(event)
-      else this.deps.publish(event)
+      else deliver(event)
+    }
+    const release = (): void => {
+      holding = false
+      if (suppressed || terminalDelivered) {
+        held.length = 0
+        return
+      }
+      const queued = held.splice(0)
+      for (const event of queued) {
+        if (suppressed || terminalDelivered) break
+        deliver(event)
+      }
     }
     return {
       listener: {
-        step: (step) => publish({ kind: "step", recordingId, workflowId, step }),
-        warning: (message) => publish({ kind: "warning", recordingId, workflowId, message }),
-        ended: () => {
-          ended = true
-          if (this.active === active) this.active = null
-          publish({ kind: "ended", recordingId, workflowId })
-        },
+        step: (step) => receive({ kind: "step", step }),
+        warning: (message) => receive({ kind: "warning", message }),
+        ended: () => receive({ kind: "ended" }),
       },
-      release: () => {
-        holding = false
-        for (const event of held) this.deps.publish(event)
+      release,
+      suppress: () => {
+        suppressed = true
+        held.length = 0
       },
-      wasEnded: () => ended,
+      salvage: (target: RecordingOutbox) => {
+        for (const event of held) {
+          if (event.kind !== "step") continue
+          this.trackStep(recordingId, event.step)
+          target.append(event.step)
+        }
+      },
+      endedReceived: () => endedReceived,
+      terminalDelivered: () => terminalDelivered,
     }
+  }
+
+  /** Clear a live slot only when `ended` is actually delivered, never when merely received while opening. */
+  private clearDelivered(active: Active): void {
+    if (this.active === active) this.active = null
+    if (this.opening === active) this.opening = null
+    active.phase = "done"
+  }
+
+  private trackStep(recordingId: string, step: RecordedBrowserStep): void {
+    this.observeStepId(recordingId, step.stepId)
+    this.lastSteps.set(recordingId, step)
   }
 
   /** Step ids are `browser-<stamp>-<n>` for a recording `recording-<stamp>`: the canvas finds a recording's steps by them after a reload. */
   private recordingOptions(status: BrowserRecordingStatus, values: RecordingValues, listener: RecordingListener): RecordingOptions {
     const workflow = this.deps.workflows.getByIdInWorkspace(status.workflowId, status.workspaceId)
-    const stamp = status.recordingId.replace(/^recording-/, "")
-    let next = 0
     return {
       values,
       takenSecretNames: new Set(extractSecretRefsFromString(JSON.stringify(workflow?.nodes ?? []))),
-      newStepId: () => `browser-${stamp}-${++next}`,
+      newStepId: () => this.mintStepId(status.recordingId),
       listener,
     }
   }
 
+  private mintStepId(recordingId: string): string {
+    const next = (this.stepNumbers.get(recordingId) ?? 0) + 1
+    this.stepNumbers.set(recordingId, next)
+    return `browser-${recordingId.replace(/^recording-/, "")}-${next}`
+  }
+
+  private observeStepId(recordingId: string, stepId: string): void {
+    const prefix = `browser-${recordingId.replace(/^recording-/, "")}-`
+    if (!stepId.startsWith(prefix)) return
+    const suffix = Number(stepId.slice(prefix.length))
+    if (Number.isInteger(suffix) && suffix > (this.stepNumbers.get(recordingId) ?? 0)) {
+      this.stepNumbers.set(recordingId, suffix)
+    }
+  }
+
   /**
-   * Replay up to the request's step, on the operation `afterReplay` already
-   * made active, so Stop cancels the run: through the step for a record-after,
-   * which starts from the page the step leaves, else up to it. The page it
-   * left, or null when the user stopped it; throws when the steps replayed
-   * failed or opened no page. Publishing `replayed` is the caller's job, once
-   * the page is really theirs.
+   * Replay up to the request's step, on the operation already active, so Stop
+   * cancels the run: through the step for a record-after, which starts from
+   * the page the step leaves, else up to it. The page it left, or null when
+   * the user stopped it; throws when the steps replayed failed or opened no
+   * page.
    */
   private async replayToStep(
     active: Active,
     request: BrowserReplayRequest,
-    signal: AbortSignal,
   ): Promise<{ page: Page; close: () => Promise<void>; active: Active } | null> {
-    const through = active.status.operation === "record-after"
-    const replayed = through ? "The steps up to and including this one" : "The steps before this one"
-    let outcome: ReplayOutcome
-    try {
-      const stop = through ? { afterNodeId: request.nodeId } : { beforeNodeId: request.nodeId }
-      outcome = await this.deps.replay({ workspaceId: request.workspaceId, workflowId: request.workflowId, environmentId: request.environmentId, stop }, signal)
-    } catch (error) {
-      this.end(active)
-      throw new ValidationError(`${replayed} could not be replayed: ${messageOf(error)}`)
-    }
+    const controller = new AbortController()
+    active.replayAbort = controller
+    active.phase = "replaying"
+    const outcome = await this.runReplay(active, request, controller.signal)
+    if (outcome === null) return null
     if (outcome.kind !== "page") {
       this.end(active)
       if (outcome.kind === "failed" && outcome.status === "cancelled") return null
-      throw new ValidationError(
-        outcome.kind === "no-page"
-          ? through
-            ? "No browser step up to this one opens a page, so there is no page to record on: use Record instead."
-            : "No browser step before this one opens a page. Re-pick and re-record start from the page the steps before leave open: use Record instead."
-          : `${replayed} did not pass, so there is no page to continue from. The run is in the run history: fix the step that failed first.`,
-      )
+      if (this.isStopped(active)) return null
+      throw new ValidationError(replayFailureMessage(active.status.operation === "record-after", outcome))
     }
-    active.stop = () => outcome.close()
-    return { page: outcome.page, close: outcome.close, active }
+    return this.acceptReplayPage(active, outcome)
+  }
+
+  private async runReplay(active: Active, request: BrowserReplayRequest, signal: AbortSignal): Promise<ReplayOutcome | null> {
+    const through = active.status.operation === "record-after"
+    const stop = through ? { afterNodeId: request.nodeId } : { beforeNodeId: request.nodeId }
+    try {
+      return await this.deps.replay(
+        { workspaceId: request.workspaceId, workflowId: request.workflowId, environmentId: request.environmentId, stop },
+        signal,
+      )
+    } catch (error) {
+      this.end(active)
+      if (this.isStopped(active)) return null
+      throw new ValidationError(`${replayLabel(through)} could not be replayed: ${messageOf(error)}`)
+    }
+  }
+
+  private acceptReplayPage(
+    active: Active,
+    outcome: Extract<ReplayOutcome, { kind: "page" }>,
+  ): { page: Page; close: () => Promise<void>; active: Active } | null {
+    active.replayClose = outcome.close
+    if (!this.isStopped(active)) return { page: outcome.page, close: outcome.close, active }
+    void this.closeReplayPage(active).catch(() => undefined)
+    this.end(active)
+    return null
+  }
+
+  private recordingCancelled(active: Active): boolean {
+    return active.discarded || active.cancelled || this.sealed || this.quitting
+  }
+
+  private isStopped(active: Active): boolean {
+    return this.recordingCancelled(active) || active.stopRequested
   }
 
   /** Free the slot and tell the canvas, unless something else has taken it since. */
   private end(active: Active): void {
-    if (this.active !== active) return
-    this.active = null
-    const { recordingId, workflowId } = active.status
-    this.deps.publish({ kind: "ended", recordingId, workflowId })
+    if (this.active === active) {
+      this.active = null
+      active.phase = "done"
+      active.publisher?.suppress()
+      if (!active.discarded && !this.sealed) {
+        const { recordingId, workflowId } = active.status
+        this.safePublish({ kind: "ended", recordingId, workflowId, lastSeq: 0 })
+      }
+    } else if (this.opening === active) {
+      this.opening = null
+    }
+    this.notifyQuitWaiters()
   }
 
-  private newStatus(request: { readonly workspaceId: string; readonly workflowId: string; readonly nodeId?: string }, operation: BrowserRecordingStatus["operation"]): BrowserRecordingStatus {
+  /** Ask a browser to stop without letting a rejection escape or a hung stop hold the caller. */
+  private requestStop(recording: RunningRecording): void {
+    try {
+      void Promise.resolve(recording.stop()).catch(() => undefined)
+    } catch {
+      // Stopping is best effort: the recording is already gone from the canvas and outbox.
+    }
+  }
+
+  /** Publish to the renderer without ever throwing into the recording; the outbox keeps what it missed. */
+  private safePublish(event: BrowserRecordingEvent): void {
+    if (this.sealed) return
+    try {
+      this.deps.publish(event)
+    } catch {
+      // The renderer resyncs from `status()` after a reload.
+    }
+  }
+
+  /** Drop a settled (or undeliverable) outbox, including any copy persisted for the next launch. */
+  private dropOutbox(): void {
+    const status = this.outbox?.status
+    this.outbox = null
+    if (status !== undefined) {
+      this.stepNumbers.delete(status.recordingId)
+      this.lastSteps.delete(status.recordingId)
+    }
+    this.deps.outbox?.delete()
+    this.notifyQuitWaiters()
+  }
+
+  private notifyQuitWaiters(): void {
+    for (const wake of [...this.quitWaiters]) wake()
+  }
+
+  private newStatus(
+    request: {
+      readonly workspaceId: string
+      readonly workflowId: string
+      readonly nodeId?: string | undefined
+      readonly anchorId?: string | undefined
+      readonly rerecordScope?: BrowserRerecordScope | undefined
+    },
+    operation: BrowserRecordingStatus["operation"],
+  ): BrowserRecordingStatus {
     return {
       recordingId: `recording-${this.deps.now()}`,
       workspaceId: request.workspaceId,
       workflowId: request.workflowId,
       operation,
-      ...(request.nodeId !== undefined ? { nodeId: request.nodeId } : {}),
+      ...(operation === "record" && request.anchorId !== undefined ? { anchorId: request.anchorId } : {}),
+      ...(operation !== "record" && request.nodeId !== undefined ? { nodeId: request.nodeId } : {}),
+      ...(operation === "rerecord" && request.rerecordScope !== undefined ? { rerecordScope: request.rerecordScope } : {}),
     }
   }
 
@@ -350,6 +1075,19 @@ export class BrowserRecordingService {
     const parsed = BrowserReplayRequestSchema.safeParse(input)
     if (!parsed.success) throw new ValidationError("This request is not valid", parsed.error.issues)
     return parsed.data
+  }
+
+  /** A re-record needs the scope of the exact chain it replaces, starting at its own node. */
+  private requireRerecordScope(request: BrowserReplayRequest): BrowserRerecordScope {
+    const scope = request.rerecordScope
+    if (scope === undefined || scope.replacedIds.length === 0 || scope.replacedIds[0] !== request.nodeId) {
+      throw new ValidationError("This re-record scope does not match the step it starts from.")
+    }
+    return scope
+  }
+
+  private assertNoRerecordScope(request: BrowserReplayRequest): void {
+    if (request.rerecordScope !== undefined) throw new ValidationError("Only a re-record request can carry a replacement scope.")
   }
 
   /** The request's step, which must be a complete browser step to re-pick from. */
@@ -380,26 +1118,103 @@ export class BrowserRecordingService {
   }
 
   /** The environment's string variables, and the plaintext of every secret its scope chain resolves. */
-  private async values(request: { readonly workspaceId: string; readonly environmentId: string | null }): Promise<RecordingValues> {
+  private async values(
+    request: { readonly workspaceId: string; readonly environmentId: string | null },
+    stopped: () => boolean,
+  ): Promise<RecordingValues | null> {
+    if (stopped()) return null
+    const env = this.environmentValues(request, stopped)
+    if (env === null) return null
+    const names = await this.secretNames(request)
+    if (names === null || stopped()) return null
+    const secrets = await this.resolveSecrets(names, request, stopped)
+    return secrets === null ? null : { env, secrets }
+  }
+
+  private environmentValues(
+    request: { readonly environmentId: string | null },
+    stopped: () => boolean,
+  ): Record<string, string> | null {
     const env: Record<string, string> = {}
     if (request.environmentId !== null) {
       for (const [key, value] of Object.entries(this.deps.environments.resolveEffectiveVariables(request.environmentId))) {
         if (typeof value === "string") env[key] = value
       }
     }
+    return stopped() ? null : env
+  }
+
+  private async secretNames(
+    request: { readonly workspaceId: string; readonly environmentId: string | null },
+  ): Promise<ReadonlySet<string> | null> {
     const scopes = [
       this.deps.secrets.list(request.workspaceId, "workspace", request.workspaceId),
       ...(request.environmentId !== null ? [this.deps.secrets.list(request.workspaceId, "environment", request.environmentId)] : []),
     ]
-    const names = new Set((await Promise.all(scopes)).flat().map((secret) => secret.name))
+    const listed = await Promise.all(scopes)
+    return new Set(listed.flat().map((secret) => secret.name))
+  }
+
+  private async resolveSecrets(
+    names: ReadonlySet<string>,
+    request: { readonly workspaceId: string; readonly environmentId: string | null },
+    stopped: () => boolean,
+  ): Promise<Record<string, string> | null> {
     const chain = { workspaceId: request.workspaceId, ...(request.environmentId !== null ? { environmentId: request.environmentId } : {}) }
     const secrets: Record<string, string> = {}
     for (const name of names) {
+      if (stopped()) return null
       const { plaintext } = await this.deps.secrets.resolvePlaintext(name, chain)
+      if (stopped()) return null
       if (plaintext !== null && plaintext !== "") secrets[name] = plaintext
     }
-    return { env, secrets }
+    return secrets
   }
+}
+
+function isPreRecordingPhase(phase: RunPhase): boolean {
+  return phase === "preparing" || phase === "replaying" || phase === "picking"
+}
+
+function abortController(controller: AbortController | null): void {
+  if (controller === null) return
+  try {
+    controller.abort()
+  } catch {
+    // Aborting is best effort.
+  }
+}
+
+function replayLabel(through: boolean): string {
+  return through ? "The steps up to and including this one" : "The steps before this one"
+}
+
+function replayFailureMessage(
+  through: boolean,
+  outcome: Exclude<ReplayOutcome, { kind: "page" }>,
+): string {
+  if (outcome.kind !== "no-page") return `${replayLabel(through)} did not pass, so there is no page to continue from. The run is in the run history: fix the step that failed first.`
+  return through
+    ? "No browser step up to this one opens a page, so there is no page to record on: use Record instead."
+    : "No browser step before this one opens a page. Re-pick and re-record start from the page the steps before leave open: use Record instead."
+}
+
+function matchActive(active: Active | null, target: BrowserRecordingDiscard): Active | null {
+  return active !== null && matchesDiscard(active.status, target) ? active : null
+}
+
+function matchOutbox(open: OpenOutbox | null, target: BrowserRecordingDiscard): OpenOutbox | null {
+  return open !== null && matchesDiscard(open.status, target) ? open : null
+}
+
+/** A recording that had not already ended gets its single `ended` from discard; an idle outbox gets none. */
+function discardEndedStatus(active: Active | null, opening: Active | null): BrowserRecordingStatus | undefined {
+  return active?.status ?? opening?.status
+}
+
+/** Whether a recording belongs to the workflow the user discarded. */
+function matchesDiscard(status: BrowserRecordingStatus, target: BrowserRecordingDiscard): boolean {
+  return status.workspaceId === target.workspaceId && status.workflowId === target.workflowId
 }
 
 /**
@@ -409,8 +1224,12 @@ export class BrowserRecordingService {
  */
 function assertRepickable(config: BrowserNodeData): void {
   if (config.action === "needs-review") {
-    if (config.reason !== "popup") return
-    throw new ValidationError("This step is a popup gap, so there is nothing to re-pick.")
+    if (canRepickNeedsReviewReason(config.reason)) return
+    throw new ValidationError(
+      config.reason === "popup"
+        ? "This step is a popup gap, so there is nothing to re-pick."
+        : "This step is a recording gap, so there is nothing to re-pick.",
+    )
   }
   if (!("locator" in config)) throw new ValidationError("This step does not act on an element, so there is nothing to re-pick.")
 }

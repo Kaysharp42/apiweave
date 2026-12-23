@@ -6,6 +6,7 @@ import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "../molecules/Notice";
 import { describeLocator } from "@shared/browser/describe_locator";
+import { canRepickNeedsReviewReason } from "@shared/browser/needs_review_repick";
 import { BrowserStepRepairContext } from "../../contexts/BrowserStepRepairContext";
 import {
   defaultMatch,
@@ -28,10 +29,10 @@ export function BrowserNeedsReviewView({
 }) {
   const repair = useContext(BrowserStepRepairContext);
   const reason = draft.needsReviewReason ?? "unsupported-check";
-  // A popup gap has no element to pick; every other reason offers a re-pick
-  // when the canvas can replay up to this step. Without a canvas there is
-  // nothing to replay or delete on, so those actions are hidden.
-  const canRepick = repair !== null && reason !== "popup" && repair.canRepick;
+  // Only a gap with an element to pick offers a re-pick, when the canvas can
+  // replay up to this step. Without a canvas there is nothing to replay or
+  // delete on, so those actions are hidden.
+  const canRepick = repair !== null && canRepickNeedsReviewReason(reason) && repair.canRepick;
   const canRerecord = repair !== null && repair.canRerecord;
 
   return (

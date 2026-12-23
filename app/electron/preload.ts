@@ -280,6 +280,8 @@ const browserBridge: BrowserBridge = {
   startRecording: invokeBridge(BROWSER_CHANNELS.startRecording),
   stopRecording: invokeBridge(BROWSER_CHANNELS.stopRecording),
   recordingStatus: invokeBridge(BROWSER_CHANNELS.recordingStatus),
+  ackRecording: invokeBridge(BROWSER_CHANNELS.ackRecording),
+  discardRecording: invokeBridge(BROWSER_CHANNELS.discardRecording),
   repickElement: invokeBridge(BROWSER_CHANNELS.repickElement),
   rerecordFrom: invokeBridge(BROWSER_CHANNELS.rerecordFrom),
   recordAfter: invokeBridge(BROWSER_CHANNELS.recordAfter),

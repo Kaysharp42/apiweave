@@ -5,6 +5,7 @@ import {
   CollectionRepository,
   EnvironmentRepository,
   NodePresetRepository,
+  RecordingOutboxRepository,
   RunRepository,
   WorkflowRepository,
   WorkspaceRepository,
@@ -711,5 +712,31 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(collections.listByWorkspace(wsB).items).toEqual([])
     expect(environments.listByWorkspace(wsB).items).toEqual([])
     expect(workflows.listByWorkspace(wsB, true).items).toEqual([])
+  })
+
+  it("leaves the recording outbox kv row out of a project export", async () => {
+    const ws = seedWorkspace("outbox-export")
+    const collection = collections.create({ workspaceId: ws, name: "Col" })
+    workflows.create({ workspaceId: ws, name: "WF", collectionId: collection.collectionId })
+    const outbox = new RecordingOutboxRepository(db.kvStore)
+    outbox.save({
+      status: { recordingId: "recording-outbox-export", workspaceId: ws, workflowId: "wf-outbox-export", operation: "record", anchorId: "start" },
+      steps: [{
+        seq: 1,
+        step: {
+          stepId: "browser-outbox-export",
+          config: { action: "fill", locator: { kind: "css", value: "#outbox" }, value: "OUTBOX-EXPORT-MARKER" },
+        },
+      }],
+      lastSeq: 1,
+      acknowledgedStepIds: [],
+    })
+    expect(db.kvStore.get("SELECT value FROM app_settings WHERE key = ?", ["browser.recording.outbox"])).toBeDefined()
+
+    const bundle = await exportService().exportProject(ws, collection.collectionId)
+    const serialized = JSON.stringify(bundle)
+    expect(serialized).not.toContain("browser.recording.outbox")
+    expect(serialized).not.toContain("recording-outbox-export")
+    expect(serialized).not.toContain("OUTBOX-EXPORT-MARKER")
   })
 })

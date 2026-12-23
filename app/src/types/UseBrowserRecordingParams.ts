@@ -13,4 +13,6 @@ export interface UseBrowserRecordingParams {
   readonly edgesRef: MutableRefObject<CanvasEdge[]>;
   readonly setNodes: (nodes: CanvasNode[]) => void;
   readonly setEdges: (edges: CanvasEdge[]) => void;
+  /** Bumped when a server snapshot re-hydrates or replaces the canvas; defaults to 0. */
+  readonly resetKey?: number;
 }

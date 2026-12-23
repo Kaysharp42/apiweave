@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { BrowserRerecordScopeSchema } from "./BrowserRerecordScopeSchema"
 
 /**
  * What the canvas asks main for to re-pick a step's element, re-record from a
@@ -18,5 +19,8 @@ export const BrowserReplayRequestSchema = z
       .string()
       .min(1)
       .describe("The step: the replay stops before it, or for a record-after once it has run."),
+    rerecordScope: BrowserRerecordScopeSchema.optional().describe(
+      "For a re-record, the exact replaced chain current when it started; the service requires it for a re-record and refuses one whose steps changed.",
+    ),
   })
   .strict()

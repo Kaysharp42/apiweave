@@ -12,6 +12,7 @@ import { buildLocator } from "../locator"
 import { BrowserRecording } from "../recording"
 import { BrowserSession } from "../session"
 import { DEFAULT_STEP_TIMEOUT_MS, runBrowserStep, type BrowserStepContext } from "../step"
+import { waitForRecordingMode } from "./support/recording_mode"
 
 const WAIT_MS = 5_000
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
@@ -174,8 +175,8 @@ async function capture(
     }
   }
   try {
-    // The recorder's overlay marks its script as installed; a key pressed earlier is never seen.
-    await page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
+    // Wait until the recorder's input mode is applied; a key pressed earlier may be missed.
+    await waitForRecordingMode(page, WAIT_MS)
     await drive(page, steps, warnings)
   } finally {
     await recording.stop()

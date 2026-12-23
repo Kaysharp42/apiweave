@@ -1,7 +1,9 @@
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
+import type { BrowserRerecordScope } from "@shared/types/BrowserRerecordScope";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasGraph } from "../types/CanvasGraph";
 import type { CanvasNode } from "../types/CanvasNode";
+import { canRepickNeedsReviewReason } from "@shared/browser/needs_review_repick";
 import { FRAME_NODE_TYPE } from "./canvasGroups";
 import { isRecordingFrame } from "./recordedSteps";
 
@@ -84,7 +86,7 @@ export function canRepick(graph: CanvasGraph, nodeId: string): boolean {
   const parsed = BrowserNodeDataSchema.safeParse(config);
   if (!parsed.success) return false;
   if (parsed.data.action === "needs-review") {
-    if (parsed.data.reason === "popup") return false;
+    if (!canRepickNeedsReviewReason(parsed.data.reason)) return false;
     return hasBrowserStepBefore(graph, nodeId);
   }
   if (!("locator" in config)) return false;
@@ -159,6 +161,29 @@ function chainFrom(graph: CanvasGraph, nodeId: string): { chain: string[]; next:
 }
 
 /**
+ * The removal a re-record from `nodeId` would make: the one plain way in, the
+ * straight browser chain it replaces, what follows that chain, and the
+ * original recording frame the step was in. Null when `nodeId` cannot be
+ * re-recorded from.
+ */
+function rerecordRemoval(
+  graph: CanvasGraph,
+  nodeId: string,
+): {
+  readonly entry: CanvasEdge;
+  readonly chain: string[];
+  readonly next: string | undefined;
+  readonly frameId: string | null;
+} | null {
+  const entry = soleEntry(graph, nodeId);
+  if (entry === undefined || !canRerecordFrom(graph, nodeId)) return null;
+  const { chain, next } = chainFrom(graph, nodeId);
+  const originFrame = graph.nodes.find((node) => node.id === nodeId)?.parentId;
+  const frameId = graph.nodes.some((node) => node.id === originFrame && isRecordingFrame(node)) ? (originFrame ?? null) : null;
+  return { entry, chain, next, frameId };
+}
+
+/**
  * Take out the steps a re-record from `nodeId` replaces, and join the step
  * before them to what followed them, so the recorded steps can be spliced in
  * between (`placeRecordedStep` with the returned anchor).
@@ -174,12 +199,10 @@ export function removeStepsFrom(
   graph: CanvasGraph,
   nodeId: string,
 ): { graph: CanvasGraph; anchorId: string; frameId: string | null } | null {
-  const entry = soleEntry(graph, nodeId);
-  if (entry === undefined || !canRerecordFrom(graph, nodeId)) return null;
-  const { chain, next } = chainFrom(graph, nodeId);
+  const removal = rerecordRemoval(graph, nodeId);
+  if (removal === null) return null;
+  const { entry, chain, next, frameId } = removal;
   const removed = new Set(chain);
-  const originFrame = graph.nodes.find((node) => node.id === nodeId)?.parentId;
-  const frameId = graph.nodes.some((node) => node.id === originFrame && isRecordingFrame(node)) ? (originFrame ?? null) : null;
   const frames = new Set(graph.nodes.filter((node) => removed.has(node.id) && node.parentId != null).map((node) => node.parentId as string));
   const remaining = graph.nodes.filter((node) => !removed.has(node.id));
   const emptied = new Set(
@@ -190,4 +213,41 @@ export function removeStepsFrom(
   // The way in now leads to what followed: the recorded steps are spliced into that connection.
   if (next !== undefined) edges.push({ ...entry, target: next });
   return { graph: { nodes, edges }, anchorId: entry.source, frameId };
+}
+
+/** JSON with sorted object keys at every depth and arrays in order, so equal configs always hash alike. */
+function canonicalJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key: string, item: unknown) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  });
+}
+
+/** Lowercase SHA-256 hex of UTF-8 text, through the browser's Web Crypto. */
+async function sha256Hex(text: string): Promise<string> {
+  const hash = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The scope a re-record from `nodeId` starts with: the chain it replaces and
+ * its boundaries as `removeStepsFrom` sees them, the original recording frame,
+ * and a SHA-256 digest of the replaced steps' persisted action configs in
+ * chain order. The digest ignores layout, frames, labels, selection, runtime
+ * data and unrelated nodes; the scope stores no raw config. Null when the
+ * step cannot be re-recorded from.
+ */
+export async function rerecordScope(graph: CanvasGraph, nodeId: string): Promise<BrowserRerecordScope | null> {
+  const removal = rerecordRemoval(graph, nodeId);
+  if (removal === null) return null;
+  const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
+  const configs = removal.chain.map((id) => byId.get(id)?.data.config ?? {});
+  const digest = await sha256Hex(canonicalJson(configs) ?? "[]");
+  return {
+    predecessorId: removal.entry.source,
+    replacedIds: [...removal.chain],
+    successorId: removal.next ?? null,
+    frameId: removal.frameId,
+    digest,
+  };
 }

@@ -213,13 +213,78 @@ browser, and a wildcard host entry is skipped there.
   export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
   for the reports to link, `browser_inspect` takes one only when asked, and hands
   it to the agent without storing it.
-- **Recording covers one page.** The recorder follows the page it opened:
-  actions in a popup or a new tab are not recorded.
-- **File uploads and two toolbar checks are not recorded yet.** A file chosen
-  for an upload, and the recorder toolbar's checkbox-state and ARIA snapshot
-  checks, are left out of the recording; each shows a warning toast once per
-  recording. A check whose expected text would hold a secret, or a password
-  field's value, is dropped instead.
+- **Recording covers one page.** Actions in a popup or a new tab, the recorder
+  toolbar's checkbox-state and ARIA snapshot checks, and other interactions the
+  recorder cannot capture safely are saved as blocking **Needs review** steps,
+  with a warning toast once per recording. See the
+  [Needs review](../features/browser-steps.md#needs-review) section.
+- **Uploads are not replayed automatically.** A file chosen for an upload is
+  saved as a blocking **Needs review** step with no file name stored, not as a
+  fill step or a reusable upload; browser steps still have no upload action. A
+  check whose expected text would hold a secret, or a password field's value, is
+  dropped instead.
+- **Needs review steps block a run.** Both the desktop app and `apiweave run`
+  refuse until each step is repaired or deleted. The `input-before-recorder` and
+  `delivery-unproven` steps store no target, keys or text, so **Re-pick element**
+  is not offered: compare the steps with what you did, re-record the affected
+  part, or delete the step only when safe. See the
+  [Needs review](../features/browser-steps.md#needs-review) section.
+- **Recording readiness is best effort.** Starting, and attaching after a
+  replay, wait up to 5 seconds for the Recording bar, which appears once
+  Playwright's recorder is listening in the page; busy page scripts can delay
+  it, and a timeout warns while recording continues. The wait reads only
+  Playwright's recorder mode, not page content. Wait for the Recording bar again
+  after each navigation before acting. See the
+  [Recording Steps](../features/browser-steps.md#recording-steps) section.
+- **Early input is best effort.** A trusted click or key press on the top-level
+  page before the Recording bar appears saves one **Needs review** step per
+  affected page load, with a reason of `input-before-recorder`, and warns once
+  per recording. Its place can be approximate or conservative around a
+  navigation, and the warning can appear even when the field later holds the
+  full typed text. Input in frames or popups may be missed. A site that calls or
+  replaces Playwright's private recorder functions can hide an
+  `input-before-recorder` gap, and forged recorder signals can force a Needs
+  review step. See the
+  [Recording Steps](../features/browser-steps.md#recording-steps) section.
+- **Stopping and closing are best effort.** Actions already received are handled
+  in order and the latest typing update is kept, but automatic checks may be
+  omitted while stopping; add an explicit expect step for the final outcome. A
+  fast close, a recording failure, a page crash or browser disconnect, or
+  running out of time leaves one last blocking `delivery-unproven` step without
+  a target. Closing soon after a click or navigation — including pressing Enter
+  to submit — can add one conservatively even when the action was recorded. See
+  the [Needs review](../features/browser-steps.md#needs-review) section.
+- **Recovery is local.** A window reload, **Load latest** and a normal quit
+  restore pending steps after their original starting point, even if selection
+  changes. Saved steps and edits are kept; unsaved steps continue from recorded
+  steps still in the graph. The recovery copy holds the pending steps and the
+  information needed to put them back in the workflow; it stays on this machine
+  and is excluded from Git and exports, while saved steps are included. A forced
+  app kill can lose unsaved steps. See
+  [Recording Steps](../features/browser-steps.md#recording-steps).
+- **Changed or unclear placement.** An unsaved **Re-record from here**
+  replacement applies only if its original chain, end connections and replaced
+  actions are unchanged. If the starting point is gone, the chain changed or
+  placement is unclear, nothing is guessed, removed or appended; pending steps
+  stay with a warning. Restore the graph and retry, or explicitly discard that
+  workflow's pending recording. No separate save exists; pending steps block a
+  new recording until that workflow is opened and saved.
+- **Reload during start.** A successful recording is picked up with **Stop**
+  available again, though the workflow may need reopening; a failed ordinary
+  start leaves no partial steps on the canvas.
+- **Normal quit waits up to 3 seconds** to open, stop and save. If still opening
+  or its end is unconfirmed at the deadline, pending steps are kept locally with
+  one final target-free **Needs review** step, reason `delivery-unproven`, even
+  with no step on the canvas; if only save confirmation is missing, the unsaved
+  steps are kept with no extra step. No `delivery-unproven` step is added for
+  quitting while secrets are still looked up or preparation is in progress
+  before a browser launch is attempted, or for a replay, element picking or an
+  intentional **Discard** of that workflow; an attempted launch or recorder
+  opening unresolved at the deadline does add it. See
+  [Needs review](../features/browser-steps.md#needs-review).
+- **Discard and Cancel on close.** **Discard** for that workflow drops its
+  pending recording without restoring it and removes its recovery copy;
+  **Cancel** keeps changes and the app open.
 - **A recording always clicks OK on a dialog.** Playwright answers every
   `alert()`, `confirm()` and `prompt()` with OK while recording, and the step
   that opened it is recorded to do the same. To record the path where it is
@@ -239,7 +304,9 @@ browser, and a wildcard host entry is skipped there.
   or a merge; the steps after that are kept. The new steps go back into the
   recording frame the replaced step was in; a step in a group you made gets a
   fresh `Re-recorded …` frame, and the group goes if the replacement leaves it
-  empty.
+  empty. The replacement is checked against the original chain, the steps
+  connected at either end and the replaced actions; if they changed, nothing is
+  removed or appended and the new steps remain pending with a warning.
 - **Re-pick, re-record and record-after need the steps they replay to pass.**
   Each replays the workflow up to the step first (through it, for **Record
   after this step**), so a failing earlier step has to be fixed, or re-picked,
@@ -247,7 +314,10 @@ browser, and a wildcard host entry is skipped there.
 - **Record after this step inserts, and never branches.** A run drives every
   branch on one page, one step at a time, so a parallel branch of browser
   steps would act on the page the other branch left; the action is not offered
-  on a step with more than one way out.
+  on a step with more than one way out. The named step stays the starting point
+  across reloads and quits before the steps save; if it is gone or the graph
+  changed so the insert cannot be placed cleanly, the new steps remain pending
+  with a warning.
 - **Recording is a desktop-app feature.** It is not available over MCP and not in
   the CLI, and neither are **Re-pick element**, **Re-record from here** and
   **Record after this step**.

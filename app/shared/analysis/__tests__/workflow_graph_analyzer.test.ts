@@ -1584,7 +1584,7 @@ describe("browser steps", () => {
     expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_fill_file_path")
   })
 
-  it.each(["upload", "image-map", "popup", "unsupported-check"] as const)(
+  it.each(["upload", "image-map", "popup", "unsupported-check", "delivery-unproven", "input-before-recorder"] as const)(
     "errors on a needs-review step (%s), naming its label and reason",
     (reason) => {
       const workflow = browserWorkflow(
@@ -1617,6 +1617,35 @@ describe("browser steps", () => {
         `Needs review (${reason}): Upload passport. Repair or delete it before running.`,
       )
       expect(analyzeWorkflowGraph(workflow).summary.errors).toBe(1)
+    },
+  )
+
+  it.each(["delivery-unproven", "input-before-recorder"] as const)(
+    "errors on a locator-less needs-review step (%s)",
+    (reason) => {
+      const workflow = browserWorkflow(
+        [
+          { nodeId: "open", type: "browser", config: nav },
+          {
+            nodeId: "hit",
+            type: "browser",
+            label: "Recording gap",
+            config: { action: "needs-review", reason },
+          },
+          { nodeId: "saved", type: "browser", config: saved },
+        ],
+        [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+      )
+      const diagnostic = diagnose(workflow).find((item) => item.code === "browser_needs_review")
+      expect(diagnostic).toMatchObject({
+        code: "browser_needs_review",
+        severity: "error",
+        evidence: { action: "needs-review", reason },
+        remediation: { kind: "repair_or_delete_step", nodeId: "hit" },
+      })
+      expect(diagnostic?.message).toBe(
+        `Needs review (${reason}): Recording gap. Repair or delete it before running.`,
+      )
     },
   )
 

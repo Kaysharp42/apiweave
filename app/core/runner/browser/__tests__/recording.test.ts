@@ -2,7 +2,7 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import type { Locator, Page } from "playwright-core"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
@@ -11,10 +11,23 @@ import { BrowserRecording, selectorImprovementKey } from "../recording"
 import type { RecordingValues } from "../recording_values"
 import { BrowserSession } from "../session"
 import { createSecretMasker } from "../../secret_masker"
+import { settle } from "../settle"
 import { runBrowserStep, type BrowserStepContext } from "../step"
+
+const settleActual = vi.hoisted(() => ({
+  settle: undefined as typeof import("../settle").settle | undefined,
+}))
+
+vi.mock("../settle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../settle")>()
+  settleActual.settle = actual.settle
+  return { ...actual, settle: vi.fn(actual.settle) }
+})
 
 const EMAIL = "ada@acme.test"
 const PASSWORD = "fixture-pass-2468"
+/** Bound for the contact fixture's automatic check after Continuer: missing-target queries and settle are each bounded. */
+const CONTACT_CHECK_TIMEOUT_MS = 10_000
 
 const LOGIN_PAGE = `<!doctype html><title>Sign in</title>
 <h1>Sign in to Acme</h1>
@@ -194,7 +207,7 @@ async function replay(steps: readonly BrowserNodeData[], ctx: BrowserStepContext
  */
 async function recordPage(
   path: string,
-  drive: (page: Page) => Promise<void>,
+  drive: (page: Page, liveSteps: readonly RecordedBrowserStep[]) => Promise<void>,
 ): Promise<{ steps: BrowserNodeData[]; warnings: string[]; env: { BASE_URL: string } }> {
   const sent: RecordedBrowserStep[] = []
   const warnings: string[] = []
@@ -212,7 +225,7 @@ async function recordPage(
   const page = recording.page
   try {
     if (page === null) throw new Error("no page")
-    await drive(page)
+    await drive(page, sent)
   } finally {
     await recording.stop()
   }
@@ -463,6 +476,7 @@ describe("BrowserRecording", () => {
         await page.getByRole("heading", { name: "Welcome" }).waitFor()
       })
       expect(steps.filter((step) => step.action === "fill")).toMatchObject([{ value: "123456" }])
+      expect(steps.filter((step) => step.action === "needs-review")).toEqual([])
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -542,19 +556,75 @@ describe("BrowserRecording", () => {
     "does not hold the queue for the clicks that only focus a field, so the check of the click that follows keeps its place",
     async (context) => {
       if (channel === undefined) context.skip()
-      const { steps, env } = await recordPage("/contact", async (page) => {
-        await page.getByLabel("Email").click()
-        await page.keyboard.type("ada@acme.test", { delay: 10 })
-        await page.getByLabel("Password").click()
-        await page.keyboard.type("fixture-pass-2468", { delay: 10 })
-        await page.getByLabel("Notes").click()
-        await page.keyboard.type("Please hurry", { delay: 10 })
-        await page.getByRole("button", { name: "Continuer" }).click()
-        await page.getByRole("heading", { name: "Payment" }).waitFor()
-        // A person reads the new step before acting on it: the click's check is
-        // done by then, unless the clicks into the fields held the queue.
-        await page.waitForTimeout(1_500)
-        await page.getByRole("button", { name: "Pay" }).click()
+      const { steps, env } = await recordPage("/contact", async (page, liveSteps) => {
+        const settleMock = vi.mocked(settle)
+        const callThrough = settleActual.settle
+        if (callThrough === undefined) throw new Error("settle call-through is unavailable")
+        const previousSettle = settleMock.getMockImplementation() ?? callThrough
+        const settleCalls: Array<{
+          readonly lastAction: string
+          readonly lastWasContinuer: boolean
+          readonly lastWasFocusClick: boolean
+        }> = []
+        const isLatestClick = (latest: BrowserNodeData | undefined, role: string, name: string): boolean =>
+          latest?.action === "click" &&
+          latest.locator.kind === "role" &&
+          latest.locator.role === role &&
+          latest.locator.name === name
+        const paymentCheckFollowsContinuer = (): boolean => {
+          let continuer = -1
+          for (let index = liveSteps.length - 1; index >= 0; index -= 1) {
+            if (isLatestClick(liveSteps[index]?.config, "button", "Continuer")) {
+              continuer = index
+              break
+            }
+          }
+          if (continuer < 0) return false
+          const next = liveSteps[continuer + 1]?.config
+          if (next === undefined || next.action !== "expect-visible") return false
+          return (
+            next.locator.kind === "role" &&
+            next.locator.role === "heading" &&
+            next.locator.name === "Payment" &&
+            next.locator.exact === true
+          )
+        }
+        settleMock.mockImplementation((targetPage, maxMs, intervalMs) => {
+          if (targetPage === page) {
+            const latest = liveSteps.at(-1)?.config
+            settleCalls.push({
+              lastAction: latest?.action ?? "none",
+              lastWasContinuer: isLatestClick(latest, "button", "Continuer"),
+              lastWasFocusClick:
+                isLatestClick(latest, "textbox", "Email") ||
+                isLatestClick(latest, "textbox", "Password") ||
+                isLatestClick(latest, "textbox", "Notes"),
+            })
+          }
+          return callThrough(targetPage, maxMs, intervalMs)
+        })
+        try {
+          await page.getByLabel("Email").click()
+          await page.keyboard.type("ada@acme.test", { delay: 10 })
+          await page.getByLabel("Password").click()
+          await page.keyboard.type("fixture-pass-2468", { delay: 10 })
+          await page.getByLabel("Notes").click()
+          await page.keyboard.type("Please hurry", { delay: 10 })
+          await page.getByRole("button", { name: "Continuer" }).click()
+          await page.getByRole("heading", { name: "Payment" }).waitFor()
+          // The new step is shown before its automatic check is delivered;
+          // wait for that check itself, then click Pay before recording stops.
+          await expect
+            .poll(paymentCheckFollowsContinuer, { timeout: CONTACT_CHECK_TIMEOUT_MS, interval: 25 })
+            .toBe(true)
+          // Only the click that changed the step earns a settle; the three
+          // clicks that only focused a field never held the queue to get one.
+          expect(settleCalls).toEqual([{ lastAction: "click", lastWasContinuer: true, lastWasFocusClick: false }])
+          expect(settleCalls.filter((call) => call.lastWasFocusClick)).toHaveLength(0)
+          await page.getByRole("button", { name: "Pay" }).click()
+        } finally {
+          settleMock.mockImplementation(previousSettle)
+        }
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/contact" },

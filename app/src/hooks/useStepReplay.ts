@@ -6,11 +6,13 @@ import { useBrowserRecordingStore } from "../stores/BrowserRecordingStore";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { UseStepReplayParams } from "../types/UseStepReplayParams";
 import type { UseStepReplayResult } from "../types/UseStepReplayResult";
-import { canRecordAfter, canRepick, canRerecordFrom } from "../utils/stepReplay";
+import { canRepickNeedsReviewReason } from "@shared/browser/needs_review_repick";
+import { canRecordAfter, canRepick, canRerecordFrom, rerecordScope } from "../utils/stepReplay";
 
 const stamp = (): string => new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const rerecordLabel = (): string => `Re-recorded ${stamp()}`;
 const recordAfterLabel = (): string => `Recording ${stamp()}`;
+const rerecordInvalidWarning = "This step can no longer be re-recorded from, so the recording was not started.";
 
 /** The node with `locator` in place of its own; everything else about the step stays. */
 function withLocator(node: CanvasNode, locator: BrowserLocator): CanvasNode {
@@ -20,12 +22,12 @@ function withLocator(node: CanvasNode, locator: BrowserLocator): CanvasNode {
 
 /**
  * Whether the step still has somewhere to put a picked element. A
- * needs-review step keeps its action and reason; only a popup gap, which has
- * no element to pick, refuses it. Any other action needs a locator field.
+ * needs-review step keeps its action and reason; only a gap with no element
+ * refuses it. Any other action needs a locator field.
  */
 function acceptsPickedLocator(config: Readonly<Record<string, unknown>> | undefined): boolean {
   if (config === undefined) return false;
-  if (config["action"] === "needs-review") return config["reason"] !== "popup";
+  if (config["action"] === "needs-review") return canRepickNeedsReviewReason(config["reason"]);
   return config["locator"] !== undefined;
 }
 
@@ -103,9 +105,32 @@ export function useStepReplay(params: UseStepReplayParams): UseStepReplayResult 
 
   const rerecord = useCallback(
     (nodeId: string) => {
-      void replay(nodeId, (request) => useBrowserRecordingStore.getState().rerecord(request, rerecordLabel()));
+      void (async () => {
+        const request = await prepare(nodeId);
+        if (request === null) return;
+        const nodes = nodesRef.current;
+        const edges = edgesRef.current;
+        const node = nodes.find((candidate) => candidate.id === nodeId);
+        const scope = await rerecordScope({ nodes, edges }, nodeId);
+        if (scope === null) {
+          toast.warning(rerecordInvalidWarning);
+          return;
+        }
+        // The digest is async: only launch if the graph and step are still the ones captured.
+        const current = graph();
+        if (
+          current.nodes !== nodes ||
+          current.edges !== edges ||
+          current.nodes.find((candidate) => candidate.id === nodeId) !== node ||
+          !canRerecordFrom(current, nodeId)
+        ) {
+          toast.warning(rerecordInvalidWarning);
+          return;
+        }
+        await useBrowserRecordingStore.getState().rerecord({ ...request, rerecordScope: scope }, rerecordLabel());
+      })();
     },
-    [replay],
+    [edgesRef, graph, nodesRef, prepare],
   );
 
   const recordAfter = useCallback(

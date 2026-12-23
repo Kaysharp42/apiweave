@@ -78,33 +78,37 @@ The pinned Playwright recorder is a black box APIWeave cannot change. Each gap i
 
 ## Agent assignments
 
-**GPT-6.3 Astra (main session)** orchestrates all milestones and release gates. Astra assigns files, sequences dependencies, passes Opus's briefs to DeepSeek Flash subagents, verifies results, integrates approved changes, commits and reports progress. Only independent tasks with separate file ownership may run in parallel.
+**Claude Opus 5.6 (main session)** orchestrates all milestones and release gates. Opus assigns files, sequences dependencies, passes the design session's briefs to DeepSeek Flash subagents, verifies results, integrates approved changes, commits and reports progress. Only independent tasks with separate file ownership may run in parallel.
 
-Repeat this cycle for **each numbered task** below, including any smaller steps Opus identifies:
+These assignments apply prospectively from the final M2.4 review onward; GPT-6.3 Astra designed and reviewed the M2.4 corrections before it. They do not change the attribution of earlier completed work.
 
-1. **Design — Opus (`claude-agent/opus`).** Give Astra an implementation brief with the files, expected behavior, interface changes, named tests, negative controls and verification commands. For bugs, specify how to reproduce the failure first.
-2. **Implement — DeepSeek Flash (`opencode-go/deepseek-v4.1-flash`).** Write the tests, code and documentation in the brief. Return the diff and test results, including evidence of the original failure. Send unresolved design questions through Astra to Opus.
-3. **Review — a fresh Opus session (`claude-agent/opus`).** Check the diff and evidence against the brief and the four guarantees. Return **approved** or **changes required** with specific findings. Astra routes fixes to Flash, reruns affected checks and requests another independent Opus review. Dependent work waits for approval. Missing evidence or an unavailable model blocks the task.
+Repeat this cycle for **each numbered task** below, including any smaller steps the design session identifies:
+
+1. **Design — a separate Claude Opus 5.6 design subagent (`claude-agent/opus`).** Give the main session an implementation brief with the files, expected behavior, interface changes, named tests, negative controls and verification commands. For bugs, specify how to reproduce the failure first.
+2. **Implement — DeepSeek Flash (`opencode-go/deepseek-v4.1-flash`).** Write the tests, code and documentation in the brief. Return the diff and test results, including evidence of the original failure. Send unresolved design questions through the main session to the design subagent.
+3. **Review — a fresh, independent, read-only Claude Opus 5.6 review subagent (`claude-agent/opus`).** Check the diff and evidence against the brief and the four guarantees. Return **approved** or **changes required** with specific findings. The main session routes fixes to Flash, reruns affected checks and requests another independent Claude Opus 5.6 review. Dependent work waits for approval. Missing evidence or an unavailable model blocks the task.
 
 | Scope | Tasks | Design | Implementation | Review per task |
 | --- | --- | --- | --- | --- |
-| M0 | 1. Real recorder reproductions; 2. Passwords; 3. File inputs; 4. Existing workflows | Opus | DeepSeek Flash | Opus |
-| M1 | 1. Canvas position; 2. Page-level keys. Hover docs already corrected in `e98e7b01`. | Opus | DeepSeek Flash | Opus |
-| M2 | 1. Fixture harness; 2. Needs review and repair; 3. Recorder adapter; 4. Stop and crash | Opus | DeepSeek Flash | Opus |
-| M3 | 1. Page tracking; 2. Unexpected windows; 3. Slow-window tests and CDP removal | Opus | DeepSeek Flash | Opus |
-| M4 | 1. Firefox selection and launch; 2. Installation; 3. Cross-engine verification; 4. CI | Opus | DeepSeek Flash | Opus |
-| M5 | 1. HTTP authentication; 2. Locale and time zone; 3. Certificates and encodings; 4. Permissions | Opus | DeepSeek Flash | Opus |
-| M6 | 1. Stable locators; 2. Target confirmation; 3. Frames; 4. Target and origin checks | Opus | DeepSeek Flash | Opus |
-| M7 | 1. Key-driven fields; 2. Postbacks; 3. Outcome checks; 4. Combined legacy test | Opus | DeepSeek Flash | Opus |
-| M8 | 1. Page identity and scope; 2. Login and host approvals; 3. Dialogs | Opus | DeepSeek Flash | Opus |
-| M9 | 1. Upload; 2. Download; 3. Hover; 4. Image controls, SVG, sliders and M7 coordinates; 5. Drag and scroll | Opus | DeepSeek Flash | Opus |
-| Release gates | 1. Change checks; 2. Release checks; 3. Reliability runs; 4. Authorized sites; 5. Documentation | Opus | DeepSeek Flash | Opus |
+| M0 | 1. Real recorder reproductions; 2. Passwords; 3. File inputs; 4. Existing workflows | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M1 | 1. Canvas position; 2. Page-level keys. Hover docs already corrected in `e98e7b01`. | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M2 | 1. Fixture harness; 2. Needs review and repair; 3. Recorder adapter; 4. Stop and crash | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M3 | 1. Page tracking; 2. Unexpected windows; 3. Slow-window tests and CDP removal | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M4 | 1. Firefox selection and launch; 2. Installation; 3. Cross-engine verification; 4. CI | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M5 | 1. HTTP authentication; 2. Locale and time zone; 3. Certificates and encodings; 4. Permissions | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M6 | 1. Stable locators; 2. Target confirmation; 3. Frames; 4. Target and origin checks | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M7 | 1. Key-driven fields; 2. Postbacks; 3. Outcome checks; 4. Combined legacy test | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M8 | 1. Page identity and scope; 2. Login and host approvals; 3. Dialogs | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M9 | 1. Upload; 2. Download; 3. Hover; 4. Image controls, SVG, sliders and M7 coordinates; 5. Drag and scroll | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| Release gates | 1. Change checks; 2. Release checks; 3. Reliability runs; 4. Authorized sites; 5. Documentation | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 
-Use the targeted probes until M2 adds the shared harness. Opus reviews M0's failing reproductions before the fixes; Astra verifies they pass before committing M0. Apply the observer safety requirements to every M9 task that uses page messages.
+Every Claude Opus 5.6 design and review assignment in the table uses a separate subagent verified as the exact model `claude-agent/opus`.
+
+M0 used targeted probes and a separate review of its failing reproductions before the fixes. The main session verified the fixes before committing. Use the shared harness from M2 onward. Apply the observer safety requirements to every M9 task that uses page messages.
 
 ### Session compaction
 
-Astra checks the main session's context usage at handoffs and requests compaction at the recurring **250,000-token ceiling** each time the context grows to that size. Honor an earlier automatic trigger: the current main session measured **231,200 tokens**, though that can vary. Astra maintains the checkpoint from the first handoff, refreshes it before long operations and at each handoff, and checks usage more frequently from **200,000 tokens** so mid-task compaction is safe. Track the current task, approved steps, outstanding findings, active agents and file ownership, changed files, commits, test results, blockers and next action in the checkpoint. Omit secrets and raw recorder data. After compaction, reconcile the checkpoint with this plan and the working tree before dispatching more work.
+Opus checks the main session's context usage at handoffs and requests compaction at the recurring **250,000-token ceiling** each time the context grows to that size. Honor an earlier automatic trigger: the current main session measured **231,200 tokens**, though that can vary. Opus maintains the checkpoint from the first handoff, refreshes it before long operations and at each handoff, and checks usage more frequently from **200,000 tokens** so mid-task compaction is safe. Track the current task, approved steps, outstanding findings, active agents and file ownership, changed files, commits, test results, blockers and next action in the checkpoint. Omit secrets and raw recorder data. After compaction, reconcile the checkpoint with this plan and the working tree before dispatching more work.
 
 ## Milestones
 
