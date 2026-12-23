@@ -201,7 +201,7 @@ Neither lever repairs an install that already updated. Bump the patch version, t
 
 ## Reading the log
 
-`autoUpdater.logger` is electron-log, scoped `[updater]`. There is one file per day; a day past 10 MiB splits into timestamped chunks, and files older than 14 days are deleted.
+`autoUpdater.logger` is electron-log, scoped `[updater]`. There is one file per day; a day past 10 MiB splits into timestamped chunks, and files older than 14 days are deleted (change it in **Settings › Storage**).
 
 | OS | Path |
 | --- | --- |
