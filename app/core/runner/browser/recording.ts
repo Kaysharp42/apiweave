@@ -14,7 +14,13 @@ import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
-import { BrowserSessionError, contextOptions, launchBrowser, type BrowserLaunchSettings } from "./session"
+import {
+  BrowserSessionError,
+  contextOptions,
+  launchBrowser,
+  proxyFailureExplanation,
+  type BrowserLaunchSettings,
+} from "./session"
 import { settle } from "./settle"
 import { disarmDialog } from "./step"
 
@@ -182,7 +188,8 @@ export class BrowserRecording {
 
   /** Launch the browser, start recording and open the start page. Throws, with nothing left open, when any of it fails. */
   public static async start(options: NewRecordingOptions): Promise<BrowserRecording> {
-    const browser = await launchBrowser(options.launch)
+    const launched = await launchBrowser(options.launch)
+    const browser = launched.browser
     let recording: BrowserRecording | null = null
     try {
       const context = await browser.newContext(contextOptions(options.launch))
@@ -193,6 +200,8 @@ export class BrowserRecording {
       try {
         await page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS })
       } catch (error) {
+        const explanation = proxyFailureExplanation(error, (options.launch.clientCertificates?.length ?? 0) > 0, launched.proxyRefused(), launched.proxyUnreachable())
+        if (explanation !== undefined) throw new BrowserSessionError(explanation)
         const reason = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error)
         throw new BrowserSessionError(`the start page could not be opened: ${reason.slice(0, 200)}`)
       }
