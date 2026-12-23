@@ -5,7 +5,8 @@ import type { AgentSession } from "@shared/types/AgentSession"
 import { isAgentScopeKind } from "@shared/types/AgentScope"
 import { AgentLaunchModeSchema, AgentSessionStatusSchema } from "@shared/zod-schemas/AgentSessionSchema"
 import { generateId } from "../id"
-import { deleteSetting, getMapped, getSetting, mustExist, parseJson, setSetting, toJson } from "./helpers"
+import { getMapped, mustExist, parseJson, toJson } from "./helpers"
+import { deleteSetting, getSetting, setSetting } from "./settings_table"
 
 export type AgentDefinitionUpsert = AgentDefinition & { readonly isCustom?: boolean }
 

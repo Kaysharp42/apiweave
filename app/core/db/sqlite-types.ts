@@ -29,8 +29,9 @@ export interface Database {
     options?: PragmaOptions,
   ): T
   transaction<T>(fn: () => T): () => T
+  function(name: string, options: { readonly deterministic?: boolean }, fn: (value: SqliteValue) => SqliteValue): unknown
 }
 
 export interface BetterSqlite3Factory {
-  new (filename: string): Database
+  new (filename: string, options?: { readonly readonly?: boolean }): Database
 }

@@ -135,7 +135,7 @@ on large workflows.
 - No secret **value**, ciphertext or key material is stored, streamed or shown
   by any of these features. Only names, scopes, booleans and timestamps.
 - The existing `sanitizeVariablesForExport` pass still redacts secret-looking
-  variables in live node status snapshots and run history.
+  variables in run history.
 - URLs continue to forbid `{{secrets.*}}` substitution (the executor's
   `allowSecrets: false` guard is unchanged).
 
