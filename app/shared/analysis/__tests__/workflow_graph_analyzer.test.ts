@@ -1470,6 +1470,52 @@ describe("browser steps", () => {
     expect(quiet(noBrowser)).toEqual([])
   })
 
+  it("warns when a fill holds the browser file-picker placeholder, without echoing the file path", () => {
+    const filePath = "C:\\fakepath\\passport-scan.pdf"
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "upload", type: "browser", config: { action: "fill", locator: { kind: "label", value: "Passport" }, value: filePath } },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "upload"], ["upload", "saved"], ["saved", "end"]],
+    )
+    const diagnostics = diagnose(workflow)
+    const diagnostic = diagnostics.find((item) => item.code === "browser_fill_file_path")
+    expect(diagnostic).toMatchObject({
+      severity: "warning",
+      category: "execution",
+      nodeIds: ["upload"],
+      evidence: { action: "fill" },
+      remediation: { kind: "remove_step", nodeId: "upload" },
+    })
+    expect(diagnostic?.message).toBe("The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.")
+    expect(Object.keys(diagnostic?.evidence ?? {})).toEqual(["action"])
+    const serialized = JSON.stringify(diagnostics)
+    expect(serialized).not.toContain("fakepath")
+    expect(serialized).not.toContain("passport-scan")
+    expect(serialized).not.toContain(filePath)
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ["an unrelated path", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "C:\\Users\\alice\\passport.pdf" }],
+    ["a lowercase placeholder", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "c:\\fakepath\\passport.pdf" }],
+    ["a placeholder later in the value", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "prefix C:\\fakepath\\passport.pdf" }],
+    ["an env placeholder", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "{{env.UPLOAD_PATH}}" }],
+    ["an empty value", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "" }],
+    ["a select option", { action: "select", locator: { kind: "label", value: "Upload" }, values: ["C:\\fakepath\\passport.pdf"] }],
+  ])("does not warn for %s", (_name, config) => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "step", type: "browser", config },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "step"], ["step", "saved"], ["saved", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_fill_file_path")
+  })
+
   it("counts an extract step as the producer of its variable", () => {
     const workflow = browserWorkflow(
       [

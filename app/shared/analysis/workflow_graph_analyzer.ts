@@ -384,6 +384,7 @@ export const WORKFLOW_DIAGNOSTIC_CODES = [
   "browser_chain_starts_without_navigate",
   "browser_selector_fallback",
   "browser_chain_without_check",
+  "browser_fill_file_path",
   // Run-correlated
   "run_result_unknown_node",
   "http_request_failed",
@@ -993,6 +994,9 @@ function addDataflowDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
   }
 }
 
+/** Chromium and Firefox file input values start with this path after a recorder types into them. */
+const BROWSER_FILE_INPUT_PREFIX = "C:\\fakepath\\"
+
 /**
  * Whether a locator, or a parent it is searched within, is a raw recorder
  * selector or CSS that picks its element by position (`nth`): both find a
@@ -1063,7 +1067,9 @@ export function browserParallelNodeIds<N extends { readonly nodeId: string; read
  *    node before it may have (a login sub-workflow);
  *  - a raw recorder selector works but breaks easily, and is worth replacing;
  *  - a chain that ends on an action proves nothing: the run passes as long as
- *    the action does not error.
+ *    the action does not error;
+ *  - a fill whose value is the browser's recorded file-input placeholder path
+ *    cannot upload a file and is flagged for deletion.
  *
  * A Call Workflow node into a workflow with browser steps drives the same page,
  * so it is part of the chain: `browserStepWorkflowIds` names those targets,
@@ -1126,6 +1132,20 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
       "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
       { action: config.action },
       { kind: "replace_locator", nodeId: step.nodeId },
+    ))
+  }
+
+  for (const step of steps) {
+    const config = step.config
+    if (config?.action !== "fill" || !config.value.startsWith(BROWSER_FILE_INPUT_PREFIX)) continue
+    diagnostics.push(diagnostic(
+      "browser_fill_file_path",
+      "warning",
+      "execution",
+      [step.nodeId],
+      "The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.",
+      { action: "fill" },
+      { kind: "remove_step", nodeId: step.nodeId },
     ))
   }
 

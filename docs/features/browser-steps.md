@@ -291,7 +291,7 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 
 Browser steps share one page, so they must form **one ordered chain**: any two browser steps in a workflow are connected by a path. HTTP, assertion, delay and merge nodes may branch around them freely; the browser steps themselves cannot. A **Call workflow** node whose target has browser steps, directly or through further calls, drives the same page, so it is part of the chain too: two such calls on parallel branches, or one beside a browser step, are the same error.
 
-The graph check reports four things. An agent sees them from `workflow_diagnose`, and from the `diagnosis` member of every graph write.
+The graph check reports five things. An agent sees them from `workflow_diagnose`, and from the `diagnosis` member of every graph write.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
@@ -299,6 +299,7 @@ The graph check reports four things. An agent sees them from `workflow_diagnose`
 | `browser_chain_starts_without_navigate` | warning | The first browser step is not **Open a page**, so it runs on a blank page. Add a navigate step, or ignore it when a Call workflow before it opens the page |
 | `browser_selector_fallback` | notice | A step finds its element with a raw recorder `selector`, which breaks easily. Replace it with a role, label or test id locator |
 | `browser_chain_without_check` | notice | The last browser step is an action rather than a check (`expect-*` or `extract`), and no assertion follows it, so the run passes as long as that action does not error. Add an expect step that proves the outcome |
+| `browser_fill_file_path` | warning | A fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload. Browser steps cannot upload files, so delete the step |
 
 Steps on the **pass** and **fail** sides of one assertion are allowed. A run takes one side of the assertion, so those steps never run together; the check knows the difference between that and a genuine parallel branch.
 
@@ -412,6 +413,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If a run is refused with `Browser step: these nodes drive the run's page but are on parallel branches`**, the graph check found the same thing at run time: chain the named nodes one after another.
 - **If `browser_chain_starts_without_navigate` appears**, the first browser step acts on a blank page. Add **Open a page** at the start of the chain.
 - **If `browser_chain_without_check` appears**, the flow ends on a click or a typed value, so a run passes even if the page did not do what it should. Add **Check it is visible** on the confirmation the page shows, or **Check the page address** of the page it lands on.
+- **If `browser_fill_file_path` appears**, the step holds the browser's file-input placeholder value that the recorder captured for a file upload. Browser steps cannot upload files, so delete the step; there is no browser step that adds a file to a file input.
 - **If a load run is refused with `A load run cannot run a workflow with browser steps`**, run the workflow normally or from the CLI; load runs are for HTTP timing.
 - **If a For each node fails with `a for-each with concurrency above 1 cannot call a workflow with browser steps`**, set its concurrency to 1, or move the browser steps out of the target.
 - **If a step passed on your machine and fails in CI**, the page content differs, not the browser: run with `--headed` locally to watch the same steps, and check the environment the CI run selects.

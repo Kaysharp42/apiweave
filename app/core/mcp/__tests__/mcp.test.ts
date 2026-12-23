@@ -1080,6 +1080,54 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  it("projects browser_fill_file_path through workflow_diagnose without the file path", async () => {
+    const filePath = "C:\\fakepath\\private-passport.pdf"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "upload",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://app.example.test/upload" } },
+        {
+          nodeId: "upload",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: { action: "fill", locator: { kind: "label", value: "Passport" }, value: filePath },
+        },
+        {
+          nodeId: "check",
+          type: "browser",
+          position: { x: 300, y: 0 },
+          config: { action: "expect-visible", locator: { kind: "role", role: "status", name: "Saved" } },
+        },
+        { nodeId: "end", type: "end", position: { x: 400, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "upload" },
+        { edgeId: "e3", source: "upload", target: "check" },
+        { edgeId: "e4", source: "check", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    const result = await client.callTool({
+      name: "workflow_diagnose",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: workflow.workflowId },
+    })
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; evidence?: Record<string, unknown>; remediation?: unknown }> }
+    expect(parsed.diagnostics.find((item) => item.code === "browser_fill_file_path")).toMatchObject({
+      code: "browser_fill_file_path",
+      evidence: { action: "fill" },
+      remediation: { kind: "remove_step", nodeId: "upload" },
+    })
+    expect(text).not.toContain("fakepath")
+    expect(text).not.toContain("private-passport")
+    await client.close()
+  })
+
   it("hides a same-workspace run that belongs to another workflow", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const first = await dispatchOk<{ workflowId: string }>("workflows", "create", {
