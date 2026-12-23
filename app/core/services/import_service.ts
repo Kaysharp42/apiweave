@@ -4,6 +4,8 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import { namedOutputs } from "@shared/analysis/workflow_graph_analyzer"
+import { isCanvasOnlyNode } from "@shared/graph/frames"
 import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
@@ -733,31 +735,13 @@ export class ImportService {
       const newNodes = httpNodes.filter((n) => !existingIds.has(n.nodeId))
       if (newNodes.length === 0) return existing
 
-      const lastExisting = existing.nodes[existing.nodes.length - 1]
       const repositioned = arrangeBelow(existing.nodes, newNodes)
 
       const mergedNodes: WorkflowNode[] = [...existing.nodes, ...repositioned]
-      const lastHttpId = repositioned[repositioned.length - 1]?.nodeId ?? lastExisting?.nodeId
-      const endNode = existing.nodes.find((n) => n.type === "end")
+      const mergedEdges = appendChain(existing, repositioned.map((n) => n.nodeId))
 
-      const mergedEdges = existing.edges.filter((e) => {
-        if (!endNode) return true
-        return e.target !== endNode.nodeId
-      })
-      if (lastExisting && repositioned.length > 0) {
-        const firstNew = repositioned[0]!
-        mergedEdges.push({ edgeId: `edge_import_${Date.now()}_0`, source: lastExisting.nodeId, target: firstNew.nodeId, label: null })
-      }
-      for (let i = 0; i < repositioned.length - 1; i++) {
-        mergedEdges.push({ edgeId: `edge_import_${Date.now()}_${i + 1}`, source: repositioned[i]!.nodeId, target: repositioned[i + 1]!.nodeId, label: null })
-      }
-      if (endNode && lastHttpId) {
-        mergedEdges.push({ edgeId: `edge_import_${Date.now()}_end`, source: lastHttpId, target: endNode.nodeId, label: null })
-      }
-
-      // An arranged workflow is arranged again as a whole. Not past this size: dagre overflows
-      // the stack on chains of about 2,000 steps, so those keep the rows below.
-      const nodes = existing.canvasLayout && mergedNodes.length <= MAX_REARRANGED_NODES
+      // An arranged workflow is arranged again as a whole.
+      const nodes = existing.canvasLayout
         ? layoutWorkflowNodes(regroupFor(existing.canvasLayout, mergedNodes, mergedEdges, () => randomUUID()), mergedEdges, existing.canvasLayout)
         : mergedNodes
 
@@ -812,14 +796,50 @@ export class ImportService {
   }
 }
 
-const MAX_REARRANGED_NODES = 1500
+/**
+ * The edges of `workflow` with the steps `added` run last, just before End.
+ * What led to End leads to them instead, except a failed check, which still
+ * ends the run. With nothing leading to End they follow the last step that
+ * leads nowhere.
+ */
+function appendChain(workflow: Workflow, added: readonly string[]): WorkflowEdge[] {
+  const end = workflow.nodes.find((n) => n.type === "end")
+  const first = added[0]!
+  const intoEnd = new Set(workflow.edges.filter((e) => e.target === end?.nodeId && e.sourceHandle !== "fail"))
+  const edges = workflow.edges.map((e) => (intoEnd.has(e) ? { ...e, target: first } : e))
+  const link = (source: string, target: string, sourceHandle?: string): void => {
+    edges.push({ edgeId: `edge_import_${randomUUID()}`, source, target, label: null, ...(sourceHandle ? { sourceHandle } : {}) })
+  }
+
+  const last = intoEnd.size === 0 ? lastStep(workflow) : undefined
+  if (last) link(last.nodeId, first, continuingOutput(last))
+  for (const [i, source] of added.entries()) {
+    const target = added[i + 1] ?? end?.nodeId
+    if (target !== undefined) link(source, target)
+  }
+  return edges
+}
+
+/** The last step on the canvas that leads nowhere, one that is itself connected first. */
+function lastStep({ nodes, edges }: Workflow): WorkflowNode | undefined {
+  const sources = new Set(edges.map((e) => e.source))
+  const targets = new Set(edges.map((e) => e.target))
+  const open = nodes.filter((n) => !isCanvasOnlyNode(n) && n.type !== "end" && !sources.has(n.nodeId))
+  return open.filter((n) => n.type === "start" || targets.has(n.nodeId)).at(-1) ?? open.at(-1)
+}
+
+/** The output a run carries on from, for the steps that have more than one. */
+function continuingOutput(node: WorkflowNode): string | undefined {
+  if (node.type === "assertion") return "pass"
+  return namedOutputs(node) ? "complete" : undefined
+}
 
 /**
  * Lay the new requests out by themselves, under what the workflow already holds
  * and left-aligned with it. Nothing that was there moves.
  */
 function arrangeBelow(existing: readonly WorkflowNode[], added: readonly HttpRequestNode[]): HttpRequestNode[] {
-  // They chain in array order, so no edges are needed to order them (see `chainRequests`).
+  // They chain in array order, so no edges are needed to order them.
   const arranged = layoutWorkflowNodes(added, [])
   // A framed node's position is relative to its frame, which covers it anyway.
   const roots = existing.filter((n) => n.parentId === undefined)
