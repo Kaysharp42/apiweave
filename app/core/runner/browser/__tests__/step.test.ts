@@ -69,6 +69,7 @@ describe("timeoutReason", () => {
     expect(timeoutReason("  element is not editable")).toBe("it is not editable")
     expect(timeoutReason("  element is outside of the viewport")).toBe("it is outside the page")
     expect(timeoutReason("  element is not stable")).toBe("it kept moving")
+    expect(timeoutReason("  element is inert")).toBe("it is behind something that blocks the page, such as an open dialog")
   })
 })
 
