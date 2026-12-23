@@ -193,6 +193,11 @@ async function closeOpenedTabs(page: Page, timeout: number): Promise<boolean> {
   }
 }
 
+/** Text without terminal colors, which Playwright puts in its messages. */
+function withoutColors(text: string): string {
+  return text.replace(/\u001b\[[0-9;]*m/g, "")
+}
+
 /** The input types whose value the browser rewrites when it cannot hold it, and how each is written. */
 const WRITTEN_AS: Readonly<Record<string, string>> = {
   date: "a date is written 2026-12-31",
@@ -600,7 +605,15 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       // `fill` then reports success.
       const deadline = Date.now() + timeout
       await refuseUnheldValue(element, value, describeLocator(config.locator), deadline)
-      await element.fill(value, { timeout: Math.max(1, deadline - Date.now()) })
+      try {
+        await element.fill(value, { timeout: Math.max(1, deadline - Date.now()) })
+      } catch (error) {
+        // Playwright's call log quotes what it was asked to type, colouring each line of it.
+        if ((secret || password) && error instanceof Error) {
+          error.message = withoutColors(error.message).replaceAll(`fill("${withoutColors(value)}")`, `fill("${SECRET_PLACEHOLDER}")`)
+        }
+        throw error
+      }
       // What was typed, so a value that resolved to "" shows. A secret or a
       // password is never written here, even one too short for the masker.
       return { actual: secret || password ? SECRET_PLACEHOLDER : value }
@@ -776,7 +789,7 @@ const CANDIDATE_MAX_CHARS = 80
  * matches whole, and it is still counted in the "N more" tail.
  */
 function ambiguousCandidates(message: string): string[] {
-  const plain = message.replace(/\u001b\[[0-9;]*m/g, "")
+  const plain = withoutColors(message)
   const all = [...plain.matchAll(/^\s*\d+\) .*? aka (.+?)\s*$/gm)].map((match) => match[1] ?? "")
   const shown = all.filter((name) => name.length <= CANDIDATE_MAX_CHARS).slice(0, CANDIDATES_SHOWN)
   return all.length > shown.length ? [...shown, `${all.length - shown.length} more`] : shown
@@ -830,7 +843,7 @@ const LOGGED_ADDRESS_RE = /^(\s*(?:- |\d+ × )(?:waiting for|navigated to)) ".*"
 function detailOf(error: unknown, mask: (text: string) => string): string | undefined {
   if (error instanceof StepFailure || !(error instanceof Error)) return undefined
   const plain = mask(
-    withoutErrorPageCheck(error.message.replace(/\u001b\[[0-9;]*m/g, ""))
+    withoutErrorPageCheck(withoutColors(error.message))
       .replace(LOGGED_ADDRESS_RE, "$1 <address>")
       .trim(),
   )

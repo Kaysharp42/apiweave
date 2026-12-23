@@ -222,9 +222,9 @@ export interface ExecutorDeps {
   /** Adds a value the run obtained itself (an OAuth token) to what its masker scrubs. */
   readonly maskValue?: (value: string) => void
   /**
-   * Every value the run's masker scrubs so far, read when a screenshot is
-   * taken: an image cannot be masked afterwards, so it paints over them as it
-   * is taken. Absent: the run's secrets.
+   * Every value the run's masker scrubs so far, read when a browser step masks
+   * detail text before capping, masks the ARIA snapshot, or paints over a
+   * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
   /** Writes a refreshed OAuth token set back to the secret it was read from. */

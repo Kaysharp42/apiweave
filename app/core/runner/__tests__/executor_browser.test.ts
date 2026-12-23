@@ -23,6 +23,8 @@ import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 
 const SECRET_PASSWORD = "s3cret-pass-987"
+const SECRET_KEY = `-----BEGIN FAKE KEY-----\n${Array.from({ length: 40 }, (_, i) => `m26sched${i}`.padEnd(64, "Q")).join("\n")}\n-----END FAKE KEY-----\n`
+const SECRET_KEY_MARKER = "m26sched"
 
 /**
  * One test holds a settle open to cancel the run between its step passing and
@@ -345,7 +347,11 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         events.push(JSON.stringify(event))
       },
       resolveSecret: async (name) =>
-        name === "TEST_PASSWORD" ? { plaintext: SECRET_PASSWORD, scopeType: "workspace" } : { plaintext: null, scopeType: null },
+        name === "TEST_PASSWORD"
+          ? { plaintext: SECRET_PASSWORD, scopeType: "workspace" }
+          : name === "TEST_KEY"
+            ? { plaintext: SECRET_KEY, scopeType: "workspace" }
+            : { plaintext: null, scopeType: null },
       browser: () => ({ channel: channel!, headless: true }),
       saveArtifact: (artifact) => {
         artifacts.push(artifact)
@@ -548,6 +554,52 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(artifacts).toHaveLength(3)
     expect(artifacts[2]).toMatchObject({ nodeId: "greets", kind: "screenshot", mime: "image/jpeg" })
     expect([...artifacts[2]!.body.subarray(0, 2)]).toEqual([0xff, 0xd8])
+  })
+
+  it("keeps a multi-line secret and a failed fill's value out of the stored run, agent read and reports", async () => {
+    const env = environments.create({
+      workspaceId,
+      name: "M26 key env",
+      variables: { M26_KEY: SECRET_KEY },
+    })
+    const form = `<!doctype html><title>Secret key</title><textarea id=k></textarea><input id=d disabled>`
+    const stored = await withLocalServer({ "/key-form": { type: "text/html", body: form } }, async (localBase) => {
+      const workflowId = create([
+        step("open", { action: "navigate", url: `${localBase}/key-form` }),
+        step("key", { action: "fill", locator: { kind: "css", value: "#k" }, value: "{{secrets.TEST_KEY}}" }),
+        step("secretFail", {
+          action: "fill",
+          locator: { kind: "css", value: "#d" },
+          value: "{{secrets.TEST_KEY}}",
+          timeoutMs: 400,
+          continueOnFail: true,
+        }),
+        step("paddedFail", {
+          action: "fill",
+          locator: { kind: "css", value: "#d" },
+          value: `${"w".repeat(1830)}{{env.M26_KEY}}`,
+          timeoutMs: 400,
+        }),
+      ])
+      const runId = scheduler.enqueue({ workspaceId, workflowId, selectedEnvironmentId: env.environmentId })
+      expect(await scheduler.whenFinished(runId)).toBe("failed")
+      return runs.getById(runId)!
+    })
+
+    expect(stored.status).toBe("failed")
+    expect(result(stored, "key")?.browser?.ariaSnapshot).toContain("<SECRET>")
+    expect(result(stored, "secretFail")?.browser?.detail).toContain('fill("<SECRET>")')
+    expect(result(stored, "paddedFail")?.browser?.detail).toContain("<SECRET>")
+    expect(JSON.stringify(stored)).not.toContain(SECRET_KEY_MARKER)
+    const workflow = workflows.getById(stored.workflowId)!
+    const agentRead = sanitizeAgentReadValue(
+      buildNodeEvidencePage(stored, { nodeIds: ["open", "key", "secretFail", "paddedFail"] }, () => true) as never,
+    )
+    expect(JSON.stringify(agentRead)).not.toContain(SECRET_KEY_MARKER)
+    const input = { kind: "run", run: stored, workflow } as never
+    for (const report of [buildJUnitReport(input), buildHtmlReport(input), buildConsoleReport(input, false)]) {
+      expect(report).not.toContain(SECRET_KEY_MARKER)
+    }
   })
 
   it("keeps a passed step's evidence from the page it settled on, not the page its action finished on", async () => {
