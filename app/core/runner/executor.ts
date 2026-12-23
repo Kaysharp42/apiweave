@@ -61,7 +61,12 @@ import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
 import type { Page } from "playwright-core"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { BrowserNeedsReviewReasonSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
-import { BROWSER_STEP_PREFIX, BrowserSession, BrowserSessionError, type BrowserLaunchSettings } from "./browser/session"
+import {
+  BROWSER_STEP_PREFIX,
+  BrowserSession,
+  BrowserSessionError,
+  type BrowserLaunchSettings,
+} from "./browser/session"
 import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
 import { capturePage } from "./browser/capture"
 import { settle } from "./browser/settle"

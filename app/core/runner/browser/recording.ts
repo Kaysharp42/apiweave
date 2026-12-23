@@ -20,8 +20,8 @@ import type { RecordingValues } from "./recording_values"
 import {
   BrowserSessionError,
   contextOptions,
-  launchBrowser,
   proxyFailureExplanation,
+  launchBrowser,
   type BrowserLaunchSettings,
 } from "./session"
 import { settle } from "./settle"
