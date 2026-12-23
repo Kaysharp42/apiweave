@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import changelog from "../../../CHANGELOG.md?raw";
 import { Button } from "../components/atoms/Button";
 import { PageColumn } from "../components/layout/PageColumn";
@@ -10,6 +10,7 @@ import { ReleaseChangeList } from "../components/organisms/ReleaseChangeList";
 import { ReleaseNewSettings } from "../components/organisms/ReleaseNewSettings";
 import { ReleaseSecurityCard } from "../components/organisms/ReleaseSecurityCard";
 import { RELEASE_SETTINGS } from "../constants/releaseSettings";
+import { PageScrollerContext } from "../contexts/PageScrollerContext";
 import { WHATS_NEW_BUTTON_ID } from "../constants/whatsNewButtonId";
 import { useReturnFocus } from "../hooks/useReturnFocus";
 import useOnboardingStore from "../stores/OnboardingStore";
@@ -25,11 +26,35 @@ const SECURITY_KEY = "security";
 const PROJECT_CHANGELOG =
   "https://github.com/Kaysharp42/apiweave/blob/main/CHANGELOG.md";
 
-// What was open survives a trip to a setting and back; it is not persisted.
-const remembered: { all: boolean; open: ReadonlySet<string> } = {
-  all: false,
-  open: new Set(),
-};
+// Where the reader was, for the way back from a setting; it is not persisted.
+const remembered: {
+  all: boolean;
+  open: ReadonlySet<string>;
+  scrollTop: number;
+} = { all: false, open: new Set(), scrollTop: 0 };
+
+/** A fresh visit starts from the top with the upgrade's changes collapsed. */
+function recall(returning: boolean): typeof remembered {
+  if (!returning) {
+    Object.assign(remembered, { all: false, open: new Set(), scrollTop: 0 });
+  }
+  return { ...remembered };
+}
+
+/** Keeps the page's scroll position in `remembered`, from inside its scroller. */
+function ScrollMemory({ start }: { readonly start: number }) {
+  const scroller = useContext(PageScrollerContext);
+  useLayoutEffect(() => {
+    if (scroller === null) return;
+    scroller.scrollTop = start;
+    const keep = () => {
+      remembered.scrollTop = scroller.scrollTop;
+    };
+    scroller.addEventListener("scroll", keep);
+    return () => scroller.removeEventListener("scroll", keep);
+  }, [scroller, start]);
+  return null;
+}
 
 /** The upgrade's security notices are in their own card, so their rows go. */
 function withoutSecurity(release: ReleaseNotes): ReleaseNotes {
@@ -40,11 +65,12 @@ function withoutSecurity(release: ReleaseNotes): ReleaseNotes {
 }
 
 function securityNoticesOf(releases: readonly ReleaseNotes[]) {
-  return releases.flatMap(({ version, categories }) =>
-    categories
+  return releases.flatMap(({ version, categories }) => {
+    const items = categories
       .filter(({ name }) => name === SECURITY)
-      .flatMap(({ items }) => items.map((item) => ({ version, item }))),
-  );
+      .flatMap((category) => category.items);
+    return items.length > 0 ? [{ version, items }] : [];
+  });
 }
 
 export function WhatsNewPage() {
@@ -54,8 +80,13 @@ export function WhatsNewPage() {
   const release = useOnboardingStore((state) => state.onboarding?.release);
   const dismiss = useOnboardingStore((state) => state.dismissReleaseNotice);
   const noticeVisible = release?.noticeVisible ?? false;
-  const [all, setAll] = useState(remembered.all);
-  const [open, setOpen] = useState(remembered.open);
+  // Coming back from a setting, the location names the control to focus.
+  const returning =
+    typeof (useLocation().state as { focusId?: unknown } | null)?.focusId ===
+    "string";
+  const [start] = useState(() => recall(returning));
+  const [all, setAll] = useState(start.all);
+  const [open, setOpen] = useState(start.open);
 
   useEffect(() => {
     if (noticeVisible) void dismiss();
@@ -72,7 +103,10 @@ export function WhatsNewPage() {
   const settings = RELEASE_SETTINGS.filter((setting) =>
     isInReleaseRange(setting.version, range),
   );
-  const shown = all ? RELEASES : upgraded.map(withoutSecurity);
+  // The upgrade's security notices are in the card above, in either view.
+  const shown = (all ? RELEASES : upgraded).map((item) =>
+    upgraded.includes(item) ? withoutSecurity(item) : item,
+  );
 
   const keys = [
     ...(notices.length > 0 ? [SECURITY_KEY] : []),
@@ -120,17 +154,20 @@ export function WhatsNewPage() {
       <PageTitle
         title="What's new in APIWeave"
         subtitle={
-          range.from === null
+          (all && `All published releases through ${installed}`) ||
+          (range.from === null
             ? "Changes in this version"
-            : "Changes since your previous version"
+            : "Changes since your previous version")
         }
         actions={
-          <span className="font-mono text-body text-text-secondary">
+          // Backed with the page colour: the ASCII field runs behind this corner.
+          <span className="inline-flex h-7 items-center rounded-(--aw-radius-sm) bg-surface px-2 font-mono text-body text-text-secondary tabular-nums">
             {range.from === null ? range.to : `${range.from} → ${range.to}`}
           </span>
         }
       />
 
+      <ScrollMemory start={start.scrollTop} />
       <div className="space-y-8">
         {!RELEASES.some(({ version }) => version === installed) && (
           <Notice tone="info">
@@ -148,8 +185,7 @@ export function WhatsNewPage() {
 
         {notices.length > 0 && (
           <ReleaseSecurityCard
-            notices={notices}
-            showVersions={upgraded.length > 1}
+            releases={notices}
             expanded={open.has(SECURITY_KEY)}
             onToggle={() => toggle(SECURITY_KEY)}
           />

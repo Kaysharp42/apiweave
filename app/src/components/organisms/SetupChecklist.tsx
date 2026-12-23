@@ -17,12 +17,12 @@ const STEPS = [
   {
     section: "mcp-server",
     title: "Connect an agent",
-    description: "Let a coding agent work with your workflows through MCP.",
+    description: "Let an agent read, edit and run your workflows through MCP.",
     destination: "MCP server",
   },
   {
     section: "git-accounts",
-    title: "Sign in to GitHub",
+    title: "Sign in to GitHub or GitLab",
     description: "Use a GitHub or GitLab account to create repositories.",
     destination: "Git accounts",
   },
@@ -34,11 +34,17 @@ const STEPS = [
   },
 ] as const;
 
+interface SetupChecklistProps {
+  /** The level of each step's heading: one under whatever heads the list. */
+  readonly headingLevel?: 2 | 3;
+}
+
 /**
  * The optional setup steps, each with where it stands and the settings page
  * that does it. Only reads: nothing changes until the user acts on that page.
  */
-export function SetupChecklist() {
+export function SetupChecklist({ headingLevel = 2 }: SetupChecklistProps) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { currentOrg, currentWorkspace } = useWorkspace();
@@ -57,6 +63,8 @@ export function SetupChecklist() {
         {STEPS.map((step, index) => {
           const status = statuses[step.section];
           const focusId = `setup-${step.section}`;
+          const titleId = `${focusId}-title`;
+          const statusId = `${focusId}-status`;
           const Icon = status?.icon;
           return (
             <li
@@ -67,10 +75,12 @@ export function SetupChecklist() {
                 {String(index + 1).padStart(2, "0")}
               </span>
               <div className="min-w-0">
-                <h3 className="text-heading font-semibold text-text-primary">{step.title}</h3>
+                <Heading id={titleId} className="text-heading font-semibold text-text-primary">
+                  {step.title}
+                </Heading>
                 <p className="text-body text-text-secondary">{step.description}</p>
                 {/* The line keeps its height while the status is read, so the rows do not jump. */}
-                <p className="mt-1 flex min-h-4 items-start gap-1.5 text-xs text-text-secondary">
+                <p id={statusId} className="mt-1 flex min-h-4 items-start gap-1.5 text-xs text-text-secondary">
                   {status && Icon && (
                     <>
                       <Icon aria-hidden="true" className={`mt-px h-3.5 w-3.5 shrink-0 ${GIT_SYNC_INTENT_TEXT[status.intent]}`} />
@@ -82,6 +92,7 @@ export function SetupChecklist() {
               <Button
                 id={focusId}
                 variant="secondary"
+                aria-describedby={`${titleId} ${statusId}`}
                 className="col-start-2 justify-self-start @lg:col-start-3 @lg:justify-self-end"
                 onClick={() => openSection(step.section, focusId)}
               >

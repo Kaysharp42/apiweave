@@ -61,29 +61,42 @@ describe("SetupChecklist", () => {
       running: false,
       clients: [],
       accounts: [],
+      missing: [true, true],
       status: { tracked: false },
-      shows: ["Server off", "Not signed in · glab not installed", "Local only"],
+      shows: ["Server off", "GitHub or GitLab CLI needed", "Local only"],
+    },
+    {
+      when: "one CLI is enough and the client list cannot be read",
+      running: true,
+      clients: null,
+      accounts: [],
+      missing: [false, true],
+      status: { tracked: false },
+      shows: ["Status unavailable", "Not signed in", "Local only"],
     },
     {
       when: "the server has no client and history is local",
       running: true,
       clients: [{ state: "outdated" }],
       accounts: [{ login: "octo", problem: "token expired" }],
+      missing: [false, true],
       status: {},
-      shows: ["Server on · no client configured", "Sign-in needs attention", "Tracked locally"],
+      shows: ["Server on · client entry out of date", "Sign-in needs attention", "Tracked locally"],
     },
     {
       when: "everything is set up",
       running: true,
       clients: [{ state: "connected" }, { state: "not-connected" }],
       accounts: [{ login: "octo", problem: null }],
+      missing: [false, true],
       status: { remoteUrl: "https://github.com/octo/tests.git" },
       shows: ["1 client configured", "Signed in as octo", "Synced"],
     },
-  ])("says where each step stands when $when", async ({ running, clients, accounts, status, shows }) => {
+  ])("says where each step stands when $when", async ({ running, clients, accounts, missing, status, shows }) => {
     mcpMock.getStatus.mockResolvedValue({ running });
-    mcpMock.listAgentConnections.mockResolvedValue({ clients });
-    gitMock.listAccounts.mockResolvedValue({ accounts, clis: [cli("gh", false), cli("glab", true)] });
+    if (clients === null) mcpMock.listAgentConnections.mockRejectedValue(new Error("unreadable"));
+    else mcpMock.listAgentConnections.mockResolvedValue({ clients });
+    gitMock.listAccounts.mockResolvedValue({ accounts, clis: [cli("gh", missing[0]!), cli("glab", missing[1]!)] });
     gitMock.status.mockResolvedValue(gitStatus(status));
     renderChecklist();
 
@@ -94,6 +107,7 @@ describe("SetupChecklist", () => {
     const user = userEvent.setup();
     renderChecklist();
 
+    expect(screen.getByRole("button", { name: "Git accounts" })).toHaveAccessibleDescription(/^Sign in to GitHub or GitLab/);
     await user.click(screen.getByRole("button", { name: "Git accounts" }));
     await user.click(screen.getByRole("button", { name: "Back to setup" }));
 

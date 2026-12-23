@@ -128,7 +128,7 @@ function ActionRow({
 }: ActionRowProps) {
   const icon = <RefreshCw className="h-3.5 w-3.5" />;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <>
       {state === "downloaded" && (
         <Button variant="primary" onClick={onRestart} icon={icon}>
           Restart &amp; install
@@ -176,7 +176,7 @@ function ActionRow({
           Open release page
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -270,7 +270,9 @@ function VersionCard({ view }: { view: UpdateView }) {
       description={statusLine(state, view.currentVersion, latestVersion)}
       flush
       footer={
-        <>
+        // One wrapping row for every button, so a narrow window breaks it
+        // between buttons.
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
           <ActionRow
             state={state}
             latestVersion={latestVersion}
@@ -296,7 +298,7 @@ function VersionCard({ view }: { view: UpdateView }) {
               Show update log
             </Button>
           )}
-        </>
+        </div>
       }
     >
       <KeyValueList items={view.versionItems} />
@@ -353,7 +355,11 @@ function BehaviourCard({ view }: { view: UpdateView }) {
 export function UpdateSettingsPanel() {
   const { status, isAvailable } = useUpdateStatus();
   const view = describeUpdate(status);
-  useReturnFocus();
+  // A reminder cleared by a save leaves no button to return to.
+  useReturnFocus(WHATS_NEW_BUTTON_ID);
+  const updaterHasPrimary =
+    view.state === "downloaded" ||
+    (view.state === "available" && view.supportsAutoInstall);
 
   return (
     <div className="space-y-4">
@@ -363,7 +369,7 @@ export function UpdateSettingsPanel() {
         </Notice>
       )}
       <VersionCard view={view} />
-      <SavedSettingsCard />
+      <SavedSettingsCard secondaryOnly={updaterHasPrimary} />
       <BehaviourCard view={view} />
     </div>
   );

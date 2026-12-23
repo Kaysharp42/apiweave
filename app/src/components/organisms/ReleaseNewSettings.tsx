@@ -38,7 +38,7 @@ export function ReleaseNewSettings({
         New settings
       </h2>
       <p className="mt-1 mb-3 text-xs text-text-secondary">
-        Later saves a reminder only. It does not pause the change.
+        Later saves a reminder in Settings › Updates.
       </p>
       <div className="space-y-4">
         {settings.map((setting, index) => {
@@ -47,40 +47,50 @@ export function ReleaseNewSettings({
           const configureId = `configure-${setting.id}`;
           return (
             <Card key={setting.id}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1 basis-64">
-                  <h3
-                    id={titleId}
-                    className="text-heading font-semibold text-text-primary"
-                  >
-                    {setting.title}
-                  </h3>
-                  <p className="mt-1 max-w-[64ch] text-body text-text-secondary">
-                    {setting.description}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col gap-2">
-                  <Button
-                    id={configureId}
-                    variant={index === 0 ? "primary" : "secondary"}
-                    aria-describedby={titleId}
-                    onClick={() => configure(setting, configureId)}
-                  >
-                    Configure now
-                  </Button>
-                  {isSaved && (
-                    <span className="text-center text-xs text-text-secondary">
-                      Saved for later
-                    </span>
-                  )}
-                  {/* One button for both, so focus stays put when it flips. */}
-                  <Button
-                    variant="ghost"
-                    aria-describedby={titleId}
-                    onClick={() => void toggleSaved(setting, isSaved)}
-                  >
-                    {isSaved ? "Undo" : "Later"}
-                  </Button>
+              <div className="@container">
+                <div className="flex flex-col items-start gap-3 @xl:flex-row @xl:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <h3
+                      id={titleId}
+                      className="text-heading font-semibold text-text-primary"
+                    >
+                      {setting.title}
+                    </h3>
+                    <p className="mt-1 max-w-[64ch] text-body text-text-secondary">
+                      {setting.description}
+                    </p>
+                    <p className="mt-2 max-w-[64ch] text-body font-medium text-text-primary">
+                      {setting.change}
+                    </p>
+                  </div>
+                  {/* A fixed width, so saving does not rewrap the text beside it. */}
+                  <div className="flex w-44 shrink-0 flex-col items-start gap-1 @xl:items-center">
+                    <Button
+                      id={configureId}
+                      variant={index === 0 ? "primary" : "secondary"}
+                      aria-describedby={titleId}
+                      onClick={() => configure(setting, configureId)}
+                    >
+                      Configure now
+                    </Button>
+                    <div className="flex items-center gap-1 text-xs text-text-secondary">
+                      {isSaved && (
+                        <>
+                          <span>Saved for later</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      {/* One button for both, so focus stays put when it flips. */}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-describedby={titleId}
+                        onClick={() => void toggleSaved(setting, isSaved)}
+                      >
+                        {isSaved ? "Undo" : "Later"}
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </Card>

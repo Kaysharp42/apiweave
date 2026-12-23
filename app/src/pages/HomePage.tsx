@@ -117,6 +117,8 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
   const [workflowQuery, setWorkflowQuery] = useState("");
   const [operationsQuery, setOperationsQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  // The tabs, or the empty card's actions: whichever sits under the upgrade notice.
+  const belowNoticeRef = useRef<HTMLDivElement>(null);
   const activeQuery = tab === "workflows" ? workflowQuery : operationsQuery;
   const setActiveQuery = (value: string) => {
     if (tab === "workflows") setWorkflowQuery(value);
@@ -404,7 +406,8 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     </div>
   );
 
-  if (noWorkflows && setupPending) {
+  // Skipping hides the welcome at once, whether or not it could be saved.
+  if (noWorkflows && setupPending && !setupSkipped) {
     return (
       <PageColumn head={head} size="narrow">
         {staleNotice}
@@ -438,11 +441,16 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
 
       {staleNotice}
 
-      <ReleaseInstalledNotice />
+      <ReleaseInstalledNotice
+        onDismiss={() => {
+          const below = belowNoticeRef.current;
+          (below?.querySelector<HTMLElement>('[aria-selected="true"]') ?? below?.querySelector("button"))?.focus();
+        }}
+      />
 
       {!noWorkflows && (
         // The view switch on the left; what narrows and orders the view, on the right.
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div ref={belowNoticeRef} className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <PanelTabs
             tabs={TABS}
             activeTab={tab}
@@ -506,7 +514,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
             title="No workflows yet"
             description="Create a workflow and run it; its runs line up here, newest first."
             action={
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div ref={belowNoticeRef} className="flex flex-wrap items-center justify-center gap-2">
                 {/* Skipping setup removes the button that was pressed; focus lands here. */}
                 {newWorkflowButton("primary", setupSkipped)}
                 {otherWaysIn("secondary")}

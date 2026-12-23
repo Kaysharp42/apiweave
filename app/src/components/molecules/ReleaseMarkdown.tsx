@@ -1,4 +1,5 @@
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { Notice } from "./Notice";
 
 /** The changelog's relative links point into the repository it lives in. */
 const REPOSITORY = "https://github.com/Kaysharp42/apiweave/blob/main/";
@@ -23,11 +24,9 @@ const COMPONENTS: Components = {
     </code>
   ),
   pre: ({ children }) => <pre className="my-2 overflow-x-auto">{children}</pre>,
-  blockquote: ({ children }) => (
-    <blockquote className="rounded-(--aw-radius-md) bg-surface-overlay px-3 py-2">
-      {children}
-    </blockquote>
-  ),
+  // The changelog quotes only upgrade notes: what a release does that cannot be
+  // taken back.
+  blockquote: ({ children }) => <Notice tone="warning">{children}</Notice>,
   a: ({ children, href }) => (
     <a
       href={href}

@@ -203,11 +203,19 @@ On a new install, while the workspace has no workflows, Home shows **Welcome to 
 | Step | Opens | What the row shows |
 | --- | --- | --- |
 | Choose a theme | **Settings → Appearance** | The current theme |
-| Connect an agent | **Settings → MCP server** | Server off, or on, and how many clients are configured. A configured client is not proof of a live connection. |
-| Sign in to GitHub | **Settings → Git accounts** | The signed-in accounts |
+| Connect an agent | **Settings → MCP server** | Server off, or on, and how many clients are configured or whether an entry is out of date. A configured client is not proof of a live connection. |
+| Sign in to GitHub or GitLab | **Settings → Git accounts** | The signed-in accounts |
 | Sync this workspace | **Settings → Version history (git)** | Local only, Tracked locally or the sync state |
 
 Opening the list changes nothing. A page opened from it has a **Back to setup** link that returns to the same row. **Skip setup** hides the list for good, and so does Home finding a workflow in the workspace. Reopen it at any time from **Settings → Getting started**.
+
+### After an update
+
+Home shows one row, **APIWeave x.y.z installed**, with **What's new** and a close button. It goes once you close it or open What's new, and the rest of Home stays as it was.
+
+**What's new** is also at **Settings → Updates → What's new**, and is readable offline: security notices first, then new settings, then every change since your previous version. The first update to the version that adds this page shows only that version's changes, because the previous version is unknown; **All releases** lists older ones.
+
+Each new setting offers **Configure now** or **Later**. **Later** changes nothing about the setting: it keeps a reminder under **Saved for later** in **Settings → Updates** until you save that setting or dismiss the reminder.
 
 Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
 

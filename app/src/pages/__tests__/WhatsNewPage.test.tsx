@@ -24,7 +24,7 @@ vi.mock("../../../../CHANGELOG.md?raw", () => ({
 `,
 }));
 
-function upgradedFrom161() {
+function upgradedFrom161(state: { focusId: string } | null = null) {
   const setSaved = (savedSettings: readonly string[]) =>
     useOnboardingStore.setState((state) => ({
       onboarding: { ...state.onboarding!, savedSettings },
@@ -39,8 +39,8 @@ function upgradedFrom161() {
     saveSettingForLater: async (id) => setSaved([id]),
     clearSavedSetting: async () => setSaved([]),
   });
-  render(
-    <MemoryRouter>
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: "/", state }]}>
       <WhatsNewPage />
     </MemoryRouter>,
   );
@@ -60,6 +60,8 @@ describe("WhatsNewPage", () => {
     );
     expect(screen.getByText("Change the proxy password.")).toBeInTheDocument();
     expect(screen.getByText("Check CI logs.")).toBeInTheDocument();
+    // Two releases have notices, so each group is named.
+    expect(screen.getByRole("heading", { name: "1.6.2" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Later" }));
     expect(screen.getByText("Saved for later")).toBeInTheDocument();
@@ -71,5 +73,20 @@ describe("WhatsNewPage", () => {
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(screen.queryByText("Saved for later")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Later" })).toHaveFocus();
+  });
+
+  it("opens collapsed, and restores what was open on the way back from a setting", async () => {
+    const row = () =>
+      screen.getByRole("button", { name: "Added, 1 change, version 1.7.0" });
+    const first = upgradedFrom161();
+    await userEvent.click(row());
+    first.unmount();
+
+    const back = upgradedFrom161({ focusId: "configure-storage.retention" });
+    expect(row()).toHaveAttribute("aria-expanded", "true");
+    back.unmount();
+
+    upgradedFrom161();
+    expect(row()).toHaveAttribute("aria-expanded", "false");
   });
 });

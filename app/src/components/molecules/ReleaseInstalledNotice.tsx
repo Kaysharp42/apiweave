@@ -6,13 +6,23 @@ import { isInReleaseRange } from "../../utils/releaseRange";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 
+interface ReleaseInstalledNoticeProps {
+  /** After the close button removed the notice, for the page to place focus. */
+  readonly onDismiss?: () => void;
+}
+
 /** Home's one quiet row after an upgrade. It never takes focus or announces itself. */
-export function ReleaseInstalledNotice() {
+export function ReleaseInstalledNotice({
+  onDismiss,
+}: ReleaseInstalledNoticeProps) {
   const release = useOnboardingStore((state) => state.onboarding?.release);
   const dismiss = useOnboardingStore((state) => state.dismissReleaseNotice);
   const navigate = useNavigate();
   const { orgSlug = "personal", workspaceSlug = "personal" } = useParams();
   if (!release?.noticeVisible) return null;
+  // After a downgrade the notice waits for the version it names to return.
+  const running = import.meta.env.VITE_APP_VERSION;
+  if (running !== undefined && release.to !== running) return null;
 
   const count = RELEASE_SETTINGS.filter((setting) =>
     isInReleaseRange(setting.version, release),
@@ -45,7 +55,7 @@ export function ReleaseInstalledNotice() {
         </Button>
         <IconButton
           tooltip="Dismiss update notice"
-          onClick={() => void dismiss()}
+          onClick={() => void dismiss().then(onDismiss)}
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </IconButton>

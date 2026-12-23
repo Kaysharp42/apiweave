@@ -46,7 +46,6 @@ vi.mock("../../utils/apiweaveClient", () => ({
   git: { isAvailable: () => false, listAccounts: async () => ({ accounts: [], clis: [] }) },
   mcp: { isAvailable: () => false },
 }));
-vi.mock("../../components/molecules/ReleaseInstalledNotice", () => ({ ReleaseInstalledNotice: () => <div>release notice</div> }));
 vi.mock("../../hooks/useAgentWriteRefresh", () => ({ default: () => {}, useAgentWriteRefresh: () => {} }));
 vi.mock("../../contexts/WorkspaceContext", () => ({ useWorkspace: () => workspaceFixture }));
 vi.mock("../../hooks/useScopeContext", () => ({ useScopeContext: () => ({ workspaceSlug: "shop" }) }));
@@ -232,6 +231,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("HomePage", () => {
@@ -621,9 +621,8 @@ describe("HomePage", () => {
   it("welcomes a new profile with no workflows until setup is skipped", async () => {
     const user = userEvent.setup();
     apiMock.runs.overview.mockResolvedValue({ ...overview(), groups: [] });
-    const finishSetup = vi.fn(async () => {
-      useOnboardingStore.setState({ onboarding: { setupPending: false, release: null, savedSettings: [] } });
-    });
+    // Saving the skip fails, so the state stays pending: the welcome goes all the same.
+    const finishSetup = vi.fn(async () => undefined);
     useOnboardingStore.setState({ onboarding: { setupPending: true, release: null, savedSettings: [] }, finishSetup });
     renderPage();
 
@@ -639,15 +638,27 @@ describe("HomePage", () => {
 
   it("keeps the runs table once there are workflows, retiring setup, with the upgrade notice above the tabs", async () => {
     const finishSetup = vi.fn(async () => undefined);
-    useOnboardingStore.setState({ onboarding: { setupPending: true, release: null, savedSettings: [] }, finishSetup });
+    // The notice is only for the version that is running.
+    vi.stubEnv("VITE_APP_VERSION", "1.7.0");
+    const release = { from: "1.6.2", to: "1.7.0", noticeVisible: true };
+    const dismissReleaseNotice = vi.fn(async () => {
+      useOnboardingStore.setState({ onboarding: { setupPending: false, release: { ...release, noticeVisible: false }, savedSettings: [] } });
+    });
+    useOnboardingStore.setState({ onboarding: { setupPending: true, release, savedSettings: [] }, finishSetup, dismissReleaseNotice });
+    const user = userEvent.setup();
     renderPage();
 
     const heading = await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
     expect(screen.queryByText("Optional setup")).not.toBeInTheDocument();
     await waitFor(() => expect(finishSetup).toHaveBeenCalledTimes(1));
-    const notice = screen.getByText("release notice");
+    const notice = screen.getByRole("region", { name: "Update installed" });
     expect(heading.compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(notice.compareDocumentPosition(screen.getByRole("tablist", { name: "Group runs" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    await user.click(within(notice).getByRole("button", { name: "Dismiss update notice" }));
+    expect(screen.queryByRole("region", { name: "Update installed" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Recent runs by project and workflow" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "By workflow" })).toHaveFocus();
   });
 
   it("keeps the actions and shortcut hints when the overview cannot be read", async () => {

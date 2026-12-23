@@ -9,8 +9,13 @@ import { Card } from "../molecules/Card";
 
 const dismissId = (id: string): string => `saved-dismiss-${id}`;
 
+interface SavedSettingsCardProps {
+  /** The updater's own primary action is showing, so none of these is one. */
+  readonly secondaryOnly: boolean;
+}
+
 /** New settings put off from What's new, until configured or dismissed. */
-export function SavedSettingsCard() {
+export function SavedSettingsCard({ secondaryOnly }: SavedSettingsCardProps) {
   const saved = useOnboardingStore((state) => state.onboarding?.savedSettings);
   const save = useOnboardingStore((state) => state.saveSettingForLater);
   const clear = useOnboardingStore((state) => state.clearSavedSetting);
@@ -80,7 +85,9 @@ export function SavedSettingsCard() {
                   </Button>
                   <Button
                     id={configureId}
-                    variant={index === 0 ? "primary" : "secondary"}
+                    variant={
+                      index === 0 && !secondaryOnly ? "primary" : "secondary"
+                    }
                     aria-describedby={titleId}
                     onClick={() => configure(setting, configureId)}
                   >

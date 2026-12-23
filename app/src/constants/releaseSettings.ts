@@ -11,7 +11,9 @@ export const RELEASE_SETTINGS: readonly ReleaseSetting[] = [
     version: "1.7.0",
     title: "Storage",
     description:
-      "Choose how long to keep runs, screenshots, backups and logs. Screenshots of passed steps are now kept for the newest 10 runs of each workflow.",
+      "Choose how long to keep runs, screenshots, backups and logs.",
+    change:
+      "New default: screenshots of passed steps are kept for the newest 10 runs of each workflow. Older ones are deleted, and choosing Later does not stop that.",
     section: "storage",
   },
 ];

@@ -29,13 +29,14 @@ export function ReleaseChangeList({
               {date}
             </span>
           </h3>
-          {preamble !== "" && (
-            <Card>
-              <ReleaseMarkdown>{preamble}</ReleaseMarkdown>
-            </Card>
+          {preamble !== "" && <ReleaseMarkdown>{preamble}</ReleaseMarkdown>}
+          {categories.length === 0 && (
+            <p className="text-xs text-text-secondary">
+              Only security fixes, listed under Security actions above.
+            </p>
           )}
           {categories.length > 0 && (
-            <Card flush className="pt-1">
+            <Card flush className="@container pt-1">
               <ul className="divide-y divide-border">
                 {categories.map(({ name, items }) => {
                   const key = `${version}/${name}`;
@@ -46,6 +47,7 @@ export function ReleaseChangeList({
                       <button
                         type="button"
                         aria-expanded={isOpen}
+                        aria-label={`${name}, ${items.length} ${items.length === 1 ? "change" : "changes"}, version ${version}`}
                         onClick={() => onToggle(key)}
                         className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary)"
                       >
@@ -55,9 +57,13 @@ export function ReleaseChangeList({
                         <span className="shrink-0 text-xs text-text-secondary tabular-nums">
                           {items.length}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-body text-text-secondary">
-                          {items.map(releaseItemLead).join(" · ")}
-                        </span>
+                        {isOpen ? (
+                          <span className="flex-1" />
+                        ) : (
+                          <span className="line-clamp-2 min-w-0 flex-1 text-body wrap-anywhere text-text-secondary @xl:line-clamp-1">
+                            {releaseItemLead(items[0] ?? "")}
+                          </span>
+                        )}
                         <Icon
                           className="h-4 w-4 shrink-0 text-text-secondary"
                           aria-hidden="true"

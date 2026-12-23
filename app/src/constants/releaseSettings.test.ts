@@ -10,12 +10,19 @@ import { RELEASE_SETTINGS } from "./releaseSettings";
 // docs/reference/release-and-updates.md.
 describe("release content", () => {
   const released = parseReleaseNotes(changelog).map(({ version }) => version);
+  const unreleased = changelog
+    .split(/^(?=## )/m)
+    .find((section) => section.startsWith("## Unreleased"));
 
-  it("has a changelog section for the package version and every setting it ships", () => {
+  it("has a changelog section for the package version and every setting", () => {
     expect(released).toContain(pkg.version);
     for (const { version } of RELEASE_SETTINGS) {
       if (compareVersions(version, pkg.version) <= 0) {
         expect(released).toContain(version);
+      } else {
+        // Still to come. An empty Unreleased means it went out under another
+        // number than the setting names.
+        expect(unreleased).toMatch(/^- /m);
       }
     }
   });

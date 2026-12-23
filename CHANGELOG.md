@@ -11,6 +11,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+> **Upgrade note: the first start upgrades the database and deletes older screenshots and backups.** Earlier versions cannot open the upgraded database. Screenshots of passed steps older than the newest 10 runs of each workflow are deleted, and older database backups are deleted once the backup for this upgrade is complete.
+
 ### Security
 
 - **A typed password could be stored in a recorded workflow.** When you typed a password that was not saved as a secret, the recording could keep it in plain text in another step's element name or page address, or in the password's own step. Steps that would show the typed password are now left out, and the recording warns you once. Check your recorded workflows, their exports and their Git history for passwords, and change any you find.
@@ -21,7 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Setup for a new install, and What's new after an update.** A new profile gets an optional setup checklist on an empty Home, which **Settings › Getting started** reopens. After an update Home shows one quiet notice, and **Settings › Updates › What's new** lists every change since your previous version, offline. **Later** on a new setting saves a reminder under **Saved for later** in Updates.
+- **Setup for a new install, and What's new after an update.** A new profile gets an optional setup checklist on an empty Home, which **Settings › Getting started** reopens. After an update Home shows one quiet notice, and **Settings › Updates › What's new** shows what changed, offline. The first update to this version cannot know which version you had, so it shows this version's changes, with **All releases** for the rest; later updates include every version you skipped. **Later** on a new setting saves a reminder under **Saved for later** in Updates.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Circle, CircleCheck, HardDrive, Palette } from "lucide-react";
+import { Circle, CircleAlert, CircleCheck, HardDrive, Palette } from "lucide-react";
 import { THEME_LABELS } from "../constants/interfaceThemes";
 import { AppContext } from "../contexts/AppContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -11,6 +11,8 @@ import { useWorkspaceGitStatus } from "./useWorkspaceGitStatus";
 
 const open = (text: string): SetupStatus => ({ icon: Circle, text, intent: "muted" });
 const done = (text: string): SetupStatus => ({ icon: CircleCheck, text, intent: "success" });
+/** The read failed: the row says so, unlike one still being read, and its page says why. */
+const unavailable: SetupStatus = { icon: CircleAlert, text: "Status unavailable", intent: "muted" };
 
 /** Server off or on, and how many clients have APIWeave in their config. Never a live connection. */
 function useAgentStatus(): SetupStatus | null {
@@ -23,13 +25,13 @@ function useAgentStatus(): SetupStatus | null {
       if (!(await mcp.getStatus()).running) return open("Server off");
       const { clients } = await mcp.listAgentConnections();
       const count = clients.filter((client) => client.state === "connected").length;
-      if (count === 0) return open("Server on · no client configured");
-      return done(`${count} ${count === 1 ? "client" : "clients"} configured`);
+      if (count > 0) return done(`${count} ${count === 1 ? "client" : "clients"} configured`);
+      const outdated = clients.some((client) => client.state === "outdated");
+      return open(`Server on · ${outdated ? "client entry out of date" : "no client configured"}`);
     };
-    // A read that fails leaves the row without a status; the panel it opens says why.
     read().then(
       (next) => live && setStatus(next),
-      () => undefined,
+      () => live && setStatus(unavailable),
     );
     return () => {
       live = false;
@@ -41,21 +43,22 @@ function useAgentStatus(): SetupStatus | null {
 
 function useAccountStatus(): SetupStatus | null {
   const { accounts, clis, failure, loaded } = useGitAccounts();
-  if (!git.isAvailable() || !loaded || failure !== null) return null;
+  if (!git.isAvailable() || !loaded) return null;
+  if (failure !== null) return unavailable;
 
   const usable = accounts.filter((account) => account.problem === null);
   if (usable.length > 0) return done(`Signed in as ${usable.map((account) => account.login).join(", ")}`);
   if (accounts.length > 0) return open("Sign-in needs attention");
   // An installed tool that could not answer leaves it unknown whether anyone is signed in.
-  if (clis.some((cli) => !cli.missing && cli.problem !== null)) return null;
-  const missing = clis.filter((cli) => cli.missing).map((cli) => cli.command);
-  return open(missing.length === 0 ? "Not signed in" : `Not signed in · ${missing.join(" and ")} not installed`);
+  if (clis.some((cli) => !cli.missing && cli.problem !== null)) return unavailable;
+  // One of the two tools is enough to sign in with.
+  return open(clis.every((cli) => cli.missing) ? "GitHub or GitLab CLI needed" : "Not signed in");
 }
 
 function useSyncStatus(): SetupStatus | null {
   const { currentWorkspace } = useWorkspace();
-  const { status } = useWorkspaceGitStatus(currentWorkspace?.workspaceId ?? null);
-  if (status === null) return null;
+  const { status, error } = useWorkspaceGitStatus(currentWorkspace?.workspaceId ?? null);
+  if (status === null) return error === null ? null : unavailable;
   if (!status.tracked) return { icon: HardDrive, text: "Local only", intent: "muted" };
 
   const view = describeGitSync(status);

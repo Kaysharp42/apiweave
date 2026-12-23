@@ -24,7 +24,7 @@ export function HomeWelcome({ actions, onSkip }: HomeWelcomeProps) {
           Skip setup
         </Button>
       </div>
-      <SetupChecklist />
+      <SetupChecklist headingLevel={3} />
       <p className="mt-4 text-body text-text-secondary">Reopen this list from Settings → Getting started.</p>
     </>
   );

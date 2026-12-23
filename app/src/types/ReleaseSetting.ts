@@ -5,8 +5,10 @@ export interface ReleaseSetting {
   /** The release that introduced the decision. */
   readonly version: string;
   readonly title: string;
-  /** One line: what it does, and what changed if the person does nothing. */
+  /** One line: the decision to make. */
   readonly description: string;
+  /** One line: what already changed by default, and what "Later" cannot undo. */
+  readonly change: string;
   /** A key of `APP_SETTINGS_SECTIONS`. */
   readonly section: string;
 }
