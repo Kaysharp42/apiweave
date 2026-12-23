@@ -97,16 +97,20 @@ The signature binds the version, so an old signed installer relabelled as a newe
 From `app/`:
 
 ```bash
-node scripts/generate-update-signing-key.mjs | gh secret set UPDATE_SIGNING_PRIVATE_KEY --repo Kaysharp42/apiweave
+key="$(node scripts/generate-update-signing-key.mjs)"
+for env in release release-check; do
+  printf '%s\n' "$key" | gh secret set UPDATE_SIGNING_PRIVATE_KEY --repo Kaysharp42/apiweave --env "$env"
+done
+unset key
 git add electron/update_signing_key.ts
 git commit -m "chore(release): embed the update signing key"
 ```
 
-The script writes the public key into `electron/update_signing_key.ts` and prints the private key to stdout only — piped as above, it never touches the disk. Without `gh`, run the script alone, paste the printed PEM (including the `BEGIN`/`END` lines) into **Settings → Secrets and variables → Actions → New repository secret** as `UPDATE_SIGNING_PRIVATE_KEY`, then clear your terminal scrollback. **Keep an offline backup of the private key** (a password manager is fine): losing it means installs in the field can no longer be updated in place.
+The script writes the public key into `electron/update_signing_key.ts` and prints the private key to stdout only — run as above, it never touches the disk. Without `gh`, run the script alone, open **Settings → Environments**, paste the printed PEM (including the `BEGIN`/`END` lines) into both `release` and `release-check` as the environment secret `UPDATE_SIGNING_PRIVATE_KEY`, then clear your terminal scrollback. **Keep an offline backup of the private key** (a password manager is fine): losing it means installs in the field can no longer be updated in place.
 
 Recommended hardening: the `publish` job runs in a GitHub **environment** named `release`, with a required reviewer and a deployment rule that admits only `v*` tags. That is the manual gate: a complete draft is built and tested, then someone approves publication. Without protection rules the job runs immediately.
 
-The update signing key is read by `validate` before anything is built (so a missing or mismatched key fails in seconds) and by `publish` to sign the manifests. Keeping it a repository secret is the simple configuration; moving it into the `release` environment also moves the key check behind the reviewer and before the build, which gives up the draft-first test cycle. The reviewer gate protects publication either way, but a repository secret is readable by any workflow someone with write access pushes.
+The update signing key is read by `validate` before anything is built (so a missing or mismatched key fails in seconds) and by `publish` to sign the manifests. Each job reads it from its own environment: `publish` from `release`, behind the reviewer, and `validate` from `release-check`, which has no reviewer so the build starts right away. Both admit only `v*` tags. Do not also keep it as a repository secret: any workflow that someone with write access pushes could read it there.
 
 ### Losing or rotating the key
 
