@@ -10,6 +10,7 @@ import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
+import { PageTracker } from "../browser/page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../browser/step"
 import { replayToNode } from "../../services/browser_replay"
 import { buildNodeEvidencePage } from "../../services/run_evidence"
@@ -1199,7 +1200,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
     const page = await browser.newPage()
     try {
       await page.setContent(`<label for="f"><span>When</span></label><input id="f" ${field}>`)
-      const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: at }, value, timeoutMs: 5_000 }, ctx)
+      const outcome = await runBrowserStep(new PageTracker(page), { action: "fill", locator: { kind: "css", value: at }, value, timeoutMs: 5_000 }, ctx)
 
       await expect(page.locator("#f").inputValue()).resolves.toBe(holds)
       expect(outcome.passed).toBe(passes)
@@ -1213,7 +1214,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
   const fill = async (html: string, value: string, timeoutMs = 5_000) => {
     const page = await browser!.newPage()
     await page.setContent(html)
-    const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: "#f" }, value, timeoutMs }, ctx)
+    const outcome = await runBrowserStep(new PageTracker(page), { action: "fill", locator: { kind: "css", value: "#f" }, value, timeoutMs }, ctx)
     return { page, outcome }
   }
 
