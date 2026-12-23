@@ -262,7 +262,7 @@ it("WorkspaceRepoImporter repairs a missing workspace default without changing a
 
     expect(store.environments.getById("env-main")?.isDefault).toBe(true)
     expect(store.environments.getById("env-user")?.isDefault).toBe(true)
-    expect(warnings).toEqual(["No default environment was set; 'env-main' is now the workspace default."])
+    expect(warnings).toEqual(["No default environment was set; 'Main env' is now the workspace default."])
 })
 
 it("WorkspaceRepoImporter resolves a base that appears after the environment extending it, and refuses a missing one", () => {
@@ -288,7 +288,7 @@ it("WorkspaceRepoImporter resolves a base that appears after the environment ext
       draft.environments = draft.environments.map((environment) =>
         (environment.environmentId === "env-leaf" ? { ...environment, baseEnvironmentId: "env-ghost" } : environment))
     })
-    expect(() => store.importer.apply(store.workspaceId, missing)).toThrow(/environment env-leaf extends env-ghost, which is not in this workspace/)
+    expect(() => store.importer.apply(store.workspaceId, missing)).toThrow(/environment 'Leaf' extends an environment that is not in this workspace/)
     expect(store.environments.getById("env-leaf")?.baseEnvironmentId).toBe("env-main")
 })
 
@@ -382,7 +382,7 @@ it("WorkspaceRepoImporter refuses workflows attached to a project absent from th
       ;(workflow as { projectId: string | null }).projectId = "proj-ghost"
     })
 
-    expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow(/workflows\/\*--wf-free\.json names project proj-ghost, but there is no projects\/\*--proj-ghost\.json/)
+    expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow(/workflow 'Free workflow' belongs to a project that is not in the snapshot/)
     expect(store.workspaces.getById(store.workspaceId)?.name).toBe("Workspace")
 })
 

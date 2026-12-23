@@ -4,7 +4,16 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { parseRecordedSelector } from "./selector_parse"
-import { containsSecret, showsSecret, templateCheck, templateFill, templateUrl, type RecordingValues } from "./recording_values"
+import {
+  containsSecret,
+  containsSecretInAddress,
+  showsSecret,
+  templateCheck,
+  templateFill,
+  templateUrl,
+  type RecordedPassword,
+  type RecordingValues,
+} from "./recording_values"
 import { fileBasename, type EventDisposition, type RawActionClass, type RawClickPoint, type RecorderAction } from "./recorder_adapter"
 
 /** A click position as the browser step stores it. */
@@ -155,7 +164,11 @@ function configStrings(value: unknown, into: string[] = []): string[] {
 export function selectorShowsSecret(selector: string, values: RecordingValues): boolean {
   const unescape = (text: string): string => text.replace(/\\(.)/gs, "$1")
   const quoted = [...selector.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => unescape(match[1] ?? ""))
-  return containsSecret(selector, values) || containsSecret(unescape(selector), values) || quoted.some((name) => showsSecret(name, values))
+  return (
+    containsSecretInAddress(selector, values) ||
+    containsSecretInAddress(unescape(selector), values) ||
+    quoted.some((name) => containsSecretInAddress(name, values) || showsSecret(name, values))
+  )
 }
 
 /**
@@ -230,6 +243,10 @@ interface StepState {
   withheld: boolean
   /** For a press: whether it was judged a page-level key, kept across its updates. */
   pageLevel?: boolean
+  /** The latest value this password fill step remembered, if any. */
+  passwordEntry?: RecordedPassword
+  /** The selector and text last recorded while this password field's selector stayed the same as its text changed. */
+  stableSelector?: { readonly selector: string; readonly password: string }
   /** The page showed a dialog after this click or key press, and the recording clicked OK. */
   acceptsDialog?: true
   /** The action could not be processed: it converts to a processing-error gap. */
@@ -320,9 +337,14 @@ export class RecordingConverter {
   private readonly popupPages = new Set<string>()
   /** The recording already ended with its one delivery-unproven gap. */
   private deliveryUnprovenSent = false
+  /** Values typed into password fields in this recording, kept in memory only under their step's placeholder secret. */
+  private readonly recordedPasswords: RecordedPassword[] = []
+  /** Password values typed in fields whose selector stayed the same while their text changed; that selector cannot hold them. */
+  private readonly stableSelectors = new Map<string, Set<string>>()
+  private readonly values: RecordingValues
 
   public constructor(
-    private readonly values: RecordingValues,
+    values: RecordingValues,
     private readonly newStepId: () => string,
     /** Secret names the workflow already uses: a placeholder never takes one, set or not. */
     private readonly takenSecretNames: ReadonlySet<string> = new Set(),
@@ -333,6 +355,7 @@ export class RecordingConverter {
      */
     pageAlreadyOpen = false,
   ) {
+    this.values = { env: values.env, secrets: values.secrets, recordedPasswords: this.recordedPasswords }
     this.sawFirstPage = pageAlreadyOpen
   }
 
@@ -357,13 +380,63 @@ export class RecordingConverter {
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
     if (state === null) return { steps: [], warnings, disposition: "noise" }
     applyClickPosition(state, event)
-    state.action = event.action
     state.scrollTo = event.action.scrollTo ?? state.scrollTo
     state.isPassword ||= event.isPassword === true
     state.isImageMap ||= event.isImageMap === true
     if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
+    this.noteSelectorStability(state, event.action)
+    state.action = event.action
+    const passwordFill = state.action.name === "fill" && state.isPassword
+    if (passwordFill) this.forgetPassword(state)
     const emitted = this.emit(state, warnings)
+    if (passwordFill) this.rememberPassword(state, state.action.text ?? "")
     return { steps: emitted.steps, warnings, disposition: emitted.disposition }
+  }
+
+  /** Note whether this password fill kept its selector while its text changed. */
+  private noteSelectorStability(state: StepState, action: RecorderAction): void {
+    if (state.action.name !== "fill" || action.name !== "fill" || state.action.text === action.text || !state.isPassword) return
+    if (state.action.selector === action.selector) this.setStableSelector(state, action.selector, action.text ?? "")
+    else this.setStableSelector(state, undefined, "")
+  }
+
+  /** Remember (or clear) the password value this step typed while its selector stayed the same as the text changed. */
+  private setStableSelector(state: StepState, selector: string | undefined, password: string): void {
+    if (state.stableSelector !== undefined) {
+      const previous = this.stableSelectors.get(state.stableSelector.selector)
+      previous?.delete(state.stableSelector.password)
+      if (previous?.size === 0) this.stableSelectors.delete(state.stableSelector.selector)
+      delete state.stableSelector
+    }
+    if (selector === undefined || password === "") return
+    const values = this.stableSelectors.get(selector) ?? new Set<string>()
+    values.add(password)
+    this.stableSelectors.set(selector, values)
+    state.stableSelector = { selector, password }
+  }
+
+  /** Drop this password fill step's earlier value before converting its latest text. */
+  private forgetPassword(state: StepState): void {
+    if (state.passwordEntry === undefined) return
+    const index = this.recordedPasswords.indexOf(state.passwordEntry)
+    if (index >= 0) this.recordedPasswords.splice(index, 1)
+    delete state.passwordEntry
+  }
+
+  /**
+   * Remember the latest value of a password fill step after converting it:
+   * Playwright sends successive fills of one field as updates of the same
+   * action, while a fill after another action is a new step, whose earlier
+   * value stays remembered. A saved secret or a value already typed into
+   * another password step reuses its name.
+   */
+  private rememberPassword(state: StepState, text: string): void {
+    if (text === "" || Object.values(this.values.secrets).includes(text)) return
+    const existing = this.recordedPasswords.find((entry) => entry.value === text)
+    state.unsetSecret ??= existing?.name ?? this.nextUnsetSecret("UNSET_PASSWORD")
+    const entry: RecordedPassword = { name: state.unsetSecret, value: text }
+    state.passwordEntry = entry
+    this.recordedPasswords.push(entry)
   }
 
   /** Drop a recorder action that records no step, and end the step an update would replace. */
@@ -565,7 +638,7 @@ export class RecordingConverter {
    */
   public addCheck(config: BrowserNodeData): ConverterOutput {
     const action: RecorderAction = { name: config.action }
-    const converted = this.checked(config, action, "drop")
+    const converted = this.checked(config, action, undefined, "drop")
     if (converted.kind === "skip") {
       return { steps: [], warnings: [], disposition: converted.warning === undefined ? "noise" : "secret" }
     }
@@ -574,12 +647,20 @@ export class RecordingConverter {
     return { steps: [{ stepId: state.stepId, config: converted.config }], warnings: [], disposition: "step" }
   }
 
+  /** The values every check compares against, including passwords typed in this recording. Never sent. */
+  public checkValues(): RecordingValues {
+    return this.values
+  }
+
   /** Every value typed into a field or chosen in a select so far, passwords included: test data a recorded check must not hold. */
   public typedValues(): string[] {
-    return this.steps.flatMap(({ action }) => {
-      if (action.name === "fill") return action.text === undefined ? [] : [action.text]
-      return action.name === "select" ? [...(action.options ?? [])] : []
-    })
+    return [
+      ...this.recordedPasswords.map(({ value }) => value),
+      ...this.steps.flatMap(({ action }) => {
+        if (action.name === "fill") return action.text === undefined ? [] : [action.text]
+        return action.name === "select" ? [...(action.options ?? [])] : []
+      }),
+    ]
   }
 
   /** What an automatic outcome check must not record: typed values plus the basenames of skipped uploads. */
@@ -798,7 +879,9 @@ export class RecordingConverter {
     if (templated.kind === "withheld") return templated
     if (templated.kind === "unset") state.unsetSecret ??= this.nextUnsetSecret("UNSET_PASSWORD")
     const value = templated.kind === "unset" ? `{{secrets.${state.unsetSecret}}}` : templated.value
-    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action)
+    const stable = state.stableSelector?.selector === state.action.selector
+    const current = state.isPassword && !stable ? (state.action.text ?? "") : undefined
+    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action, current)
   }
 
   /**
@@ -806,13 +889,28 @@ export class RecordingConverter {
    * anywhere in it refuses the step, a locator's page text also refuses it when
    * it ends in the start of one, and the selector it came from is checked both
    * as written and with its escapes undone, since a `{ kind: "selector" }`
-   * locator keeps them.
+   * locator keeps them. A selector that stayed the same while a password field
+   * changed its text cannot hold that text, so that field's typed password is
+   * left out for steps using that selector; saved secrets are always checked.
    */
-  private checked(config: BrowserNodeData, action: RecorderAction, invalid: "gap" | "drop" = "gap"): CheckedResult {
+  private checked(
+    config: BrowserNodeData,
+    action: RecorderAction,
+    currentPassword?: string,
+    invalid: "gap" | "drop" = "gap",
+  ): CheckedResult {
+    const exempt = action.selector === undefined ? undefined : this.stableSelectors.get(action.selector)
+    const recorded = this.recordedPasswords.filter(({ value }) => exempt?.has(value) !== true)
+    const current: RecordedPassword[] = currentPassword === undefined || currentPassword === "" ? [] : [{ name: "", value: currentPassword }]
+    const values: RecordingValues = {
+      env: this.values.env,
+      secrets: this.values.secrets,
+      recordedPasswords: [...recorded, ...current],
+    }
     const showsSecret =
-      configStrings(config).some((text) => containsSecret(text, this.values)) ||
-      ("locator" in config && config.locator !== undefined && locatorShowsSecret(config.locator, this.values)) ||
-      (action.selector !== undefined && selectorShowsSecret(action.selector, this.values))
+      configStrings(config).some((text) => containsSecret(text, values)) ||
+      ("locator" in config && config.locator !== undefined && locatorShowsSecret(config.locator, values)) ||
+      (action.selector !== undefined && selectorShowsSecret(action.selector, values))
     if (showsSecret) return { kind: "skip", warning: "secretStep" }
     if (BrowserNodeDataSchema.safeParse(config).success) return { kind: "config", config }
     return invalid === "drop"
@@ -829,7 +927,11 @@ export class RecordingConverter {
     do {
       this.unsetCount++
       name = `${prefix}_${this.unsetCount}`
-    } while (Object.hasOwn(this.values.secrets, name) || this.takenSecretNames.has(name))
+    } while (
+      Object.hasOwn(this.values.secrets, name) ||
+      this.takenSecretNames.has(name) ||
+      this.recordedPasswords.some((password) => password.name === name)
+    )
     return name
   }
 
