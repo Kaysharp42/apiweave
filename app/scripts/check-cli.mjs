@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url"
 import { MUST_FAIL, PASSWORD, TOKEN } from "./check-cli-cases.mjs"
 import { startFixtureServer } from "./check-cli-server.mjs"
 
-const RUN_LIMIT_MS = 90_000
+// Every run hanging must still end here, and be reported, within the CI job's 15 minutes.
+const RUN_LIMIT_MS = 35_000
 const PASSING = path.join(path.dirname(fileURLToPath(import.meta.url)), "check-cli-passing.json")
 const SECRETS = { APIWEAVE_SECRET_TOKEN: TOKEN, APIWEAVE_SECRET_PASSWORD: PASSWORD }
 
@@ -162,26 +163,35 @@ function leaks() {
     .map((file) => path.relative(dir, file))
 }
 
-const checks = []
-let leaked = []
-try {
-  checks.push(await checkPassing())
-  for (const [index, mustFail] of MUST_FAIL.entries()) checks.push(await checkMustFail(mustFail, index))
-  leaked = leaks()
-} finally {
-  server.close()
-  if (process.env.KEEP === undefined) rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
-  else console.log(`Kept ${dir}`)
+/** A folder that cannot be deleted (a process still in it, on Windows) is no reason to fail a release. */
+function discard() {
+  if (process.env.KEEP !== undefined) return console.log(`Kept ${dir}`)
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  } catch (error) {
+    console.warn(`Warning: could not delete ${dir}: ${error.message}`)
+  }
 }
 
-const wrong = checks.filter((check) => !check.ok)
-for (const check of wrong) console.log(`\n--- output of "${check.name}" ---\n${check.result.output.replace(/^/gm, "  | ")}`)
-console.log("")
-for (const check of checks) {
-  console.log(`${check.ok ? "ok  " : "FAIL"} ${check.name} (${(check.result.ms / 1000).toFixed(1)} s)`)
-  console.log(`       expected  ${check.expected}\n       got       ${check.got}`)
+function report(checks, leaked) {
+  const wrong = checks.filter((check) => !check.ok)
+  for (const check of wrong) console.log(`\n--- output of "${check.name}" ---\n${check.result.output.replace(/^/gm, "  | ")}`)
+  console.log("")
+  for (const check of checks) {
+    console.log(`${check.ok ? "ok  " : "FAIL"} ${check.name} (${(check.result.ms / 1000).toFixed(1)} s)`)
+    console.log(`       expected  ${check.expected}\n       got       ${check.got}`)
+  }
+  if (leaked.length > 0) console.log(`FAIL a secret is readable in:\n  ${leaked.join("\n  ")}`)
+  const problems = [...wrong.map((check) => check.name), ...(leaked.length > 0 ? ["a secret leaked"] : [])]
+  console.log(problems.length === 0 ? `\nAll ${checks.length} checks behaved.` : `\n${problems.length} wrong: ${problems.join(", ")}`)
+  process.exitCode = problems.length === 0 ? 0 : 1
 }
-if (leaked.length > 0) console.log(`FAIL a secret is readable in:\n  ${leaked.join("\n  ")}`)
-const problems = [...wrong.map((check) => check.name), ...(leaked.length > 0 ? ["a secret leaked"] : [])]
-console.log(problems.length === 0 ? `\nAll ${checks.length} checks behaved.` : `\n${problems.length} wrong: ${problems.join(", ")}`)
-process.exitCode = problems.length === 0 ? 0 : 1
+
+try {
+  const checks = [await checkPassing()]
+  for (const [index, mustFail] of MUST_FAIL.entries()) checks.push(await checkMustFail(mustFail, index))
+  report(checks, leaks())
+} finally {
+  server.close()
+  discard()
+}

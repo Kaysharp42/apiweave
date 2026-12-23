@@ -274,7 +274,7 @@
             "kind": "role",
             "role": "heading"
           },
-          "text": "2026-12-31 | 40 | Widget | Large | on",
+          "text": "2026-12-31 | 40 | Widget | Large | on | password ok",
           "match": "equals"
         }
       },
