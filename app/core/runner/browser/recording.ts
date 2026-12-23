@@ -12,6 +12,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
+import { installPasswordObserver, isSensitiveField } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -167,7 +168,10 @@ export class BrowserRecording {
   private stopping: Promise<void> | null = null
   /** When the last recorder action arrived, to tell a dialog it opened from one the page raised later. */
   private lastActionAt: number | null = null
-  private readonly passwordFields = new Map<string, Promise<boolean>>()
+  /** Selectors that matched a password field at any time in this recording. */
+  private readonly passwordSelectors = new Set<string>()
+  /** The field being typed into, and whether it is a password field. */
+  private typing: { readonly selector: string; readonly isPassword: Promise<boolean> } | null = null
   /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
   private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
@@ -193,6 +197,7 @@ export class BrowserRecording {
     let recording: BrowserRecording | null = null
     try {
       const context = await browser.newContext(contextOptions(options.launch))
+      await installPasswordObserver(context)
       recording = new BrowserRecording(browser, context, options, false)
       await recording.listen()
       const page = await context.newPage()
@@ -231,6 +236,7 @@ export class BrowserRecording {
     disarmDialog(page)
     const recording = new BrowserRecording(browser, context, options, true)
     try {
+      await installPasswordObserver(context, page)
       recording.watch(page)
       await recording.listen()
       await page.bringToFront()
@@ -329,7 +335,10 @@ export class BrowserRecording {
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found.
-    const isPassword = readsField(action) && onMainPage && action.selector !== undefined ? this.isPasswordField(page, action.selector) : undefined
+    const isPassword =
+      readsField(action) && onMainPage && action.selector !== undefined
+        ? this.isPasswordField(kind, page, action.selector)
+        : undefined
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
@@ -429,7 +438,7 @@ export class BrowserRecording {
     // action did, or nothing of what this one will, so no check here rather
     // than one pinned on the wrong step.
     if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
-    const check = outcomeCheck(before, after, this.converter.typedValues(), this.options.values)
+    const check = outcomeCheck(before, after, this.converter.typedValues(), this.converter.checkValues())
     if (check === null) return
     if (check.probe !== null) {
       const count = await within(buildLocator(page, check.probe, (text) => text).count(), OBSERVE_MAX_MS, 0)
@@ -457,20 +466,17 @@ export class BrowserRecording {
   }
 
   /**
-   * Whether the field behind `selector` is an `<input type="password">`, asked
-   * once per field. When the page cannot say, it counts as one: a placeholder
-   * secret for a field that was not a password is a nuisance, a password sent
-   * as text is a leak.
+   * Asked at the first key of a run of typing: at the last one the page may
+   * have removed the field. A selector that was a password field stays one,
+   * because a Show button can swap in another input.
    */
-  private isPasswordField(page: Page, selector: string): Promise<boolean> {
-    const known = this.passwordFields.get(selector)
-    if (known !== undefined) return known
-    const answer = page
-      .locator(selector)
-      .first()
-      .evaluate((element) => element instanceof HTMLInputElement && element.type === "password", undefined, { timeout: 1_000 })
-    const isPassword = within(answer, 1_500, true)
-    this.passwordFields.set(selector, isPassword)
+  private isPasswordField(kind: "added" | "updated", page: Page, selector: string): Promise<boolean> {
+    if (kind === "updated" && this.typing?.selector === selector) return this.typing.isPassword
+    const isPassword = isSensitiveField(page, selector, undefined).then((field) => {
+      if (field.isPassword) this.passwordSelectors.add(selector)
+      return this.passwordSelectors.has(selector)
+    })
+    this.typing = { selector, isPassword }
     return isPassword
   }
 
