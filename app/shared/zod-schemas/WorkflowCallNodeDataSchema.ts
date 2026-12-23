@@ -31,7 +31,7 @@ export const WorkflowCallNodeDataSchema = z
       .nullable()
       .optional()
       .describe(
-        "Denormalized display name, refreshed whenever the picker sets a new target — avoids a workspace-wide lookup just to render the canvas. Not authoritative; the runner only ever reads `targetWorkflowId`.",
+        "Denormalized display name, refreshed whenever the picker sets a new target — avoids a workspace-wide lookup just to render the canvas. Not authoritative; the runner resolves `targetWorkflowId` and uses this only to name a target it cannot find.",
       ),
     inputMapping: z
       .record(z.string(), z.string())
