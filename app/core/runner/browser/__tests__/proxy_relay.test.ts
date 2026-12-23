@@ -145,7 +145,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     expect(seen.some((length) => length > 20000)).toBe(true)
     const huge = await runWorkflow([`http://a.test/${"a".repeat(300000)}`], login(proxy))
     expect(huge.code).toBe(EXIT_FAILED)
-    expect(huge.output).toContain("Browser step: the page could not be loaded (net::")
+    expect(huge.output).toContain("Browser step: the page could not be loaded: net::")
     expect(huge.output).not.toContain("431")
   })
   it("delivers a whole slow read through a CONNECT tunnel", async () => {
@@ -293,7 +293,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     site = await openSite({ handler: (q, r) => { if (q.url === "/x.png") r.writeHead(200).end("x"); else r.writeHead(200, { "content-type": "text/html" }).end(`<img src="http://cdn.test:${site.port}/x.png">`) } })
     const { code, output } = await runWorkflow([`http://127.0.0.1:${site.port}/`, `http://127.0.0.1:${await unusedPort()}/`], login(proxy, WRONG_PASS), { NO_PROXY: "127.0.0.1" })
     expect(code).toBe(EXIT_FAILED)
-    expect(output).toContain("Browser step: the page could not be loaded (net::ERR_CONNECTION_REFUSED)")
+    expect(output).toContain("Browser step: the page could not be loaded: net::ERR_CONNECTION_REFUSED")
     expect(output).not.toContain("the proxy refused its login")
   })
   it("leaves a proxy without a login on the direct path and starts no relay", async (context) => {
