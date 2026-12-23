@@ -465,7 +465,7 @@ class PostmanConverter {
         nodeId: this.nextNodeId(),
         type: "note",
         label: "Postman scripts",
-        position: { x: 0, y: Math.max(...chain.nodes.map((node) => node.position.y)) + NODE_FALLBACK_HEIGHT + ROW_GAP },
+        position: { x: 0, y: bottomOf(chain.nodes) + ROW_GAP },
         config: {
           content: `Postman scripts APIWeave did not convert. They are kept for reference; nothing in this note runs.\n\n${notes.join("\n\n")}`,
         },
@@ -913,4 +913,10 @@ function toJson(value: unknown): JsonValue {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** The lowest edge of an arranged graph. A framed node is relative to its frame, which covers it. */
+function bottomOf(nodes: readonly { readonly position: { readonly y: number }; readonly parentId?: string | undefined; readonly config?: object | undefined }[]): number {
+  return Math.max(...nodes.filter((node) => node.parentId === undefined).map((node) =>
+    node.position.y + ((node.config as { height?: number } | undefined)?.height ?? NODE_FALLBACK_HEIGHT)))
 }

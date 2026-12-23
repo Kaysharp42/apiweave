@@ -30,7 +30,7 @@ import { WorkflowCallNodeDataSchema } from "./WorkflowCallNodeDataSchema"
 const baseNode = z.object({
   nodeId: z.string().min(1).describe("Unique id for this node within the workflow; edges reference it by this id."),
   label: z.string().nullable().optional().describe("Display name shown on the canvas."),
-  position: PositionSchema.default({ x: 0, y: 0 }).describe("Canvas coordinates. Layout only — it does not affect execution order, which comes from the edges."),
+  position: PositionSchema.default({ x: 0, y: 0 }).describe("Canvas coordinates. Layout only — it does not affect execution order, which comes from the edges. Agents leave it out: a sent value is ignored."),
   parentId: z.string().min(1).optional().describe('Node id of the group frame this node sits inside. When set, `position` is relative to that frame. Layout only.'),
 })
 

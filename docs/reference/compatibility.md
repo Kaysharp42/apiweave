@@ -17,7 +17,7 @@ Only the latest release receives security fixes — see [SECURITY.md](../../SECU
 The MCP tools listed by the local bridge are a public contract.
 
 - **Names are stable.** A tool such as `workflows_get`, `runs_create` or `projects_export` is not renamed or removed in a 1.x release. A new tool may be added at any time.
-- **Existing arguments are stable.** The name, type and meaning of a documented argument do not change in 1.x. New *optional* arguments may be added; a call that worked before continues to work without them. One exception: `workflows_layout` no longer takes `direction`, because workflows are arranged in rows instead.
+- **Existing arguments are stable.** The name, type and meaning of a documented argument do not change in 1.x. New *optional* arguments may be added; a call that worked before continues to work without them. Exceptions: `workflows_layout` no longer takes `direction`, and `workflows_create` and `workflows_patch` no longer take `layout`: the canvas is arranged once, with `workflows_layout`, after the last edit.
 - **Results are additive.** Existing documented fields keep their names, types and meaning. New fields may appear, and list or paging results may include more information. An agent should ignore fields it does not recognise rather than fail — that is what lets a client written for 1.0 read a later 1.x response.
 - **Bounds may be raised, not lowered.** Where a tool documents a size or page limit, a later 1.x build may accept more, but a request that fit the documented limit keeps working.
 - **Descriptions, prompts and guides may change.** They are documentation for the agent, not a machine contract. The guides themselves are versioned with the app.

@@ -247,6 +247,16 @@ describe("ImportService — cURL", () => {
     expect(new Set(wf.nodes.map((n) => n.position.y)).size).toBe(1)
   })
 
+  it("finds chapters for an import when the default layout is map", async () => {
+    const mapped = new ImportService(workflows, environments, collections, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, {
+      defaultLayout: () => "map",
+    })
+    const commands = ["users/1", "users/2", "users/3", "orders/1", "orders/2", "orders/3"]
+    const wf = await mapped.importCurlAsWorkflow(wsId, commands.map((path) => `curl "https://a.com/${path}"`).join("\n"))
+
+    expect(wf.nodes.filter((n) => n.type === "group").map((n) => n.label)).toEqual(["Users", "Orders"])
+  })
+
   it("adds requests below an existing workflow without moving what is there", async () => {
     const wf = await service.importCurlAsWorkflow(wsId, 'curl "https://a.com"')
     workflows.update(wf.workflowId, { canvasLayout: null })

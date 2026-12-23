@@ -10,6 +10,7 @@ import type { McpToolSpec } from "../tools"
 const MAX_TOUCHED_IDS = 20
 const MAX_DIAGNOSIS_ITEMS = 20
 const MAX_DIAGNOSIS_DETAIL_BYTES = 10 * 1024
+const LAYOUT_REMINDER = "Finish all your edits, then call workflows_layout once."
 
 type McpWorkflowDiagnosis = z.infer<typeof McpWorkflowDiagnosisSchema>
 type McpWorkflowWriteResult = z.infer<typeof McpWorkflowWriteResultSchema>
@@ -18,11 +19,16 @@ export function projectWorkflowWrite(
   spec: McpToolSpec,
   payload: Record<string, unknown>,
   data: unknown,
+  pending = false,
 ): McpWorkflowWriteResult | undefined {
   const workflow = workflowFrom(data)
   if (workflow === undefined) return undefined
   const touched = touchedIds(spec, payload)
+  const layout = pending
+    ? { status: "pending" as const, reminder: LAYOUT_REMINDER }
+    : (data as { report?: McpWorkflowWriteResult["layout"] }).report
   return {
+    ...(layout === undefined ? {} : { layout }),
     workflowId: workflow.workflowId,
     rev: workflow.rev,
     nodeCount: workflow.nodes.length,

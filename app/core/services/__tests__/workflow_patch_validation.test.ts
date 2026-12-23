@@ -488,22 +488,17 @@ describe("edge integrity on every write", () => {
     expect(analyzeWorkflowGraph(saved).diagnostics.map((item) => item.code)).not.toContain("duplicate_edge")
   })
 
-  it("stores the layout it arranged with, and leaves it alone otherwise", async () => {
-    const created = await service.create(workspaceId, { name: "Arranged", nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }] }, { layout: true })
-    expect(created.canvasLayout).toBe("rows")
-
-    await service.update(workspaceId, created.workflowId, { canvasLayout: "line" })
-    const patched = await service.patch(workspaceId, created.workflowId, { upsertNodes: [{ nodeId: "start", label: "Begin" }], layout: true })
-    expect(patched.canvasLayout).toBe("line")
-  })
-
-  it("arranges with the user's default layout when nothing names one", async () => {
+  it("stores the layout it arranged with: the one asked for, else the workflow's, else the user's default", async () => {
     const lined = new WorkflowService(workflows, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, undefined, { defaultLayout: () => "line" })
-    const created = await lined.create(workspaceId, { name: "Default", nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }] }, { layout: true })
-    expect(created.canvasLayout).toBe("line")
+    const created = await lined.create(workspaceId, { name: "Arranged", nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }] })
+    expect(created.canvasLayout).toBeNull()
+
+    expect((await lined.arrange(workspaceId, created.workflowId)).workflow.canvasLayout).toBe("line")
+    expect((await lined.arrange(workspaceId, created.workflowId, { type: "rows" })).workflow.canvasLayout).toBe("rows")
+    expect((await lined.arrange(workspaceId, created.workflowId)).workflow.canvasLayout).toBe("rows")
   })
 
-  it("saves the refitted size of a frame a patch adds a step to", async () => {
+  it("grows a frame around a step an agent's patch adds to it", async () => {
     const delay = (nodeId: string) => ({ nodeId, type: "delay" as const, position: { x: 0, y: 0 }, parentId: "frame", config: { duration: 1 } })
     const created = await service.create(workspaceId, {
       name: "Framed",
@@ -513,8 +508,7 @@ describe("edge integrity on every write", () => {
     const patched = await service.patch(workspaceId, created.workflowId, {
       upsertNodes: [delay("b")],
       upsertEdges: [{ edgeId: "ab", source: "a", target: "b" }],
-      layout: true,
-    })
+    }, "agent:test")
 
     const frame = patched.nodes.find((node) => node.nodeId === "frame")!.config as { width: number; height: number }
     const step = patched.nodes.find((node) => node.nodeId === "b")!.position

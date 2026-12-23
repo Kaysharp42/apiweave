@@ -27,6 +27,7 @@ import {
   sealSearchCursor,
   type NodeSearchRequest,
 } from "./workflow_reads"
+import { randomUUID } from "node:crypto"
 import { ZodError } from "zod"
 import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { AssertionItemSchema } from "@shared/zod-schemas/AssertionItemSchema"
@@ -36,6 +37,11 @@ import { canonicalizeNodeConfig } from "../repositories/helpers"
 import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { autoChapterCount, regroupFor } from "@shared/layout/chapters"
+import { applyNamedChapters } from "@shared/layout/namedChapters"
+import { placeNodes } from "@shared/layout/placeNodes"
+import type { McpLayoutReport } from "@shared/types/McpLayoutReport"
+import { PendingLayouts } from "../mcp/pendingLayouts"
 import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
@@ -60,15 +66,6 @@ export interface WorkflowGraphPatch {
    * this does not make a node count as "touched" in the compact write summary.
    */
   readonly repositionNodes?: Readonly<Record<string, { readonly x: number; readonly y: number }>>
-  /**
-   * Layout control for the shared revision-aware write path. `true` lays out
-   * when the write changes topology (new/removed nodes, edges, edge handles,
-   * group membership or node type); any other value preserves every position exactly
-   * as sent/stored, so config/label-only writes never move the canvas. The MCP
-   * bridge sends `true` unless the caller passes `layout: false`; the renderer
-   * omits the key and always preserves.
-   */
-  readonly layout?: boolean
 }
 
 /** A partial update for a stored node, or the complete definition for a new one. */
@@ -82,7 +79,7 @@ export interface WorkflowNodePatch {
 }
 
 /**
- * True when the write changes graph topology — the only case auto-layout runs.
+ * True when the write changes graph topology — what leaves an agent's layout pending.
  * New/removed node ids, added/removed/retargeted edges (including handle
  * changes), node type changes, and group membership (`parentId`) changes all
  * count. Config, label, and position-only edits do not: they preserve every
@@ -128,8 +125,7 @@ export function graphTopologyChanged(
 
 /**
  * Fold a {@link WorkflowGraphPatch} into the stored graph, producing the full
- * update to persist. `WorkflowService.patch` lays out this merged result when
- * the write changes topology, so the layout and the write share one revision.
+ * update to persist.
  */
 export function mergeGraphPatch(existing: Workflow, patch: WorkflowGraphPatch): WorkflowUpdate & { nodes: Workflow["nodes"] } {
   const upserted = mergeWorkflowNodePatches(existing.nodes, patch.upsertNodes, patch.removeNodeIds)
@@ -490,7 +486,13 @@ export class WorkflowService {
   /** Settings > Canvas > Default layout, for a workflow that names none. Read on each use. */
   private readonly defaultLayout: () => CanvasLayout
 
-  async create(workspaceId: string, input: Omit<WorkflowCreate, "workspaceId" | "workflowId">, options?: { readonly layout?: boolean }): Promise<Workflow> {
+  /** Workflows an agent changed and has yet to arrange. */
+  readonly pendingLayouts = new PendingLayouts((workflowId, source) => {
+    const existing = this.workflows.getById(workflowId)
+    if (existing !== undefined) this.arrangeStored(existing, { source })
+  })
+
+  async create(workspaceId: string, input: Omit<WorkflowCreate, "workspaceId" | "workflowId">, options?: { readonly source?: WorkflowWriteSource }): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     this.assertCollectionInWorkspace(input.collectionId, workspaceId)
     this.assertEnvironmentInWorkspace(input.selectedEnvironmentId, workspaceId)
@@ -507,10 +509,15 @@ export class WorkflowService {
       const defaulted = browserStepDefaultLabel(node.type, node.label, node.config)
       return defaulted === undefined ? node : { ...node, label: defaulted }
     })
-    const arranged = options?.layout === true && authored !== undefined
-    const canvasLayout = input.canvasLayout ?? (arranged ? this.defaultLayout() : null)
-    const nodes = arranged && canvasLayout !== null ? layoutWorkflowNodes(authored, createdEdges, canvasLayout) : authored
-    return this.workflows.create({ ...input, workspaceId, canvasLayout, ...(nodes !== undefined ? { nodes } : {}) })
+    // An agent's positions are not used: its steps wait in free spots for the layout.
+    const source = options?.source
+    const agent = source !== undefined && isAgentSource(source)
+    const nodes = agent && authored !== undefined
+      ? placeNodes(authored, createdEdges, new Set(authored.map((node) => node.nodeId)))
+      : authored
+    const created = this.workflows.create({ ...input, workspaceId, canvasLayout: input.canvasLayout ?? null, ...(nodes !== undefined ? { nodes } : {}) })
+    if (agent && created.nodes.length > 0) this.pendingLayouts.mark(created.workflowId, created.rev, source)
+    return created
   }
 
   async get(workspaceId: string, workflowId: string): Promise<Workflow> {
@@ -582,7 +589,8 @@ export class WorkflowService {
     nodeCursor: string | undefined,
   ): Promise<WorkflowOutlineView> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    return buildOutlineView(this.mustGet(workspaceId, workflowId), nodeLimit, nodeCursor)
+    const view = buildOutlineView(this.mustGet(workspaceId, workflowId), nodeLimit, nodeCursor)
+    return { ...view, layoutPending: this.pendingLayouts.has(workflowId) }
   }
 
   /** Full configs for a small node set plus incident edges and boundary identities. */
@@ -638,7 +646,7 @@ export class WorkflowService {
     workspaceId: string,
     workflowId: string,
     patch: WorkflowUpdate,
-    options?: { readonly layout?: boolean; readonly expectedRevision?: number; readonly source?: WorkflowWriteSource },
+    options?: { readonly expectedRevision?: number; readonly source?: WorkflowWriteSource },
   ): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const existing = this.mustGet(workspaceId, workflowId)
@@ -651,24 +659,58 @@ export class WorkflowService {
       this.assertCallWorkflowTargetsInWorkspace(patch.nodes, workspaceId, workflowId)
     }
     if (patch.edges !== undefined) assertWholeGraphEdgeIntegrity(existing, patch.edges, patch.nodes ?? existing.nodes)
-    let next: WorkflowUpdate = patch
-    if (options?.layout === true && (patch.nodes !== undefined || patch.edges !== undefined)) {
-      const nextNodes = patch.nodes ?? existing.nodes
-      const nextEdges = patch.edges ?? existing.edges
-      if (graphTopologyChanged(existing.nodes, existing.edges, nextNodes, nextEdges)) {
-        const canvasLayout = patch.canvasLayout ?? existing.canvasLayout ?? this.defaultLayout()
-        next = { ...patch, canvasLayout, nodes: layoutWorkflowNodes(nextNodes, nextEdges, canvasLayout) }
-      }
-    }
-    return this.writeAtRevision(workspaceId, workflowId, options?.expectedRevision, next, options?.source)
+    return this.writeAtRevision(workspaceId, workflowId, options?.expectedRevision, patch, options?.source)
   }
 
-  /** Arrange the stored graph again, in its own layout or else the default. */
-  async arrange(workspaceId: string, workflowId: string, source: WorkflowWriteSource = "canvas"): Promise<Workflow> {
-    const existing = await this.get(workspaceId, workflowId)
-    const canvasLayout = existing.canvasLayout ?? this.defaultLayout()
-    const nodes = layoutWorkflowNodes(existing.nodes, existing.edges, canvasLayout)
-    return this.update(workspaceId, workflowId, { nodes, canvasLayout }, { source })
+  /**
+   * Arrange a workflow, in one write at the revision it read: named chapters,
+   * then the frames the layout needs, then positions.
+   */
+  async arrange(
+    workspaceId: string,
+    workflowId: string,
+    request: ArrangeRequest = {},
+  ): Promise<{ readonly workflow: Workflow; readonly report: McpLayoutReport }> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const existing = this.mustGet(workspaceId, workflowId)
+    assertRevision(existing, request.expectedRevision)
+    return this.arrangeStored(existing, request)
+  }
+
+  private arrangeStored(existing: Workflow, request: ArrangeRequest): { workflow: Workflow; report: McpLayoutReport } {
+    const type = request.type ?? existing.canvasLayout ?? this.defaultLayout()
+    let nodes = existing.nodes
+    if (request.chapters !== undefined) {
+      const named = applyNamedChapters(nodes, request.chapters, () => randomUUID())
+      if ("issue" in named) {
+        throw new ValidationError(`${named.issue.path.join(".")}: ${named.issue.message}`, [named.issue])
+      }
+      nodes = named.nodes
+    }
+    // Chapters found again take the ids of the ones they replace, so arranging
+    // twice gives the same graph.
+    const spare = nodes.filter((node) => autoChapterCount([node]) > 0).map((node) => node.nodeId)
+    const removedChapters = type === "map" ? 0 : spare.length
+    nodes = layoutWorkflowNodes(regroupFor(type, nodes, existing.edges, () => spare.shift() ?? randomUUID()), existing.edges, type)
+    const workflow = this.writeAtRevision(existing.workspaceId, existing.workflowId, existing.rev, { nodes, canvasLayout: type }, request.source)
+    this.pendingLayouts.clear(existing.workflowId)
+
+    const frames = workflow.nodes.filter((node) => node.type === "group")
+    return {
+      workflow,
+      report: {
+        status: "applied",
+        type,
+        chapters: frames.slice(0, MAX_REPORTED_CHAPTERS).map((frame) => ({
+          groupId: frame.nodeId,
+          name: frame.label ?? "",
+          nodeCount: workflow.nodes.filter((node) => node.parentId === frame.nodeId && node.type !== "note").length,
+          autoNamed: autoChapterCount([frame]) > 0,
+        })),
+        chaptersTotal: frames.length,
+        removedChapters,
+      },
+    }
   }
 
   /**
@@ -704,18 +746,19 @@ export class WorkflowService {
       )
     }
 
-    // Revision-aware auto-layout on the snapshot being saved — never on a
-    // redacted or pre-dispatch copy. The service reads the stored (unredacted)
-    // graph, merges this patch, and lays out that merged result when topology
-    // changed. Config/label-only patches keep every position untouched.
     const edges = next.edges ?? []
-    let persist: WorkflowUpdate & { nodes: Workflow["nodes"] } = { ...next, edges }
-    if (patch.layout === true && graphTopologyChanged(existing.nodes, existing.edges, next.nodes, edges)) {
-      const canvasLayout = existing.canvasLayout ?? this.defaultLayout()
-      persist = { ...persist, canvasLayout, nodes: layoutWorkflowNodes(next.nodes, edges, canvasLayout) }
+    if (!isAgentSource(source)) {
+      return this.writeAtRevision(workspaceId, workflowId, patch.expectedRevision, { ...next, edges }, source)
     }
 
-    return this.writeAtRevision(workspaceId, workflowId, patch.expectedRevision, persist, source)
+    const nodes = placeForAgent(existing, next.nodes, edges, patch.repositionNodes)
+    const written = this.writeAtRevision(workspaceId, workflowId, patch.expectedRevision, { ...next, nodes, edges }, source)
+    if (graphTopologyChanged(existing.nodes, existing.edges, nodes, edges)) {
+      this.pendingLayouts.mark(workflowId, written.rev, source)
+    } else {
+      this.pendingLayouts.touch(workflowId)
+    }
+    return written
   }
 
   async applyAssertions(
@@ -755,6 +798,7 @@ export class WorkflowService {
         currentRevision: current?.rev,
       })
     }
+    if (isAgentSource(source)) this.pendingLayouts.touch(workflowId)
     return updated
   }
 
@@ -802,6 +846,7 @@ export class WorkflowService {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     this.mustGet(workspaceId, workflowId)
     this.workflows.delete(workflowId)
+    this.pendingLayouts.clear(workflowId)
   }
 
   /**
@@ -929,10 +974,15 @@ export class WorkflowService {
     persist: WorkflowUpdate,
     source: WorkflowWriteSource = "canvas",
   ): Workflow {
+    // What the user is about to replace, when a late layout would undo their arranging.
+    const before = !isAgentSource(source) && this.pendingLayouts.has(workflowId) ? this.workflows.getById(workflowId) : undefined
     const updated = expectedRevision === undefined
       ? this.workflows.update(workflowId, persist, source)
       : this.workflows.updateAtRevision(workflowId, expectedRevision, persist, source)
-    if (updated !== undefined) return updated
+    if (updated !== undefined) {
+      if (before !== undefined && (source === "restore" || rearranged(before, updated))) this.pendingLayouts.clear(workflowId)
+      return updated
+    }
     const current = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
     if (current === undefined) throw new NotFoundError("workflow not found")
     throw new ConflictError("workflow revision changed before the write could be applied", {
@@ -994,6 +1044,58 @@ export class WorkflowService {
       }
     }
   }
+}
+
+const MAX_REPORTED_CHAPTERS = 20
+
+interface ArrangeRequest {
+  readonly type?: CanvasLayout | undefined
+  readonly chapters?: Parameters<typeof applyNamedChapters>[1] | undefined
+  readonly source?: WorkflowWriteSource
+  readonly expectedRevision?: number | undefined
+}
+
+function isAgentSource(source: WorkflowWriteSource): boolean {
+  return source.startsWith("agent:")
+}
+
+/** Whether a write moved a step or changed the layout: the user arranging it themselves. */
+function rearranged(before: Workflow, after: Workflow): boolean {
+  if ((before.canvasLayout ?? null) !== (after.canvasLayout ?? null)) return true
+  const positions = new Map(before.nodes.map((node) => [node.nodeId, node.position]))
+  return after.nodes.some((node) => {
+    const was = positions.get(node.nodeId)
+    return was !== undefined && (was.x !== node.position.x || was.y !== node.position.y)
+  })
+}
+
+/**
+ * Where an agent's patch leaves every step: the stored ones stay put, new ones
+ * (and ones that changed frame) get a free spot, and only `repositionNodes`
+ * moves anything.
+ */
+function placeForAgent(
+  existing: Workflow,
+  nodes: Workflow["nodes"],
+  edges: Workflow["edges"],
+  repositioned: WorkflowGraphPatch["repositionNodes"],
+): Workflow["nodes"] {
+  const frameOf = (graph: Workflow["nodes"]) => {
+    const frames = new Set(graph.filter((node) => node.type === "group").map((node) => node.nodeId))
+    return (node: Workflow["nodes"][number]) => (node.parentId !== undefined && frames.has(node.parentId) ? node.parentId : null)
+  }
+  const oldFrame = frameOf(existing.nodes)
+  const newFrame = frameOf(nodes)
+  const stored = new Map(existing.nodes.map((node) => [node.nodeId, node]))
+  const unplaced = new Set<string>()
+  const kept = nodes.map((node) => {
+    if (repositioned?.[node.nodeId] !== undefined) return node
+    const was = stored.get(node.nodeId)
+    if (was !== undefined && oldFrame(was) === newFrame(node)) return { ...node, position: was.position }
+    unplaced.add(node.nodeId)
+    return node
+  })
+  return placeNodes(kept, edges, unplaced)
 }
 
 const COPY_SUFFIX = / \(copy(?: \d+)?\)$/

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { Workflow } from "@shared/types/Workflow"
 import type { JsonValue } from "@shared/types/JsonValue"
@@ -40,6 +41,7 @@ const DEFINITION_FETCH_CONCURRENCY = 6
 import { canonicalizeWorkflowGraph } from "../repositories/helpers"
 import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { regroupFor } from "@shared/layout/chapters"
 import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
 import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import { ROW_GAP } from "@shared/layout/wrapRows"
@@ -55,6 +57,7 @@ import {
   definitionScope,
   mergeParsedWorkflows,
   mergeOpenApiPreviews,
+  arrangeImported,
   type ParsedWorkflow,
   type ImportedNode,
   type HttpRequestNode,
@@ -755,7 +758,7 @@ export class ImportService {
       // An arranged workflow is arranged again as a whole. Not past this size: dagre overflows
       // the stack on chains of about 2,000 steps, so those keep the rows below.
       const nodes = existing.canvasLayout && mergedNodes.length <= MAX_REARRANGED_NODES
-        ? layoutWorkflowNodes(mergedNodes, mergedEdges, existing.canvasLayout)
+        ? layoutWorkflowNodes(regroupFor(existing.canvasLayout, mergedNodes, mergedEdges, () => randomUUID()), mergedEdges, existing.canvasLayout)
         : mergedNodes
 
       const workflowId = opts.workflowId
@@ -767,8 +770,7 @@ export class ImportService {
     if (opts.collectionId) this.assertCollectionInWorkspace(opts.collectionId, workspaceId)
 
     const canvasLayout = this.defaultLayout()
-    // Without the edges, for the reason `chainRequests` leaves them out.
-    const arranged = layoutWorkflowNodes(parsed.nodes, [], canvasLayout)
+    const arranged = arrangeImported(parsed.nodes, parsed.edges, canvasLayout)
     const create: WorkflowCreate = {
       workspaceId,
       name: parsed.name,

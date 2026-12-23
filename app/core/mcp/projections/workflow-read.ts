@@ -12,9 +12,9 @@ import { WorkflowNodesViewSchema } from "@shared/zod-schemas"
  *    of an outline. An absent handle means the same as a null one.
  *  - Node `position` in the nodes view. It is canvas layout only. Patches
  *    merge field by field and keep a stored position the patch leaves out
- *    (even when the rest of the node is sent whole, as read here), and
- *    topology changes from an agent are laid out automatically, so no write
- *    needs it. `view: "full"` still carries it.
+ *    (even when the rest of the node is sent whole, as read here), and a
+ *    position an agent sends is ignored, so no write needs it.
+ *    `view: "full"` still carries it.
  *
  * `full` passes through unchanged: it is the stored graph, read as such.
  */

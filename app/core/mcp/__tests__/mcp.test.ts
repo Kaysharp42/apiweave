@@ -41,6 +41,7 @@ import { MCP_PROMPTS, AUTHOR_ASSERTIONS_PROMPT, E2E_PROMPT } from "../prompts"
 import { MCP_GUIDES, guideUri } from "../guide"
 import { createMcpServer } from "../server"
 import { McpHost } from "../host"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 
 /** In-memory write-only secret store (mirrors handlers.test.ts). */
 class FakeSecretStore implements SecretWriteStore {
@@ -76,6 +77,9 @@ class FakeSecretStore implements SecretWriteStore {
 let db: InitializedDatabase
 let router: IpcRouter
 let runRepository: RunRepository
+let workflowService: WorkflowService
+/** Settings > Canvas > Default layout. */
+let defaultLayout: CanvasLayout
 /** Every `onAgentWrite` the router fanned out this test — the renderer's only
  *  notice that an agent changed a workspace, project, environment or preset. */
 let agentWrites: AgentWriteEvent[] = []
@@ -95,7 +99,8 @@ beforeEach(() => {
   }
   const scopeResolver = new ScopeResolver(existence)
   const secretStore = new FakeSecretStore()
-  const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
+  defaultLayout = "rows"
+  workflowService = new WorkflowService(workflows, scopeResolver, collections, environments, { defaultLayout: () => defaultLayout })
   const runService = new RunService(runs, scopeResolver)
   const deps: HandlerDeps = {
     workspaces: new WorkspaceService(workspaces, workflows, scopeResolver),
@@ -1764,7 +1769,6 @@ describe("MCP graph writes — mistakes surface statically, before any live requ
         workspaceId: workspace.workspaceId,
         workflowId: created.workflowId,
         expectedRevision: created.rev,
-        layout: false,
         upsertNodes: [{ nodeId: "request", config: { body: "{\"amount\": 20}" } }],
       },
     })
@@ -1978,6 +1982,193 @@ describe("MCP graph writes — mistakes surface statically, before any live requ
   })
 })
 
+describe("MCP graph writes — one layout, after the last edit", () => {
+  const step = (nodeId: string) => ({ nodeId, type: "delay", config: { duration: 1 } })
+  const link = (source: string, target: string) => ({ edgeId: `${source}-${target}`, source, target })
+
+  interface Stored {
+    rev: number
+    canvasLayout: string | null
+    nodes: Array<{ nodeId: string; type: string; label?: string; parentId?: string; position: { x: number; y: number }; config?: Record<string, unknown> }>
+  }
+
+  interface Written {
+    result: { workflowId: string; rev: number; layout?: { status: string; chapters?: Array<{ name: string; nodeCount: number; autoNamed: boolean }> } }
+  }
+
+  let workspaces = 0
+
+  /** A workflow an agent just created: start → a. */
+  async function agentWorkflow() {
+    const { workspaceId } = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: `Acme ${++workspaces}` })
+    const client = await connectClient()
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = (await client.callTool({ name, arguments: { workspaceId, ...args } })) as {
+        isError?: boolean
+        content: Array<{ type: string; text?: string }>
+      }
+      return { isError: result.isError === true, text: textOf(result) }
+    }
+    const write = async (name: string, args: Record<string, unknown>): Promise<Written["result"]> => {
+      const answer = await call(name, args)
+      expect(answer.isError, answer.text).toBe(false)
+      return (JSON.parse(answer.text) as Written).result
+    }
+    const created = await write("workflows_create", {
+      name: "flow",
+      nodes: [{ nodeId: "start", type: "start" }, step("a")],
+      edges: [link("start", "a")],
+    })
+    const { workflowId } = created
+    const stored = () => dispatchOk<Stored>("workflows", "get", { workspaceId, workflowId })
+    const patch = (args: Record<string, unknown>) => write("workflows_patch", { workflowId, ...args })
+    const layout = (args: Record<string, unknown> = {}) => write("workflows_layout", { workflowId, ...args })
+    const outline = async () => JSON.parse((await call("workflows_get", { workflowId })).text) as { layoutPending: boolean; canvasLayout: string | null }
+    return { workspaceId, workflowId, created, call, write, patch, layout, stored, outline, client }
+  }
+
+  const positions = (workflow: Stored) => new Map(workflow.nodes.map((node) => [node.nodeId, node.position]))
+
+  it("moves no stored step and stacks no new one until one workflows_layout arranges them", async () => {
+    const flow = await agentWorkflow()
+    expect(flow.created.layout?.status).toBe("pending")
+
+    let before = positions(await flow.stored())
+    for (const [from, to] of [["a", "b"], ["a", "c"], ["b", "d"]] as const) {
+      // A sent position is ignored.
+      const patched = await flow.patch({ upsertNodes: [{ ...step(to), position: { x: 0, y: 0 } }], upsertEdges: [link(from, to)] })
+      expect(patched.layout?.status).toBe("pending")
+      const after = positions(await flow.stored())
+      for (const [nodeId, position] of before) expect(after.get(nodeId)).toEqual(position)
+      const spots = [...after.values()]
+      for (const [i, one] of spots.entries()) {
+        for (const other of spots.slice(i + 1)) {
+          expect(Math.abs(one.x - other.x) >= 280 || Math.abs(one.y - other.y) >= 120).toBe(true)
+        }
+      }
+      before = after
+    }
+    expect((await flow.patch({ upsertNodes: [{ nodeId: "a", label: "First" }] })).layout).toBeUndefined()
+    expect((await flow.patch({ repositionNodes: { d: { x: 40, y: 900 } } })).layout).toBeUndefined()
+    expect(positions(await flow.stored()).get("d")).toEqual({ x: 40, y: 900 })
+    expect((await flow.outline())).toMatchObject({ layoutPending: true, canvasLayout: null })
+
+    expect((await flow.layout()).layout).toMatchObject({ status: "applied", type: "rows" })
+    expect((await flow.outline())).toMatchObject({ layoutPending: false, canvasLayout: "rows" })
+    expect(positions(await flow.stored()).get("d")).not.toEqual({ x: 40, y: 900 })
+    await flow.client.close()
+  })
+
+  it("arranges with the user's default layout two minutes after the last write, or when the app quits", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      defaultLayout = "line"
+      const flow = await agentWorkflow()
+      vi.advanceTimersByTime(119_000)
+      await flow.patch({ upsertNodes: [step("b")], upsertEdges: [link("a", "b")] })
+      vi.advanceTimersByTime(119_000)
+      expect((await flow.stored()).canvasLayout).toBeNull()
+      vi.advanceTimersByTime(1_000)
+      expect((await flow.stored()).canvasLayout).toBe("line")
+
+      // Quitting does not wait for the two minutes.
+      const next = await agentWorkflow()
+      workflowService.pendingLayouts.flush()
+      expect((await next.stored()).canvasLayout).toBe("line")
+      await next.client.close()
+      await flow.client.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("arranges nothing later once the user has moved a step", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const flow = await agentWorkflow()
+      const stored = await flow.stored()
+      await dispatchOk("workflows", "update", {
+        workspaceId: flow.workspaceId,
+        workflowId: flow.workflowId,
+        nodes: stored.nodes.map((node) => (node.nodeId === "a" ? { ...node, position: { x: 500, y: 500 } } : node)),
+      })
+      const { rev } = await flow.stored()
+      vi.advanceTimersByTime(180_000)
+      expect((await flow.stored()).rev).toBe(rev)
+      await flow.client.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("leaves a version the user restored as it was", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const flow = await agentWorkflow()
+      await flow.layout()
+      const { workspaceId, workflowId } = flow
+      const arranged = await flow.stored()
+      await dispatchOk("workflows", "update", {
+        workspaceId,
+        workflowId,
+        nodes: arranged.nodes.map((node) => (node.nodeId === "a" ? { ...node, position: { x: 500, y: 500 } } : node)),
+      })
+      // Moves no stored step, so restoring moves none back.
+      await flow.patch({ upsertNodes: [step("b")] })
+      const [version] = await workflowService.listRevisions(workspaceId, workflowId)
+      await workflowService.restoreRevision(workspaceId, workflowId, version!.revisionId, (await flow.stored()).rev)
+      vi.advanceTimersByTime(180_000)
+      const after = await flow.stored()
+      expect(after.nodes).toHaveLength(2)
+      expect(positions(after).get("a")).toEqual({ x: 500, y: 500 })
+      await flow.client.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("makes the named chapters, lists them, and gives the same graph when called again", async () => {
+    const flow = await agentWorkflow()
+    await flow.patch({ upsertNodes: [step("b"), step("c"), step("d")], upsertEdges: [link("a", "b"), link("b", "c"), link("c", "d")] })
+    const request = {
+      type: "map",
+      chapters: [
+        { name: "Sign in", nodeIds: ["start", "a", "b"] },
+        { name: "Create order", nodeIds: ["c", "d"], color: "blue" },
+      ],
+    }
+
+    const applied = await flow.layout(request)
+    expect(applied.layout?.chapters).toMatchObject([
+      { name: "Sign in", nodeCount: 3, autoNamed: false },
+      { name: "Create order", nodeCount: 2, autoNamed: false },
+    ])
+    const first = await flow.stored()
+    await flow.layout(request)
+    expect((await flow.stored()).nodes).toEqual(first.nodes)
+    await flow.client.close()
+  })
+
+  it("refuses a layout setting on a graph write, and a step named in two chapters", async () => {
+    const flow = await agentWorkflow()
+    for (const setting of [{ layout: false }, { layout: true }]) {
+      const refused = await flow.call("workflows_patch", { workflowId: flow.workflowId, ...setting })
+      expect(refused.isError).toBe(true)
+      expect(refused.text).toContain("workflows_layout")
+    }
+    const created = await flow.call("workflows_create", { name: "other", canvasLayout: "map" })
+    expect(created.text).toContain("workflows_layout")
+
+    const twice = await flow.call("workflows_layout", {
+      workflowId: flow.workflowId,
+      chapters: [{ name: "One", nodeIds: ["a"] }, { name: "Two", nodeIds: ["a"] }],
+    })
+    expect(twice.isError).toBe(true)
+    expect(twice.text).toContain("chapters.1.nodeIds.0")
+    await flow.client.close()
+  })
+})
+
 describe("MCP graph writes — auto-layout keeps nodes from ending up stacked", () => {
   const stackedNodes = [
     { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
@@ -2008,106 +2199,6 @@ describe("MCP graph writes — auto-layout keeps nodes from ending up stacked", 
 
     const xs = persisted.nodes.map((n) => n.position.x)
     expect(new Set(xs).size).toBe(4) // no longer all stacked at x:0
-    await client.close()
-  })
-
-  it("layout: false keeps the positions exactly as sent", async () => {
-    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
-    const client = await connectClient()
-    const { result } = JSON.parse(
-      textOf(
-        (await client.callTool({
-          name: "workflows_create",
-          arguments: {
-            workspaceId: workspace.workspaceId,
-            name: "stacked-on-purpose",
-            nodes: stackedNodes,
-            edges: stackedEdges,
-            layout: false,
-          },
-        })) as { content: Array<{ type: string; text?: string }> },
-      ),
-    ) as { result: { workflowId: string } }
-    const persisted = await dispatchOk<{ nodes: Array<{ position: { x: number; y: number } }> }>(
-      "workflows", "get", { workspaceId: workspace.workspaceId, workflowId: result.workflowId },
-    )
-
-    expect(persisted.nodes.every((n) => n.position.x === 0 && n.position.y === 0)).toBe(true)
-    await client.close()
-  })
-
-  it("workflows_patch preserves positions on config-only edits and lays out once on topology edits", async () => {
-    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
-    const client = await connectClient()
-    const created = JSON.parse(
-      textOf(
-        (await client.callTool({
-          name: "workflows_create",
-          arguments: {
-            workspaceId: workspace.workspaceId,
-            name: "patched",
-            nodes: stackedNodes,
-            edges: stackedEdges,
-            layout: false, // start genuinely stacked, so a real move is observable below
-          },
-        })) as { content: Array<{ type: string; text?: string }> },
-      ),
-    ) as { result: { workflowId: string; rev: number } }
-
-    // Config-only: untouched nodes stay exactly where they were.
-    const patched = JSON.parse(
-      textOf(
-        (await client.callTool({
-          name: "workflows_patch",
-          arguments: {
-            workspaceId: workspace.workspaceId,
-            workflowId: created.result.workflowId,
-            // Only "a"'s config changes; "b" is untouched content-wise.
-            upsertNodes: [{ nodeId: "a", type: "http-request", position: { x: 0, y: 0 }, config: { method: "GET" } }],
-          },
-        })) as { content: Array<{ type: string; text?: string }> },
-      ),
-    ) as { result: { rev: number; touchedNodeIds: string[] } }
-
-    // One write, not a write-then-relayout second write.
-    expect(patched.result.rev).toBe(created.result.rev + 1)
-    expect(patched.result.touchedNodeIds).toEqual(["a"])
-
-    const afterConfig = await dispatchOk<{ nodes: Array<{ nodeId: string; position: { x: number; y: number } }> }>(
-      "workflows",
-      "get",
-      { workspaceId: workspace.workspaceId, workflowId: created.result.workflowId },
-    )
-    // "b" was never named and topology did not change: no layout, still stacked.
-    const bStill = afterConfig.nodes.find((n) => n.nodeId === "b")!
-    expect(bStill.position).toEqual({ x: 0, y: 0 })
-
-    // Topology edit: inserting a node lays out the saved revision once.
-    const grown = JSON.parse(
-      textOf(
-        (await client.callTool({
-          name: "workflows_patch",
-          arguments: {
-            workspaceId: workspace.workspaceId,
-            workflowId: created.result.workflowId,
-            expectedRevision: patched.result.rev,
-            upsertNodes: [{ nodeId: "c", type: "http-request", position: { x: 0, y: 0 }, config: {} }],
-            upsertEdges: [{ edgeId: "e4", source: "b", target: "c" }],
-          },
-        })) as { content: Array<{ type: string; text?: string }> },
-      ),
-    ) as { result: { rev: number; touchedNodeIds: string[]; touchedEdgeIds: string[] } }
-    expect(grown.result.rev).toBe(patched.result.rev + 1)
-    expect(grown.result.touchedNodeIds).toEqual(["c"])
-    expect(grown.result.touchedEdgeIds).toEqual(["e4"])
-
-    const afterTopology = await dispatchOk<{ nodes: Array<{ nodeId: string; position: { x: number; y: number } }> }>(
-      "workflows",
-      "get",
-      { workspaceId: workspace.workspaceId, workflowId: created.result.workflowId },
-    )
-    const xs = afterTopology.nodes.map((n) => n.position.x)
-    expect(new Set(xs).size).toBeGreaterThan(1)
     await client.close()
   })
 

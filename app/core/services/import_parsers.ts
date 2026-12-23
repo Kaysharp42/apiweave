@@ -5,6 +5,9 @@ import type { OpenApiNodeMeta } from "@shared/types/OpenApiNodeMeta"
 import { detectSecretsInValue, isCredentialFreeReference, isReferenceOnlyValue, redactBodyLeaves } from "./secret_utils"
 import { openApiResponseSchemas } from "./openapi_response_schemas"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { regroupFor } from "@shared/layout/chapters"
+import { isFrameNode } from "@shared/graph/frames"
+import type { ChapterNode } from "@shared/types/ChapterNode"
 import type { CanvasLayout } from "@shared/types/CanvasLayout"
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
@@ -191,9 +194,18 @@ export function chainRequests<N extends { readonly nodeId: string; readonly type
   const end: EndNode = { nodeId: newId(), type: "end", label: "End", position: UNPLACED, config: {} }
   const nodes = [start, ...requests, end]
   const edges = nodes.slice(1).map((node, i): ImportedEdge => ({ edgeId: newId(), source: nodes[i]!.nodeId, target: node.nodeId, label: null }))
-  // Laid out without the edges: they only repeat the array order, which every
-  // layout keeps, and dagre overflows the stack on a chain of a couple of thousand.
-  return { nodes: layoutWorkflowNodes(nodes, [], layout), edges }
+  return { nodes: arrangeImported(nodes, edges, layout), edges }
+}
+
+/**
+ * Lay out an imported chain. Without its edges: they only repeat the array
+ * order, which every layout keeps, and dagre overflows the stack on a chain of a
+ * couple of thousand. Map finds its chapters from the edges, and a graph it
+ * grouped is small enough (see `findChapters`) to be laid out with them.
+ */
+export function arrangeImported<N extends ChapterNode>(nodes: readonly N[], edges: readonly ImportedEdge[], layout: CanvasLayout): N[] {
+  const grouped = regroupFor(layout, nodes, edges, newId)
+  return layoutWorkflowNodes(grouped, grouped.some(isFrameNode) ? edges : [], layout)
 }
 
 // ── cURL ──────────────────────────────────────────────────────────────────────

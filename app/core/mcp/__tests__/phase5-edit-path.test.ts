@@ -37,9 +37,8 @@ import { buildSessionBriefing } from "../../agents/session_briefing"
  *   validation covers evidence.
  * - Shared evidence-path semantics: [0] arrays resolve, missing and truncated
  *   are covered distinctly.
- * - Topology-aware auto-layout in the service write path: config-only edits
- *   preserve positions, topology edits lay out once on the saved revision,
- *   explicit layout:false always preserves.
+ * - Agent graph writes move no stored step; a topology edit leaves the layout
+ *   pending.
  * - Concise task-specific onboarding: bounded initialize instructions,
  *   session-specific briefing, start-here loop, registry-backed guides.
  */
@@ -355,7 +354,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
         { edgeId: "e4", source: "b", target: "m", targetHandle: "branch-1" },
         { edgeId: "e5", source: "m", target: "end" },
       ],
-      layout: false,
     })
     const client = await connectClient()
     // Swap which merge input each branch arrives at — nothing else changes.
@@ -372,12 +370,7 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
       },
     })
     expect((patched as { isError?: boolean }).isError).toBeFalsy()
-    const persisted = await dispatchOk<{ nodes: Array<{ nodeId: string; position: { x: number; y: number } }> }>(
-      "workflows",
-      "get",
-      { workspaceId: workspace.workspaceId, workflowId: created.workflowId },
-    )
-    expect(persisted.nodes.every((node) => node.position.x === 0 && node.position.y === 0)).toBe(false)
+    expect(textOf(patched as { content: Array<{ type: string; text?: string }> })).toContain('"status":"pending"')
     await client.close()
   })
 
@@ -396,7 +389,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
         { edgeId: "e1", source: "start", target: "a" },
         { edgeId: "e2", source: "a", target: "end" },
       ],
-      layout: false,
     })
     const client = await connectClient()
     const patched = await client.callTool({
@@ -415,8 +407,8 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
     const freed = persisted.nodes.find((node) => node.nodeId === "a")!
     // WorkflowNodeSchema spells "no parent" as an absent key, never a null.
     expect(freed).not.toHaveProperty("parentId")
-    // Leaving the frame is a topology change, so the freed node is laid out
-    // rather than left at the coordinates it held relative to the old frame.
+    // Leaving the frame gives the freed node a free spot
+    // rather than leaving it at the coordinates it held relative to the old frame.
     expect(freed.position).not.toEqual({ x: 20, y: 20 })
     await client.close()
   })
@@ -435,7 +427,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
         { edgeId: "e1", source: "start", target: "a" },
         { edgeId: "e2", source: "a", target: "end" },
       ],
-      layout: false,
     })
     const client = await connectClient()
     const patched = await client.callTool({
@@ -486,7 +477,7 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
     expect(node).toMatchObject({ label: "renamed", position: { x: 50, y: 60 }, config: { method: "POST" } })
   })
 
-  it("honours explicit layout:false on topology edits and never bakes redacted reads into writes", async () => {
+  it("moves no stored step on a topology edit and never bakes redacted reads into writes", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme", isPersonal: false })
     const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
       workspaceId: workspace.workspaceId,
@@ -505,7 +496,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
         { edgeId: "e1", source: "start", target: "a" },
         { edgeId: "e2", source: "a", target: "end" },
       ],
-      layout: false,
     })
     const client = await connectClient()
     const patched = await client.callTool({
@@ -514,7 +504,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
         workspaceId: workspace.workspaceId,
         workflowId: created.workflowId,
         expectedRevision: created.rev,
-        layout: false,
         upsertNodes: [{ nodeId: "b", type: "delay", position: { x: 0, y: 0 }, config: { duration: 5 } }],
         upsertEdges: [{ edgeId: "e3", source: "a", target: "b" }],
       },
@@ -525,7 +514,6 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
       "get",
       { workspaceId: workspace.workspaceId, workflowId: created.workflowId },
     )
-    // Explicit preserve wins over topology auto-layout.
     expect(persisted.nodes.find((node) => node.nodeId === "a")?.position).toEqual({ x: 0, y: 0 })
     // The stored credential survived a write that never named it.
     expect(persisted.nodes.find((node) => node.nodeId === "a")?.config?.headers?.[0]?.value).toBe(
@@ -581,9 +569,9 @@ describe("Phase 5 — concise task-specific onboarding", () => {
     expect(slugs).not.toContain("edit-debug")
     const startHere = MCP_GUIDES.find((guide) => guide.slug === "start-here")?.text ?? ""
     // One orientation read, priced as a budget: the load-run hand-off, the
-    // project filing, run polling and shared-login lines are the only additions
-    // past 3600, so the ceiling moves with them, tightly.
-    expect(startHere.length).toBeLessThanOrEqual(4050)
+    // project filing, run polling, shared-login and arrange-once lines are the
+    // only additions past 3600, so the ceiling moves with them, tightly.
+    expect(startHere.length).toBeLessThanOrEqual(4170)
     for (const step of ["workflows_debugContext", "expectedRevision", "assertion_suggest", "workflows_nodeSchema", "graphify"]) {
       expect(startHere).toContain(step)
     }

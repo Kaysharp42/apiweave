@@ -33,6 +33,8 @@ import { canonicalizeNodeConfig } from "../../repositories/helpers"
 import { DebugContextService } from "../../services/debug_context"
 import { REFERENCE_FILTER_RE } from "../../services/node_facts"
 import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
+import { GroupNodeDataSchema } from "@shared/zod-schemas/GroupNodeDataSchema"
+import { McpLayoutReportSchema } from "@shared/zod-schemas/McpLayoutReportSchema"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { listResult, writeSource } from "./common"
@@ -54,7 +56,7 @@ const partialNodePatch = z
     type: WorkflowNodeTypeSchema.optional(),
     label: z.string().nullable().optional(),
     position: PositionSchema.partial().optional(),
-    parentId: z.string().min(1).nullable().optional().describe("Group frame this node sits inside; null takes it out of its frame. Changing it is a topology change for auto-layout."),
+    parentId: z.string().min(1).nullable().optional().describe("Group frame this node sits inside; null takes it out of its frame."),
     config: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
@@ -125,7 +127,7 @@ const patchInput = z
     tags: z.array(z.string()).optional().describe("Replaces the stored tag list."),
     upsertNodes: patchNodes
       .optional()
-      .describe("Nodes to add or patch, matched by nodeId. Existing nodes merge recursively: omitted config fields and position stay as stored. A merge cannot remove keys — to replace an existing node's config (e.g. a browser step's locator kind or action), name its nodeId in removeNodeIds and upsert the complete node in the same call; its edges are kept. A new node must include its type and complete schema-valid config."),
+      .describe("Nodes to add or patch, matched by nodeId. Existing nodes merge recursively: omitted config fields stay as stored, and a position is ignored (use repositionNodes). A merge cannot remove keys — to replace an existing node's config (e.g. a browser step's locator kind or action), name its nodeId in removeNodeIds and upsert the complete node in the same call; its edges are kept. A new node must include its type and complete schema-valid config."),
     removeNodeIds: z
       .array(z.string().min(1))
       .optional()
@@ -220,15 +222,21 @@ const searchNodesInput = z.object({
   }
 })
 
-// MCP-only meta field (stripped before it reaches the repository): the service
-// reads it to decide whether to re-lay-out the merged graph it is about to
-// persist. Auto-layout runs only on topology changes (new/removed nodes,
-// edges, edge handles, group membership); config/label-only writes keep every
-// position.
-const layoutFlag = z
-  .boolean()
-  .optional()
-  .describe("Lay out the graph when this write changes topology (default true). Set false to keep the positions you sent as-is.")
+const layoutInput = idInput.extend({
+  type: CanvasLayoutSchema.optional().describe("Left out: the workflow's current layout, else the user's default."),
+  chapters: z
+    .array(
+      z
+        .object({
+          name: z.string(),
+          nodeIds: z.array(z.string().min(1)).min(1),
+          color: GroupNodeDataSchema.shape.color,
+        })
+        .strict(),
+    )
+    .optional()
+    .describe("Named groups of steps, with any type: map folds them, rows and line frame them. Listed steps move in, a chapter of the same name is reused, emptied frames are removed; map groups the other loose steps itself."),
+}).strict()
 
 const nodeSchemaOutput = z.object({
   type: WorkflowNodeTypeSchema,
@@ -257,13 +265,13 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
   const debugContext = new DebugContextService(workflows, runs, environments)
 
   router.register("workflows", "create", {
-    input: createInput.extend({ layout: layoutFlag }).strict(),
+    input: createInput,
     output: WorkflowSchema,
-    handle: ({ workspaceId, layout, ...input }) => workflows.create(
-      workspaceId,
-      input,
-      layout === true ? { layout: true } : layout === false ? { layout: false } : {},
-    ),
+    handle: async ({ workspaceId, ...input }, context) => {
+      const created = await workflows.create(workspaceId, input, { source: writeSource(context) })
+      if (workflows.pendingLayouts.markedAt(created.workflowId, created.rev)) context?.layoutPending?.()
+      return created
+    },
   })
 
   router.register("workflows", "get", {
@@ -363,14 +371,13 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
   })
 
   router.register("workflows", "update", {
-    input: updateInput.extend({ layout: layoutFlag }).strict(),
+    input: updateInput,
     output: WorkflowSchema,
-    handle: ({ workspaceId, workflowId, layout, expectedRevision, ...patch }, context) => workflows.update(
+    handle: ({ workspaceId, workflowId, expectedRevision, ...patch }, context) => workflows.update(
       workspaceId,
       workflowId,
       patch,
       {
-        ...(layout === undefined ? {} : { layout }),
         ...(expectedRevision === undefined ? {} : { expectedRevision }),
         source: writeSource(context),
       },
@@ -378,20 +385,23 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
   })
 
   router.register("workflows", "patch", {
-    input: patchInput.extend({ layout: layoutFlag }).strict(),
+    input: patchInput,
     output: WorkflowSchema,
-    handle: ({ workspaceId, workflowId, layout, ...patch }, context) => workflows.patch(
-      workspaceId,
-      workflowId,
-      layout === true ? { ...patch, layout: true } : layout === false ? { ...patch, layout: false } : patch,
-      writeSource(context),
-    ),
+    handle: async ({ workspaceId, workflowId, ...patch }, context) => {
+      const written = await workflows.patch(workspaceId, workflowId, patch, writeSource(context))
+      if (workflows.pendingLayouts.markedAt(workflowId, written.rev)) context?.layoutPending?.()
+      return written
+    },
   })
 
   router.register("workflows", "layout", {
-    input: idInput,
-    output: WorkflowSchema,
-    handle: ({ workspaceId, workflowId }, context) => workflows.arrange(workspaceId, workflowId, writeSource(context)),
+    input: layoutInput,
+    output: z.object({ workflow: WorkflowSchema, report: McpLayoutReportSchema }).strict(),
+    handle: ({ workspaceId, workflowId, type, chapters }, context) => workflows.arrange(workspaceId, workflowId, {
+      type,
+      chapters,
+      source: writeSource(context),
+    }),
   })
 
   // Version history. The list is metadata only and on the MCP whitelist; the

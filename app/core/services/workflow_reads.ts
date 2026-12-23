@@ -94,7 +94,7 @@ export function buildOutlineView(
   workflow: Workflow,
   nodeLimit: number,
   nodeCursor: string | undefined,
-): WorkflowOutlineView {
+): Omit<WorkflowOutlineView, "layoutPending"> {
   const limit = nodeLimit <= 0 ? WORKFLOW_OUTLINE_DEFAULT_LIMIT : nodeLimit
   let startIndex = 0
   if (nodeCursor !== undefined) {
@@ -118,6 +118,7 @@ export function buildOutlineView(
     description: workflow.description ?? null,
     rev: workflow.rev,
     collectionId: workflow.collectionId ?? null,
+    canvasLayout: workflow.canvasLayout ?? null,
     nodeCount: workflow.nodes.length,
     edgeCount: workflow.edges.length,
     nodes: window.map((node) => ({ nodeId: node.nodeId, type: node.type, label: node.label ?? null })),
