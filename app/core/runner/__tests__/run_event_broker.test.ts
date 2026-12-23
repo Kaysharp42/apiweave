@@ -7,7 +7,6 @@ const node = (runId: string, nodeId: string): RunEvent => ({
   runId,
   nodeId,
   status: "passed",
-  variables: {},
 })
 
 describe("RunEventBroker", () => {

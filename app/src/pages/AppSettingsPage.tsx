@@ -53,6 +53,10 @@ const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
     () => import("../components/organisms/NetworkSettingsPanel"),
     "NetworkSettingsPanel",
   ),
+  storage: lazyNamed(
+    () => import("../components/organisms/StorageSettingsPanel"),
+    "StorageSettingsPanel",
+  ),
   updates: lazyNamed(
     () => import("../components/organisms/UpdateSettingsPanel"),
     "UpdateSettingsPanel",

@@ -43,6 +43,7 @@ if [ "$(uname -s)" = "Linux" ]; then
 fi
 echo
 echo "Installing app dependencies..."
+cd "$APP_DIR"
 npm install
 
 # Electron postinstall may be blocked by global allow-scripts=false

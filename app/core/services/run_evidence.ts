@@ -85,7 +85,11 @@ const ALL_SECTIONS: readonly EvidenceSection[] = EVIDENCE_SECTIONS
  * Bodies and a browser step's ARIA snapshot are previewed, never echoed whole:
  * every preview states its total size and whether it was cut.
  */
-export function buildNodeEvidencePage(run: RunNodeResultSelection, selection: EvidenceSelection): NodeEvidencePage {
+export function buildNodeEvidencePage(
+  run: RunNodeResultSelection,
+  selection: EvidenceSelection,
+  hasArtifact: (artifactId: string) => boolean,
+): NodeEvidencePage {
   const wanted = new Set(selection.sections ?? ALL_SECTIONS)
   const maxBytes = selection.maxBytes ?? EVIDENCE_PREVIEW_DEFAULT_BYTES
   const results = new Map(run.results.map((result) => [result.nodeId, result]))
@@ -98,7 +102,7 @@ export function buildNodeEvidencePage(run: RunNodeResultSelection, selection: Ev
       continue
     }
     // The selection's path, scope and window are already exact optionals; only maxBytes gets its default.
-    items.push(buildNodeEvidence(result, wanted, { ...selection, maxBytes }))
+    items.push(buildNodeEvidence(result, wanted, { ...selection, maxBytes }, hasArtifact))
   }
   const omittedSections = ALL_SECTIONS.filter((section) => !wanted.has(section))
   const withOmissions: NodeEvidence[] = items.map((item) => ({ ...item, omittedSections: [...item.omittedSections, ...omittedSections] }))
@@ -117,6 +121,7 @@ function buildNodeEvidence(
   result: RunResult,
   wanted: ReadonlySet<EvidenceSection>,
   bounds: EvidenceBounds & { path?: string; scope?: AriaScope },
+  hasArtifact: (artifactId: string) => boolean,
 ): NodeEvidence {
   const base = {
     nodeId: result.nodeId,
@@ -136,7 +141,7 @@ function buildNodeEvidence(
     ...(wanted.has("extractors") && result.extractorOutcomes !== undefined ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
     ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, result.sentCookies, bounds) } : {}),
     ...(wanted.has("response") ? { response: buildResponseEvidence(result.response, bounds) } : {}),
-    ...(wanted.has("browser") && result.browser !== undefined ? { browser: buildBrowserEvidence(result.browser, bounds) } : {}),
+    ...(wanted.has("browser") && result.browser !== undefined ? { browser: buildBrowserEvidence(result.browser, bounds, hasArtifact) } : {}),
     ...(wanted.has("call") && result.subWorkflow !== undefined ? { call: callEvidenceSummary(result.subWorkflow) } : {}),
     omittedSections: [],
     budgetOmitted: false,
@@ -312,12 +317,13 @@ function isAddressValue(action: string, value: string): boolean {
 function buildBrowserEvidence(
   browser: NonNullable<RunResult["browser"]>,
   bounds: EvidenceBounds & { scope?: AriaScope },
+  hasArtifact: (artifactId: string) => boolean,
 ): NonNullable<NodeEvidence["browser"]> {
   return {
     ...browserEvidenceSummary(browser, bounds.maxBytes),
     ...(browser.detail !== undefined ? { detail: truncateUtf8Marked(browser.detail, bounds.maxBytes) } : {}),
     ...(browser.evidenceNote !== undefined ? { evidenceNote: browser.evidenceNote } : {}),
-    hasScreenshot: browser.screenshotArtifactId !== undefined,
+    hasScreenshot: browser.screenshotArtifactId !== undefined && hasArtifact(browser.screenshotArtifactId),
     ...(browser.ariaSnapshot !== undefined ? { ariaSnapshot: snapshotPreview(browser.ariaSnapshot, bounds) } : {}),
   }
 }
