@@ -83,6 +83,19 @@ export const NETWORK_CHANNELS = {
 } as const
 
 /**
+ * Settings > Storage. Off the router like `NETWORK_CHANNELS`: an agent must
+ * never purge run history or shorten how long it is kept.
+ */
+export const STORAGE_CHANNELS = {
+  getSettings: "storage:getSettings",
+  saveSettings: "storage:saveSettings",
+  usage: "storage:usage",
+  preview: "storage:preview",
+  purge: "storage:purge",
+  compact: "storage:compact",
+} as const
+
+/**
  * Settings > Browser, and recording. Off the router like `NETWORK_CHANNELS`:
  * an agent must never decide whether a browser window shows up on the user's
  * screen, and a recording sees everything the user types into it.

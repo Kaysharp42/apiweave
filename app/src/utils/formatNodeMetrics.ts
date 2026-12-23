@@ -45,7 +45,7 @@ export function formatDuration(ms: number | null | undefined): string | null {
 }
 
 /**
- * `512 B`, `4.2 KB`, `1.8 MB` — one decimal place above a kilobyte.
+ * `512 B`, `4.2 KB`, `1.8 MB`, `5.4 GB` — one decimal place above a kilobyte.
  *
  * Uses 1024-based units, matching how the rest of the app reports payload
  * sizes.
@@ -56,7 +56,9 @@ export function formatSize(bytes: number | null | undefined): string | null {
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(1)} GB`;
 }
 
 /**

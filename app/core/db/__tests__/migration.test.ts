@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from "vitest"
 import { initDatabase, readMigrations, ThreadStore } from "../index"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
 import { RunRepository } from "../../repositories"
+import type { RunResult } from "@shared/types/RunResult"
 import type { InitializedDatabase } from "../index"
-import type { BetterSqlite3Factory, SqliteRow } from "../sqlite-types"
+import { cleanUpDatabase } from "../maintenance"
+import type { BetterSqlite3Factory, Database, SqliteRow } from "../sqlite-types"
 
 const tempRoots: string[] = []
 const CURRENT_SCHEMA_VERSION = readMigrations().at(-1)?.version ?? 0
@@ -48,9 +50,10 @@ describe("database migrations", () => {
         "node_presets",
         "project_runs",
         "run_artifacts",
+        "run_blobs",
+        "run_node_blobs",
         "run_node_results",
         "run_node_statuses",
-        "run_responses",
         "runs",
         "secrets_metadata",
         "snapshots",
@@ -102,44 +105,6 @@ describe("database migrations", () => {
       }
 
       expect(() => new ThreadStore()).toThrow("not_implemented")
-    } finally {
-      db.close()
-    }
-  })
-
-  it("spills large response bodies to the side table and cascades deletes", () => {
-    const db = openTempDatabase()
-    try {
-      const store = db.kvStore
-      seedRunParentRows(db)
-      const largeBody = Buffer.alloc(5 * 1024 * 1024, "x")
-      store.set(
-        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, response_metadata_json) VALUES (?, ?, ?, ?, ?, ?)",
-        ["run-large", "workspace-1", "workflow-1", "workspace-1", "completed", '{"bodyStorage":"side"}'],
-      )
-      store.set("INSERT INTO run_responses (run_id, node_id, body, size) VALUES (?, ?, ?, ?)", [
-        "run-large",
-        "http-1",
-        largeBody,
-        largeBody.length,
-      ])
-
-      const spilled = store.get("SELECT run_id, node_id, size FROM run_responses WHERE run_id = ?", ["run-large"])
-      const largeRun = store.get("SELECT response_body_inline, response_body_size FROM runs WHERE id = ?", ["run-large"])
-      expect(spilled).toMatchObject({ run_id: "run-large", node_id: "http-1", size: largeBody.length })
-      expect(largeRun).toMatchObject({ response_body_inline: null, response_body_size: 0 })
-
-      store.delete("DELETE FROM runs WHERE id = ?", ["run-large"])
-      expect(store.get("SELECT run_id FROM run_responses WHERE run_id = ?", ["run-large"])).toBeUndefined()
-
-      const smallBody = Buffer.alloc(50 * 1024, "y")
-      store.set(
-        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, response_body_inline, response_body_size) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        ["run-small", "workspace-1", "workflow-1", "workspace-1", "completed", smallBody, smallBody.length],
-      )
-      const smallRun = store.get("SELECT response_body_size FROM runs WHERE id = ?", ["run-small"])
-      expect(smallRun).toMatchObject({ response_body_size: smallBody.length })
-      expect(store.get("SELECT run_id FROM run_responses WHERE run_id = ?", ["run-small"])).toBeUndefined()
     } finally {
       db.close()
     }
@@ -270,8 +235,10 @@ describe("database migrations", () => {
     const rev = old.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")
     old.close()
 
-    const upgraded = initDatabase({ databasePath })
+    const upgraded = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 35) })
     try {
+      // Today's reader looks for bodies in a table schema 35 does not have.
+      upgraded.database.exec("CREATE TABLE run_node_blobs (run_id, node_id, field, hash)")
       const runs = new RunRepository(upgraded.kvStore)
       expect(JSON.stringify(runs.getById("run-1")?.nodeStatuses)).toBe(run1Statuses)
       expect(Object.keys(runs.getById("run-1")?.nodeStatuses ?? {})).toEqual([
@@ -392,6 +359,8 @@ describe("database migrations", () => {
           })),
           // Created after the fixture's version, so they start empty.
           run_node_statuses: [],
+          run_node_blobs: [],
+          run_blobs: [],
           workspace_git: [],
           workspace_merge: [],
           workspace_merge_pick: [],
@@ -431,12 +400,15 @@ describe("database migrations", () => {
             ...indexesBefore.filter((name) => !name.startsWith("idx_cloud_") && name !== "idx_scoped_keys_scope"),
             // Created after the fixture's version.
             "idx_run_artifacts_run",
+            "idx_run_node_blobs_hash",
             "idx_runs_workflow_rev",
           ].sort(),
         )
         expect(schemaObjects(upgraded, "trigger")).toEqual(
           [
             ...triggersBefore.filter((name) => name !== "scoped_keys_touch"),
+            "run_node_blobs_delete",
+            "run_node_blobs_update",
             "run_node_statuses_touch_insert",
             "run_node_statuses_touch_update",
           ].sort(),
@@ -470,8 +442,9 @@ describe("database migrations", () => {
         "environments",
         "secrets_metadata",
         "runs",
-        "run_responses",
         "run_node_results",
+        "run_node_blobs",
+        "run_blobs",
         "run_node_statuses",
         "run_artifacts",
         "project_runs",
@@ -600,6 +573,48 @@ describe("database migrations", () => {
     }
   })
 
+  it("moves large bodies out of stored results without changing what a run reads back", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "blob-upgrade.db")
+    const old = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 36) })
+    seedRunParentRows(old)
+    const text = "délai 東京 😀 \u0000 \"quoted\" \\\n".repeat(800)
+    const response = (body: unknown) => ({ statusCode: 200, body, headers: {} })
+    const results = [
+      { nodeId: "text", status: "passed", duration: 1, response: response(text) },
+      { nodeId: "object", status: "passed", duration: 1, response: response({ zeta: text, alpha: [1.5, 1e21, null] }) },
+      { nodeId: "small", status: "passed", duration: 1, response: response("short") },
+      { nodeId: "browser", status: "failed", duration: 1, browser: { action: "click", ariaSnapshot: text } },
+    ]
+    for (const id of ["run-1", "run-2"]) {
+      old.kvStore.set("INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status) VALUES (?, 'workspace-1', 'workflow-1', 'workspace-1', 'completed')", [id])
+      for (const result of results) {
+        old.kvStore.set("INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?)", [id, result.nodeId, JSON.stringify(result)])
+      }
+    }
+    // With no links, today's reader returns what the reader of this schema did.
+    old.database.exec("CREATE TABLE run_node_blobs (run_id, node_id, field, hash)")
+    const before = new RunRepository(old.kvStore).getById("run-1")
+    old.database.exec("DROP TABLE run_node_blobs")
+    old.close()
+
+    const upgraded = initDatabase({ databasePath })
+    try {
+      const runs = new RunRepository(upgraded.kvStore)
+      expect(JSON.stringify(runs.getById("run-1"))).toBe(JSON.stringify(before))
+      expect(runs.getById("run-2")?.results).toEqual(before?.results)
+      const count = (table: string) => upgraded.kvStore.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)!.n
+      // Two distinct texts, three links for each of the two runs.
+      expect([count("run_blobs"), count("run_node_blobs")]).toEqual([2, 6])
+      expect(upgraded.database.pragma("foreign_key_check")).toEqual([])
+      // A live run that reports the same body again reuses the migrated blob.
+      runs.upsertNodeResult("run-2", { ...results[0]!, nodeId: "again" } as RunResult)
+      expect(count("run_blobs")).toBe(2)
+    } finally {
+      upgraded.close()
+    }
+  })
+
   it("numbers its migrations 1..N with no gaps and no duplicates", () => {
     // The runner applies `version > user_version` only, so a gap is a migration
     // a later branch would add below the version already stamped and never run.
@@ -644,7 +659,7 @@ describe("database migrations", () => {
     }
   })
 
-  it("backs up the database before migrating it and keeps the newest five copies", () => {
+  it("backs up the database before migrating it and keeps one copy", () => {
     const tempRoot = makeTempRoot()
     const oldMigrationsPath = copyMigrations(tempRoot, 1)
     const databasePath = path.join(tempRoot, "apiweave.db")
@@ -674,8 +689,8 @@ describe("database migrations", () => {
     ])
 
     const kept = fs.readdirSync(backups).sort()
-    expect(kept).toHaveLength(5)
-    const fresh = kept.at(-1)!
+    expect(kept).toHaveLength(1)
+    const fresh = kept[0]!
     expect(fresh).toMatch(/^apiweave-\d{4}-.+-v1\.db$/)
     const copy = initDatabase({ databasePath: path.join(backups, fresh), migrationsPath: oldMigrationsPath })
     try {
@@ -728,21 +743,49 @@ describe("database migrations", () => {
     expect(message).not.toMatch(/damaged|backups/)
   })
 
-  it("leaves free pages for reuse instead of rebuilding a fragmented file at startup", () => {
-    const db = openTempDatabase()
-    db.database.exec("CREATE TABLE filler (b BLOB)")
-    db.database.exec(
-      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12) INSERT INTO filler SELECT randomblob(1024 * 1024) FROM n",
-    )
-    db.database.exec("DELETE FROM filler")
-    expect(db.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
-    db.close()
+  it("deletes a backup older than 14 days at startup and keeps a recent one", () => {
+    const tempRoot = makeTempRoot()
+    const backups = path.join(tempRoot, "backups")
+    fs.mkdirSync(backups)
+    const daysAgo = (days: number): string =>
+      `apiweave-${new Date(Date.now() - days * 86_400_000).toISOString().replace(/[:.]/g, "-")}-v1.db`
+    const recent = daysAgo(13)
+    for (const name of [recent, daysAgo(15)]) fs.writeFileSync(path.join(backups, name), "")
 
-    const reopened = initDatabase({ databasePath: db.databasePath })
+    initDatabase({ databasePath: path.join(tempRoot, "apiweave.db") }).close()
+    expect(fs.readdirSync(backups)).toEqual([recent])
+  })
+
+  it("switches a file without auto_vacuum to incremental at startup, shrinking it", () => {
+    const databasePath = path.join(makeTempRoot(), "apiweave.db")
+    const sqliteFactory: BetterSqlite3Factory = require("better-sqlite3")
+    const old = new sqliteFactory(databasePath)
+    old.pragma("journal_mode = WAL")
+    fillAndDelete(old)
+    old.close()
+    const before = fs.statSync(databasePath).size
+
+    const upgraded = initDatabase({ databasePath })
     try {
-      expect(reopened.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
+      expect(upgraded.database.pragma("auto_vacuum", { simple: true })).toBe(2)
+      expect(fs.statSync(databasePath).size).toBeLessThan(before - 8 * 1024 * 1024)
     } finally {
-      reopened.close()
+      upgraded.close()
+    }
+  })
+
+  it("returns deleted rows' space to the disk and empties the write log on cleanup", () => {
+    const db = openTempDatabase()
+    try {
+      fillAndDelete(db.database)
+      db.database.pragma("wal_checkpoint(PASSIVE)")
+      const before = fs.statSync(db.databasePath).size
+
+      cleanUpDatabase(db.database)
+      expect(fs.statSync(db.databasePath).size).toBeLessThan(before - 8 * 1024 * 1024)
+      expect(fs.statSync(`${db.databasePath}-wal`).size).toBe(0)
+    } finally {
+      db.close()
     }
   })
 
@@ -845,6 +888,15 @@ describe("database migrations", () => {
   })
 })
 
+/** Leaves about 12 MB of free pages. */
+function fillAndDelete(database: Database): void {
+  database.exec("CREATE TABLE filler (b BLOB)")
+  database.exec(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12) INSERT INTO filler SELECT randomblob(1024 * 1024) FROM n",
+  )
+  database.exec("DELETE FROM filler")
+}
+
 function writeMigration(sql: string): string {
   const migrationsPath = path.join(makeTempRoot(), "migrations")
   fs.mkdirSync(migrationsPath)
@@ -942,9 +994,6 @@ function seedCloudFixture(db: InitializedDatabase): void {
     )
     store.set("INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status) VALUES (?, ?, ?, ?, ?)", [
       "run-1", "ws-cloud", "workflow-1", "ws-cloud", "completed",
-    ])
-    store.set("INSERT INTO run_responses (run_id, node_id, body, size) VALUES (?, ?, ?, ?)", [
-      "run-1", "http-1", Buffer.from("body"), 4,
     ])
     store.set("INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?)", [
       "run-1", "http-1", '{"nodeId":"http-1","status":"passed"}',
