@@ -3,10 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits";
 import { StorageSettingsPanel } from "../StorageSettingsPanel";
-import { storage } from "../../../utils/apiweaveClient";
+import { apiweave, storage } from "../../../utils/apiweaveClient";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../../../utils/apiweaveClient", () => ({
+  apiweave: { onboarding: { clearSavedSetting: vi.fn() } },
   storage: {
     isAvailable: () => true,
     getSettings: vi.fn(),
@@ -54,11 +55,15 @@ describe("StorageSettingsPanel", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(storage.saveSettings).not.toHaveBeenCalled();
+    expect(apiweave.onboarding.clearSavedSetting).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Runs kept per workflow: 100 runs" })).toBeInTheDocument();
 
     await chooseTenRuns(user);
     await user.click(await screen.findByRole("button", { name: "Save and delete" }));
     expect(storage.saveSettings).toHaveBeenCalledWith(LOWERED);
+    await waitFor(() =>
+      expect(apiweave.onboarding.clearSavedSetting).toHaveBeenCalledWith("storage.retention"),
+    );
   });
 
   it("saves directly when nothing would be deleted", async () => {

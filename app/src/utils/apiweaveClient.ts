@@ -6,6 +6,7 @@ import type {
 } from "@shared/contract/errors";
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
 import type { AppInfo } from "@shared/types/AppInfo";
+import type { OnboardingState } from "@shared/types/OnboardingState";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
 import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
@@ -312,6 +313,21 @@ export const apiweave = {
   app: {
     info: () => invoke<AppInfo>("app", "info", {}),
     revealDataFolder: () => invoke<null>("app", "revealDataFolder", {}),
+  },
+  onboarding: {
+    state: () => invoke<OnboardingState>("onboarding", "state", {}),
+    finishSetup: () =>
+      invoke<OnboardingState>("onboarding", "finishSetup", {}),
+    dismissReleaseNotice: () =>
+      invoke<OnboardingState>("onboarding", "dismissReleaseNotice", {}),
+    saveSettingForLater: (settingId: string) =>
+      invoke<OnboardingState>("onboarding", "saveSettingForLater", {
+        settingId,
+      }),
+    clearSavedSetting: (settingId: string) =>
+      invoke<OnboardingState>("onboarding", "clearSavedSetting", {
+        settingId,
+      }),
   },
   workspaces: {
     list: () => invoke<readonly Workspace[]>("workspaces", "list", {}),
