@@ -1393,11 +1393,14 @@ export class WorkflowExecutor {
         const late = cancelSignal?.aborted === true ? undefined : await lateWindowFailure(pages)
         // A cancel that landed while the check was pending wins over its outcome.
         const error = outcome.error ?? (cancelSignal?.aborted === true ? undefined : late)
+        const notes = [outcome.result.evidenceNote, evidence.evidenceNote].filter(
+          (note): note is string => note !== undefined && note !== "",
+        )
         return {
           status: error === undefined ? "success" : "error",
           duration: Date.now() - startTime,
           ...(error !== undefined ? { error } : {}),
-          browser: { ...outcome.result, ...evidence },
+          browser: { ...outcome.result, ...evidence, ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}) },
         }
       })
     } catch (error) {

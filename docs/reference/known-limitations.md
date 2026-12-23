@@ -260,6 +260,39 @@ browser, and a wildcard host entry is skipped there.
   is not offered: compare the steps with what you did, re-record the affected
   part, or delete the step only when safe. See the
   [Needs review](../features/browser-steps.md#needs-review) section.
+- **A page-started navigation is recognised from its request.** The recorder
+  drops an **Open a page** step for a navigation it can tell the page started:
+  a POST, a GET with a `Referer` that began within 1 second of an action or
+  directly follows a page-made navigation, or a request or in-place change
+  within 1 second of an action; an address that changed in place warns
+  nothing. A browser reload or Back after that window records **Open a page**
+  again. A person who opens an address within 1 second of a choice or tick
+  loses that **Open a page** step; the next step then fails unless both
+  pages look alike. After a click, key press or typing it can be lost for up
+  to 5 seconds, without a warning, because Playwright itself treats it as
+  caused by the action. A page that sends no `Referer` and
+  navigates later than a second after the action still records **Open a
+  page**. When a document navigation is dropped only because of the timing,
+  the recording warns once: "An address opened right after another action was
+  not recorded. If you opened it yourself, add an Open a page step."
+  Recordings made before this change keep any extra **Open a page** after a
+  choice that submits its form; delete it or re-record that part. A choice
+  that saves for more than 1 second and then reloads the page records an extra
+  **Open a page** step.
+- **Waiting for requests that begin during or after an action has limits.**
+  After a click, key press, choice, tick, untick or fill ends, the run waits
+  for the `document`, `fetch`, `xhr` and `script` requests that began during
+  or after the action, or while scrolling to the element first, up to 5 seconds or the step's own timeout if shorter,
+  then 50 ms of quiet. An older request still hanging does not hold the step,
+  and a request the page starts more than 50 ms later, such as a debounced
+  search, is not waited for — the next step's own wait usually covers it. A
+  fetch the old page started is forgotten when a new document commits in that
+  frame. If a request never ends, the step passes at the limit and its
+  evidence note says the page was still waiting for the server. A link to a
+  page that keeps a request open all the time (long polling) takes those 5
+  seconds and ends with that note. A button that does nothing until the page
+  is ready passes unless a check follows it. A click that starts a request
+  which never ends costs 5 seconds (or the step's timeout, if shorter).
 - **Recording readiness is best effort.** Starting, and attaching after a
   replay, wait up to 5 seconds for the Recording bar, which appears once
   Playwright's recorder is listening in the page; busy page scripts can delay

@@ -289,7 +289,10 @@ name, URL or check; if the gap needs information only the user has, ask them.
 All browser steps of a workflow share one page and must form **one ordered
 chain**: start it with a \`navigate\` and never put two steps on parallel
 branches (\`browser_parallel_branches\` is an error; the two sides of one
-assertion are fine). A Call workflow child shares the page.
+assertion are fine). A Call workflow child shares the page. Never add a
+\`navigate\` after a step that makes the page navigate by itself (a dropdown
+that submits its form, or a form button): the step already went there, and
+opening the address again discards the choice or repeats a write.
 
 \`locator\` is structured, never a selector string:
 \`{"kind": "role", "role": "button", "name": "Sign in"}\` first, then \`label\`,
