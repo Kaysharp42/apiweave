@@ -87,7 +87,7 @@ export type { RunOverviewHeadline } from "./RunOverviewHeadline";
 export type { RunPaceChange } from "./RunPaceChange";
 export type { RunStatusTone } from "./RunStatusTone";
 export type { RunPassRate } from "./RunPassRate";
-export type { RowRoute } from "./RowRoute";
+export type { EdgeRoute } from "./EdgeRoute";
 export type { RunOverviewState } from "./RunOverviewState";
 export type { UseRunRefreshOptions } from "./UseRunRefreshOptions";
 export type { UseRunWorkflowDetailResult } from "./UseRunWorkflowDetailResult";

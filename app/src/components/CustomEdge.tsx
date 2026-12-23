@@ -24,8 +24,8 @@ import type { EdgePresentation } from "../types/EdgePresentation";
 import type { EdgePhase } from "../types/EdgePhase";
 import type { EdgeFillProps } from "../types/EdgeFillProps";
 import type { EdgeDeleteKeyProps } from "../types/EdgeDeleteKeyProps";
-import { RowRoutesContext } from "../contexts/RowRoutesContext";
-import { rowEdgePath } from "../utils/rowEdgePath";
+import { EdgeRoutesContext } from "../contexts/EdgeRoutesContext";
+import { edgeRoutePath } from "../utils/edgeRoutePath";
 
 interface CustomEdgeData {
   animated?: boolean;
@@ -409,12 +409,12 @@ function CustomEdge({
 
   const sourceStatus = useSourceStatus(source);
 
-  // Set when a curve would cross the steps or the other edges.
-  const route = useContext(RowRoutesContext).get(id);
+  // Set when a curve would cross the steps.
+  const route = useContext(EdgeRoutesContext).get(id);
   const [edgePath, labelX, labelY] = useMemo(
     () =>
       route
-        ? rowEdgePath(
+        ? edgeRoutePath(
             { x: sourceX, y: sourceY },
             { x: targetX, y: targetY },
             route,

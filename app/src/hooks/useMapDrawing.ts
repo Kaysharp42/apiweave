@@ -15,7 +15,7 @@ function useMapLists(
     () => (isMap ? mapView(nodes, edges, openIds) : { nodes, edges }),
     [isMap, nodes, edges, openIds],
   );
-  /** What is drawn and not folded away: row routes read this. */
+  /** What is drawn and not folded away: edge routes read this. */
   const onScreen = useMemo(
     () => (isMap ? view.nodes.filter((node) => !node.hidden) : view.nodes),
     [isMap, view.nodes],

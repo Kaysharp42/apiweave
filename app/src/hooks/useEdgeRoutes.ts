@@ -1,8 +1,8 @@
 import { useMemo, useRef } from "react";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
-import type { RowRoute } from "../types/RowRoute";
-import { routeRowEdges } from "../utils/rowRoutes";
+import type { EdgeRoute } from "../types/EdgeRoute";
+import { routeEdges } from "../utils/edgeRoutes";
 
 /** Only what routing reads, so run status and selection cannot change it. */
 function geometryOf(
@@ -24,14 +24,14 @@ function geometryOf(
 }
 
 /**
- * The row routes of the canvas. The map keeps its identity until a route
+ * The edge routes of the canvas. The map keeps its identity until a route
  * changes, so edges do not re-render, and a drag keeps the routes it started
  * with until the node is dropped.
  */
-export default function useRowRoutes(
+export default function useEdgeRoutes(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
-): ReadonlyMap<string, RowRoute> {
+): ReadonlyMap<string, EdgeRoute> {
   const settled = useRef("[[],[]]");
   if (!nodes.some((node) => node.dragging)) {
     settled.current = geometryOf(nodes, edges);
@@ -43,11 +43,11 @@ export default function useRowRoutes(
       CanvasNode[],
       CanvasEdge[],
     ];
-    return JSON.stringify([...routeRowEdges(settledNodes, settledEdges)]);
+    return JSON.stringify([...routeEdges(settledNodes, settledEdges)]);
   }, [geometry]);
 
   return useMemo(
-    () => new Map(JSON.parse(routes) as [string, RowRoute][]),
+    () => new Map(JSON.parse(routes) as [string, EdgeRoute][]),
     [routes],
   );
 }

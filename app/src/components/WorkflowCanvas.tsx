@@ -87,7 +87,7 @@ import useWorkflowLiveUpdates, {
 } from "../hooks/useWorkflowLiveUpdates";
 import useCanvasPendingEdits from "../hooks/useCanvasPendingEdits";
 import useRunCamera from "../hooks/useRunCamera";
-import useRowRoutes from "../hooks/useRowRoutes";
+import useEdgeRoutes from "../hooks/useEdgeRoutes";
 import { useMapView } from "../hooks/useMapView";
 import { FrameActionsContext } from "../contexts/FrameActionsContext";
 import { RealEdgesContext } from "../contexts/RealEdgesContext";
@@ -97,7 +97,7 @@ import { nodeBounds } from "../utils/nodeBounds";
 import { autoChapterCount } from "@shared/layout/chapters";
 import { ConfirmDialog } from "./molecules/ConfirmDialog";
 import { CANVAS_LAYOUTS } from "../constants/CanvasLayouts";
-import { RowRoutesContext } from "../contexts/RowRoutesContext";
+import { EdgeRoutesContext } from "../contexts/EdgeRoutesContext";
 import { useClipboardActions } from "../hooks/useClipboardActions";
 import { useCanvasKeyboardShortcuts } from "../hooks/useCanvasKeyboardShortcuts";
 import { shortcutLabel } from "../constants/keyboardShortcuts";
@@ -1034,7 +1034,7 @@ function WorkflowCanvas({
   const { reveal, toggle, closeAll, placeNode, dropNode } = mapView;
   flatNodesRef.current = mapView.cameraNodes;
   focusNodesRef.current = mapView.focusNodes;
-  const rowRoutes = useRowRoutes(mapView.onScreen, mapView.edges);
+  const edgeRoutes = useEdgeRoutes(mapView.onScreen, mapView.edges);
 
   const editFrame = useCallback(
     (frameId: string, patch: { readonly label?: string; readonly color?: string }) => {
@@ -2245,7 +2245,7 @@ function WorkflowCanvas({
           pinned to the viewport rather than the canvas, so it did not move
           when the canvas did — the exact opposite of what a backdrop is for.
           The dot grid below is the surface; it pans and zooms with the graph. */}
-      <RowRoutesContext.Provider value={rowRoutes}>
+      <EdgeRoutesContext.Provider value={edgeRoutes}>
       <FrameActionsContext.Provider value={frameActions}>
       <RealEdgesContext.Provider value={isMap ? edges : null}>
         <ReactFlow
@@ -2388,7 +2388,7 @@ function WorkflowCanvas({
         </ReactFlow>
       </RealEdgesContext.Provider>
       </FrameActionsContext.Provider>
-      </RowRoutesContext.Provider>
+      </EdgeRoutesContext.Provider>
 
       {isCanvasEmpty && <EmptyCanvasHint />}
 

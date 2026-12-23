@@ -1,7 +1,5 @@
-import type { RowRoute } from "../types/RowRoute";
+import type { EdgeRoute } from "../types/EdgeRoute";
 
-/** How far an edge leaves its source, and arrives at its target, before turning. */
-export const ROW_EDGE_STUB = 20;
 const RADIUS = 16;
 
 type Point = { x: number; y: number };
@@ -15,39 +13,27 @@ function toward(from: Point, to: Point, length: number): Point {
 }
 
 /** The corners of a route, its two ends included. */
-function cornersOf(source: Point, target: Point, route: RowRoute): Point[] {
-  if ("turnX" in route) {
-    const { turnX } = route;
-    return [source, { x: turnX, y: source.y }, { x: turnX, y: target.y }, target];
+function cornersOf(source: Point, target: Point, route: EdgeRoute): Point[] {
+  const points = [source];
+  let y = source.y;
+  for (let i = 0; i < route.length; i += 2) {
+    const x = route[i]!;
+    const next = route[i + 1] ?? target.y;
+    points.push({ x, y }, { x, y: next });
+    y = next;
   }
-  const { gapY, back } = route;
-  const out = source.x + ROW_EDGE_STUB;
-  const into = target.x - ROW_EDGE_STUB;
-  const lastY = back?.targetGapY ?? gapY;
-  return [
-    source,
-    { x: out, y: source.y },
-    { x: out, y: gapY },
-    ...(back
-      ? [
-          { x: back.leftX, y: gapY },
-          { x: back.leftX, y: back.targetGapY },
-        ]
-      : []),
-    { x: into, y: lastY },
-    { x: into, y: target.y },
-    target,
-  ];
+  points.push(target);
+  return points;
 }
 
 /**
  * The orthogonal path of a routed edge, with its label point:
  * `[path, labelX, labelY]`, as `getBezierPath` returns it.
  */
-export function rowEdgePath(
+export function edgeRoutePath(
   source: Point,
   target: Point,
-  route: RowRoute,
+  route: EdgeRoute,
 ): [path: string, labelX: number, labelY: number] {
   const points = cornersOf(source, target, route);
 
