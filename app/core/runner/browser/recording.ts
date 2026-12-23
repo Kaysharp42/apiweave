@@ -16,7 +16,7 @@ import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
 import { installPageKeyObserver, isPageKey } from "./page_key"
-import { installPasswordObserver, isSensitiveField, isShownPassword, type SensitiveFieldFlags } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -572,7 +572,7 @@ export class BrowserRecording {
 
   /** The run's earlier answer, unless the field has since become a password; a field that is gone changes nothing. */
   private async stillTyping(page: Page, selector: string, started: Promise<SensitiveFieldFlags>): Promise<SensitiveFieldFlags> {
-    const [flags, masked] = await Promise.all([started, isShownPassword(page, selector)])
+    const [flags, masked] = await Promise.all([started, isKnownPassword(page, selector)])
     return masked ? { ...flags, isPassword: true } : flags
   }
 
