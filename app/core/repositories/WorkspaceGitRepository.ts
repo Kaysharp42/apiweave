@@ -54,6 +54,9 @@ function accountValues(account: GitAccountRef | null): [string | null, string | 
   return account === null ? [null, null, null] : [account.provider, account.host, account.login]
 }
 
+/** The project runs of a workspace: they have no workspace of their own. Binds the workspace id. */
+const OF_WORKSPACE_PROJECT = "project_id IN (SELECT id FROM collections WHERE workspace_id = ?)"
+
 /**
  * A merge waiting for the user, as the row persists it: the commits and the
  * picks made so far. Its conflicts are never stored — the same trees and picks
@@ -137,13 +140,25 @@ export class WorkspaceGitRepository {
   /**
    * `branch` is open now, after a switch that has already moved the clone. How
    * the branch being left stood, whether the host refused its pushes and what
-   * its last cycle ran into, says nothing about this one.
+   * its last cycle ran into, says nothing about this one. A run still going
+   * moves along, or it would vanish from the lists while running: only a new
+   * branch can be opened during one, as a switch is refused.
    */
   public openBranch(workspaceId: string, branch: string): void {
-    this.store.set(
-      `UPDATE workspace_git SET branch = ?, state = 'idle', last_error = NULL, unrelated_merge = 0, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
-      [branch, workspaceId],
-    )
+    this.store.transaction((store) => {
+      store.set(
+        `UPDATE runs SET branch = ? WHERE workspace_id = ? AND branch IS NOT NULL AND status IN ('pending', 'running')`,
+        [branch, workspaceId],
+      )
+      store.set(
+        `UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch IS NOT NULL AND status IN ('pending', 'running')`,
+        [branch, workspaceId],
+      )
+      store.set(
+        `UPDATE workspace_git SET branch = ?, state = 'idle', last_error = NULL, unrelated_merge = 0, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+        [branch, workspaceId],
+      )
+    })
   }
 
   public setBaseBranch(workspaceId: string, branch: string): void {
@@ -223,14 +238,25 @@ export class WorkspaceGitRepository {
    * none survives a change of remote. `state` and `last_error` are about the
    * local repository's last cycle, which a remote does not undo: they are
    * left as they are. The main branch follows the one connected, unless another
-   * branch is open.
+   * branch is open. Connecting can rename the open branch: its runs are
+   * relabelled with it, or the run lists would lose them.
    */
   public setRemote(workspaceId: string, remoteUrl: string, branch: string, account: GitAccountRef | null): boolean {
-    return this.store.set(
-      `UPDATE workspace_git SET remote_url = ?, branch = ?, base_branch = CASE WHEN branch = base_branch THEN ? ELSE base_branch END, ` +
-        `${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
-      [remoteUrl, branch, branch, ...accountValues(account), workspaceId],
-    ).changes > 0
+    return this.store.transaction((store) => {
+      store.set(
+        "UPDATE runs SET branch = ? WHERE workspace_id = ? AND branch = (SELECT branch FROM workspace_git WHERE workspace_id = ?) AND branch <> ?",
+        [branch, workspaceId, workspaceId, branch],
+      )
+      store.set(
+        `UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch = (SELECT branch FROM workspace_git WHERE workspace_id = ?) AND branch <> ?`,
+        [branch, workspaceId, workspaceId, branch],
+      )
+      return store.set(
+        `UPDATE workspace_git SET remote_url = ?, branch = ?, base_branch = CASE WHEN branch = base_branch THEN ? ELSE base_branch END, ` +
+          `${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+        [remoteUrl, branch, branch, ...accountValues(account), workspaceId],
+      ).changes > 0
+    })
   }
 
   /**
@@ -269,10 +295,16 @@ export class WorkspaceGitRepository {
     })
   }
 
-  /** Stop tracking. Its other branches go with its history, so nothing can bring back what they had set aside: that goes too. */
+  /**
+   * Stop tracking. Its other branches go with its history, so nothing can bring
+   * back what they had set aside: that goes too. Runs lose their branch label, or
+   * tracking again would hide those of a branch that no longer exists.
+   */
   public delete(workspaceId: string): boolean {
     return this.store.transaction((store) => {
       this.deleteParked(workspaceId, this.listParked(workspaceId))
+      store.set("UPDATE runs SET branch = NULL WHERE workspace_id = ?", [workspaceId])
+      store.set(`UPDATE project_runs SET branch = NULL WHERE ${OF_WORKSPACE_PROJECT}`, [workspaceId])
       return store.delete("DELETE FROM workspace_git WHERE workspace_id = ?", [workspaceId]).changes > 0
     })
   }

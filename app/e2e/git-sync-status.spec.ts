@@ -31,6 +31,7 @@ interface FakeStatus {
   readonly mode: "auto" | "manual";
   readonly remoteUrl: string | null;
   readonly branch: string;
+  readonly baseBranch: string;
   readonly account: { readonly provider: "github" | "gitlab"; readonly host: string; readonly login: string } | null;
   readonly state: "idle" | "syncing" | "merging" | "diverged" | "error";
   readonly lastError: { readonly code: string | null; readonly message: string } | null;
@@ -56,6 +57,7 @@ const SETTLED: FakeStatus = {
   mode: "auto",
   remoteUrl: "https://github.com/acme/api-tests.git",
   branch: "main",
+  baseBranch: "main",
   account: null,
   state: "idle",
   lastError: null,
@@ -162,6 +164,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
     window.__APIWEAVE_GIT__ = {
       status: async () => current,
       statusAll: async () => [current],
+      listBranches: async () => [{ name: "main", local: true, lastAuthor: "Ada", lastCommitAt: current.lastSyncedAt ?? "" }],
       track: async (workspaceId: string) => {
         window.__gitCalls__.push(["track", workspaceId]);
         return { ...current, workspaceId };

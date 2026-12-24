@@ -8,6 +8,8 @@ import { AppContext } from "../../contexts/AppContext";
 import { PaletteProvider } from "../../contexts/PaletteContext";
 import { WorkflowProvider } from "../../contexts/WorkflowContext";
 import useTabStore from "../../stores/TabStore";
+import usePendingEditsStore, { settleTabsForSwitch } from "../../stores/PendingEditsStore";
+import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 
 vi.mock("../../hooks/useScopeContext", () => ({
   useScopeContext: () => ({
@@ -52,11 +54,17 @@ function makeWorkflow(overrides: Partial<Workflow> = {}): Workflow {
 
 let server: Workflow;
 let saves: Array<Record<string, unknown>>;
+/** The open branch has no such workflow. */
+let missing = false;
 
 beforeEach(() => {
   saves = [];
+  missing = false;
   (globalThis as unknown as { __APIWEAVE_IPC__: { invoke: ReturnType<typeof vi.fn> } }).__APIWEAVE_IPC__.invoke.mockImplementation(
     async (domain: string, action: string, payload: Record<string, unknown>) => {
+      if (missing && domain === "workflows") {
+        return { ok: false, error: { code: "not_found", message: "Workflow not found" } };
+      }
       if (domain === "workflows" && action === "get") return { ok: true, data: server };
       if (domain === "workflows" && action === "update") {
         saves.push(payload);
@@ -80,6 +88,148 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+/** The active tab's canvas, as the shell mounts it, with auto-save off. */
+function App() {
+  const tab = useTabStore((state) => state.tabs[0]);
+  return (
+    <AppContext.Provider
+      value={{
+        darkMode: false,
+        themePreference: "system",
+        setThemePreference: () => {},
+        autoSaveEnabled: false,
+        setAutoSaveEnabled: () => {},
+      }}
+    >
+      <MemoryRouter>
+        <PaletteProvider>
+          {tab && (
+            <WorkflowProvider workflowId="wf1" initialWorkflow={(tab.draft ?? tab.workflow) as never}>
+              <WorkflowCanvas workflowId="wf1" workflow={tab.workflow as Workflow} draft={tab.draft} />
+            </WorkflowProvider>
+          )}
+          <Toaster />
+        </PaletteProvider>
+      </MemoryRouter>
+    </AppContext.Provider>
+  );
+}
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+/** One tab per id, each holding an unsaved variable unless told otherwise. */
+function openTabs(ids: readonly string[], unsaved = true): void {
+  useTabStore.setState({
+    tabs: ids.map((id) => ({
+      id,
+      workflowId: id,
+      workspaceId: "ws1",
+      name: id,
+      workflow: makeWorkflow({ workflowId: id }),
+      ...(unsaved ? { draft: makeWorkflow({ workflowId: id, variables: { mine: "1" } }) } : {}),
+      isDirty: unsaved,
+    })),
+    activeTabIdByWorkspace: { ws1: ids[0]! },
+  } as never);
+}
+
+async function discardForSwitch(ids: readonly string[]) {
+  const pending = settleTabsForSwitch(ids);
+  for (let asked = 0; asked < ids.length; asked += 1) {
+    await waitFor(() => expect(usePendingEditsStore.getState().promptFor).not.toBeNull());
+    act(() => usePendingEditsStore.getState().answer("discard"));
+  }
+  return (await pending)!;
+}
+
+describe("WorkflowCanvas and a branch switch", () => {
+  it("takes down a conflict toast, and its Overwrite, when the branch changes", async () => {
+    const status = (branch: string) =>
+      new Map([["ws1", { branch } as never]]);
+    useWorkspaceSwitcherStore.setState({ statuses: status("main") });
+    server = makeWorkflow({ rev: 2 });
+    openTabs(["wf1"]);
+    render(<App />);
+    await settle();
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    expect(await screen.findByRole("button", { name: "Overwrite" })).toBeInTheDocument();
+
+    act(() => useWorkspaceSwitcherStore.setState({ statuses: status("fix/vat") }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Overwrite" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("lets a switch past edits the open branch cannot save, and keeps them to save after it", async () => {
+    missing = true;
+    server = makeWorkflow();
+    openTabs(["wf1"]);
+    render(<App />);
+    await settle();
+
+    // Resolves without asking anything.
+    const edits = await act(() => settleTabsForSwitch(["wf1"]));
+    expect(edits).not.toBeNull();
+    missing = false;
+    await act(async () => edits!.discard());
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]!["variables"]).toEqual({ mine: "1" });
+  });
+
+  it("keeps discarded edits through a refused switch and drops them, mounted and background, after one that happens", async () => {
+    server = makeWorkflow();
+    openTabs(["wf1", "wf2"]);
+    render(<App />);
+    await settle();
+
+    const refused = await discardForSwitch(["wf1", "wf2"]);
+    act(() => refused.keep());
+    expect(useTabStore.getState().tabs.map((t) => t.draft?.variables)).toEqual([
+      { mine: "1" },
+      { mine: "1" },
+    ]);
+
+    const switched = await discardForSwitch(["wf1", "wf2"]);
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    await settle();
+    expect(saves).toHaveLength(0);
+
+    await act(async () => switched.discard());
+    expect(useTabStore.getState().tabs.map((t) => [t.isDirty, t.draft])).toEqual([
+      [false, undefined],
+      [false, undefined],
+    ]);
+    // The mounted canvas holds the server's graph: saving it writes none of the edit.
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    await settle();
+    expect(saves.every((save) => JSON.stringify(save["variables"]) === "{}")).toBe(true);
+    expect(useTabStore.getState().tabs[0]!.isDirty).toBe(false);
+  });
+
+  it.each([
+    ["closes a saved tab", false, 0],
+    ["keeps a tab with unsaved edits", true, 1],
+  ])("%s whose workflow the open branch lacks", async (_name, unsaved, left) => {
+    const invoke = (globalThis as unknown as { __APIWEAVE_IPC__: { invoke: ReturnType<typeof vi.fn> } }).__APIWEAVE_IPC__.invoke;
+    invoke.mockImplementation(async (domain: string, action: string) =>
+      domain === "workflows" && action === "get"
+        ? { ok: false, error: { code: "not_found", message: "Workflow not found" } }
+        : { ok: true, data: { items: [], total: 0 } },
+    );
+    openTabs(["wf1"], unsaved);
+    render(<App />);
+    await settle();
+
+    expect(useTabStore.getState().tabs).toHaveLength(left);
+  });
 });
 
 describe("WorkflowCanvas draft revision", () => {

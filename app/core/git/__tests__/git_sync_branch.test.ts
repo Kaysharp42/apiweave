@@ -1,4 +1,6 @@
-import { renameSync, rmSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { renameSync, rmSync, writeFileSync } from "node:fs"
+import { createServer, type AddressInfo, type Socket } from "node:net"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { environmentDocument, fileText, presetDocument, WORKSPACE_FILE } from "@shared/workspace-repo/format"
@@ -28,15 +30,15 @@ async function connectedHarness(): Promise<{ readonly harness: Harness; readonly
 }
 
 /**
- * Add a branch to the connected remote, from a clone of its `main`, with
+ * Add a branch to the connected remote, from a clone of its `from`, with
  * `edit` applied to the workspace tree. The app's own clone is not touched.
  */
-async function addBranch(harness: Harness, name: string, edit: (files: Map<string, string>) => void): Promise<void> {
+async function addBranch(harness: Harness, name: string, edit: (files: Map<string, string>) => void, from = "main"): Promise<void> {
   const remoteUrl = binding(harness).remoteUrl
   if (remoteUrl === null) throw new Error("the workspace has no remote")
   const work = path.join(harness.sandbox.root, `branch-work-${name}`)
   await harness.git.clone(remoteUrl, work)
-  await harness.git.checkout(work, name, "origin/main")
+  await harness.git.checkout(work, name, `origin/${from}`)
   const files = await readWorkspaceTree(work)
   edit(files)
   await writeWorkspaceTree(work, files)
@@ -67,11 +69,18 @@ describe("GitSyncService branches", () => {
     expect(list).toEqual({ branches: ["feature", "main"], defaultBranch: "main" })
   })
 
-  it("lists the branches of a connected workspace after fetching them", async () => {
+  it("fetches the remote's branches only with refresh, and marks one this device lacks", async () => {
     const { harness } = await connectedHarness()
     await addBranch(harness, "feature", () => undefined)
+    const branch = (name: string, local: boolean) => ({
+      name,
+      local,
+      lastAuthor: expect.stringMatching(/\S/),
+      lastCommitAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+    })
 
-    expect(await harness.sync.listBranches(harness.workspaceId)).toEqual({ branches: ["feature", "main"], defaultBranch: null })
+    expect(await harness.sync.listBranches(harness.workspaceId)).toEqual([branch("main", true)])
+    expect(await harness.sync.listBranches(harness.workspaceId, true)).toEqual([branch("feature", false), branch("main", true)])
   })
 
   it("lists what it knows when the remote cannot be reached", async () => {
@@ -79,8 +88,33 @@ describe("GitSyncService branches", () => {
     await harness.sync.createBranch(harness.workspaceId, "feature")
     rmSync(remote.dir, { recursive: true })
 
-    expect(await harness.sync.listBranches(harness.workspaceId)).toEqual({ branches: ["feature", "main"], defaultBranch: null })
+    expect(await harness.sync.listBranches(harness.workspaceId, true)).toMatchObject([{ name: "feature" }, { name: "main" }])
   })
+
+  it("switches without waiting for a refresh stuck on the network", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories } = harness
+    await harness.sync.createBranch(workspaceId, "feature")
+    // A host that takes the connection and never answers.
+    const sockets: Socket[] = []
+    const host = createServer((socket) => {
+      // Killing git resets the connection.
+      socket.on("error", () => undefined)
+      sockets.push(socket)
+    })
+    await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve))
+    repositories.workspaceGit.setRemote(workspaceId, `https://127.0.0.1:${(host.address() as AddressInfo).port}/tests.git`, "feature", null)
+    try {
+      const refresh = harness.sync.listBranches(workspaceId, true)
+      await vi.waitFor(() => expect(sockets).not.toHaveLength(0), { timeout: 10_000 })
+
+      expect(await harness.sync.switchBranch(workspaceId, "main")).toMatchObject({ branch: "main" })
+      expect(await refresh).toMatchObject([{ name: "feature" }, { name: "main" }])
+    } finally {
+      for (const socket of sockets) socket.destroy()
+      host.close()
+    }
+  }, 30_000)
 
   it("switches to another branch, imports its tree, and switching back restores the first", async () => {
     const { harness } = await connectedHarness()
@@ -183,13 +217,15 @@ describe("GitSyncService branches", () => {
     const { workspaceId, repositories } = harness
     repositories.workspaces.update(workspaceId, { description: "Edit in progress" })
 
-    expect(await harness.sync.createBranch(workspaceId, "feature")).toMatchObject({ branch: "feature", uncommitted: true })
+    expect(await harness.sync.createBranch(workspaceId, "feature")).toMatchObject({ branch: "feature", baseBranch: "main", uncommitted: true })
     await harness.sync.createBranch(workspaceId, "fix", "main")
 
     expect(repositories.workspaces.getById(workspaceId)?.description).toBeNull()
     await harness.sync.switchBranch(workspaceId, "feature")
     expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Edit in progress")
     await expect(harness.sync.createBranch(workspaceId, "fix")).rejects.toThrow("A branch called fix already exists.")
+    await expect(harness.sync.createBranch(workspaceId, "fix/vat")).rejects.toThrow("There is already a branch called fix")
+    await expect(harness.sync.createBranch(workspaceId, ".hidden")).rejects.toThrow(".hidden is not a name git accepts")
   })
 
   it("switches with unpushed commits and no network, and pushes them when the branch is open again", async () => {
@@ -213,12 +249,15 @@ describe("GitSyncService branches", () => {
 
   it("puts a clone the app quit on in the middle of a switch back on its own branch, and keeps the other's commits", async () => {
     let crash = false
+    let stopped = false
     const harness = openHarness({
       wrap: (git) => ({
         ...passthrough(git),
         checkout: async (dir, branch, rev) => {
           await git.checkout(dir, branch, rev)
-          if (crash) await new Promise(() => undefined)
+          if (!crash) return
+          stopped = true
+          await new Promise(() => undefined)
         },
       }),
       disposeWaitMs: 10,
@@ -231,7 +270,8 @@ describe("GitSyncService branches", () => {
     const [main, feature] = [await git.revParse(dir, "refs/heads/main"), await git.revParse(dir, "refs/heads/feature")]
     crash = true
     void harness.sync.switchBranch(workspaceId, "feature")
-    await vi.waitFor(async () => expect((await git.status(dir)).branch).toBe("feature"))
+    await vi.waitFor(() => expect(stopped).toBe(true), { timeout: 10_000 })
+    expect((await git.status(dir)).branch).toBe("feature")
     crash = false
 
     await harness.restart()
@@ -253,6 +293,209 @@ describe("GitSyncService branches", () => {
     await expect(harness.sync.switchBranch(harness.workspaceId, "main")).rejects.toThrow("A run is in progress.")
     expect(binding(harness).branch).toBe("feature")
   })
+  it("refuses names that differ only in letter case, and keeps main's records when one is there anyway", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories, db, dir } = harness
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir })
+    const workflow = repositories.workflows.create({ workspaceId, name: "Only on main" }).workflowId
+    await harness.sync.commitLocal(workspaceId)
+    await harness.sync.createBranch(workspaceId, "feat/y")
+    repositories.workflows.delete(workflow)
+    await harness.sync.commitLocal(workspaceId)
+    await harness.sync.createBranch(workspaceId, "other")
+    git("pack-refs", "--all")
+
+    await expect(harness.sync.createBranch(workspaceId, "Main")).rejects.toThrow("There is already a branch called main")
+    await expect(harness.sync.createBranch(workspaceId, "Feat/x")).rejects.toThrow("There is already a branch called feat/y")
+
+    // Made behind the app's back: where case does not count, the name `main` now reads this branch's commit.
+    git("branch", "Main", "other")
+    await harness.sync.switchBranch(workspaceId, "feat/y")
+    expect(db.kvStore.query("SELECT id FROM workflows")).toEqual([{ id: workflow }])
+  })
+
+  it("does not take a name the remote already has but this device has not fetched", async () => {
+    const { harness } = await connectedHarness()
+    await addBranch(harness, "feature", () => undefined)
+
+    await expect(harness.sync.createBranch(harness.workspaceId, "feature")).rejects.toThrow("already exists on the remote")
+    expect(await harness.git.revParse(harness.dir, "refs/heads/feature")).toBeUndefined()
+
+    await harness.sync.createBranch(harness.workspaceId, "fix")
+    await addBranch(harness, "Fix", () => undefined)
+    await harness.sync.listBranches(harness.workspaceId, true)
+    await harness.sync.switchBranch(harness.workspaceId, "main")
+    await expect(harness.sync.switchBranch(harness.workspaceId, "Fix")).rejects.toThrow("There is already a branch called fix")
+  })
+
+  it("stops a switch, and takes away the branch it made, when a run starts while it is under way", async () => {
+    let busy: string | null = null
+    const harness = openHarness({
+      busyWith: () => busy,
+      wrap: (git) => ({
+        ...passthrough(git),
+        checkout: async (dir, branch, rev) => {
+          await git.checkout(dir, branch, rev)
+          if (branch === "fix") busy = "A run is in progress."
+        },
+      }),
+    })
+    const { workspaceId, repositories, dir, git } = harness
+    await harness.sync.track(workspaceId)
+    await harness.sync.createBranch(workspaceId, "feature")
+    repositories.workspaces.update(workspaceId, { description: "Only on feature" })
+
+    await expect(harness.sync.createBranch(workspaceId, "fix", "main")).rejects.toThrow("A run is in progress.")
+
+    expect(binding(harness).branch).toBe("feature")
+    expect((await git.status(dir)).branch).toBe("feature")
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Only on feature")
+    expect(await git.revParse(dir, "refs/heads/fix")).toBeUndefined()
+  })
+
+  it("takes away a branch the app quit in the middle of creating, so that it can be created again", async () => {
+    let crash = false
+    const harness = openHarness({
+      wrap: (git) => ({
+        ...passthrough(git),
+        checkout: async (dir, branch, rev) => {
+          await git.checkout(dir, branch, rev)
+          if (crash) await new Promise(() => undefined)
+        },
+      }),
+      disposeWaitMs: 10,
+    })
+    const { workspaceId, dir, git } = harness
+    await harness.sync.track(workspaceId)
+    crash = true
+    void harness.sync.createBranch(workspaceId, "feature")
+    await vi.waitFor(async () => expect((await git.status(dir)).branch).toBe("feature"), { timeout: 10_000 })
+    crash = false
+
+    await harness.restart()
+    await harness.sync.reconcile()
+
+    expect((await git.status(dir)).branch).toBe("main")
+    expect(await git.revParse(dir, "refs/heads/feature")).toBeUndefined()
+    expect(await harness.sync.createBranch(workspaceId, "feature")).toMatchObject({ branch: "feature" })
+  })
+
+  /** A workflow with one run, then deleted on the open branch, which sets it aside. */
+  function parkedRun(harness: Harness, commit: () => Promise<unknown>) {
+    const { workspaceId, repositories, db } = harness
+    const workflow = repositories.workflows.create({ workspaceId, name: "Kept elsewhere" }).workflowId
+    const run = new RunRepository(db.kvStore).create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+    return async (leave: () => Promise<unknown>) => {
+      await commit()
+      await leave()
+      repositories.workflows.delete(workflow)
+      await commit()
+      return () => expect(db.kvStore.query("SELECT id FROM runs WHERE id = ?", [run])).toEqual([{ id: run }])
+    }
+  }
+
+  it.each([
+    { branch: "main", damage: "" },
+    { branch: "side", damage: `${"0".repeat(40)}\n` },
+  ])("deletes no set-aside record while $branch, which holds it, is a damaged ref", async ({ branch, damage }) => {
+    const harness = await trackedHarness()
+    const { workspaceId, dir } = harness
+    if (branch !== "main") await harness.sync.createBranch(workspaceId, branch)
+    const park = parkedRun(harness, () => harness.sync.commitLocal(workspaceId))
+    const runSurvives = await park(() => harness.sync.createBranch(workspaceId, "feature"))
+    await harness.sync.createBranch(workspaceId, "other")
+    writeFileSync(path.join(dir, ".git", "refs", "heads", branch), damage)
+
+    await harness.sync.switchBranch(workspaceId, "feature")
+
+    runSurvives()
+  })
+
+  it("keeps a record only the remote's main still holds when the clone was lost and recreated", async () => {
+    const { harness } = await connectedHarness()
+    const { workspaceId, dir } = harness
+    const park = parkedRun(harness, () => harness.sync.syncNow(workspaceId))
+    const runSurvives = await park(() => harness.sync.createBranch(workspaceId, "feature"))
+
+    rmSync(dir, { recursive: true, force: true })
+    await harness.restart()
+    await harness.sync.reconcile()
+    await harness.sync.discardLocalChanges(workspaceId)
+
+    runSurvives()
+  })
+
+  it("neither connects nor syncs onto a remote branch that differs only in letter case", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories, dir, git } = harness
+    const remote = makeBareRemote(harness.sandbox, "case.git")
+    execFileSync("git", ["push", remote.url, "main:trunk"], { cwd: dir })
+
+    await expect(harness.sync.connectRemote(workspaceId, remote.url, null, "Trunk")).rejects.toThrow("The remote has a branch called trunk")
+    expect(binding(harness)).toMatchObject({ remoteUrl: null, branch: "main" })
+    expect(await git.revParse(dir, "refs/heads/Trunk")).toBeUndefined()
+
+    await harness.sync.connectRemote(workspaceId, remote.url, null, "trunk")
+    await harness.sync.createBranch(workspaceId, "mine")
+    await addBranch(harness, "Mine", (files) => {
+      editWorkspace(files, (workspace) => {
+        workspace["description"] = "A colleague's"
+      })
+    }, "trunk")
+
+    const status = await harness.sync.syncNow(workspaceId)
+
+    expect(status).toMatchObject({ state: "error", lastError: { message: expect.stringContaining("The remote has a branch called Mine") } })
+    expect((await git.listRemoteHeads(remote.url)).branches).toEqual(["Mine", "trunk"])
+    await harness.sync.switchBranch(workspaceId, "trunk")
+    expect(await harness.sync.switchBranch(workspaceId, "mine")).toMatchObject({ branch: "mine" })
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBeNull()
+  })
+
+  it("keeps to its own branch beside another whose folder differs in letter case", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, repositories, dir, git } = harness
+    const packRefs = (cwd: string) => execFileSync("git", ["pack-refs", "--all"], { cwd })
+    execFileSync("git", ["push", remote.url, "main:Feature/a"], { cwd: dir })
+    // Packed, the host leaves no `Feature` folder to store `feature/b` in.
+    packRefs(remote.dir)
+    await harness.sync.listBranches(workspaceId, true)
+    await harness.sync.createBranch(workspaceId, "feature/b")
+    const inStep = async () => {
+      expect(await harness.sync.syncNow(workspaceId)).toMatchObject({ state: "idle", lastError: null, outgoing: 0, incoming: 0 })
+      expect((await git.listRemoteHeads(remote.url)).branches).toEqual(["Feature/a", "feature/b", "main"])
+      expect(await git.revParse(remote.dir, "refs/heads/feature/b")).toBe(await git.revParse(dir, "HEAD"))
+    }
+
+    for (const description of ["first", "second", "third"]) {
+      repositories.workspaces.update(workspaceId, { description })
+      await inStep()
+      packRefs(dir)
+      packRefs(remote.dir)
+    }
+    await addBranch(harness, "feature/b", (files) => editWorkspace(files, (workspace) => (workspace["description"] = "A colleague's")), "feature/b")
+    await inStep()
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("A colleague's")
+    await harness.sync.discardLocalChanges(workspaceId)
+    await harness.sync.disconnectRemote(workspaceId)
+    await harness.sync.connectRemote(workspaceId, remote.url)
+    await inStep()
+    expect((await harness.sync.listBranches(workspaceId, true)).map(({ name }) => name)).toEqual(["Feature/a", "feature/b", "main"])
+  }, 60_000)
+
+  it("opens a remote branch under the remote's spelling, not the folder git listed it in", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, dir } = harness
+    for (const name of ["Feature/a", "feature/b"]) {
+      execFileSync("git", ["push", remote.url, `main:${name}`], { cwd: dir })
+      execFileSync("git", ["pack-refs", "--all"], { cwd: remote.dir })
+    }
+    const listed = (await harness.sync.listBranches(workspaceId, true)).map(({ name }) => name)
+    const shown = listed.find((name) => name.toLowerCase() === "feature/b") ?? ""
+
+    expect(await harness.sync.switchBranch(workspaceId, shown)).toMatchObject({ branch: "feature/b" })
+  })
+
   it("refuses a branch that holds another workspace's history", async () => {
     const { harness } = await connectedHarness()
     await addBranch(harness, "feature", (files) => {

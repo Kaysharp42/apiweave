@@ -454,7 +454,7 @@ export class RunService {
     }
   }
 
-  /** Delete every finished run of a workflow; live runs are kept. */
+  /** Delete the finished runs of a workflow that its list shows, the open branch's; live runs are kept. */
   async clearHistory(workspaceId: string, workflowId: string): Promise<{ deleted: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return { deleted: this.runs.deleteByWorkflow(workflowId, workspaceId) }

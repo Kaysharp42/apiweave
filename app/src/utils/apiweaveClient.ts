@@ -82,6 +82,7 @@ import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits";
 import type { OpenWorkspaceFromGitResult } from "@shared/types/OpenWorkspaceFromGitResult";
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest";
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode";
+import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
@@ -1636,9 +1637,20 @@ export const git = {
   ): Promise<GitBranchList> =>
     getGitBridge()?.listRemoteBranches(url, account).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
-  listBranches: (workspaceId: string): Promise<GitBranchList> =>
-    getGitBridge()?.listBranches(workspaceId).catch(unwrapRemoteError) ??
+  listBranches: (
+    workspaceId: string,
+    refresh = false,
+  ): Promise<readonly WorkspaceBranch[]> =>
+    getGitBridge()?.listBranches(workspaceId, refresh).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
+  createBranch: (
+    workspaceId: string,
+    branch: string,
+    from?: string,
+  ): Promise<WorkspaceGitStatus> =>
+    getGitBridge()
+      ?.createBranch(workspaceId, branch, from)
+      .catch(unwrapRemoteError) ?? gitDesktopOnly(),
   switchBranch: (
     workspaceId: string,
     branch: string,

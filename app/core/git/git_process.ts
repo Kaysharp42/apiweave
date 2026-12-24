@@ -164,11 +164,13 @@ export interface GitExecOptions {
 }
 
 export interface GitExecOutcome {
-  /** `cancelled` only when the caller's `signal` aborted it; git itself is never given one. */
+  /** `cancelled` only when the caller's `signal` aborted it. */
   readonly status: "exited" | "timeout" | "cancelled" | "spawn_failed"
   readonly exitCode: number | undefined
   /** The errno string (`ENOENT`) when git could not be started. */
   readonly errorCode: string | undefined
+  /** For `timeout` and `cancelled`: the process, children included where the platform needs it, is known to be gone. */
+  readonly stopped?: boolean
   readonly stdout: string
   readonly stderr: string
 }
@@ -221,26 +223,30 @@ function taskkillTree(child: ChildProcess): Promise<boolean> {
   })
 }
 
-function waitForExit(child: ChildProcess): Promise<void> {
+/** Whether the process exited within the grace. */
+function waitForExit(child: ChildProcess): Promise<boolean> {
   return new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) {
-      resolve()
+      resolve(true)
       return
     }
-    const grace = setTimeout(resolve, KILL_GRACE_MS)
+    const grace = setTimeout(() => resolve(false), KILL_GRACE_MS)
     child.once("exit", () => {
       clearTimeout(grace)
-      resolve()
+      resolve(true)
     })
   })
 }
 
 /** Kill git, tree included, and wait for it to go: a killed git still running holds `index.lock`, and the next command would fail on it. */
-async function terminateAndWait(child: ChildProcess): Promise<void> {
-  if (!(await taskkillTree(child))) {
+async function terminateAndWait(child: ChildProcess): Promise<boolean> {
+  const tree = await taskkillTree(child)
+  if (!tree) {
     child.kill()
   }
-  await waitForExit(child)
+  const exited = await waitForExit(child)
+  // Only `taskkill /T` reaches the children on Windows.
+  return exited && (tree || process.platform !== "win32")
 }
 
 /**
@@ -287,8 +293,12 @@ export function execGit(file: string, args: readonly string[], options: GitExecO
       child.stdout?.destroy()
       child.stderr?.destroy()
       // Bounded: the terminate stage reports the outcome even if the kill never completes.
-      void awaitWithin(terminateAndWait(child), TERMINATE_TIMEOUT_MS).then(() =>
-        resolve({ status, exitCode: undefined, errorCode: undefined, stdout: "", stderr: "" }),
+      let gone = false
+      const terminated = terminateAndWait(child).then((confirmed) => {
+        gone = confirmed
+      })
+      void awaitWithin(terminated, TERMINATE_TIMEOUT_MS).then(() =>
+        resolve({ status, stopped: gone, exitCode: undefined, errorCode: undefined, stdout: "", stderr: "" }),
       )
     }
     const cancel = (): void => stop("cancelled")

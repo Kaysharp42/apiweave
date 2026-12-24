@@ -7,6 +7,7 @@ import { SidebarHead } from "./SidebarHead";
 import { SidebarNav } from "./SidebarNav";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarFooter } from "./SidebarFooter";
+import { WorkspaceRailButton } from "../organisms/WorkspaceRailButton";
 import { WorkflowList } from "./sidebar/WorkflowList";
 import { ProjectList } from "./sidebar/ProjectList";
 import { SettingsContent } from "./sidebar/SettingsContent";
@@ -382,6 +383,13 @@ export function Sidebar({
           onRevealSection={onRevealSection}
           {...(toggleLabel !== undefined && { toggleLabel })}
         />
+
+        {/* The body below, with the workspace button, is inert in the rail. */}
+        {collapsed && (
+          <div className="flex shrink-0 justify-center px-2 pt-2">
+            <WorkspaceRailButton />
+          </div>
+        )}
 
         {/* The section panel and its header are the expanded sidebar's body.
             The rail keeps the flex slot empty so the footer stays at the

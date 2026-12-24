@@ -38,6 +38,9 @@ vi.mock("../AgentsManager", async () => {
 });
 
 vi.mock("./SidebarHead", () => ({ SidebarHead: () => null }));
+vi.mock("../organisms/WorkspaceRailButton", () => ({
+  WorkspaceRailButton: () => null,
+}));
 vi.mock("./SidebarNav", () => ({ SidebarNav: () => null }));
 vi.mock("./SidebarFooter", () => ({ SidebarFooter: () => null }));
 vi.mock("./sidebar/WorkflowList", () => ({ WorkflowList: () => null }));

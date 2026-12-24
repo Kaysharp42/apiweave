@@ -364,6 +364,7 @@ describe("database migrations", () => {
             workflow_rev: null,
             branch: null,
           })),
+          project_runs: (before["project_runs"] ?? []).map((row) => ({ ...row, branch: null })),
           // Created after the fixture's version, so they start empty.
           run_node_statuses: [],
           run_node_blobs: [],

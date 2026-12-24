@@ -14,8 +14,8 @@ export interface RemoteSectionProps {
   readonly onCreateRepository: (account: GitAccount) => void;
   readonly onChangeAccount: (account: GitAccountRef | null) => void;
   readonly onDisconnect: () => void;
-  /** Open the branch list; undefined while there is no remote to list branches from. */
-  readonly onSwitchBranch?: (() => void) | undefined;
+  /** Open the workspace switcher on this workspace's branches. */
+  readonly onSwitchBranch: () => void;
   /** The accounts, held by the panel so a sign-in anywhere on it is seen everywhere. */
   readonly accounts: GitAccountsFeed;
 }

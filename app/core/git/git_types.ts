@@ -27,8 +27,17 @@ export type GitCommand =
   | "clean"
   | "config"
   | "lsRemote"
+  | "updateRef"
 
 export type { GitIdentity }
+
+/** What `for-each-ref` said of a clone's branches. */
+export interface GitRefTips {
+  /** Full ref name to commit id. */
+  readonly tips: ReadonlyMap<string, string>
+  /** git complained while listing, so a branch may be missing. */
+  readonly damaged: boolean
+}
 
 export interface GitVersion {
   /** The text after `git version `, e.g. `2.55.0.windows.4` or `2.39.5 (Apple Git-154)`. */

@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GitAccount } from "@shared/types/GitAccount";
 import { VersionHistoryPanel } from "./VersionHistoryPanel";
+import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import {
   installGitBridge,
   trackedStatus,
@@ -1150,37 +1151,16 @@ describe("Create repository", () => {
     );
   });
 
-  it("opens the branch picker from Version history and switches to the branch chosen", async () => {
+  it("opens the workspace switcher from Switch branch…", async () => {
     const user = userEvent.setup();
-    const switched = trackedStatus({ branch: "release" });
-    const { bridge } = installGitBridge(trackedStatus(), {
-      listBranches: vi.fn(async () => ({
-        branches: ["main", "release"],
-        defaultBranch: null,
-      })),
-      switchBranch: vi.fn(async () => switched),
-    });
+    installGitBridge(trackedStatus());
     render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
 
     await user.click(
       await screen.findByRole("button", { name: "Switch branch…" }),
     );
-    const dialog = await screen.findByRole("dialog", { name: "Switch branch" });
-    await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "Branch" }),
-      "release",
-    );
-    await user.click(
-      within(dialog).getByRole("button", { name: "Switch branch" }),
-    );
 
-    await waitFor(() =>
-      expect(bridge.switchBranch).toHaveBeenCalledWith("ws-1", "release"),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Switch branch" }),
-      ).not.toBeInTheDocument(),
-    );
+    expect(useWorkspaceSwitcherStore.getState().view).toEqual({ kind: "menu" });
+    useWorkspaceSwitcherStore.getState().close();
   });
 });

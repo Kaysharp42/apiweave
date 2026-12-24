@@ -95,6 +95,8 @@ const RemoteUrlSchema = z.string().min(1, "a remote URL is required").max(2048, 
 /** A branch name; git's own ref rules are checked by the service, and this bounds the string before it gets there. */
 const BranchSchema = z.string().min(1, "a branch name is required").max(255, "a branch name is at most 255 characters")
 
+const RefreshSchema = z.boolean().optional()
+
 /** The account a remote is reached as, or null (or nothing) for the user's own credentials. */
 const AccountSchema = GitAccountRefSchema.nullable()
 
@@ -249,10 +251,23 @@ export function registerGitHandlers(
       gitSync.listRemoteBranches(RemoteUrlSchema.parse(url), accountOf(account)),
     ),
   )
-  handleWorkspace(GIT_CHANNELS.listBranches, (workspaceId) => gitSync.listBranches(workspaceId))
+  ipcMain.handle(
+    GIT_CHANNELS.listBranches,
+    guard((workspaceId: unknown, refresh: unknown) => gitSync.listBranches(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+  )
   ipcMain.handle(
     GIT_CHANNELS.switchBranch,
     guard((workspaceId: unknown, branch: unknown) => gitSync.switchBranch(workspaceIdOf(workspaceId), BranchSchema.parse(branch))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.createBranch,
+    guard((workspaceId: unknown, branch: unknown, from: unknown) =>
+      gitSync.createBranch(
+        workspaceIdOf(workspaceId),
+        BranchSchema.parse(branch),
+        from === undefined || from === null ? undefined : BranchSchema.parse(from),
+      ),
+    ),
   )
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
   const signIns = new GitSignIns(hostCli, signInPorts)

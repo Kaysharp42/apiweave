@@ -121,10 +121,12 @@ describe("OrgWorkspaceSwitcher's Create workspace", () => {
     });
     const user = userEvent.setup();
     const { OrgWorkspaceSwitcher } = await import("../OrgWorkspaceSwitcher");
+    const { WorkspaceSwitcherHost } = await import("../WorkspaceSwitcherHost");
     render(
       <MemoryRouter initialEntries={["/personal/personal/workflows"]}>
         <WorkspaceProvider>
           <OrgWorkspaceSwitcher />
+          <WorkspaceSwitcherHost />
         </WorkspaceProvider>
       </MemoryRouter>,
     );

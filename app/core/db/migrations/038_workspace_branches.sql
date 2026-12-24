@@ -35,8 +35,9 @@ END;
 -- Run lists leave out the runs of parked workflows; there are few or none, so this keeps that check free.
 CREATE INDEX idx_workflows_parked ON workflows(id) WHERE parked = 1;
 
--- The branch that was open when the run started; null for an untracked workspace and for older runs.
+-- The branch that was open when a run or a project run started; null for an untracked workspace and for older ones.
 ALTER TABLE runs ADD COLUMN branch TEXT;
+ALTER TABLE project_runs ADD COLUMN branch TEXT;
 
 -- The branch the others start from and merge into.
 ALTER TABLE workspace_git ADD COLUMN base_branch TEXT NOT NULL DEFAULT 'main';

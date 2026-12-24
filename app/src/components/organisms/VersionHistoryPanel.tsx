@@ -15,7 +15,6 @@ import { KeyValueList } from "../molecules/KeyValueList";
 import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { CreateRepositoryDialog } from "./CreateRepositoryDialog";
-import { GitBranchDialog } from "./GitBranchDialog";
 import { MergeView } from "./MergeView";
 import { GitRemotePicker } from "./GitRemotePicker";
 import { RemoteBranchChooser } from "./RemoteBranchChooser";
@@ -25,6 +24,7 @@ import { GitSyncStatusCard } from "./GitSyncStatusCard";
 import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { useGitSyncActions } from "../../hooks/useGitSyncActions";
 import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
+import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import { git } from "../../utils/apiweaveClient";
 import { GIT_PROVIDERS } from "../../utils/gitAccounts";
 import { HTTPS_REMOTE, errorText, httpsHost } from "../../utils/gitRemote";
@@ -190,28 +190,29 @@ function ConnectRemoteForm({
 type RemoteFooterProps = Pick<
   RemoteSectionProps,
   "busy" | "onSwitchBranch" | "onDisconnect"
->;
+> & { readonly hasRemote: boolean };
 
 function RemoteFooter({
+  hasRemote,
   busy,
   onSwitchBranch,
   onDisconnect,
 }: RemoteFooterProps) {
   return (
     <>
-      {onSwitchBranch !== undefined && (
-        <Button variant="ghost" disabled={busy} onClick={onSwitchBranch}>
-          Switch branch…
+      <Button variant="ghost" disabled={busy} onClick={onSwitchBranch}>
+        Switch branch…
+      </Button>
+      {hasRemote && (
+        <Button
+          variant="ghost"
+          intent="error"
+          disabled={busy}
+          onClick={onDisconnect}
+        >
+          Disconnect
         </Button>
       )}
-      <Button
-        variant="ghost"
-        intent="error"
-        disabled={busy}
-        onClick={onDisconnect}
-      >
-        Disconnect
-      </Button>
     </>
   );
 }
@@ -238,13 +239,12 @@ function RemoteSection(props: RemoteSectionProps) {
       title="Remote"
       flush
       footer={
-        remoteUrl === null ? undefined : (
-          <RemoteFooter
-            busy={busy}
-            onSwitchBranch={props.onSwitchBranch}
-            onDisconnect={props.onDisconnect}
-          />
-        )
+        <RemoteFooter
+          hasRemote={remoteUrl !== null}
+          busy={busy}
+          onSwitchBranch={props.onSwitchBranch}
+          onDisconnect={props.onDisconnect}
+        />
       }
     >
       <KeyValueList items={items} />
@@ -432,7 +432,7 @@ function PanelBody(props: VersionHistoryPanelBodyProps) {
   );
 }
 
-/** The dialogs the panel raises over itself: create a repository, resolve a merge, switch branch. */
+/** The dialogs the panel raises over itself: create a repository, resolve a merge. */
 function VersionHistoryDialogs(props: VersionHistoryDialogsProps) {
   const creation = props.creation;
   return (
@@ -452,14 +452,6 @@ function VersionHistoryDialogs(props: VersionHistoryDialogsProps) {
           status={props.merge}
           onClose={props.onCloseMerge}
           onStatus={props.onSwitched}
-        />
-      )}
-      {props.switchingBranch && props.currentBranch !== null && (
-        <GitBranchDialog
-          workspaceId={props.workspaceId}
-          currentBranch={props.currentBranch}
-          onClose={props.onCloseBranch}
-          onSwitched={props.onSwitched}
         />
       )}
     </>
@@ -501,7 +493,6 @@ export function VersionHistoryPanel({
   const [confirming, setConfirming] = useState<"untrack" | "disconnect" | null>(
     null,
   );
-  const [switchingBranch, setSwitchingBranch] = useState(false);
   // A merge a connect started, shown over the panel: the repository holds this
   // same workspace with no commit in common, so the copies merge two ways.
   const [merge, setMerge] = useState<WorkspaceGitStatus | null>(null);
@@ -570,7 +561,6 @@ export function VersionHistoryPanel({
   };
 
   const shownError = message?.tone === "error" ? message.text : loadError;
-  const currentBranch = status === null ? null : status.branch;
 
   return (
     <>
@@ -596,12 +586,11 @@ export function VersionHistoryPanel({
             setCreation({ step: "dialog", account })
           }
           onDisconnect={() => setConfirming("disconnect")}
-          onSwitchBranch={() => setSwitchingBranch(true)}
+          onSwitchBranch={useWorkspaceSwitcherStore.getState().openMenu}
           onUntrack={() => setConfirming("untrack")}
         />
       </div>
       <VersionHistoryDialogs
-        workspaceId={workspaceId}
         workspaceSlug={workspaceSlug}
         handedOn={handedOn}
         accounts={accounts}
@@ -610,9 +599,6 @@ export function VersionHistoryPanel({
         onCreated={(created, account) => void connectCreated(created, account)}
         merge={merge}
         onCloseMerge={() => setMerge(null)}
-        switchingBranch={switchingBranch}
-        currentBranch={currentBranch}
-        onCloseBranch={() => setSwitchingBranch(false)}
         onSwitched={apply}
       />
       <ConfirmDialog

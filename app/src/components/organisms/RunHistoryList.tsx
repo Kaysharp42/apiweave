@@ -357,7 +357,7 @@ export function RunHistoryList({
         title={pendingIsClear ? "Clear run history" : "Delete run"}
         message={
           pendingIsClear
-            ? "Delete every finished run of this workflow, with its results? Runs still in progress are kept. This cannot be undone."
+            ? "Delete the finished runs in this list, with their results? Runs still in progress are kept. This cannot be undone."
             : "Delete this run and its results? This cannot be undone."
         }
         confirmLabel="Delete"

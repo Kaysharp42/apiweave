@@ -204,6 +204,25 @@ describe("status ink on its own tint", () => {
   }
 });
 
+describe("branch violet as text", () => {
+  // The workspace button, the switcher's rows and the open branch's card (a
+  // 12% violet wash over the float) write names in --aw-branch-edge.
+  for (const theme of THEMES) {
+    describe(theme, () => {
+      for (const surface of SURFACES) {
+        for (const wash of [0, 0.12]) {
+          it(`on a ${wash * 100}% wash over ${surface.what} clears 4.5:1`, () => {
+            const ink = tokenColor("aw-branch-edge", theme);
+            const ground = over({ ...ink, a: wash }, tokenColor(surface.token, theme));
+            const ratio = contrast(ink, ground);
+            expect(ratio, `${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+          });
+        }
+      }
+    });
+  }
+});
+
 describe("primary fill", () => {
   // Button and IconButton `primary` share one pair: --aw-primary fill with
   // --aw-on-primary foreground, and --aw-primary-hover for the hover fill.

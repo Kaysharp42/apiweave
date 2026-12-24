@@ -1,336 +1,74 @@
-import {
-  lazy,
-  Suspense,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
-import {
-  ChevronDown,
-  GitBranch,
-  HardDrive,
-  Plus,
-  UserRound,
-} from "lucide-react";
+import { ChevronDown, GitBranch } from "lucide-react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
-import { useWorkspaceGitStatuses } from "../../hooks/useWorkspaceGitStatuses";
-import { Button } from "../atoms/Button";
-import { Tooltip } from "../atoms/Tooltip";
-import { GitSyncKindIcon } from "../molecules/GitSyncKindIcon";
-import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
-import { describeGitSync, GIT_SYNC_INTENT_TEXT } from "../../utils/gitSync";
-import type { Workspace, WorkspaceItemProps } from "../../types";
-
-const OpenWorkspaceFromGitModal = lazy(() =>
-  import("./OpenWorkspaceFromGitModal").then((module) => ({
-    default: module.OpenWorkspaceFromGitModal,
-  })),
-);
+import { useWorkspaceTrigger } from "../../hooks/useWorkspaceTrigger";
+import { WORKSPACE_SWITCHER_TRIGGER } from "../../utils/focusWorkspaceSwitcherTrigger";
+import { WorkspaceSourceIcon } from "../atoms/WorkspaceSourceIcon";
 
 /**
- * The current workspace's name and source. Split out of the switcher button so
- * the open/close chevron logic isn't sharing a render-prop arrow with this
- * branching.
- */
-function WorkspaceSwitcherLabel({
-  label,
-  source,
-}: {
-  label: string;
-  source: string;
-}) {
-  return (
-    <span className="min-w-0 flex-1">
-      <span className="flex items-center gap-1 text-xs font-medium text-text-primary">
-        <span className="truncate">{label}</span>
-      </span>{" "}
-      <span className="block truncate text-2xs text-text-secondary">
-        {source}
-      </span>
-    </span>
-  );
-}
-
-/**
- * Workspace scope selector. Lives at the top of the sidebar panel — directly
- * above the list it scopes — so the current workspace reads as the heading for
- * everything below it.
- *
- * The panel is anchored, which makes Headless UI portal it. That matters: the
- * sidebar sits inside Allotment's overflow-hidden panes, so an absolutely
- * positioned dropdown would be clipped at the pane edge.
+ * The button at the top of the sidebar panel, directly above the list the
+ * workspace scopes, so it reads as the heading for everything below it. It
+ * opens the switcher for workspace and branch. Off the main branch it is
+ * violet, and that is the only sign of the branch in the app.
  */
 export function OrgWorkspaceSwitcher() {
-  const {
-    availableWorkspaces,
-    currentWorkspace,
-    refresh,
-    switchTo,
-    isLoading,
-  } = useWorkspace();
-  const [createWsOpen, setCreateWsOpen] = useState(false);
-  const [openFromGitOpen, setOpenFromGitOpen] = useState(false);
-  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const gitStatuses = useWorkspaceGitStatuses();
+  const { isLoading, availableWorkspaces } = useWorkspace();
+  const { workspace, name, source, branch, offMain, label, isOpen, toggle } =
+    useWorkspaceTrigger();
 
-  const handleSelect = (workspace: Workspace, close: () => void) => {
-    switchTo(workspace.slug);
-    close();
-  };
+  // Only before the first list: a later reload keeps the button, and its focus.
+  if (isLoading && availableWorkspaces.length === 0) {
+    return (
+      <div className="flex w-full items-center gap-2 rounded-(--aw-radius-md) border border-border px-2 py-1.5">
+        <div className="h-6 w-6 shrink-0 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-md) bg-border/40" />
+        <div className="h-3 w-24 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-sm) bg-border/40" />
+      </div>
+    );
+  }
 
-  const handleWorkspaceCreated = async (
-    workspace: Workspace,
-  ): Promise<void> => {
-    await refresh();
-    switchTo(workspace.slug);
-  };
-
-  const handleItemKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      menuItemRefs.current[index + 1]?.focus();
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      menuItemRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const personalWorkspace = availableWorkspaces.find((ws) => ws.isPersonal);
-  const otherWorkspaces = availableWorkspaces.filter((ws) => !ws.isPersonal);
-
-  const flatList: Workspace[] = [];
-  if (personalWorkspace) flatList.push(personalWorkspace);
-  flatList.push(...otherWorkspaces);
-
-  const displayLabel = currentWorkspace?.name ?? "Personal";
-  const displaySource = currentWorkspace
-    ? workspaceSource(currentWorkspace)
-    : "Personal workspace";
-
-  // The dialogs stay mounted across a refresh: a workspace created a moment ago is created and
-  // switched to before the list reloads, and a dialog that the skeleton replaced would lose what
-  // it was saying about it — the author it asks for, or the sync it could not finish.
-  return (
-    <>
-      {isLoading ? (
-        <div className="flex w-full items-center gap-2 rounded-(--aw-radius-md) border border-border px-2 py-1.5">
-          <div className="h-6 w-6 shrink-0 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-md) bg-border/40" />
-          <div className="h-3 w-24 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-sm) bg-border/40" />
-        </div>
-      ) : (
-        <Popover>
-          {({ open, close }) => (
-            <>
-              <PopoverButton
-                className={[
-                  "group flex w-full items-center gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-left",
-                  "transition-colors duration-150 motion-reduce:transition-none cursor-pointer",
-                  "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
-                  open
-                    ? "border-border bg-surface-overlay"
-                    : "border-border bg-surface hover:border-border hover:bg-surface-overlay",
-                ].join(" ")}
-                aria-label={`Switch workspace: ${displayLabel}, ${displaySource}`}
-                aria-haspopup="listbox"
-              >
-                <span
-                  className={[
-                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-(--aw-radius-md)",
-                    "bg-border/30 text-primary",
-                  ].join(" ")}
-                >
-                  {sourceIcon(displaySource, "h-3.5 w-3.5")}
-                </span>
-
-                <WorkspaceSwitcherLabel
-                  label={displayLabel}
-                  source={displaySource}
-                />
-
-                <ChevronDown
-                  className={[
-                    "h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-150 motion-reduce:transition-none",
-                    open ? "rotate-180" : "",
-                  ].join(" ")}
-                  aria-hidden="true"
-                />
-              </PopoverButton>
-
-              <PopoverPanel
-                anchor={{ to: "bottom start", gap: 4, padding: 8 }}
-                className="z-50 w-64 min-w-(--button-width) overflow-hidden focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
-              >
-                <div className="border-b border-border/80 px-3 py-2">
-                  <span className="text-2xs font-semibold text-text-secondary">
-                    Switch workspace
-                  </span>
-                </div>
-
-                <div
-                  className="max-h-72 overflow-y-auto py-1"
-                  role="listbox"
-                  aria-label="Workspaces"
-                >
-                  {flatList.map((workspace, index) => {
-                    const source = workspaceSource(workspace);
-                    return (
-                      <WorkspaceItem
-                        key={workspace.workspaceId}
-                        workspace={workspace}
-                        index={index}
-                        isActive={
-                          currentWorkspace?.workspaceId ===
-                          workspace.workspaceId
-                        }
-                        icon={sourceIcon(source, "h-4 w-4")}
-                        source={source}
-                        syncStatus={
-                          gitStatuses.get(workspace.workspaceId) ?? null
-                        }
-                        onSelect={(selected) => handleSelect(selected, close)}
-                        onKeyDown={handleItemKeyDown}
-                        itemRef={(el) => {
-                          menuItemRefs.current[index] = el;
-                        }}
-                      />
-                    );
-                  })}
-
-                  {flatList.length === 0 && (
-                    <div className="px-3 py-6 text-center text-xs text-text-secondary">
-                      No workspaces available
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1 border-t border-border/80 p-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    fullWidth
-                    className="justify-start"
-                    icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-                    onClick={() => {
-                      close();
-                      setCreateWsOpen(true);
-                    }}
-                  >
-                    New workspace
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    fullWidth
-                    className="justify-start"
-                    icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
-                    onClick={() => {
-                      close();
-                      setOpenFromGitOpen(true);
-                    }}
-                  >
-                    Open from git…
-                  </Button>
-                </div>
-              </PopoverPanel>
-            </>
-          )}
-        </Popover>
-      )}
-
-      <CreateWorkspaceModal
-        isOpen={createWsOpen}
-        onClose={() => setCreateWsOpen(false)}
-        onCreated={handleWorkspaceCreated}
-      />
-
-      {openFromGitOpen && (
-        <Suspense fallback={null}>
-          <OpenWorkspaceFromGitModal
-            isOpen
-            onClose={() => setOpenFromGitOpen(false)}
-          />
-        </Suspense>
-      )}
-    </>
-  );
-}
-
-// fallow-ignore-next-line code-duplication
-function WorkspaceItem({
-  workspace,
-  index,
-  isActive,
-  icon,
-  source,
-  syncStatus,
-  onSelect,
-  onKeyDown,
-  itemRef,
-}: WorkspaceItemProps) {
-  const indicator = syncStatus === null ? null : describeGitSync(syncStatus);
   return (
     <button
-      ref={itemRef}
       type="button"
-      role="option"
-      aria-selected={isActive}
-      onClick={() => onSelect(workspace)}
-      onKeyDown={(e) => onKeyDown(e, index)}
-      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-body transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
-        isActive
-          ? "bg-surface-hover text-text-primary"
-          : "text-text-primary hover:bg-surface-hover focus-visible:bg-surface-hover"
-      }`}
+      {...{ [WORKSPACE_SWITCHER_TRIGGER]: true }}
+      onClick={toggle}
+      aria-label={label}
+      aria-haspopup="dialog"
+      aria-expanded={isOpen}
+      className={[
+        "group flex w-full cursor-pointer items-center gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-left",
+        "transition-colors duration-chrome-fast ease-chrome motion-reduce:transition-none",
+        "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
+        offMain ? "border-(--aw-branch-edge)/50" : "border-border",
+        isOpen ? "bg-surface-overlay" : "bg-surface hover:bg-surface-overlay",
+      ].join(" ")}
     >
-      <span
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-(--aw-radius-md) border ${
-          isActive
-            ? "bg-border/30 text-primary"
-            : "bg-border/30 text-text-secondary"
-        }`}
-      >
-        {icon}
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-(--aw-radius-md) bg-border/30 text-primary">
+        <WorkspaceSourceIcon workspace={workspace} className="h-3.5 w-3.5" />
       </span>
-      <span className="block min-w-0 flex-1">
-        <span className="flex items-center gap-1 text-body font-medium">
-          <span className="truncate">{workspace.name}</span>
-        </span>
-        <span className="block truncate text-xs text-text-secondary">
-          {source}
-        </span>
-      </span>
-      {indicator !== null && indicator.icon !== null && (
-        <Tooltip content={indicator.label}>
-          <span
-            role="img"
-            aria-label={indicator.label}
-            className={`flex shrink-0 items-center ${GIT_SYNC_INTENT_TEXT[indicator.intent]}`}
-          >
-            <GitSyncKindIcon indicator={indicator} className="h-3.5 w-3.5" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-medium text-text-primary">
+          {name}
+        </span>{" "}
+        {branch === null ? (
+          <span className="block truncate text-2xs text-text-secondary">
+            {source}
           </span>
-        </Tooltip>
-      )}
-      {isActive && (
-        <span className="flex h-2 w-2 shrink-0 rounded-full bg-primary" />
-      )}
+        ) : (
+          <span
+            className={`flex items-center gap-1 text-2xs ${
+              offMain
+                ? "font-semibold text-(--aw-branch-edge)"
+                : "text-text-secondary"
+            }`}
+          >
+            <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{branch}</span>
+          </span>
+        )}
+      </span>
+      <ChevronDown
+        className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-chrome-fast motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
+        aria-hidden="true"
+      />
     </button>
   );
-}
-
-/** One icon vocabulary for the trigger and the list, so they read as the same thing. */
-function sourceIcon(source: string, className: string): React.ReactNode {
-  if (source === "On this device")
-    return <HardDrive className={`${className} shrink-0`} />;
-  return <UserRound className={`${className} shrink-0`} />;
-}
-
-/** Where a workspace lives, in the switcher's own vocabulary. */
-function workspaceSource(workspace: Workspace): string {
-  if (workspace.isPersonal) return "Personal workspace";
-  return "On this device";
 }

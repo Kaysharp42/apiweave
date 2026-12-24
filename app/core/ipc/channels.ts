@@ -150,6 +150,7 @@ export const GIT_CHANNELS = {
   listRemoteBranches: "git:listRemoteBranches",
   listBranches: "git:listBranches",
   switchBranch: "git:switchBranch",
+  createBranch: "git:createBranch",
   listAccounts: "git:listAccounts",
   setAccount: "git:setAccount",
   signIn: "git:signIn",

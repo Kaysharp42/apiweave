@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Combobox, Dialog, DialogPanel } from "@headlessui/react";
 import { Command, Search, Waypoints, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -88,7 +88,6 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<readonly CommandPaletteItem[]>([]);
   const [searching, setSearching] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const availableCommands = useMemo(
     () => [
       ...commands.filter((command) => command.when()),
@@ -112,9 +111,7 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) {
       setQuery("");
-      return;
     }
-    requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
 
   // Debounced workspace search; a newer keystroke discards an older answer.
@@ -190,7 +187,7 @@ export function CommandPalette({
               />
               <Combobox.Input
                 as={Input}
-                ref={inputRef}
+                data-autofocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={

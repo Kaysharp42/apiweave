@@ -317,6 +317,7 @@ const gitBridge: GitBridge = {
   listRemoteBranches: invokeBridge(GIT_CHANNELS.listRemoteBranches),
   listBranches: invokeBridge(GIT_CHANNELS.listBranches),
   switchBranch: invokeBridge(GIT_CHANNELS.switchBranch),
+  createBranch: invokeBridge(GIT_CHANNELS.createBranch),
   listAccounts: invokeBridge(GIT_CHANNELS.listAccounts),
   setAccount: invokeBridge(GIT_CHANNELS.setAccount),
   signIn: invokeBridge(GIT_CHANNELS.signIn),

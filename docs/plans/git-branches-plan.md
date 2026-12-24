@@ -4,7 +4,7 @@ Test a feature on its own branch in APIWeave, under the same name as the code br
 
 The design is in [git-branches/mockup.html](git-branches/mockup.html): open it in a browser and click through the 11 screens. Screen numbers below refer to it.
 
-**Status:** design approved. Phase 1 is done; phase 2 is next.
+**Status:** design approved. Phases 1 and 2 are done; phase 3 is next.
 
 ## The flow
 
@@ -88,7 +88,7 @@ No new screens: creating a branch works in the engine, and gets its button in ph
 
 - Records the target branch lacks are **set aside** instead of deleted: hidden from every list, lookup and agent tool, with runs, secrets and versions intact. They come back when a branch that has them is opened. Merging or pulling a real deletion still deletes.
 - Deleting a record on a branch other than `main` sets it aside too, because `main` may still have it.
-- A set-aside record is deleted for good once no branch on this computer holds it.
+- A set-aside record is deleted for good once no branch holds it, neither here nor on the remote as last fetched. Nothing is deleted when git reports a damaged branch or the main branch cannot be found.
 - Switching works with commits that are not pushed, without a network, and without a remote. The commits stay on their branch.
 - Create a branch from `main` or from the current one. Uncommitted edits move with you to a new branch, and are committed to the old one when switching to an existing branch.
 - Read-only, last error and sync state belong to a branch, so a protected `main` does not mark a feature branch read-only.
@@ -99,12 +99,14 @@ Touches: a migration (set-aside flag on four tables, branch on runs, main branch
 
 Main risk: a query that forgets the set-aside flag would show hidden records. The filter lives in the repositories, where all but two of the 26 statements that read or update these tables are. Run lists read a different table, so they need the same filter added.
 
-### Phase 2: see it and switch it
+### Phase 2: see it and switch it (done)
 
 - The violet workspace button (screen 4), which also has to read as violet when the sidebar is collapsed to icons.
 - The two-column menu, New branch dialog, shortcut and command palette entries (screens 1 to 3). On a branch, the menu starts with that branch and what can be done with it (screen 9).
 - **Switch branch…** in Settings opens the same menu, and its old dialog is removed.
-- Home and run lists show the runs of the branch that is open, so a failing feature does not turn `main` red.
+- Home, run lists and project runs show the runs of the branch that is open, so a failing feature does not turn `main` red. **Clear history** clears only those.
+- Opening the menu lists the branches at once and asks the remote in the background. A switch cancels that request rather than waiting for it.
+- Branch names that differ only in case are refused, because Windows and macOS can take them for the same branch.
 
 ### Phase 3: review and merge
 
@@ -136,6 +138,8 @@ The checks on the review page inform and never block. That includes a secret the
 
 ## Known limits
 
+- Run limits count every branch of a workflow together, so many runs on one branch can push out the oldest ones of another.
+- Deleting a branch (phase 3) has to decide what happens to its runs: they stay stored, but no list shows them.
 - A record moved to another workspace stops any branch that still holds it from opening, until it is moved back.
 - A password typed straight into a request is never written to git. If one branch deletes that request and you switch back to the other, the request returns with `<SECRET>` in its place. References such as `{{secrets.NAME}}` are not affected.
 - Environment values are part of a branch. Secret values are not: they are shared by every branch on this computer.

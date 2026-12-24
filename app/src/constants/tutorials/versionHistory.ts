@@ -341,9 +341,9 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Switch to another branch",
           instruction:
-            "With a remote connected, click Switch branch… under Remote in Version history (git). The dialog lists the remote's other branches; choose one and click Switch branch to load its files into the workspace.",
+            "Click Switch branch… under Remote in Version history (git), or the workspace button above the sidebar list (Ctrl+Shift+B). Choose a branch to load its files into the workspace, or type a new name to create one.",
           detail:
-            "The list is read from the remote when the dialog opens, so a branch made on another machine is there without reconnecting. Local edits are committed on the branch being left first, and the switch is refused while that branch has commits the remote does not — push or discard them, then switch — while a merge is waiting, or when the target branch holds commits of its own or another workspace. Nothing unpushed is lost either way.",
+            "The list is refreshed from the remote when it opens, so a branch made on another machine is there without reconnecting. Edits are committed on the branch being left, and its unpushed commits stay there. The switch is refused during a run or a recording, while a merge is waiting, and for a branch that holds another workspace.",
         },
         {
           title: "Disconnect or discard",
@@ -395,7 +395,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Switch branch is refused",
           instruction:
-            "The branch being left has commits the remote does not: Sync now pushes them, or Discard local changes drops them. The same refusal names a target branch that already exists here with commits of its own, and a switch also waits while a merge is open.",
+            "A run or a recording is in progress, or a merge is waiting: let it finish or resolve the merge, then switch. A branch that holds another workspace cannot be opened in this one.",
         },
       ],
       relatedLessonIds: ["git-track", "git-accounts", "git-merge", "git-open"],

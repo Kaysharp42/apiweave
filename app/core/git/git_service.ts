@@ -1,9 +1,10 @@
-import { mkdir, stat } from "node:fs/promises"
+import { mkdir, readdir, rm, stat } from "node:fs/promises"
 import path from "node:path"
 import { ValidationError } from "../ipc/errors"
 import { assertObjectId, assertRefName, assertRevision, assertSafeRemoteUrl } from "./git_arguments"
 import { gitFailure } from "./git_classify"
 import {
+  GitCancelledError,
   GitCommandError,
   GitInvalidArgumentError,
   GitNotARepositoryError,
@@ -18,6 +19,7 @@ import {
   LOG_FORMAT,
   parseAheadBehind,
   parseBlobBatch,
+  parseBranches,
   parseCommitCount,
   parseLog,
   parseRemoteHeads,
@@ -43,6 +45,7 @@ import type {
   GitIdentity,
   GitLogEntry,
   GitLogOptions,
+  GitRefTips,
   GitRemoteOptions,
   GitServiceOptions,
   GitStatus,
@@ -53,6 +56,7 @@ import type {
   GitVersion,
 } from "./git_types"
 import type { GitBranchList } from "@shared/types/GitBranchList"
+import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch"
 
 /** A `cat-file --batch` at most this large stays well inside the process output cap; the caps keep the whole tree below 100 MB. */
 const TREE_BATCH_BYTES = 32 * 1024 * 1024
@@ -94,6 +98,23 @@ async function isDirectory(directory: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/**
+ * The lock files a killed `fetch` cannot clean up after itself. Each one left
+ * makes a later fetch fail on it. `packed-refs.new` is a lock too: it is
+ * created exclusively.
+ */
+async function removeFetchLocks(repoDir: string, remote: string): Promise<void> {
+  const gitDir = path.join(repoDir, ".git")
+  const refs = path.join(gitDir, "refs", "remotes", remote)
+  // A fetch stopped before its first ref has no folder to look in.
+  const names = await readdir(refs, { recursive: true }).catch((): string[] => [])
+  const stale = [
+    ...names.filter((name) => name.endsWith(".lock")).map((name) => path.join(refs, name)),
+    ...["packed-refs.lock", "packed-refs.new"].map((name) => path.join(gitDir, name)),
+  ]
+  await Promise.all(stale.map((file) => rm(file, { force: true })))
 }
 
 /** The modes of a plain file: a regular one and an executable one. */
@@ -146,6 +167,7 @@ export class GitService {
   private readonly env: NodeJS.ProcessEnv
   private readonly configArgs: readonly string[]
   private readonly installUrl: string
+  private readonly platform: NodeJS.Platform
   private readonly identity: GitIdentity | undefined
   private readonly timeouts: Partial<Record<GitCommand, number>>
 
@@ -153,7 +175,8 @@ export class GitService {
     this.gitPath = options.gitPath ?? "git"
     this.env = gitEnvironment(options.env ?? process.env)
     this.configArgs = gitConfigArgs(options.hooksDir)
-    this.installUrl = gitInstallUrl(options.platform ?? process.platform)
+    this.platform = options.platform ?? process.platform
+    this.installUrl = gitInstallUrl(this.platform)
     this.identity = options.identity
     this.timeouts = options.timeouts ?? {}
   }
@@ -280,36 +303,52 @@ export class GitService {
    * before the first clone. `credential` reaches the remote as a bound
    * account, as `clone` does.
    */
-  async listRemoteHeads(url: string, options: GitRemoteOptions = {}): Promise<GitBranchList> {
+  async listRemoteHeads(url: string, options: GitRemoteOptions & { readonly signal?: AbortSignal | undefined } = {}): Promise<GitBranchList> {
     assertSafeRemoteUrl(url)
     const args = ["ls-remote", "--symref", "--", url]
-    return parseRemoteHeads(await this.run("lsRemote", args, undefined, undefined, options.credential))
+    return parseRemoteHeads(await this.run("lsRemote", args, undefined, undefined, options.credential, options.signal))
   }
 
   /**
-   * The branches of `remote` this clone already knows — its remote-tracking
-   * refs, `refs/remotes/<remote>/<name>` — for listing without a network call.
-   * `HEAD` is not a branch. Sorted.
+   * The branches this clone holds itself and those of `remote` it already
+   * knows (`refs/remotes/<remote>/<name>`, where `HEAD` is not a branch),
+   * sorted by name, without a network call. One process however many branches
+   * there are.
    */
-  async remoteBranches(repoDir: string, remote: string): Promise<string[]> {
+  async branches(repoDir: string, remote: string): Promise<WorkspaceBranch[]> {
     assertRefName(remote)
-    return (await this.refNames(repoDir, `refs/remotes/${remote}/`)).filter((name) => name !== "HEAD")
+    const format = "--format=%(refname)%00%(authorname)%00%(committerdate:unix)"
+    const output = await this.run("forEachRef", ["for-each-ref", format, "refs/heads/", `refs/remotes/${remote}/`], repoDir)
+    return parseBranches(output, remote)
   }
 
-  /** The branches this clone holds itself, `refs/heads/<name>`. Sorted. An unborn one is not there yet. */
-  async localBranches(repoDir: string): Promise<string[]> {
-    return this.refNames(repoDir, "refs/heads/")
+  /**
+   * The commit of each branch this clone holds and of each it knows on
+   * `remote`, by full ref name as stored. Read this way, not by name, because
+   * where letter case does not count a name can resolve to another branch's
+   * file. `damaged`: git complained, so a branch may be missing.
+   */
+  async refTips(repoDir: string, remote: string): Promise<GitRefTips> {
+    assertRefName(remote)
+    let complaints = ""
+    const args = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/", `refs/remotes/${remote}/`]
+    // A ref git cannot read is skipped with a warning and exit code 0.
+    const output = await this.run("forEachRef", args, repoDir, undefined, undefined, undefined, (text) => {
+      complaints += text
+    })
+    const tips = new Map<string, string>()
+    for (const line of output.split(/\r?\n/)) {
+      const [oid, ref] = line.split(" ")
+      if (oid !== undefined && ref !== undefined) tips.set(ref, oid)
+    }
+    return { tips, damaged: complaints.trim() !== "" }
   }
 
-  /** Every ref under `prefix`, without it, sorted. */
-  private async refNames(repoDir: string, prefix: string): Promise<string[]> {
-    const output = await this.run("forEachRef", ["for-each-ref", "--format=%(refname)", prefix], repoDir)
-    return output
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((ref) => ref.startsWith(prefix))
-      .map((ref) => ref.slice(prefix.length))
-      .sort()
+  /** Delete `branch`, only if it is still at `tip`; git checks that and deletes in one step. */
+  async deleteBranch(repoDir: string, branch: string, tip: string): Promise<void> {
+    assertRefName(branch)
+    assertObjectId(tip)
+    await this.run("updateRef", ["update-ref", "-d", `refs/heads/${branch}`, tip], repoDir)
   }
 
   /** The branch `remote`'s HEAD named when it was cloned, or undefined when the clone does not know. */
@@ -435,9 +474,27 @@ export class GitService {
     await this.run("clean", ["clean", "-f", "-d", "-q", "--", ...paths], repoDir)
   }
 
-  async fetch(repoDir: string, remote: string, options: GitRemoteOptions = {}): Promise<void> {
+  /**
+   * With a `signal` the fetch can be stopped, so it takes no tags and starts no
+   * maintenance, which would go on by itself and hold locks of its own. Pass
+   * one only while nothing else is writing to the repository: on Windows,
+   * where the kill gives git no chance to tidy up, its lock files are then
+   * removed, and only once the whole process tree is known to be gone.
+   * Elsewhere git removes them itself on the signal.
+   */
+  async fetch(repoDir: string, remote: string, options: GitRemoteOptions & { readonly signal?: AbortSignal | undefined } = {}): Promise<void> {
     assertRefName(remote)
-    await this.run("fetch", ["fetch", "--prune", "--", remote], repoDir, undefined, options.credential)
+    const { credential, signal } = options
+    const args =
+      signal === undefined
+        ? ["fetch", "--prune", "--", remote]
+        : ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--prune", "--no-tags", "--", remote]
+    try {
+      await this.run("fetch", args, repoDir, undefined, credential, signal)
+    } catch (error) {
+      if (error instanceof GitCancelledError && error.stopped && this.platform === "win32") await removeFetchLocks(repoDir, remote)
+      throw error
+    }
   }
 
   async push(
@@ -612,12 +669,20 @@ export class GitService {
    * and only this one process sees either. Without one, nothing differs from
    * any other call: the user's own helpers answer.
    */
-  private async run(command: GitCommand, args: readonly string[], cwd?: string, input?: string, credential?: GitCredential): Promise<string> {
+  private async run(
+    command: GitCommand,
+    args: readonly string[],
+    cwd?: string,
+    input?: string,
+    credential?: GitCredential,
+    signal?: AbortSignal,
+    onStderr?: (text: string) => void,
+  ): Promise<string> {
     const timeoutMs = timeoutFor(command, this.timeouts)
     const outcome = await execGit(
       this.gitPath,
       [...this.configArgs, ...(credential === undefined ? [] : credentialConfigArgs(credential)), ...args],
-      { cwd, env: credential === undefined ? this.env : credentialEnvironment(this.env, credential), timeoutMs, input },
+      { cwd, env: credential === undefined ? this.env : credentialEnvironment(this.env, credential), timeoutMs, input, signal, onStderr },
     )
     if (outcome.status === "exited" && outcome.exitCode === 0) {
       return outcome.stdout
@@ -636,6 +701,9 @@ export class GitService {
     const details = failureDetails(args, outcome.exitCode, outcome.stdout, outcome.stderr, secrets)
     if (outcome.status === "timeout") {
       return new GitTimeoutError(`git ${command} timed out after ${timeoutMs} ms`, details)
+    }
+    if (outcome.status === "cancelled") {
+      return new GitCancelledError(`git ${command} was cancelled`, details, outcome.stopped === true)
     }
     if (outcome.status === "exited") {
       return gitFailure(command, details, this.installUrl)

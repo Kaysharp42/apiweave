@@ -68,9 +68,11 @@ describe("the account a remote is reached as", () => {
     const setAccount = vi.fn(async () => ({}))
     const openFromGit = vi.fn(async () => ({}))
     const listRemoteBranches = vi.fn(async () => ({ branches: [], defaultBranch: null }))
-    const listBranches = vi.fn(async () => ({ branches: [], defaultBranch: null }))
+    const listBranches = vi.fn(async () => [])
     const switchBranch = vi.fn(async () => ({}))
-    const handlers = handlersOf({ connectRemote, setAccount, openFromGit, listRemoteBranches, listBranches, switchBranch } as unknown as GitSyncService)
+    const createBranch = vi.fn(async () => ({}))
+    const sync = { connectRemote, setAccount, openFromGit, listRemoteBranches, listBranches, switchBranch, createBranch }
+    const handlers = handlersOf(sync as unknown as GitSyncService)
     const call = (channel: string, ...args: unknown[]): unknown => handlers.get(channel)?.({} as IpcMainInvokeEvent, ...args)
 
     await call(GIT_CHANNELS.connectRemote, "ws-1", URL, ACCOUNT)
@@ -81,6 +83,7 @@ describe("the account a remote is reached as", () => {
     await call(GIT_CHANNELS.listRemoteBranches, URL, ACCOUNT)
     await call(GIT_CHANNELS.listBranches, "ws-1")
     await call(GIT_CHANNELS.switchBranch, "ws-1", "feature")
+    await call(GIT_CHANNELS.createBranch, "ws-1", "fix", "main")
     await call(GIT_CHANNELS.connectRemote, "ws-1", URL, ACCOUNT, "feature")
 
     expect(connectRemote.mock.calls).toEqual([
@@ -94,7 +97,8 @@ describe("the account a remote is reached as", () => {
       [URL, ACCOUNT, "feature"],
     ])
     expect(listRemoteBranches).toHaveBeenCalledWith(URL, ACCOUNT)
-    expect(listBranches).toHaveBeenCalledWith("ws-1")
+    expect(listBranches).toHaveBeenCalledWith("ws-1", undefined)
+    expect(createBranch).toHaveBeenCalledWith("ws-1", "fix", "main")
     expect(switchBranch).toHaveBeenCalledWith("ws-1", "feature")
   })
 

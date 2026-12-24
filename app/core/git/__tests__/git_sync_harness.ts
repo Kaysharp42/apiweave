@@ -139,8 +139,9 @@ export function passthrough(git: GitService): GitSyncGit {
     countUnpushed: git.countUnpushed.bind(git),
     firstRemoteRef: git.firstRemoteRef.bind(git),
     listRemoteHeads: git.listRemoteHeads.bind(git),
-    remoteBranches: git.remoteBranches.bind(git),
-    localBranches: git.localBranches.bind(git),
+    branches: git.branches.bind(git),
+    refTips: git.refTips.bind(git),
+    deleteBranch: git.deleteBranch.bind(git),
     remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
     checkout: git.checkout.bind(git),
   }

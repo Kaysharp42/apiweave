@@ -76,6 +76,7 @@ describe("GitSyncService", () => {
       mode: "auto",
       remoteUrl: null,
       branch: "main",
+      baseBranch: "main",
       account: null,
       state: "idle",
       lastError: null,

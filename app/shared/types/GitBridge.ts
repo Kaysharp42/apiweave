@@ -12,6 +12,7 @@ import type { OpenWorkspaceFromGitResult } from "./OpenWorkspaceFromGitResult"
 import type { GitMergePick } from "./GitMergePick"
 import type { GitMergeState } from "./GitMergeState"
 import type { MergeRecordCommits } from "./MergeRecordCommits"
+import type { WorkspaceBranch } from "./WorkspaceBranch"
 import type { WorkspaceGitCommitRequest } from "./WorkspaceGitCommitRequest"
 import type { WorkspaceGitMode } from "./WorkspaceGitMode"
 import type { WorkspaceGitStatus } from "./WorkspaceGitStatus"
@@ -147,11 +148,12 @@ export interface GitBridge {
    */
   readonly listRemoteBranches: (url: string, account?: GitAccountRef | null) => Promise<GitBranchList>
   /**
-   * The branches this tracked workspace can switch to: its own, and the
-   * remote's as they are now, or as last seen when it cannot be reached.
-   * Read-only: nothing is committed or switched.
+   * The branches this tracked workspace can switch to, the open one included:
+   * its own, and the remote's as last seen. With `refresh` the remote is asked
+   * first; one that cannot be reached leaves the list as last seen, and is not
+   * an error. Read-only: nothing is committed or switched.
    */
-  readonly listBranches: (workspaceId: string) => Promise<GitBranchList>
+  readonly listBranches: (workspaceId: string, refresh?: boolean) => Promise<readonly WorkspaceBranch[]>
   /**
    * Open another branch of the workspace. Edits are committed to the branch
    * being left and its unpushed commits stay there; what the other branch
@@ -161,6 +163,13 @@ export interface GitBridge {
    * Resolves to the status after the switch.
    */
   readonly switchBranch: (workspaceId: string, branch: string) => Promise<WorkspaceGitStatus>
+  /**
+   * Start a branch and open it. From the open branch, the default, every
+   * record stays as it is and uncommitted edits move to the new branch. From
+   * another one it is a `switchBranch` to where that one is now, with the same
+   * refusals. Rejects for a name that is taken or that git does not accept.
+   */
+  readonly createBranch: (workspaceId: string, branch: string, from?: string) => Promise<WorkspaceGitStatus>
   /**
    * Every account `gh` and `glab` are signed in to, and whether each tool is
    * installed. A missing tool lists no accounts rather than rejecting. No

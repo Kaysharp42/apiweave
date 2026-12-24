@@ -127,9 +127,10 @@ export class CollectionRepository {
    * workspace-scoped row (see `create`), so the two move together.
    */
   public setWorkspace(collectionId: string, workspaceId: string): Collection | undefined {
-    return moveToWorkspace(this.store, "collections", collectionId, workspaceId, this.notifyChanged)
-      ? this.getById(collectionId)
-      : undefined
+    if (!moveToWorkspace(this.store, "collections", collectionId, workspaceId, this.notifyChanged)) return undefined
+    // Branch names belong to the workspace left behind: kept, they would hide the history in the new one.
+    this.store.set("UPDATE project_runs SET branch = NULL WHERE project_id = ?", [collectionId])
+    return this.getById(collectionId)
   }
 
   public delete(collectionId: string): boolean {

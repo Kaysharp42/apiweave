@@ -68,16 +68,17 @@ platform can self-install.
 
 ## Git Sync
 
-- **One branch per workspace at a time.** A workspace tracks one branch of one
-  remote. Choose an existing branch when connecting or opening from git, and use
-  **Switch branch…** later. Creating branches, opening pull requests and
-  reviewing them happen in your git host, not in APIWeave.
+- **One branch open per workspace at a time.** Switching replaces what the
+  workspace shows, so two people or agents on one device cannot work on two
+  branches of the same workspace at once. Merging one branch into another and
+  opening pull requests happen in your git host.
 - **Switching branches can be refused.** It is refused while a run or a browser
   recording is in progress, while a merge is waiting, or when the target holds
   another workspace. A branch that holds a record you have since moved to another
   workspace cannot be opened until you move the record back.
-- **Run history is not split by branch.** A workflow on two branches has one run
-  history, so its last run may have happened on the other branch.
+- **The limit on kept runs counts every branch.** A workflow keeps a set number
+  of runs across all its branches, so many runs on one branch can push out the
+  oldest ones of another.
 - **A typed-in credential can be lost between branches.** A password typed
   straight into a request is never written to git. If the other branch has the
   same workflow without that request, the request comes back with `<SECRET>` in

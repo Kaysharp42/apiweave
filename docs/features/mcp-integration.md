@@ -464,6 +464,9 @@ in, and call and failure counts. It takes the same `environmentId` as
 workflow that runs often covers less than 7 days. Calls are matched to
 operations through each workflow as it is now.
 
+In a git-tracked workspace, these run reads and `projects_listRuns` cover only
+the open branch and runs with no branch recorded.
+
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
 A row that is one iteration of a data-driven or load run carries `iteration`

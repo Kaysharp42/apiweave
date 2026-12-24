@@ -24,6 +24,9 @@ function createActions(overrides: Partial<Parameters<typeof createCanvasCommandR
     toggleSnapToGrid: vi.fn(),
     editSelectedNode: vi.fn(),
     addNode: vi.fn(),
+    canBranch: true,
+    switchWorkspace: vi.fn(),
+    newBranch: vi.fn(),
     ...overrides,
   };
 }

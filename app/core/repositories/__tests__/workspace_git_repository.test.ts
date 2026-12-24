@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { GitAccountRef } from "@shared/types/GitAccountRef"
 import { initDatabase, type InitializedDatabase } from "../../db"
+import { CollectionRepository } from "../CollectionRepository"
+import { ProjectRunRepository } from "../ProjectRunRepository"
+import { RunRepository } from "../RunRepository"
+import { WorkflowRepository } from "../WorkflowRepository"
 import { WorkspaceGitRepository } from "../WorkspaceGitRepository"
 import { WorkspaceRepository } from "../WorkspaceRepository"
 
@@ -141,5 +145,27 @@ describe("a workspace's git account", () => {
     db.kvStore.set("UPDATE workspace_git SET account_provider = ?, account_host = ?, account_login = ? WHERE workspace_id = ?", [...values, workspaceId])
 
     expect(() => workspaceGit.get(workspaceId)).toThrow(/incomplete or unknown account/)
+  })
+})
+
+describe("the branch label on runs", () => {
+  it("follows the open branch when connecting renames it or a run is live on a new one, and is dropped when tracking stops", () => {
+    const { workflowId } = new WorkflowRepository(db.kvStore).create({ workspaceId, name: "wf" })
+    new RunRepository(db.kvStore).create({ workspaceId, workflowId })
+    const projectId = new CollectionRepository(db.kvStore).create({ workspaceId, name: "project" }).collectionId
+    new ProjectRunRepository(db.kvStore).create({ projectId, environmentId: null, items: [] })
+    const labels = () => db.kvStore.query("SELECT branch FROM runs UNION ALL SELECT branch FROM project_runs")
+
+    workspaceGit.setRemote(workspaceId, "https://github.com/acme/tests.git", "trunk", null)
+    expect(labels()).toEqual([{ branch: "trunk" }, { branch: "trunk" }])
+
+    // Both are still going; a finished run stays where it ran.
+    const finished = new RunRepository(db.kvStore).create({ workspaceId, workflowId, status: "completed" })
+    workspaceGit.openBranch(workspaceId, "feature")
+    expect(labels()).toEqual([{ branch: "feature" }, { branch: "trunk" }, { branch: "feature" }])
+    db.kvStore.set("DELETE FROM runs WHERE id = ?", [finished.runId])
+
+    workspaceGit.delete(workspaceId)
+    expect(labels()).toEqual([{ branch: null }, { branch: null }])
   })
 })

@@ -92,6 +92,19 @@ export class GitCommandError extends GitProcessError {
   readonly code = "command_failed"
 }
 
+/** A git process its caller stopped. `stopped`: it and its children are known to be gone. */
+export class GitCancelledError extends GitProcessError {
+  readonly code = "command_failed"
+
+  constructor(
+    message: string,
+    details: GitFailureDetails,
+    readonly stopped: boolean,
+  ) {
+    super(message, details)
+  }
+}
+
 /** `git remote set-url` / `remove` on a name the repository has no remote for: unclassified, so a {@link GitCommandError}. */
 export function isNoSuchRemote(error: unknown): boolean {
   return error instanceof GitCommandError && /No such remote/i.test(error.details.stderr)
