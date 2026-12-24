@@ -80,7 +80,7 @@ A request that sends `<SECRET>` comes from a withheld credential. Replace it wit
 
 If git does not know who you are, the panel asks for a name and email once and keeps them in this workspace's repository only; your global git configuration is not touched.
 
-The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking…** deletes that repository and its commits; the workspace itself is not changed.
+The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking…** deletes that repository and its commits. The workspace keeps what the open branch has. Workflows, projects, environments and node presets that only other branches have are deleted too, with their runs, versions and saved secrets; the dialog says how many before you confirm.
 
 ## Connect a remote
 
@@ -334,6 +334,7 @@ Above the conflicts, **N changes merged automatically** folds what the merge rep
 | The remote moved at the same moment | *Someone pushed to the remote at the same moment — retry to bring their changes in first.* |
 | The local history folder is gone or damaged | *This workspace's history folder on this device is missing or damaged. If it is missing, restarting APIWeave recreates it; if it is damaged, stop tracking the workspace in its version history settings and track it again.* |
 | The remote address or branch name is unusable | *APIWeave can't use this remote address or branch name — check them in the workspace's version history settings.* |
+| Git ignores a file APIWeave writes | *Git ignores workflows/….json, so nothing was committed.* The message names the ignore rule and the file it is in: remove the rule, then sync again. Your edits stay in APIWeave. |
 | Anything else git reported | *Git reported an error APIWeave doesn't recognise — retry, and see the details below if it persists.* |
 
 The host in the message is the one in the remote's URL (`github.com` for `https://github.com/…` and `git@github.com:…` alike), or "the remote" when the URL names none. Git's own text for the failure is shown under the message as detail. A failure that is not git's — a repository file that does not validate — shows its own message.

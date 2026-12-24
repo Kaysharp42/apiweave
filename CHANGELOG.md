@@ -88,6 +88,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Cancelling a browser run no longer leaves it stuck.** Cancelling while a browser step was opening a page or finishing could leave the run stuck in Chrome, Edge or Chromium. It now stops straight away.
 - **A browser run stops for windows that close themselves or stay open.** A step that opens a window now fails even when that window closes itself, and a window that opens while the last step's page settles fails the run. While a window cannot be closed, later steps do not run until it is gone.
 - **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
+- **A workspace file that git ignores is no longer left out of a commit silently.** The commit stops, names the ignore rule to remove, and keeps your edits.
 - **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
 
 ## [1.6.2] — 2026-12-22
