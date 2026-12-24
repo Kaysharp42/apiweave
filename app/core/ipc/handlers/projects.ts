@@ -187,6 +187,27 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
       collections.update(workspaceId, collectionId, patch),
   })
 
+  router.register("projects", "reorderWorkflows", {
+    input: idInput
+      .extend({
+        workflows: z
+          .array(
+            z
+              .object({
+                workflowId: z.string().min(1),
+                enabled: z.boolean().optional().describe("false skips the workflow in a project run."),
+                continueOnFail: z.boolean().optional().describe("false stops the project run when this workflow fails."),
+              })
+              .strict(),
+          )
+          .min(1)
+          .describe("Workflows of this project in the order to run them. Members left out follow in their present order; a setting left out is kept."),
+      })
+      .strict(),
+    output: CollectionSchema,
+    handle: (i) => collections.reorderWorkflows(i.workspaceId, i.collectionId, i.workflows),
+  })
+
   router.register("projects", "delete", {
     input: idInput,
     output: z.null(),

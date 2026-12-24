@@ -7,6 +7,7 @@ import type {
   WorkflowRepository,
 } from "../repositories"
 import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
+import { projectOrder } from "./project_order"
 import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 
@@ -42,6 +43,35 @@ export class CollectionService {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     this.mustGet(workspaceId, collectionId)
     const updated = this.collections.update(collectionId, patch)
+    if (updated === undefined) throw new NotFoundError(`collection ${collectionId} not found`)
+    return this.withCount(updated)
+  }
+
+  /**
+   * Put the named workflows first, in the order given. A setting a row leaves
+   * out stays as it was, and members it does not name follow in their present
+   * order, so nothing is lost by naming only some of them.
+   */
+  async reorderWorkflows(
+    workspaceId: string,
+    collectionId: string,
+    rows: readonly { readonly workflowId: string; readonly enabled?: boolean | undefined; readonly continueOnFail?: boolean | undefined }[],
+  ): Promise<Collection> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const project = this.mustGet(workspaceId, collectionId)
+    const rest = new Map(
+      projectOrder(project, this.workflows.listByCollection(workspaceId, collectionId).items).map((row) => [row.workflowId, row]),
+    )
+    const first = rows.map(({ workflowId, enabled, continueOnFail }) => {
+      const current = rest.get(workflowId)
+      if (current === undefined) {
+        throw new ValidationError(`workflow ${workflowId} is named twice or is not in this project. Attach it with workflows_attachToCollection first.`)
+      }
+      rest.delete(workflowId)
+      return { ...current, enabled: enabled ?? current.enabled, continueOnFail: continueOnFail ?? current.continueOnFail }
+    })
+    const workflowOrder = [...first, ...rest.values()].map((row, order) => ({ ...row, order }))
+    const updated = this.collections.update(collectionId, { workflowOrder })
     if (updated === undefined) throw new NotFoundError(`collection ${collectionId} not found`)
     return this.withCount(updated)
   }
