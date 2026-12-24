@@ -21,11 +21,18 @@ const useWorkspaceSwitcherStore = create<WorkspaceSwitcherState>()((set) => ({
     rememberSwitcherOpener();
     set({ view: { kind: "menu" } });
   },
-  openNewBranch: (workspaceId, name = "") =>
+  openNewBranch: (workspaceId, name = "", from) =>
     set(({ view }) => {
       // From the menu, what opened the menu is still the way back.
       if (view.kind === "closed") rememberSwitcherOpener();
-      return { view: { kind: "newBranch", workspaceId, name } };
+      return {
+        view: {
+          kind: "newBranch",
+          workspaceId,
+          name,
+          ...(from === undefined ? {} : { from }),
+        },
+      };
     }),
   close: () => set({ view: { kind: "closed" } }),
 }));

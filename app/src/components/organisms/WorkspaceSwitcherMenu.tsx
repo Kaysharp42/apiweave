@@ -82,11 +82,8 @@ export function WorkspaceSwitcherMenu({
   const opener = useSwitcherOpener(currentId);
   const { busy, error, switching, dismiss, open } = opener;
 
-  const { statuses, status, feed, entries, acting } = useSwitcherBranches(
-    selectedId,
-    currentId,
-    query,
-  );
+  const { statuses, status, feed, entries, acting, codeBranch } =
+    useSwitcherBranches(selectedId, currentId, query);
   const tracked = status?.tracked === true;
 
   const highlight = useHighlightedBranch(entries, query);
@@ -146,6 +143,7 @@ export function WorkspaceSwitcherMenu({
                 workspaceName={selected.name}
                 status={status}
                 entries={entries}
+                codeBranch={codeBranch}
                 loading={feed.branches === null && feed.error === null}
                 query={query}
                 highlight={highlight}

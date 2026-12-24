@@ -75,6 +75,19 @@ platform can self-install.
 - **One branch open per workspace at a time.** Switching replaces what the
   workspace shows, so two people or agents on one device cannot work on two
   branches of the same workspace at once.
+- **Following your code goes by branch names.** APIWeave matches a code
+  branch to the workspace branch of the same name. It looks only at the open
+  workspace, about every 5 seconds while the window is visible. A repository
+  that stores its refs as reftable has no branch APIWeave can read.
+- **The pull request line can miss or mislead.** A pull request opened from a
+  fork into the upstream repository is not found. When a branch name is used
+  again, an older merge under that name can be shown.
+- **One code folder per workspace.** APIWeave follows the folder you linked,
+  not the repository's other worktrees.
+- **The pull request line needs a signed-in account.** It comes from GitHub or
+  GitLab through `gh` or `glab`, for the `origin` of the code folder, and can be
+  a minute old. Without an account for that host, or when the host cannot be
+  reached, nothing is shown.
 - **Branches merge into the main one only.** APIWeave updates a branch from the
   main branch and merges it back; merging between two side branches happens in
   your git tool. A pull request is opened on the host's page and followed there.

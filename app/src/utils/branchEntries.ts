@@ -19,6 +19,7 @@ export function branchEntries(
   branches: readonly WorkspaceBranch[],
   status: WorkspaceGitStatus,
   query: string,
+  codeBranch: string | null = null,
 ): readonly BranchEntry[] {
   const typed = query.trim();
   const all = branches.some((branch) => branch.name === status.branch)
@@ -29,8 +30,12 @@ export function branchEntries(
       ];
   const rank = (branch: WorkspaceBranch): number => {
     if (branch.name === typed) return -1;
+    if (branch.name === status.branch)
+      return branch.name === status.baseBranch ? 1 : 0;
+    // The code's branch comes right after the open one.
+    if (branch.name === codeBranch)
+      return status.branch === status.baseBranch ? 1.5 : 0.5;
     if (branch.name === status.baseBranch) return 1;
-    if (branch.name === status.branch) return 0;
     return branch.local ? 2 : 3;
   };
   const entries: BranchEntry[] = all

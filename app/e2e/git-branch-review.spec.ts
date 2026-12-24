@@ -32,6 +32,8 @@ interface FakeBranch {
   /** The branch opened lacks the open workflow, and the app is told it is gone. */
   lose: () => void;
   imports: () => void;
+  /** The branch the linked code folder is on. */
+  codeBranch: string;
 }
 
 declare global {
@@ -153,6 +155,14 @@ async function installBranchBridge(
         );
       };
       window.__branch__ = fake;
+      // The code folder, once linked, and the branches made here.
+      let linked = false;
+      const made: string[] = [];
+      fake.codeBranch = branch;
+      const codeFolder = () =>
+        linked
+          ? { folder: "C:/code/shop-api", branch: fake.codeBranch, onMain: false, problem: null }
+          : null;
       window.__gitCalls__ = [];
       const answer = (method: string, args: unknown[]) => {
         window.__gitCalls__.push([method, ...args]);
@@ -168,6 +178,29 @@ async function installBranchBridge(
       });
       window.__APIWEAVE_GIT__ = {
         status: async () => status,
+        codeFolder: async () => codeFolder(),
+        chooseCodeFolder: async () => {
+          linked = true;
+          return codeFolder();
+        },
+        clearCodeFolder: async () => void (linked = false),
+        codePullRequest: async () =>
+          linked
+            ? {
+                provider: "gitlab",
+                number: 482,
+                state: "merged",
+                mergedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+                repository: "acme/shop-api",
+                url: "https://gitlab.com/acme/shop-api/-/merge_requests/482",
+              }
+            : null,
+        createBranch: async (_id: string, name: string, from: string) => {
+          answer("createBranch", [name, from]);
+          made.push(name);
+          push({ branch: name });
+          return status;
+        },
         statusAll: async () => [status],
         agentAtWork: async () =>
           working
@@ -199,6 +232,7 @@ async function installBranchBridge(
           { name: "main", local: true, lastAuthor: "Ada", lastCommitAt: "" },
           { name: branch, local: true, lastAuthor: "Ada", lastCommitAt: "" },
           { name: "spike", local: true, lastAuthor: "Sara", lastCommitAt: "" },
+          ...made.map((name) => ({ name, local: true, lastAuthor: "Ada", lastCommitAt: "" })),
         ],
         branchReview: async (_id: string, refresh?: boolean) => {
           if (refresh && fake.fetch !== undefined) {
@@ -677,4 +711,37 @@ test("the review page gives way to Home without git, as in the web interface", a
   await installDesktopIpc(page);
   await navigateDesktop(page, "/personal/personal/review");
   await expect(page).toHaveURL(/\/personal\/personal\/home$/);
+});
+
+test("follows the code's branch: link, offer, a new branch named after it, merged", async ({ page }) => {
+  await installBranchBridge(page);
+  await navigateDesktop(page, "/personal/personal/settings/version-history");
+
+  await page.getByRole("button", { name: "Choose folder…" }).click();
+  await expect(page.getByText("C:/code/shop-api")).toBeVisible();
+
+  await page.evaluate(() => void (window.__branch__.codeBranch = "spike"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("button", { name: "Switch to spike" })).toBeVisible();
+  await page.keyboard.press("Control+Shift+B");
+  await expect(page.getByRole("option", { name: /spike.*matches your code/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(() => void (window.__branch__.codeBranch = "feat/apple-pay"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Your code is on feat/apple-pay")).toBeVisible();
+  await expect(page.getByText("Your code is on spike")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "New branch…" }).click();
+  const dialog = page.getByRole("dialog", { name: /New branch/ });
+  await expect(dialog.getByLabel("Branch name")).toHaveValue("feat/apple-pay");
+  await expect(dialog.getByLabel("Start from")).toHaveValue("main");
+  await expect(dialog.getByText("Same name as the branch open in")).toBeVisible();
+  await dialog.getByRole("button", { name: "Create branch" }).click();
+  expect(await calls(page, "createBranch")).toEqual([["createBranch", "feat/apple-pay", "main"]]);
+
+  await page.keyboard.press("Control+Shift+B");
+  await expect(page.getByText("Code branch merged 12 minutes ago")).toBeVisible();
+  await page.getByRole("button", { name: "Review and merge" }).click();
+  await expect(page.getByText("Code: !482 merged")).toBeVisible();
 });

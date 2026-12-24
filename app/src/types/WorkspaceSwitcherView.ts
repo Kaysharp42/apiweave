@@ -4,6 +4,8 @@ export type WorkspaceSwitcherView =
   | { readonly kind: "menu" }
   | {
       readonly kind: "newBranch";
+      /** The branch it starts from, when not the open one. */
+      readonly from?: string;
       readonly workspaceId: string;
       /** The branch name the dialog starts with. */
       readonly name: string;

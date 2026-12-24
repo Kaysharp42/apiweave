@@ -690,6 +690,7 @@ export type { WorkspaceTrigger } from "./WorkspaceTrigger";
 export type { BranchActionKind } from "./BranchActionKind";
 export type { BranchAction } from "./BranchAction";
 export type { BranchActionState } from "./BranchActionState";
+export type { CodeFolderState } from "./CodeFolderState";
 export type { BranchDeletion } from "./BranchDeletion";
 export type { BranchOutcome } from "./BranchOutcome";
 export type { LoadedBranchReview } from "./LoadedBranchReview";

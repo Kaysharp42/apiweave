@@ -85,7 +85,7 @@ On Linux and macOS, an app started from the desktop or the Finder does not inher
 
 An agent starts in a folder on disk: usually your API's source code, so it can read what the API under test does. The canvas toolbar's agent button is a split control: the main half launches, the arrow opens **Agent options**.
 
-1. Open a workflow. The toolbar button reads **Set folder** until the workflow or its project has a folder; clicking it opens the folder picker, and there is no launch menu at this point.
+1. Open a workflow. The toolbar button reads **Set folder** until the workflow, its project or the workspace's [code folder](../guides/git-workflows.md#follow-your-code) gives it one; clicking it opens the folder picker, and there is no launch menu at this point.
 2. Once a folder is set, the button shows the default agent's name (the first ready agent when none is the default), and clicking it starts that agent in the dock beside the canvas. With no ready agent it reads **No agent** and is disabled.
 3. Open the arrow (**Agent options**) for the rest:
 
@@ -103,12 +103,12 @@ C:\src\shop-api
 
 ![Agent options with the folder, the task field, the agent list and Open in my terminal](https://apiweave.app/media/screens/agents-launch-menu.webp)
 
-- The header names the folder and its source: **Folder**, or **Folder — inherited from project** when a workflow uses its project's folder.
+- The header names the folder and its source: **Folder**, **Folder — inherited from project** when a workflow uses its project's folder, or **Folder — inherited from workspace** when neither has one and the agent starts in the workspace's code folder.
 - **Task for the agent (optional)** is an opening prompt. Press Enter to start the default agent with it, or pick an agent from the list.
 - The list holds one row per ready agent; with none ready, the menu explains where to look instead.
 - **Open in my terminal** starts the default agent in your terminal emulator rather than the dock. It is offered on the canvas toolbar, which is the view with a dock.
 - **Change folder…** reopens the folder picker.
-- **Clear folder** appears when the folder was set at this level, and removes it. A workflow then falls back to its project's folder.
+- **Clear folder** appears when the folder was set at this level, and removes it. A workflow then falls back to its project's folder, and then the workspace's code folder, which is unlinked in Version history settings rather than here.
 
 You can also launch from a project: its agent button in **Projects**, or the agent icon on a project row in the sidebar. Those launches open in your own terminal, because the dock belongs to the workflow view.
 

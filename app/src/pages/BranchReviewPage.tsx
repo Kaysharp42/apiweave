@@ -16,6 +16,7 @@ import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import useBranchActionStore, {
   forgetOutcome,
 } from "../stores/BranchActionStore";
+import { useCodePullRequest } from "../hooks/useCodePullRequest";
 import { useBranchReview } from "../hooks/useBranchReview";
 import { useReviewSession } from "../hooks/useReviewSession";
 import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
@@ -29,6 +30,7 @@ function changeCount({ changes, files }: BranchReview): string {
 function Review({ status }: { readonly status: WorkspaceGitStatus }) {
   const { workspaceId, branch, baseBranch } = status;
   const ready = useReviewSession(workspaceId);
+  const pullRequest = useCodePullRequest(workspaceId, branch);
   const feed = useBranchReview(workspaceId, ready, status.state === "merging");
   const open = useOpenWorkflowRun(workspaceId);
   const running = useBranchActionStore(
@@ -97,7 +99,11 @@ function Review({ status }: { readonly status: WorkspaceGitStatus }) {
               onOpen={openWorkflow}
             />
             <div className="space-y-3">
-              <BranchReviewChecks review={shown.review} onOpen={openWorkflow} />
+              <BranchReviewChecks
+                review={shown.review}
+                pullRequest={pullRequest}
+                onOpen={openWorkflow}
+              />
               <BranchReviewActions
                 review={shown.review}
                 status={status}

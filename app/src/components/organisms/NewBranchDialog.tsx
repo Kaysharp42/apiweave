@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
-import { git } from "../../utils/apiweaveClient";
 import { restoreSwitcherFocus } from "../../utils/focusWorkspaceSwitcherTrigger";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
@@ -11,11 +10,15 @@ import { Modal } from "../molecules/Modal";
 import { Notice } from "../molecules/Notice";
 import { BranchOptions } from "./BranchOptions";
 import { useCreateBranch } from "../../hooks/useCreateBranch";
+import { useNewBranchName } from "../../hooks/useNewBranchName";
+import { CodeFolderHint } from "../molecules/CodeFolderHint";
 
 interface NewBranchDialogProps {
   readonly workspaceId: string;
-  /** The name the field starts with. */
+  /** The name the field starts with; empty for the code's branch, when the workspace lacks it. */
   readonly name: string;
+  /** The branch it starts from, when not the open one. */
+  readonly from?: string | undefined;
 }
 
 /**
@@ -23,7 +26,11 @@ interface NewBranchDialogProps {
  * from another leaves the open one, so unsaved canvas edits are settled first;
  * from the open one they simply move along. A refusal shows here.
  */
-export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
+export function NewBranchDialog({
+  workspaceId,
+  name,
+  from: startFrom,
+}: NewBranchDialogProps) {
   const { availableWorkspaces, currentWorkspace, switchTo } = useWorkspace();
   const openBranch = useWorkspaceSwitcherStore(
     (state) => state.statuses.get(workspaceId)?.branch ?? "",
@@ -32,27 +39,12 @@ export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
   const workspace = availableWorkspaces.find(
     (ws) => ws.workspaceId === workspaceId,
   );
-  const [branch, setBranch] = useState(name);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [branches, setBranches] = useState<readonly string[]>([]);
+  const [chosen, setChosen] = useState<string | null>(startFrom ?? null);
+  const { branch, setBranch, branches, folder, matchesCode } =
+    useNewBranchName(workspaceId, name);
   const nameRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const from = chosen ?? openBranch;
-
-  useEffect(() => {
-    let live = true;
-    git
-      .listBranches(workspaceId)
-      .then((list) => {
-        if (live) setBranches(list.map((entry) => entry.name));
-      })
-      .catch(() => {
-        // The open branch is still offered, and creating reports its own failure.
-      });
-    return () => {
-      live = false;
-    };
-  }, [workspaceId]);
 
   const finish = (): void => {
     close();
@@ -121,6 +113,11 @@ export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
             onChange={(event) => setBranch(event.target.value)}
           />
         </FormField>
+        <CodeFolderHint
+          workspaceId={workspaceId}
+          folder={folder}
+          matches={matchesCode}
+        />
         <FormField label="Start from">
           <Select
             value={from}
