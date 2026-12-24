@@ -1,7 +1,16 @@
+import { createHash } from "node:crypto"
 import { randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
+import type { BranchReviewResult } from "@shared/types/BranchReviewResult"
+import type { BranchStatusResult } from "@shared/types/BranchStatusResult"
 import type { GitAccountRef } from "@shared/types/GitAccountRef"
+import type { GitBranchRefusal } from "@shared/types/GitBranchRefusal"
+import type { GitBranchRefusalCode } from "@shared/types/GitBranchRefusalCode"
+import type { GitProvider } from "@shared/types/GitProvider"
+import type { MergeIntoBaseRequest } from "@shared/types/MergeIntoBaseRequest"
+import type { MergeIntoBaseResult } from "@shared/types/MergeIntoBaseResult"
+import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
 import type { GitBranchList } from "@shared/types/GitBranchList"
 import type { GitErrorCode } from "@shared/types/GitErrorCode"
 import type { GitIdentity } from "@shared/types/GitIdentity"
@@ -48,15 +57,20 @@ import {
 } from "../services/workspace_repo_format"
 import { WorkspaceRepoImporter } from "../services/workspace_repo_import"
 import { uniqueWorkspaceSlug } from "../services/workspace_service"
+import { BranchReader } from "./branch_reader"
+import { pullRequestUrl, remoteWebRepository } from "./pull_request_url"
 import { assertRefName, assertWorkspaceRemoteUrl, caseTwin, clashingRefName, clashingRemoteName } from "./git_arguments"
 import {
   GitAccountUnavailableError,
+  GitCommandError,
   GitError,
   GitIdentityMissingError,
   GitInvalidArgumentError,
   GitNonFastForwardError,
+  GitNetworkError,
   GitNotARepositoryError,
   GitPermissionDeniedError,
+  GitTimeoutError,
   isCheckedOutBranchRefusal,
   isNoSuchRemote,
 } from "./git_errors"
@@ -66,7 +80,7 @@ import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_
 import { inProcessTreeWork, type GitTreeWork } from "./git_tree_work"
 import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
-import { describePendingChanges, diffTrees } from "./pending_changes"
+import { describePendingChanges, diffTrees, recordIdOfFile } from "./pending_changes"
 import { settleTreeEntries, withoutPaths } from "./tree_entries"
 import { FORMAT_PATHS, readWorkspaceTree, readWorkspaceTreeAt, removeCheckedOutEntry, treeTarget, writeWorkspaceTree } from "./workspace_tree"
 
@@ -208,6 +222,9 @@ const REMOTE_NAMES_WAIT_MS = 5_000
 
 const DISPOSING_MESSAGE = "APIWeave is closing, so the workspace was not opened. Open it again after the next start."
 
+/** A change to a workspace's records refused because a run or a recording is using them. */
+class WorkspaceBusyError extends ConflictError {}
+
 /** An open refused because the service is disposing: the app is quitting, so nothing new may start. */
 export class GitSyncDisposedError extends Error {
   constructor() {
@@ -217,9 +234,16 @@ export class GitSyncDisposedError extends Error {
 }
 
 const NO_BRANCH_MESSAGE = "The repository has no branch checked out."
+const BRANCH_EDITED_MESSAGE = "The workspace kept changing, so nothing was merged. Try again."
+const baseDivergedMessage = (base: string): string =>
+  `${base} on this computer and on the remote have both changed. Open ${base} and sync it, then try again.`
+const OFFLINE_MESSAGE = "The remote could not be reached. Check the connection and try again."
+const AUTHOR_NEEDED_MESSAGE = "Git needs a name and an email address to commit as. Add them, then try again."
+/** Hosts whose provider needs no account to be known. */
+const WELL_KNOWN_HOSTS: Readonly<Record<string, GitProvider>> = { "github.com": "github", "gitlab.com": "gitlab" }
 const TRACK_BRANCH_MESSAGE = "Track this workspace's version history before using branches."
 const NO_COMMIT_BRANCH_MESSAGE = "Commit the workspace once before creating a branch."
-const MERGE_BRANCH_MESSAGE = "This workspace is merging the remote's changes. Resolve or abandon the merge before switching branches."
+const MERGE_BRANCH_MESSAGE = "This workspace has a merge waiting. Resolve or abandon it before switching branches."
 const SWITCH_RETRY_MESSAGE = "This workspace kept changing while the branch was being switched, so nothing was switched. Try again."
 const noSuchBranchMessage = (branch: string): string => `There is no branch called ${branch}.`
 const invalidBranchMessage = (branch: string): string =>
@@ -250,6 +274,7 @@ export type GitSyncGit = Pick<
   | "commit"
   | "log"
   | "lsTree"
+  | "listTree"
   | "readBlobs"
   | "clean"
   | "fetch"
@@ -276,6 +301,10 @@ export type GitSyncGit = Pick<
   | "deleteBranch"
   | "remoteDefaultBranch"
   | "checkout"
+  | "commitTree"
+  | "pushRef"
+  | "countMissing"
+  | "firstParentLine"
 >
 
 export interface GitSyncRepositories {
@@ -323,6 +352,10 @@ export interface GitSyncServiceOptions {
    * refetch it. Not an import — nothing existed to change.
    */
   readonly onOpened?: (workspaceId: string) => void
+  /** The names of the secrets with a value on this computer for a workspace; a review warns about the others. */
+  readonly secretsWithValue?: (workspaceId: string) => ReadonlySet<string>
+  /** Which provider serves a self-hosted `host`, as far as the signed-in tools know. */
+  readonly providerOf?: (host: string) => Promise<GitProvider | undefined>
   /**
    * A token for a bound account, asked for once per git call that reaches an
    * HTTPS remote (`HostCliService.token`). Rejects with a {@link GitError} —
@@ -402,6 +435,7 @@ export class GitSyncService {
   private readonly announcements = new Set<Promise<unknown>>()
   /** Opens run one at a time: the end of the chain, which never rejects. */
   private openQueue: Promise<void> = Promise.resolve()
+  private readonly branchReader: BranchReader
   private passTimer: ReturnType<typeof setInterval> | undefined
   private started = false
   private disposed = false
@@ -413,6 +447,14 @@ export class GitSyncService {
     this.delayMs = options.autoCommitDelayMs ?? AUTO_COMMIT_DELAY_MS
     this.intervalMs = options.syncIntervalMs ?? SYNC_INTERVAL_MS
     this.disposeWaitMs = options.disposeWaitMs ?? DISPOSE_WAIT_MS
+    this.branchReader = new BranchReader({
+      git: this.git,
+      remote: ORIGIN,
+      computeMerge: (merge, directory) => this.computeMerge(merge, directory),
+      workflows: options.repositories.workflows,
+      workspaceGit: options.repositories.workspaceGit,
+      secretsWithValue: options.secretsWithValue,
+    })
   }
 
   /**
@@ -735,7 +777,7 @@ export class GitSyncService {
     const directory = this.cloneDir(workspaceId)
     this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
     if (!refresh) {
-      if (await isRepository(directory)) return this.openableBranches(directory)
+      if (await isRepository(directory)) return this.openableBranches(workspaceId, directory)
       return this.queued(workspaceId, () => this.lockedBranches(workspaceId, directory))
     }
     const pending = this.refreshes.get(workspaceId)
@@ -760,7 +802,7 @@ export class GitSyncService {
         log.warn(`could not refresh the branches of workspace ${workspaceId}`, error)
       })
     }
-    return this.openableBranches(directory)
+    return this.openableBranches(workspaceId, directory, signal)
   }
 
   /**
@@ -768,10 +810,349 @@ export class GitSyncService {
    * case: it could not be opened beside it, and where case does not count it is
    * usually that same branch, listed under the folder git stored it in.
    */
-  private async openableBranches(directory: string): Promise<WorkspaceBranch[]> {
+  private async openableBranches(workspaceId: string, directory: string, compute?: AbortSignal): Promise<WorkspaceBranch[]> {
     const branches = await this.git.branches(directory, ORIGIN)
     const local = branches.filter((branch) => branch.local).map(({ name }) => name)
-    return branches.filter((branch) => branch.local || caseTwin(branch.name, local) === undefined)
+    const openable = branches.filter((branch) => branch.local || caseTwin(branch.name, local) === undefined)
+    const base = this.repositories.workspaceGit.get(workspaceId)?.baseBranch
+    return base === undefined ? openable : this.branchReader.markMerged(directory, base, openable, compute)
+  }
+
+  /** Fetch, and give every branch's tips as they are now. */
+  private async fetchBranches(binding: WorkspaceGitBinding, directory: string): Promise<ReadonlyMap<string, string>> {
+    if (binding.remoteUrl !== null) {
+      await this.pointOriginAt(directory, binding.remoteUrl)
+      await this.fetchOrigin(binding.workspaceId, directory)
+    }
+    const { tips } = await this.git.refTips(directory, ORIGIN)
+    // Asked of the remote only when the refs just read show a name that differs only in case.
+    const prefix = `refs/remotes/${ORIGIN}/`
+    const names = [...tips.keys()].filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length))
+    if (binding.remoteUrl !== null && caseTwin(binding.baseBranch, names) !== undefined) {
+      await this.assertNoRemoteTwin(directory, binding.baseBranch, binding.remoteUrl, binding.account)
+    }
+    return tips
+  }
+
+  /** Why the open branch cannot be reviewed, updated or merged now, or null. */
+  private branchRefusal(workspaceId: string): GitBranchRefusal | null {
+    const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
+    if (binding.branch === binding.baseBranch) return refuse("on_base", `${binding.baseBranch} is open. Open another branch first.`)
+    if (binding.state === "merging") return refuse("merging", "A merge is waiting. Resolve or cancel it first.")
+    const busy = this.options.busyWith?.(workspaceId) ?? null
+    if (busy !== null) return refuse("busy", busy)
+    // Left apart from its own remote copy: only Sync now joins the two, and merging over that would hide it.
+    if (binding.state === "diverged") return refuse("branch_diverged", `${binding.branch} and its remote copy differ. Sync it first.`)
+    return null
+  }
+
+  /**
+   * The open branch against the main branch. Read-only for git: nothing is
+   * committed, and uncommitted edits count as the branch's. With `refresh` the
+   * remote is asked first; one that cannot be reached leaves what was last
+   * fetched.
+   */
+  public async branchReview(workspaceId: string, refresh = false): Promise<BranchReviewResult> {
+    if (refresh) await this.listBranches(workspaceId, true)
+    const directory = this.cloneDir(workspaceId)
+    return this.exclusive(workspaceId, async (): Promise<BranchReviewResult> => {
+      const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
+      if (binding.branch === binding.baseBranch) return refuse("on_base", `${binding.baseBranch} is open. Open another branch first.`)
+      // A layout an agent's write still owes is part of what gets merged, so it is made before the content is read.
+      this.options.settleEdits?.(workspaceId)
+      const { tree, head } = await this.treeAgainstHead(workspaceId, directory, binding.branch)
+      const review = await this.branchReader.review(directory, binding, tree, head)
+      return review === undefined ? refuse("no_branch", noSuchBranchMessage(binding.baseBranch)) : { ok: true, review }
+    })
+  }
+
+  /**
+   * Run a call that works on the open branch, under the lock: a busy
+   * workspace, an unreachable remote and a missing author are refusals, and
+   * whatever it ends in, the automatic commit and push it held back are due again.
+   */
+  private async onBranch<T>(workspaceId: string, work: (directory: string) => Promise<T>): Promise<T | GitBranchRefusal> {
+    const directory = this.cloneDir(workspaceId)
+    this.cancelAutoCommit(workspaceId)
+    return this.exclusive(workspaceId, async (): Promise<T | GitBranchRefusal> => {
+      try {
+        return await work(directory)
+      } catch (error) {
+        return failureRefusal(error)
+      } finally {
+        this.syncSoon(workspaceId)
+        await this.announce(workspaceId)
+      }
+    })
+  }
+
+  /**
+   * Merge the main branch into the open one. A clean merge is committed and
+   * imported; conflicts leave the workspace `merging` on the branch, to be
+   * resolved or cancelled like any other merge. Cancelling leaves the branch
+   * with its own commits and nothing of the main branch's.
+   */
+  public async updateFromBase(workspaceId: string, request: WorkspaceGitCommitRequest = {}): Promise<BranchStatusResult> {
+    return this.onBranch(workspaceId, async (directory): Promise<BranchStatusResult> => {
+      for (let attempt = 0; attempt < MAX_SWITCH_ATTEMPTS; attempt++) {
+        const done = this.branchRefusal(workspaceId) ?? (await this.updateOnce(workspaceId, directory, request))
+        if (done !== undefined) return done
+      }
+      return refuse("edited", BRANCH_EDITED_MESSAGE)
+    })
+  }
+
+  /** One attempt at {@link updateFromBase}; undefined when an edit landed under it. */
+  private async updateOnce(
+    workspaceId: string,
+    directory: string,
+    { identity }: WorkspaceGitCommitRequest,
+  ): Promise<BranchStatusResult | undefined> {
+    this.options.settleEdits?.(workspaceId)
+    await this.commitCycle(workspaceId, directory, { identity }, true)
+    const binding = this.trackedBinding(workspaceId)
+    const tips = await this.fetchBranches(binding, directory)
+    const head = await this.git.revParse(directory, "HEAD")
+    if (head === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
+    const [main, other] = await this.branchReader.baseTips(directory, tips, binding.baseBranch)
+    if (other !== undefined) return refuse("base_diverged", baseDivergedMessage(binding.baseBranch))
+    if (main !== undefined && !(await this.branchReader.contains(directory, head, main))) {
+      await this.assertSameWorkspaceAt(workspaceId, directory, main)
+      if (!(await this.mergeBaseAt(workspaceId, directory, binding, head, main))) return undefined
+    }
+    return { ok: true, status: await this.announce(workspaceId) }
+  }
+
+  /** Merge `theirs`, the main branch, into HEAD; false when an edit landed first and nothing changed. */
+  private async mergeBaseAt(
+    workspaceId: string,
+    directory: string,
+    { branch, baseBranch }: WorkspaceGitBinding,
+    head: string,
+    theirs: string,
+  ): Promise<boolean> {
+    this.assertNotBusy(workspaceId)
+    const base = await this.git.mergeBase(directory, head, theirs)
+    if (base === head) return this.fastForward(workspaceId, directory, theirs, head, true)
+    const merge = { workspaceId, baseCommit: base ?? null, ourCommit: head, theirCommit: theirs, fromBase: true, picks: [] }
+    const outcome = await this.computeMerge(merge, directory)
+    if (outcome.result.conflicts.length > 0) {
+      this.repositories.workspaceGit.startMerge(workspaceId, merge.baseCommit, head, theirs, [], true)
+      this.repositories.workspaceGit.setState(workspaceId, "merging", null)
+      return true
+    }
+    return this.commitMerge(workspaceId, directory, merge, outcome, `Merge ${baseBranch} into ${branch}`, true)
+  }
+
+  /**
+   * Put the open branch's work on the main branch and open that, provided it
+   * is still the content `request.fingerprint` was reviewed as. The merge
+   * commit is made without touching the checkout and pushed before anything
+   * here moves, so a push the host refuses changes nothing. A merge that
+   * reached the main branch and was not finished here is finished by asking again.
+   */
+  public async mergeIntoBase(workspaceId: string, request: MergeIntoBaseRequest): Promise<MergeIntoBaseResult> {
+    return this.onBranch(workspaceId, async (directory): Promise<MergeIntoBaseResult> => {
+      for (let attempt = 0; attempt < MAX_SWITCH_ATTEMPTS; attempt++) {
+        const done = this.branchRefusal(workspaceId) ?? (await this.mergeIntoBaseOnce(workspaceId, directory, request))
+        if (done !== undefined) return done
+      }
+      return refuse("edited", BRANCH_EDITED_MESSAGE)
+    })
+  }
+
+  /** One attempt at {@link mergeIntoBase}; undefined when an edit landed before the push. */
+  private async mergeIntoBaseOnce(
+    workspaceId: string,
+    directory: string,
+    { deleteBranch, fingerprint, identity }: MergeIntoBaseRequest,
+  ): Promise<MergeIntoBaseResult | undefined> {
+    this.options.settleEdits?.(workspaceId)
+    await this.commitCycle(workspaceId, directory, { identity }, true)
+    const binding = this.trackedBinding(workspaceId)
+    const { branch, baseBranch, remoteUrl } = binding
+    const head = await this.git.revParse(directory, "HEAD")
+    if (head === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
+    const tips = await this.fetchBranches(binding, directory)
+    const [main, other] = await this.branchReader.baseTips(directory, tips, baseBranch)
+    const published = this.branchReader.publishedMain(tips, baseBranch)
+    if (main === undefined || published === undefined) return refuse("no_branch", noSuchBranchMessage(baseBranch))
+    // An earlier merge that got as far as the main branch: what is left is to finish it here.
+    if (other === undefined && (await this.branchReader.isMergeOf(directory, published, head))) {
+      return this.landMerge(workspaceId, directory, binding, head, main, { deleteBranch, ownTree: false })
+    }
+    if (other !== undefined) return refuse("base_diverged", baseDivergedMessage(baseBranch))
+    const theirs = tips.get(`refs/remotes/${ORIGIN}/${branch}`)
+    if (theirs !== undefined && !(await this.branchReader.contains(directory, head, theirs))) {
+      return refuse("branch_diverged", `The remote has changes on ${branch} that are not here. Sync it first.`)
+    }
+    if ((await this.branchReader.standingOf(directory, published, head)) !== "open") {
+      return refuse("nothing_to_merge", `${baseBranch} already has everything on ${branch}.`)
+    }
+    if (!(await this.branchReader.contains(directory, head, main))) {
+      return refuse("behind_base", `${baseBranch} has changes ${branch} lacks. Update from ${baseBranch} first.`)
+    }
+    if ((await this.branchReader.fingerprintAt(directory, published, head)) !== fingerprint) {
+      return refuse("changed", `${branch} or ${baseBranch} changed since the review. Review it again, then merge.`)
+    }
+    const tree = await this.git.revParse(directory, `${head}^{tree}`)
+    if (tree === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
+    const parents = [...new Set([main, head])]
+    const merged = await this.git.commitTree(directory, tree, parents, `Merge branch '${branch}' into ${baseBranch}`)
+    const credential = remoteUrl === null ? undefined : await this.boundCredential(workspaceId, directory, true)
+    this.assertNotBusy(workspaceId)
+    this.options.settleEdits?.(workspaceId)
+    // The last moment an edit can still keep unreviewed content off the main branch.
+    if (this.uncommittedWrites(workspaceId)) return undefined
+    if (remoteUrl !== null) {
+      try {
+        await this.git.pushRef(directory, ORIGIN, baseBranch, merged, { credential })
+      } catch (error) {
+        return pushRefusal(error, baseBranch, " Open a pull request instead.")
+      }
+    }
+    this.branchReader.noteMerged(head, merged)
+    return this.landMerge(workspaceId, directory, binding, head, merged, { deleteBranch, ownTree: true })
+  }
+
+  /**
+   * Open the main branch at `merged`, which holds `head`. An edit that landed
+   * since is committed to the branch by the switch, so the branch then holds
+   * more than was merged: it keeps its runs and is not deleted.
+   */
+  private async landMerge(
+    workspaceId: string,
+    directory: string,
+    { branch, baseBranch, remoteUrl }: WorkspaceGitBinding,
+    head: string,
+    merged: string,
+    { deleteBranch, ownTree }: { readonly deleteBranch: boolean; readonly ownTree: boolean },
+  ): Promise<MergeIntoBaseResult> {
+    // Read once the branch can take no more commits: the switch commits to it before it moves.
+    let left: string | undefined
+    let notice: string | null = null
+    let opened = false
+    try {
+      await this.openAt(workspaceId, directory, baseBranch, merged, {
+        committed: true,
+        ownTree,
+        alongside: async () => {
+          left = await this.git.revParse(directory, `refs/heads/${branch}`)
+          return left === head ? () => this.repositories.workspaceGit.relabelRuns(workspaceId, branch, baseBranch) : undefined
+        },
+      })
+      opened = true
+    } catch (error) {
+      // Without a remote nothing has left this computer: say what stopped it. Asking again finishes the merge.
+      if (remoteUrl === null) throw error
+      log.warn(`merged ${branch} of workspace ${workspaceId}, but could not open ${baseBranch}`, error)
+      notice = `Merged and pushed, but ${baseBranch} could not be opened.${error instanceof AppError ? ` ${error.message}` : ""}`
+    }
+    let deleted = false
+    if (opened && left !== head) {
+      notice = `An edit made while merging stays on ${branch}, which was not merged or deleted.`
+    } else if (opened && deleteBranch) {
+      try {
+        const refused = await this.removeBranch(workspaceId, directory, branch)
+        deleted = refused === null
+        if (refused !== null) notice = `Merged, but ${branch} was not deleted. ${refused.message}`
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error
+        log.warn(`merged ${branch} of workspace ${workspaceId}, but could not delete it`, error)
+        notice = `Merged, but ${branch} was not deleted.`
+      }
+    }
+    return { ok: true, status: await this.announce(workspaceId), opened, deleted, notice }
+  }
+
+  /**
+   * Delete a branch here and on the remote. One holding work the remote's main
+   * branch does not is refused as `unmerged` with a `confirm` value: sent back,
+   * it deletes the branch and its runs, unless the branch has moved since. A
+   * merged one's runs become the main branch's.
+   */
+  public async deleteBranch(workspaceId: string, name: string, { confirm }: { readonly confirm?: string | undefined } = {}): Promise<BranchStatusResult> {
+    const directory = this.cloneDir(workspaceId)
+    return this.exclusive(workspaceId, async (): Promise<BranchStatusResult> => {
+      const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
+      assertRefName(name)
+      if (binding.state === "merging") return refuse("merging", "A merge is waiting. Resolve or cancel it first.")
+      if (name === binding.baseBranch) return refuse("is_base", `${name} is the main branch and cannot be deleted.`)
+      if (name === binding.branch) return refuse("is_open", `${name} is open. Open another branch first.`)
+      try {
+        await this.prepareClone(workspaceId, directory, binding.branch, {})
+        await this.fetchBranches(binding, directory)
+        const refused = await this.removeBranch(workspaceId, directory, name, confirm)
+        return refused ?? { ok: true, status: await this.announce(workspaceId) }
+      } catch (error) {
+        return failureRefusal(error)
+      }
+    })
+  }
+
+  /**
+   * {@link deleteBranch} past its checks. The remote's copy goes first, so a
+   * refusal there leaves everything; the local ref goes last, so a crash leaves
+   * a branch that can be deleted again rather than runs nothing shows.
+   */
+  private async removeBranch(workspaceId: string, directory: string, name: string, confirm?: string): Promise<GitBranchRefusal | null> {
+    const { baseBranch, remoteUrl } = this.trackedBinding(workspaceId)
+    const { tips } = await this.git.refTips(directory, ORIGIN)
+    const local = tips.get(`refs/heads/${name}`)
+    const remote = tips.get(`refs/remotes/${ORIGIN}/${name}`)
+    if (local === undefined && remote === undefined) return refuse("no_branch", noSuchBranchMessage(name))
+    const main = this.branchReader.publishedMain(tips, baseBranch)
+    let held = true
+    for (const tip of this.branchReader.tipsOf(tips, name)) held &&= (await this.branchReader.standingOf(directory, main, tip)) !== "open"
+    // What the warning was about: a commit on either copy since then is asked about again.
+    const judged = createHash("sha256").update(`${name}\0${local ?? ""}\0${remote ?? ""}`).digest("hex")
+    if (!held && confirm !== judged) {
+      return { ...refuse("unmerged", `${name} holds work that is not on ${baseBranch}.`), confirm: judged }
+    }
+    if (remote !== undefined && remoteUrl !== null) {
+      const credential = await this.boundCredential(workspaceId, directory, true)
+      try {
+        await this.git.pushRef(directory, ORIGIN, name, null, { credential, expected: remote })
+      } catch (error) {
+        // Someone else deleting it first is the outcome that was asked for.
+        const heads = await this.boundCredential(workspaceId, directory, false)
+          .then((reading) => this.git.listRemoteHeads(remoteUrl, { credential: reading }))
+          .catch(() => undefined)
+        if (heads === undefined || heads.branches.includes(name)) return pushRefusal(error, name)
+      }
+    }
+    const { workspaceGit } = this.repositories
+    if (held) workspaceGit.relabelRuns(workspaceId, name, baseBranch)
+    else workspaceGit.deleteRuns(workspaceId, name)
+    if (local !== undefined) await this.git.deleteBranch(directory, name, local)
+    await this.dropUnheld(workspaceId, directory)
+    return null
+  }
+
+  /** Push the open branch and give the address of the host's "new pull request" page for it. */
+  public async pullRequestPage(workspaceId: string, request: WorkspaceGitCommitRequest = {}): Promise<PullRequestPageResult> {
+    return this.onBranch(workspaceId, async (directory): Promise<PullRequestPageResult> => {
+      const refused = this.branchRefusal(workspaceId)
+      if (refused !== null) return refused
+      const { branch, baseBranch, remoteUrl, account } = this.trackedBinding(workspaceId)
+      if (remoteUrl === null) return refuse("no_remote", "Connect this workspace to a remote to open a pull request.")
+      const repository = remoteWebRepository(remoteUrl)
+      const provider =
+        repository === undefined
+          ? undefined
+          : account?.host === repository.host
+            ? account.provider
+            : (WELL_KNOWN_HOSTS[repository.host] ?? (await this.options.providerOf?.(repository.host)))
+      if (repository === undefined || provider === undefined) {
+        return refuse("unknown_host", "APIWeave does not know this host's pull request page. Sign in to it with gh or glab, or open the page yourself.")
+      }
+      this.options.settleEdits?.(workspaceId)
+      await this.syncCycle(workspaceId, directory, { identity: request.identity }, true)
+      const after = this.trackedBinding(workspaceId)
+      if (after.state === "merging") return refuse("merging", "The remote's copy of this branch clashes with this one. Resolve that merge first.")
+      if (after.state === "error" || !(await this.remoteHoldsHead(directory, branch))) return pushFailure(after.lastError, branch)
+      return { ok: true, url: pullRequestUrl(provider, repository.host, repository.path, baseBranch, branch) }
+    })
   }
 
   /** Stop a branch list refresh: it resolves with the list as last seen. Only the refresh's fetch is ever stopped. */
@@ -800,7 +1181,8 @@ export class GitSyncService {
       if (branch === binding.branch) return this.announce(workspaceId)
       await this.prepareClone(workspaceId, directory, binding.branch, {})
       const name = await this.remoteSpelling(binding, directory, branch)
-      return this.openAt(workspaceId, directory, name, await this.branchTip(binding, directory, name))
+      await this.openAt(workspaceId, directory, name, await this.branchTip(binding, directory, name))
+      return this.announce(workspaceId)
     })
   }
 
@@ -828,7 +1210,8 @@ export class GitSyncService {
       if (remoteClash !== undefined) throw new ConflictError(branchClashMessage(branch, remoteClash))
       if (from !== undefined && from !== binding.branch) {
         assertRefName(from)
-        return this.openAt(workspaceId, directory, branch, await this.branchTip(binding, directory, from))
+        await this.openAt(workspaceId, directory, branch, await this.branchTip(binding, directory, from))
+        return this.announce(workspaceId)
       }
       const head = await this.git.revParse(directory, "HEAD")
       if (head === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
@@ -945,17 +1328,28 @@ export class GitSyncService {
    * committed there. An edit that lands while the clone is moving is committed
    * to that branch too, and the switch starts over.
    */
-  private async openAt(workspaceId: string, directory: string, branch: string, tip: string): Promise<WorkspaceGitStatus> {
+  private async openAt(
+    workspaceId: string,
+    directory: string,
+    branch: string,
+    tip: string,
+    // `committed`: the caller has just committed this workspace. `ownTree`: it also built `tip` from that commit's tree.
+    {
+      alongside,
+      committed = false,
+      ownTree = false,
+    }: { readonly alongside?: () => Promise<(() => void) | undefined>; readonly committed?: boolean; readonly ownTree?: boolean } = {},
+  ): Promise<void> {
     await this.assertNewLocalName(workspaceId, directory, branch)
-    await this.assertSameWorkspaceAt(workspaceId, directory, tip)
+    if (!ownTree) await this.assertSameWorkspaceAt(workspaceId, directory, tip)
     for (let attempt = 0; attempt < MAX_SWITCH_ATTEMPTS; attempt++) {
       this.assertNotBusy(workspaceId)
       this.options.settleEdits?.(workspaceId)
-      await this.commitCycle(workspaceId, directory)
-      if (await this.moveOnto(workspaceId, directory, branch, tip)) {
+      if (!committed || this.uncommittedWrites(workspaceId)) await this.commitCycle(workspaceId, directory, {}, committed)
+      if (await this.moveOnto(workspaceId, directory, branch, tip, alongside)) {
         if ((await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`)) === tip) this.recordSynced(workspaceId, tip)
         this.syncSoon(workspaceId)
-        return this.announce(workspaceId)
+        return
       }
     }
     throw new ConflictError(SWITCH_RETRY_MESSAGE)
@@ -964,11 +1358,17 @@ export class GitSyncService {
   /** Refuses while {@link GitSyncServiceOptions.busyWith} has a reason to keep the records as they are. */
   private assertNotBusy(workspaceId: string): void {
     const busy = this.options.busyWith?.(workspaceId) ?? null
-    if (busy !== null) throw new ConflictError(busy)
+    if (busy !== null) throw new WorkspaceBusyError(busy)
   }
 
   /** Check `branch` out at `tip` and import its tree. False when an edit landed first; then, and after a failure, the clone is back where it was. */
-  private async moveOnto(workspaceId: string, directory: string, branch: string, tip: string): Promise<boolean> {
+  private async moveOnto(
+    workspaceId: string,
+    directory: string,
+    branch: string,
+    tip: string,
+    alongside?: () => Promise<(() => void) | undefined>,
+  ): Promise<boolean> {
     const head = await this.git.revParse(directory, "HEAD")
     if (head === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
     await this.noteNewBranch(directory, branch, tip)
@@ -976,7 +1376,8 @@ export class GitSyncService {
     let imported: boolean
     try {
       await this.git.checkout(directory, branch, tip)
-      imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), branch)
+      const written = await alongside?.()
+      imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), branch, { alongside: written })
     } catch (error) {
       await this.rollBackTo(workspaceId, directory, head)
       throw error
@@ -1249,7 +1650,8 @@ export class GitSyncService {
   private async mergeStateOf(merge: WorkspaceMerge, directory: string, picks: readonly GitMergePick[]): Promise<GitMergeState> {
     const conflicts = (await this.computeMerge({ ...merge, picks: [] }, directory)).result.conflicts
     const notes = (await this.computeMerge({ ...merge, picks }, directory)).result.notes
-    return { conflicts, picks, notes }
+    const base = this.repositories.workspaceGit.get(merge.workspaceId)?.baseBranch
+    return merge.fromBase && base !== undefined ? { conflicts, picks, notes, fromBranch: base } : { conflicts, picks, notes }
   }
 
   /**
@@ -1468,7 +1870,13 @@ export class GitSyncService {
         if (head !== undefined) await this.git.resetHard(directory, head)
         else await this.abortGitMerge(directory)
       }
-      this.repositories.workspaceGit.endMerge(workspaceId, "diverged", { code: null, message: merge?.baseCommit === null ? UNRELATED_DIVERGED_MESSAGE : DIVERGED_MESSAGE })
+      if (merge?.fromBase === true) {
+        // The branch and its remote never differed over this: it is where it was, and syncing carries on.
+        this.repositories.workspaceGit.endMerge(workspaceId, "idle", this.keptRefusal(workspaceId))
+      } else {
+        const message = merge?.baseCommit === null ? UNRELATED_DIVERGED_MESSAGE : DIVERGED_MESSAGE
+        this.repositories.workspaceGit.endMerge(workspaceId, "diverged", { code: null, message })
+      }
       this.resumeAutoCommit(workspaceId)
       return this.announce(workspaceId)
     })
@@ -2086,7 +2494,7 @@ export class GitSyncService {
     try {
       const head = await this.git.revParse(directory, "HEAD")
       if (head === undefined) throw new ConflictError(NO_COMMIT_MESSAGE)
-      await this.computeMerge({ workspaceId, baseCommit: null, ourCommit: head, theirCommit, picks: [] }, directory)
+      await this.computeMerge({ workspaceId, baseCommit: null, ourCommit: head, theirCommit, fromBase: false, picks: [] }, directory)
       this.repositories.workspaceGit.startMerge(workspaceId, null, head, theirCommit, [])
       this.repositories.workspaceGit.setState(workspaceId, "merging", null)
     } catch (error) {
@@ -2170,13 +2578,15 @@ export class GitSyncService {
     workspaceId: string,
     directory: string,
     request: WorkspaceGitCommitRequest = {},
+    // A step of a longer call, which announces once when it is done: each announce costs three git processes.
+    quiet = false,
   ): Promise<string | undefined> {
     const binding = this.repositories.workspaceGit.get(workspaceId)
     if (binding === undefined) throw notTracked(workspaceId)
     this.assertNotMerging(workspaceId)
     let diverged = false
     this.markSyncing(workspaceId)
-    await this.announce(workspaceId)
+    if (!quiet) await this.announce(workspaceId)
     try {
       await this.prepareClone(workspaceId, directory, binding.branch, request)
       diverged = binding.state === "diverged"
@@ -2188,7 +2598,7 @@ export class GitSyncService {
       this.recordFailure(workspaceId, diverged ? "diverged" : "error", error)
       throw error
     } finally {
-      await this.announce(workspaceId)
+      if (!quiet) await this.announce(workspaceId)
     }
   }
 
@@ -2373,7 +2783,7 @@ export class GitSyncService {
   ): Promise<boolean> {
     if (head === undefined) throw new ConflictError(UNRELATED_REMOTE_MESSAGE)
     if (base === undefined) await this.assertSameWorkspaceAt(workspaceId, directory, theirs)
-    const merge = { workspaceId, baseCommit: base ?? null, ourCommit: head, theirCommit: theirs, picks: [] }
+    const merge = { workspaceId, baseCommit: base ?? null, ourCommit: head, theirCommit: theirs, fromBase: false, picks: [] }
     const outcome = await this.computeMerge(merge, directory)
     if (outcome.result.conflicts.length > 0) {
       this.repositories.workspaceGit.startMerge(workspaceId, merge.baseCommit, head, theirs, [])
@@ -2399,14 +2809,21 @@ export class GitSyncService {
    * when a write landed while the clone was moving: the clone is back on
    * `head`, nothing was imported, and the caller decides again.
    */
-  private async fastForward(workspaceId: string, directory: string, remoteRef: string, head: string | undefined): Promise<boolean> {
+  private async fastForward(
+    workspaceId: string,
+    directory: string,
+    remoteRef: string,
+    head: string | undefined,
+    requireIdle = false,
+  ): Promise<boolean> {
     // Durable before the clone moves: a crash, a kill or a quit from here until
     // the import commits leaves the commit to go back to on the row.
     if (head !== undefined) this.repositories.workspaceGit.setIntegratingFrom(workspaceId, head)
     let imported: boolean
     try {
       await this.git.mergeFastForward(directory, remoteRef)
-      imported = await this.importRemoteTree(workspaceId, directory, head === undefined ? undefined : this.committedCount(workspaceId))
+      const replaceable = head === undefined ? undefined : this.committedCount(workspaceId)
+      imported = await this.importRemoteTree(workspaceId, directory, replaceable, undefined, { requireIdle })
     } catch (error) {
       // The clone moved to the remote's tip but the database kept its own
       // tree. Left there, a later cycle would serialize that tree and push a
@@ -2463,7 +2880,7 @@ export class GitSyncService {
     const head = await this.git.revParse(directory, "HEAD")
     if (head === undefined || head === merge.ourCommit) return merge
     const moved: WorkspaceMerge = { ...merge, ourCommit: head }
-    this.repositories.workspaceGit.startMerge(workspaceId, moved.baseCommit, moved.ourCommit, moved.theirCommit, moved.picks)
+    this.repositories.workspaceGit.startMerge(workspaceId, moved.baseCommit, moved.ourCommit, moved.theirCommit, moved.picks, moved.fromBase)
     return moved
   }
 
@@ -2488,7 +2905,7 @@ export class GitSyncService {
       const merge = await this.moveMergeToHead(workspaceId, stored, directory)
       const computation = await this.computeMerge(merge, directory)
       if (computation.result.conflicts.length > 0) {
-        this.repositories.workspaceGit.startMerge(workspaceId, merge.baseCommit, merge.ourCommit, merge.theirCommit, merge.picks)
+        this.repositories.workspaceGit.startMerge(workspaceId, merge.baseCommit, merge.ourCommit, merge.theirCommit, merge.picks, merge.fromBase)
         this.repositories.workspaceGit.setState(workspaceId, "merging", null)
         return true
       }
@@ -2514,6 +2931,7 @@ export class GitSyncService {
     merge: WorkspaceMerge,
     computation: MergeComputation,
     subject?: string,
+    requireIdle = false,
   ): Promise<boolean> {
     const head = await this.git.revParse(directory, "HEAD")
     if (head === undefined) throw new ConflictError(NO_COMMIT_MESSAGE)
@@ -2526,7 +2944,7 @@ export class GitSyncService {
       await this.writeMergedTree(directory, computation)
       await this.git.add(directory, ["."])
       await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject))
-      const imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId))
+      const imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), undefined, { requireIdle })
       if (!imported) await this.returnTo(workspaceId, directory, head)
       return imported
     } catch (error) {
@@ -2727,11 +3145,17 @@ export class GitSyncService {
    * The transaction also clears `integratingFrom`: the database and the clone
    * agree again at the same instant the import commits.
    */
-  private async importRemoteTree(workspaceId: string, directory: string, replaceable?: number, branch?: string): Promise<boolean> {
+  private async importRemoteTree(
+    workspaceId: string,
+    directory: string,
+    replaceable?: number,
+    branch?: string,
+    { requireIdle = false, alongside }: { readonly requireIdle?: boolean; readonly alongside?: (() => void) | undefined } = {},
+  ): Promise<boolean> {
     const snapshot = await this.treeWork.parse(await readWorkspaceTree(directory))
     if (replaceable !== undefined && this.writeCount(workspaceId) !== replaceable) return false
     // A switch, checked again here: a run can have started since it began, and nothing awaits before the import.
-    if (branch !== undefined) this.assertNotBusy(workspaceId)
+    if (branch !== undefined || requireIdle) this.assertNotBusy(workspaceId)
     const { workspaces, collections, workflows, environments, presets, workspaceGit } = this.repositories
     const warnings = workspaces.transaction(() => {
       workspaceGit.restoreParked(workspaceId, recordIdsOf(snapshot))
@@ -2739,6 +3163,8 @@ export class GitSyncService {
       workspaceGit.setIntegratingFrom(workspaceId, null)
       // A switch moves the binding in the same transaction as the tree it imported.
       if (branch !== undefined) workspaceGit.openBranch(workspaceId, branch)
+      // What must change exactly when this tree lands, in its transaction.
+      alongside?.()
       // Any import lands the tree the merge was waiting on (or a discard's):
       // whatever a merge row said about conflicts no longer has a subject.
       workspaceGit.clearMerge(workspaceId)
@@ -3105,10 +3531,37 @@ function recordIdsOf(snapshot: WorkspaceSnapshot): string[] {
   ]
 }
 
-/** The id a record file is named after (`<folder>/<slug>--<id>.json`), or undefined for a file that is not one. */
-function recordIdOfFile(relative: string): string | undefined {
-  const match = /--([A-Za-z0-9_][A-Za-z0-9_-]*)\.json$/.exec(relative)
-  return match?.[1]
+function refuse(code: GitBranchRefusalCode, message: string, details?: string): GitBranchRefusal {
+  return details === undefined ? { ok: false, code, message } : { ok: false, code, message, details }
+}
+
+/** A push the host turned down, as a refusal the caller can act on; anything else is thrown as it is. */
+function pushRefusal(error: unknown, branch: string, advice = ""): GitBranchRefusal {
+  if (error instanceof GitPermissionDeniedError) {
+    return refuse("push_refused", `The remote does not allow this push to ${branch}.${advice}`, error.message)
+  }
+  if (error instanceof GitNonFastForwardError || (error instanceof GitCommandError && /stale info|\[rejected\]/i.test(error.details.stderr))) {
+    return refuse("remote_moved", `${branch} changed on the remote while this ran. Try again.`, error.message)
+  }
+  if (error instanceof GitCommandError && /\[remote rejected\]/i.test(error.details.stderr)) {
+    return refuse("push_refused", `The remote refused this push to ${branch}.${advice}`, error.message)
+  }
+  throw error
+}
+
+/** A failure the caller can act on, as a refusal; anything else is thrown as it is. */
+function failureRefusal(error: unknown): GitBranchRefusal {
+  if (error instanceof WorkspaceBusyError) return refuse("busy", error.message)
+  if (error instanceof GitNetworkError || error instanceof GitTimeoutError) return refuse("offline", OFFLINE_MESSAGE, error.message)
+  if (error instanceof GitIdentityMissingError) return refuse("author_needed", AUTHOR_NEEDED_MESSAGE, error.message)
+  throw error
+}
+
+/** Why a sync left the open branch unpushed, as the cycle recorded it. */
+function pushFailure(failure: WorkspaceGitError | null, branch: string): GitBranchRefusal {
+  if (failure?.code === "network_error" || failure?.code === "timeout") return refuse("offline", OFFLINE_MESSAGE, failure.message)
+  if (failure?.code === "identity_missing") return refuse("author_needed", AUTHOR_NEEDED_MESSAGE, failure.message)
+  return refuse("push_failed", `${branch} could not be pushed.`, failure?.message)
 }
 
 function notTracked(workspaceId: string): NotFoundError {

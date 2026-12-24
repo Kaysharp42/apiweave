@@ -245,6 +245,47 @@ export class GitService {
     return this.runOptional("revParse", ["rev-parse", "--verify", "--quiet", rev], repoDir)
   }
 
+  /** A commit of `tree` on `parents`, in that order, made without touching the index or the working tree. */
+  async commitTree(repoDir: string, tree: string, parents: readonly string[], message: string): Promise<string> {
+    assertObjectId(tree)
+    parents.forEach(assertObjectId)
+    const args = [...this.identityArgs(), "commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", message]
+    return (await this.run("commit", args, repoDir)).trim()
+  }
+
+  /**
+   * Put `oid` on the remote's `branch`, or with null delete it. A deletion goes
+   * through only while the branch is still at `expected`.
+   */
+  async pushRef(
+    repoDir: string,
+    remote: string,
+    branch: string,
+    oid: string | null,
+    options: GitRemoteOptions & { readonly expected?: string } = {},
+  ): Promise<void> {
+    assertRefName(remote)
+    assertRefName(branch)
+    if (oid !== null) assertObjectId(oid)
+    const ref = `refs/heads/${branch}`
+    const lease = options.expected === undefined ? [] : [`--force-with-lease=${ref}:${options.expected}`]
+    await this.run("push", ["push", ...lease, "--", remote, `${oid ?? ""}:${ref}`], repoDir, undefined, options.credential)
+  }
+
+  /** How many commits the `revs` reach that `from` does not. */
+  async countMissing(repoDir: string, revs: readonly string[], from: string): Promise<number> {
+    revs.forEach(assertRevision)
+    assertRevision(from)
+    return this.revList(repoDir, ["rev-list", "--count", ...revs, "--not", from, "--"], parseCommitCount)
+  }
+
+  /** The commits on `rev`'s own line: each one's first parent, back to the start. */
+  async firstParentLine(repoDir: string, rev: string): Promise<Set<string>> {
+    assertRevision(rev)
+    const output = await this.run("revList", ["rev-list", "--first-parent", rev, "--"], repoDir)
+    return new Set(output.split(/\r?\n/).filter((line) => line !== ""))
+  }
+
   /** The best common ancestor, or undefined when the histories are unrelated. */
   async mergeBase(repoDir: string, a: string, b: string): Promise<string | undefined> {
     assertRevision(a)
@@ -396,6 +437,13 @@ export class GitService {
     return parsedOrFailure("ls-tree", args, parseTreeEntries(await this.run("lsTree", args, repoDir)))
   }
 
+  /** Every entry of `rev`'s tree, links and submodules too, without reading any of them. */
+  async listTree(repoDir: string, rev: string): Promise<GitTreeListing[]> {
+    assertRevision(rev)
+    const args = ["ls-tree", "-r", "-l", "-z", rev, "--", "."]
+    return parsedOrFailure("ls-tree", args, parseTreeListings(await this.run("lsTree", args, repoDir)))
+  }
+
   /**
    * The text of every blob in `oids`, by id, read by one `git cat-file --batch`
    * however many there are; an id the repository lacks maps to undefined. The
@@ -433,9 +481,7 @@ export class GitService {
    * has to hold a tree the process cannot buffer.
    */
   async readTreeFiles(repoDir: string, rev: string, limits: GitTreeLimits): Promise<GitTreeContents> {
-    assertRevision(rev)
-    const args = ["ls-tree", "-r", "-l", "-z", rev, "--", "."]
-    const listed = parsedOrFailure("ls-tree", args, parseTreeListings(await this.run("lsTree", args, repoDir)))
+    const listed = await this.listTree(repoDir, rev)
     const isFile = (entry: GitTreeListing): boolean => entry.type === "blob" && FILE_MODES.has(entry.mode)
     const entries = listed.filter(isFile)
     const otherEntries = new Map(listed.filter((entry) => !isFile(entry)).map((entry) => [entry.path, entry]))
@@ -459,7 +505,7 @@ export class GitService {
       const blobs = await this.readBlobs(repoDir, batch.map((entry) => entry.oid))
       for (const entry of batch) {
         const text = blobs.get(entry.oid)
-        if (text === undefined) throw new GitCommandError(`the blob for ${entry.path} at ${rev} is missing`, failureDetails(args, 0, "", ""))
+        if (text === undefined) throw new GitCommandError(`the blob for ${entry.path} at ${rev} is missing`, failureDetails(["ls-tree", rev], 0, "", ""))
         files.set(entry.path, text)
       }
     }

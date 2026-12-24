@@ -16,7 +16,10 @@ import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { isWorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
+import type { SecretRepository } from "../core/repositories"
+import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
 import type { HostCliService } from "../core/git/accounts/host_cli_service"
+import { secretNamesWithValue } from "../core/git/branch_secrets"
 import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
@@ -58,6 +61,7 @@ export function createGitSync(
   publishRefresh: (event: AgentWriteEvent) => void,
   busyWith: (workspaceId: string) => string | null,
   settleEdits: (workspaceId: string) => void,
+  secrets: SecretRepository,
 ): GitSyncService {
   const hooksDir = path.join(userDataPath, "git-hooks")
   mkdirSync(hooksDir, { recursive: true })
@@ -78,6 +82,8 @@ export function createGitSync(
     credentials: (account) => hostCli.token(account),
     busyWith,
     settleEdits,
+    secretsWithValue: (workspaceId) => secretNamesWithValue(secrets, repositories.environments, workspaceId),
+    providerOf: async (host) => (await hostCli.listAccounts()).accounts.find((account) => account.host === host)?.provider,
   })
 }
 
@@ -104,6 +110,28 @@ const RemoteUrlSchema = z.string().min(1, "a remote URL is required").max(2048, 
 const BranchSchema = z.string().min(1, "a branch name is required").max(255, "a branch name is at most 255 characters")
 
 const RefreshSchema = z.boolean().optional()
+
+const MergeIntoBaseSchema = z
+  .object({
+    deleteBranch: z.boolean(),
+    fingerprint: z.string().max(128),
+    identity: z.object({ name: z.string(), email: z.string() }).strict().optional(),
+  })
+  .strict()
+
+const DeleteBranchSchema = z.object({ confirm: z.string().max(256).optional() }).strict()
+
+/** The host's "new pull request" page, opened by main so no URL from the renderer reaches the browser. */
+async function openPullRequestPage(
+  gitSync: GitSyncService,
+  openExternal: GitSignInPorts["openExternal"],
+  workspaceId: string,
+  request: WorkspaceGitCommitRequest,
+): Promise<PullRequestPageResult> {
+  const result = await gitSync.pullRequestPage(workspaceId, request)
+  if (result.ok && result.url.startsWith("https://")) await openExternal(result.url)
+  return result
+}
 
 /** The account a remote is reached as, or null (or nothing) for the user's own credentials. */
 const AccountSchema = GitAccountRefSchema.nullable()
@@ -275,6 +303,30 @@ export function registerGitHandlers(
         BranchSchema.parse(branch),
         from === undefined || from === null ? undefined : BranchSchema.parse(from),
       ),
+    ),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.branchReview,
+    guard((workspaceId: unknown, refresh: unknown) => gitSync.branchReview(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.updateFromBase,
+    guard((workspaceId: unknown, request: unknown) => gitSync.updateFromBase(workspaceIdOf(workspaceId), commitRequestOf(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.mergeIntoBase,
+    guard((workspaceId: unknown, request: unknown) => gitSync.mergeIntoBase(workspaceIdOf(workspaceId), MergeIntoBaseSchema.parse(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.deleteBranch,
+    guard((workspaceId: unknown, name: unknown, options: unknown) => {
+      return gitSync.deleteBranch(workspaceIdOf(workspaceId), BranchSchema.parse(name), DeleteBranchSchema.parse(options ?? {}))
+    }),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.pullRequestPage,
+    guard((workspaceId: unknown, request: unknown) =>
+      openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
     ),
   )
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))

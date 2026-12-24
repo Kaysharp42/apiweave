@@ -6,4 +6,6 @@ export interface WorkspaceBranch {
   /** Who made the branch's newest commit, and when (an ISO timestamp). */
   readonly lastAuthor: string
   readonly lastCommitAt: string
+  /** Set once the branch's own work is recognised on the main branch; a refreshed list computes it. */
+  readonly merged?: boolean
 }

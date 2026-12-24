@@ -1,5 +1,10 @@
 // fallow-ignore-file code-duplication -- a bridge interface is a list of parallel one-line method signatures; the run is the interface's shape, not shared behaviour to extract.
+import type { BranchReviewResult } from "./BranchReviewResult"
+import type { BranchStatusResult } from "./BranchStatusResult"
 import type { GitAccountList } from "./GitAccountList"
+import type { MergeIntoBaseRequest } from "./MergeIntoBaseRequest"
+import type { MergeIntoBaseResult } from "./MergeIntoBaseResult"
+import type { PullRequestPageResult } from "./PullRequestPageResult"
 import type { GitAccountRef } from "./GitAccountRef"
 import type { GitBranchList } from "./GitBranchList"
 import type { GitCreatedRepository } from "./GitCreatedRepository"
@@ -170,6 +175,31 @@ export interface GitBridge {
    * refusals. Rejects for a name that is taken or that git does not accept.
    */
   readonly createBranch: (workspaceId: string, branch: string, from?: string) => Promise<WorkspaceGitStatus>
+  /**
+   * The open branch against the main branch: what it changes, each changed
+   * workflow's last run on this branch, secrets it needs, and whether it can
+   * be merged. With `refresh` the remote is asked first. Read-only.
+   */
+  readonly branchReview: (workspaceId: string, refresh?: boolean) => Promise<BranchReviewResult>
+  /**
+   * Merge the main branch into the open one. With conflicts the status is
+   * `merging`, settled through `mergeState` (whose `fromBranch` names the other
+   * side), `resolveMerge` and `abandonMerge`, which leaves the branch as it was.
+   */
+  readonly updateFromBase: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<BranchStatusResult>
+  /**
+   * Merge the open branch into the main branch, push, and open the main branch,
+   * if it still holds what was reviewed. A refused push leaves everything as it
+   * was; asking again finishes a merge that reached the main branch.
+   */
+  readonly mergeIntoBase: (workspaceId: string, request: MergeIntoBaseRequest) => Promise<MergeIntoBaseResult>
+  /**
+   * Delete a branch here and on the remote. One holding work the main branch
+   * lacks is refused with `confirm`, which the confirming call sends back.
+   */
+  readonly deleteBranch: (workspaceId: string, name: string, options?: { readonly confirm?: string }) => Promise<BranchStatusResult>
+  /** Push the open branch and open the host's new pull request page for it in the browser. */
+  readonly pullRequestPage: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<PullRequestPageResult>
   /**
    * Every account `gh` and `glab` are signed in to, and whether each tool is
    * installed. A missing tool lists no accounts rather than rejecting. No

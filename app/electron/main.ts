@@ -1343,12 +1343,13 @@ if (!hasSingleInstanceLock) {
       (workspaceId) => {
         const recording = recordingService.status()
         if (recording?.active === true && recording.status.workspaceId === workspaceId) {
-          return "A browser recording is in progress. Stop it before switching branches."
+          return "A browser recording is in progress. Stop it first."
         }
         const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
-        return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, before switching branches." : null
+        return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, first." : null
       },
       (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
+      secretStore,
     )
     gitSync = sync
     gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {

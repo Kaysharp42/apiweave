@@ -33,6 +33,7 @@ describe("a merge waiting for the user", () => {
     workspaceGit.startMerge(workspaceId, null, "ours".repeat(10), "theirs".repeat(10), [PICK])
 
     expect(workspaceGit.getMerge(workspaceId)).toEqual({
+      fromBase: false,
       workspaceId,
       baseCommit: null,
       ourCommit: "ours".repeat(10),

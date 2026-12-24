@@ -25,6 +25,7 @@ import {
   toJson,
 } from "./helpers"
 import { holdNotificationsUntilCommit, sendOrHoldNotification } from "./transactionNotifications"
+import type { WorkflowRevision } from "@shared/types/WorkflowRevision"
 import { WorkflowRevisionRepository, type WorkflowWriteSource } from "./WorkflowRevisionRepository"
 
 /** `workflowId` is minted when absent; an import passes the id it keeps or derives from the file, so a file keeps one identity across imports. */
@@ -373,6 +374,11 @@ export class WorkflowRepository {
       `SELECT COUNT(*) AS count FROM workflows WHERE workspace_id = ? AND parked = 0 AND ${COLLECTION_ID} = ?`,
       [workspaceId, collectionId],
     )?.count ?? 0
+  }
+
+  /** The content the workflow had at revision `rev`, when an earlier version of it was kept. */
+  public contentAtRev(workflowId: string, rev: number): WorkflowRevision["snapshot"] | undefined {
+    return this.revisions.atRev(workflowId, rev)
   }
 
   /**

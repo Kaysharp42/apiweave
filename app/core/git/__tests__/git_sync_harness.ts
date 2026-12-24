@@ -124,6 +124,7 @@ export function passthrough(git: GitService): GitSyncGit {
     commit: git.commit.bind(git),
     log: git.log.bind(git),
     lsTree: git.lsTree.bind(git),
+    listTree: git.listTree.bind(git),
     readBlobs: git.readBlobs.bind(git),
     clean: git.clean.bind(git),
     fetch: git.fetch.bind(git),
@@ -149,6 +150,10 @@ export function passthrough(git: GitService): GitSyncGit {
     refTips: git.refTips.bind(git),
     deleteBranch: git.deleteBranch.bind(git),
     remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
+    commitTree: git.commitTree.bind(git),
+    pushRef: git.pushRef.bind(git),
+    countMissing: git.countMissing.bind(git),
+    firstParentLine: git.firstParentLine.bind(git),
     checkout: git.checkout.bind(git),
   }
 }

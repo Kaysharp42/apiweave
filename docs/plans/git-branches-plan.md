@@ -4,7 +4,7 @@ Test a feature on its own branch in APIWeave, under the same name as the code br
 
 The design is in [git-branches/mockup.html](git-branches/mockup.html): open it in a browser and click through the 11 screens. Screen numbers below refer to it.
 
-**Status:** design approved. Phases 1 and 2 are done; phase 3 is next.
+**Status:** design approved. Phases 1 and 2 are done. Phase 3's engine is done; its screens (7 to 11) are next.
 
 ## The flow
 

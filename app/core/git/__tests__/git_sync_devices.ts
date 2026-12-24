@@ -8,7 +8,7 @@ import { serializeWorkspace, workspaceSnapshot, type WorkspaceSnapshot } from ".
 import { GitCommandError, GitNetworkError, GitNonFastForwardError, type GitFailureDetails } from "../git_errors"
 import { GitService } from "../git_service"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
-import { GitSyncService, type GitSyncGit, type GitSyncRepositories } from "../git_sync_service"
+import { GitSyncService, type GitSyncGit, type GitSyncRepositories, type GitSyncServiceOptions } from "../git_sync_service"
 import { passthrough } from "./git_sync_harness"
 import { makeBareRemote, makeSandbox, rawGit, type GitSandbox } from "./git_test_utils"
 
@@ -49,7 +49,12 @@ afterEach(async () => {
   }
 })
 
-export function openDevice(sandbox: GitSandbox, name: string, wrap?: (git: GitService) => GitSyncGit): Device {
+export function openDevice(
+  sandbox: GitSandbox,
+  name: string,
+  wrap?: (git: GitService) => GitSyncGit,
+  options: Pick<GitSyncServiceOptions, "busyWith"> = {},
+): Device {
   const db = initDatabase({ databasePath: ":memory:" })
   let sync: GitSyncService | undefined
   const note = (workspaceId: string): void => sync?.workspaceChanged(workspaceId)
@@ -73,6 +78,7 @@ export function openDevice(sandbox: GitSandbox, name: string, wrap?: (git: GitSe
   const start = (): GitSyncService =>
     new GitSyncService({
       cloneRoot,
+      ...options,
       git: wrap?.(git) ?? git,
       repositories,
       onImported: (workspaceId) => imports.push(workspaceId),

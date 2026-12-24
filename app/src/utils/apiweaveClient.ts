@@ -84,6 +84,11 @@ import type { OpenWorkspaceFromGitResult } from "@shared/types/OpenWorkspaceFrom
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest";
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode";
 import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch";
+import type { BranchReviewResult } from "@shared/types/BranchReviewResult";
+import type { BranchStatusResult } from "@shared/types/BranchStatusResult";
+import type { MergeIntoBaseRequest } from "@shared/types/MergeIntoBaseRequest";
+import type { MergeIntoBaseResult } from "@shared/types/MergeIntoBaseResult";
+import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
@@ -1650,6 +1655,38 @@ export const git = {
   ): Promise<readonly WorkspaceBranch[]> =>
     getGitBridge()?.listBranches(workspaceId, refresh).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
+  branchReview: (workspaceId: string, refresh = false): Promise<BranchReviewResult> =>
+    getGitBridge()?.branchReview(workspaceId, refresh).catch(unwrapRemoteError) ??
+    gitDesktopOnly(),
+  updateFromBase: (
+    workspaceId: string,
+    request?: WorkspaceGitCommitRequest,
+  ): Promise<BranchStatusResult> =>
+    getGitBridge()
+      ?.updateFromBase(workspaceId, request)
+      .catch(unwrapRemoteError) ?? gitDesktopOnly(),
+  mergeIntoBase: (
+    workspaceId: string,
+    request: MergeIntoBaseRequest,
+  ): Promise<MergeIntoBaseResult> =>
+    getGitBridge()
+      ?.mergeIntoBase(workspaceId, request)
+      .catch(unwrapRemoteError) ?? gitDesktopOnly(),
+  deleteBranch: (
+    workspaceId: string,
+    name: string,
+    options?: { readonly confirm?: string },
+  ): Promise<BranchStatusResult> =>
+    getGitBridge()
+      ?.deleteBranch(workspaceId, name, options)
+      .catch(unwrapRemoteError) ?? gitDesktopOnly(),
+  pullRequestPage: (
+    workspaceId: string,
+    request?: WorkspaceGitCommitRequest,
+  ): Promise<PullRequestPageResult> =>
+    getGitBridge()
+      ?.pullRequestPage(workspaceId, request)
+      .catch(unwrapRemoteError) ?? gitDesktopOnly(),
   createBranch: (
     workspaceId: string,
     branch: string,

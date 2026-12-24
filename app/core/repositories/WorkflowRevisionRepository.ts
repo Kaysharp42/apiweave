@@ -99,6 +99,15 @@ export class WorkflowRevisionRepository {
       .map(rowToSummary)
   }
 
+  /** The content kept at workflow revision `rev`, if a version was. */
+  public atRev(workflowId: string, rev: number): WorkflowRevision["snapshot"] | undefined {
+    const row = this.store.get<{ snapshot: Buffer } & SqliteRow>(
+      "SELECT snapshot FROM workflow_revisions WHERE workflow_id = ? AND workflow_rev = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
+      [workflowId, rev],
+    )
+    return row === undefined ? undefined : parseJson<WorkflowRevision["snapshot"]>(gunzipSync(row.snapshot).toString("utf8"))
+  }
+
   /** One revision of `workflowId`, with its content. */
   public get(workflowId: string, revisionId: string): WorkflowRevision | undefined {
     const row = this.store.get<RevisionContentRow>(

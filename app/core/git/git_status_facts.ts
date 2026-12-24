@@ -92,6 +92,7 @@ export function watchingWrites(git: GitSyncGit, cache: GitStatusFactsCache): Git
     status: git.status.bind(git),
     log: git.log.bind(git),
     lsTree: git.lsTree.bind(git),
+    listTree: git.listTree.bind(git),
     readBlobs: git.readBlobs.bind(git),
     remoteUrls: git.remoteUrls.bind(git),
     resolvedUrl: git.resolvedUrl.bind(git),
@@ -106,6 +107,8 @@ export function watchingWrites(git: GitSyncGit, cache: GitStatusFactsCache): Git
     branches: git.branches.bind(git),
     refTips: git.refTips.bind(git),
     remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
+    countMissing: git.countMissing.bind(git),
+    firstParentLine: git.firstParentLine.bind(git),
     // Writes.
     init: write(git.init.bind(git)),
     clone: write(git.clone.bind(git)),
@@ -124,5 +127,7 @@ export function watchingWrites(git: GitSyncGit, cache: GitStatusFactsCache): Git
     resetHard: write(git.resetHard.bind(git)),
     checkout: write(git.checkout.bind(git)),
     deleteBranch: write(git.deleteBranch.bind(git)),
+    commitTree: write(git.commitTree.bind(git)),
+    pushRef: write(git.pushRef.bind(git)),
   }
 }

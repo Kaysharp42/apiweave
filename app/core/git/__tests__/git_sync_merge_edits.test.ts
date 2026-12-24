@@ -105,6 +105,7 @@ describe("the sync cycle", () => {
       const first = await headCommitOf(b, opened)
       expect(first.parents).toContain(aHead)
       expect(b.repositories.workspaceGit.getMerge(opened)).toEqual({
+        fromBase: false,
         workspaceId: opened,
         baseCommit: aHead,
         ourCommit: first.sha,
