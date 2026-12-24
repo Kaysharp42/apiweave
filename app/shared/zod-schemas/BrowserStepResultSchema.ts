@@ -23,6 +23,8 @@ export const BrowserStepResultSchema = z
     ariaSnapshot: z.string().optional(),
     /** The screenshot's id in run artifacts, read with `runs.getArtifact`. */
     screenshotArtifactId: z.string().min(1).optional(),
+    /** The step's moving pictures in run artifacts (`footage_file.ts`), kept for a workflow's last run and last passing run. */
+    footageArtifactId: z.string().min(1).optional(),
     /** Why evidence is missing or incomplete. */
     evidenceNote: z.string().optional(),
   })

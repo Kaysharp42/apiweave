@@ -2,13 +2,14 @@ import type { RunFilm } from "@shared/types/RunFilm";
 import type { RunFilmStep } from "@shared/types/RunFilmStep";
 import type { FilmScene } from "../types/FilmScene";
 import type { FilmTimeline } from "../types/FilmTimeline";
+import { footageSceneMs } from "./filmFootage";
 
 /**
  * When each part of a run film is on screen.
  *
  * Real time does not work: requests are over before anyone reads them, and
- * waits are dead air. Each step gets the time its content takes to read, and a
- * failure gets the most. Its real duration is written on screen instead.
+ * waits are dead air. Each step gets the time its content takes to read, or its
+ * moving pictures to play, and a failure gets the most. Its real duration is written on screen instead.
  */
 
 const OPENING_MS = 2_400;
@@ -25,7 +26,7 @@ export const GROUP_ABOVE_STEPS = 40;
 
 function stepLength(step: RunFilmStep): number {
   const base = step.outcome === "failed" ? FAILED_MS : PASSED_MS;
-  return base + PER_CHECK_MS * Math.min(step.checks.length, TIMED_CHECKS);
+  return Math.max(base + PER_CHECK_MS * Math.min(step.checks.length, TIMED_CHECKS), footageSceneMs(step));
 }
 
 /** Neighbouring steps of one chapter that all passed. */

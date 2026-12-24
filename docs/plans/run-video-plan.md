@@ -183,7 +183,7 @@ without errors. `mediabunny` is loaded only when someone saves.
 
 Tests: format choice; cancelling leaves no file. The encoding itself is checked by hand.
 
-### Phase 3: Moving browser footage
+### Phase 3: Moving browser footage (built)
 
 1. Measure frame sizes and run slowdown on a real browser workflow **before** choosing limits. Starting point: 8 frames per second, 50 MB per run, then screenshots only.
 2. Start the screencast in `BrowserSession`, and drop repeated frames.
@@ -193,6 +193,15 @@ Tests: format choice; cancelling leaves no file. The encoding itself is checked 
 6. Store where each step clicked, and draw the pointer in the video.
 7. A switch and a "Videos" line in Settings › Storage.
 8. Skip load runs, replays and inspections.
+
+Built differently from the plan in three places. The recorder is its own file, `core/runner/browser/footage.ts`,
+because the secret check needs the start and end of each step. A step's first picture is the previous
+step's masked screenshot, since a still page sends none. Playwright's `fps` does not slow what it hands
+to `onFrame`, so pictures are thinned here, to 8 per second and at most 40 per step.
+
+Measured on this PC, on a six-step shop page: 47 to 97 KB for a quick click, about 520 KB for a 5 s wait on a moving
+page (1.1 MB in Firefox), and no measurable difference in run time. Chrome, Edge and Firefox all send pictures and
+click positions. Called workflows' footage is stored with the calling run; for-each calls keep none.
 
 Tests: a step that types a secret keeps no footage; a failed run keeps the last passed
 run's footage; a new passed run removes the older footage but not the screenshots;
@@ -228,4 +237,4 @@ Comparison with the previous release, narration, a logo on the cards, a video fr
 | Moving footage or the release video first? | Moving footage |
 | Silent video with captions? | Yes, and the captions use no AI |
 
-After phase 2 comes moving browser footage (phase 3). The rest is decided then.
+Phases 1 to 3 are built. What comes next is not decided.

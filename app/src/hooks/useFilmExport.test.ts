@@ -6,7 +6,7 @@ import type { FilmPicture } from "../types/FilmPicture";
 
 vi.mock("../utils/exportFilm", () => ({ exportFilm: vi.fn(), NoVideoEncoderError: class extends Error {} }));
 vi.mock("../utils/downloadFile", () => ({ downloadBlob: vi.fn() }));
-vi.mock("../utils/filmImages", () => ({ loadFilmImage: vi.fn() }));
+vi.mock("../utils/filmPages", () => ({ loadFilmPage: vi.fn() }));
 
 import { downloadBlob } from "../utils/downloadFile";
 import { exportFilm } from "../utils/exportFilm";

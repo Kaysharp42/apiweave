@@ -74,6 +74,7 @@ export function executedStep(
     saved: savedNames(result, node),
     note: outcome === "failed" ? failureNote(run, result, statusCode, checks) : null,
     screenshotId: result.browser?.screenshotArtifactId ?? null,
+    footageId: result.browser?.footageArtifactId ?? null,
   }
 }
 

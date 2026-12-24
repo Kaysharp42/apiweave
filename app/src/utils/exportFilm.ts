@@ -1,6 +1,7 @@
 import type { FilmExportOptions } from "../types/FilmExportOptions";
 import type { FilmFile } from "../types/FilmFile";
 import { drawFilm } from "./drawFilm";
+import { closeFilmPage } from "./filmPages";
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
@@ -28,7 +29,7 @@ function breathe(): Promise<void> {
  * encoded by the browser. MP4 where H.264 can be encoded, since every player
  * and slide editor opens it; WebM where it cannot.
  */
-export async function exportFilm({ picture, loadImage, signal, onProgress }: FilmExportOptions): Promise<FilmFile> {
+export async function exportFilm({ picture, loadPage, signal, onProgress }: FilmExportOptions): Promise<FilmFile> {
   // Loaded only when someone saves a video.
   const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, Quality, WebMOutputFormat } =
     await import("mediabunny");
@@ -51,13 +52,13 @@ export async function exportFilm({ picture, loadImage, signal, onProgress }: Fil
     let frame = 0;
     let worked = performance.now();
     for (const scene of timeline.scenes) {
-      // One screenshot at a time: a run can have hundreds, each megabytes once decoded.
-      const id = scene.steps.length === 1 ? film.steps[scene.steps[0]!]!.screenshotId : null;
-      const image = id === null ? null : await loadImage(id);
-      const images = new Map(id === null ? [] : [[id, image]]);
+      // One step's pictures at a time: a run can have hundreds, each megabytes once decoded.
+      const step = scene.kind === "step" ? film.steps[scene.steps[0]!]! : null;
+      const page = step?.type === "browser" ? await loadPage(step) : null;
+      const pages = new Map(step === null ? [] : [[step.id, page]]);
       const end = scene.startMs + scene.lengthMs;
       for (; frame < frames && (frame * 1000) / FRAMES_PER_SECOND < end; frame += 1) {
-        drawFilm(context, { ...picture, images }, (frame * 1000) / FRAMES_PER_SECOND);
+        drawFilm(context, { ...picture, pages }, (frame * 1000) / FRAMES_PER_SECOND);
         await source.add(frame / FRAMES_PER_SECOND, 1 / FRAMES_PER_SECOND);
         if (performance.now() - worked > WORK_MS) {
           onProgress(frame / frames);
@@ -66,7 +67,7 @@ export async function exportFilm({ picture, loadImage, signal, onProgress }: Fil
         }
         signal.throwIfAborted();
       }
-      image?.close();
+      closeFilmPage(page);
     }
     await output.finalize();
   } catch (error) {

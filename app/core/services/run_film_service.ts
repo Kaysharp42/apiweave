@@ -206,6 +206,7 @@ function notRunSteps(
         saved: [],
         note,
         screenshotId: null,
+        footageId: null,
       }
     })
 }

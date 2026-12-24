@@ -1,4 +1,5 @@
 import type { RunFilm } from "@shared/types/RunFilm";
+import type { FilmPage } from "./FilmPage";
 import type { FilmStyle } from "./FilmStyle";
 import type { FilmTimeline } from "./FilmTimeline";
 
@@ -7,8 +8,8 @@ export interface FilmPicture {
   readonly film: RunFilm;
   readonly timeline: FilmTimeline;
   readonly style: FilmStyle;
-  /** Loaded screenshots by artifact id; null for one that is no longer kept. */
-  readonly images: ReadonlyMap<string, ImageBitmap | null>;
+  /** Loaded pages of browser steps by step id; null for one with no picture kept. */
+  readonly pages: ReadonlyMap<string, FilmPage | null>;
   /** Draw each scene as it ends, without motion. */
   readonly still: boolean;
 }

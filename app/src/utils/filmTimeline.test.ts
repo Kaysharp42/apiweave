@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RunFilm } from "@shared/types/RunFilm";
 import type { RunFilmStep } from "@shared/types/RunFilmStep";
+import { sceneTimeOf } from "./filmFootage";
 import { buildFilmTimeline, sceneIndexAt } from "./filmTimeline";
 
 function film(steps: readonly Partial<RunFilmStep>[]): RunFilm {
   return {
-    steps: steps.map((step) => ({ outcome: "passed", chapter: "Orders", checks: [], ...step })),
+    steps: steps.map((step) => ({ outcome: "passed", chapter: "Orders", checks: [], footageId: null, ...step })),
   } as unknown as RunFilm;
 }
 
@@ -29,5 +30,16 @@ describe("buildFilmTimeline", () => {
 
     expect(buildFilmTimeline(long, true).scenes).toHaveLength(52);
     expect(buildFilmTimeline(film(steps.slice(0, 10)), false).scenes).toHaveLength(12);
+  });
+
+  it("gives a step's moving pictures room to play, sped up when it took long, and stops them before the scene ends", () => {
+    const slow = { footageId: "f", durationMs: 30_000 };
+    const scene = buildFilmTimeline(film([slow]), false).scenes[1]!;
+    const page = { durationMs: 31_000, frames: [], points: [] };
+    const end = sceneTimeOf(page, film([slow]).steps[0]!, scene.lengthMs)(page.durationMs);
+
+    expect(scene.lengthMs).toBeLessThan(8_000);
+    expect(end).toBeGreaterThan(4_000);
+    expect(end).toBeLessThan(scene.lengthMs - 1_000);
   });
 });

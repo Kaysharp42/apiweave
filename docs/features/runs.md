@@ -163,7 +163,7 @@ A live run with no results yet shows **Waiting for the first node to finish…**
 **Watch** plays a finished run as a short video, slowed to a speed you can follow: what was sent, what came back, what was checked and what failed. Use it to review a test, or to show someone what it covers. It is in the run view's header and in a row's `⋯` menu.
 
 - **An API step** shows the request going to the service and its answer coming back, then its checks one by one. A failed check shows the expected and the received value.
-- **A browser step** shows the step's screenshot. When the screenshot is no longer kept, the video says so.
+- **A browser step** shows the page moving as the step works, with a pointer where it clicked or typed, and ends on the step's screenshot. A step that takes longer than about five seconds is sped up. Without moving pictures it shows the screenshot, and when that is no longer kept either, the video says so.
 - **A called workflow** plays its own steps when its run is still in history.
 - **The last card** counts what passed, what failed and why, and lists the steps that did not run.
 
@@ -173,9 +173,11 @@ Press **Space** to pause, **←** and **→** to move by step, or drag the slide
 
 **Save video** makes a file of the video as it plays now, in the current theme and with the same grouping: a 1920×1080 MP4 without sound, or WebM on a computer that cannot make MP4. **Cancel saving** or closing the player stops it. Watch the video before you share it: page screenshots, paths and checked values can show private data.
 
-Nothing is recorded: the video is drawn from the stored run each time, so any run in history can be watched and it takes no extra disk space. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
+The video is drawn from the stored run each time, so any run in history can be watched. Only the moving pictures of browser steps take extra space. They are kept for each workflow's last run and last passing run, up to 50 MB a run, and you can turn them off in [Settings › Storage](app-tour.md#storage-settings). Older runs show screenshots. Load runs, for-each calls and runs from `apiweave run` have no moving pictures. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
 
 The video never shows bodies, headers or query strings. It does show request paths and hosts, checked values, error messages and page screenshots. A checked value is hidden when its name or content looks like a secret.
+
+Secrets are painted over in screenshots, but moving pictures cannot be painted over. So a step keeps none when it types a secret, or when a secret is on the page before or after it. **A secret that appears and disappears within one step can still be in the video.**
 
 A load run's iterations have no video.
 

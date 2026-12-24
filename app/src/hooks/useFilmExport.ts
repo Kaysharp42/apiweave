@@ -3,10 +3,10 @@ import type { FilmPicture } from "../types/FilmPicture";
 import type { UseFilmExportResult } from "../types/UseFilmExportResult";
 import { downloadBlob } from "../utils/downloadFile";
 import { exportFilm, NoVideoEncoderError } from "../utils/exportFilm";
-import { loadFilmImage } from "../utils/filmImages";
+import { loadFilmPage } from "../utils/filmPages";
 
 /** Saves the film as it plays now: its theme and its grouping. Closing the player stops it. */
-export function useFilmExport(picture: Omit<FilmPicture, "images">, workspaceId: string): UseFilmExportResult {
+export function useFilmExport(picture: Omit<FilmPicture, "pages">, workspaceId: string): UseFilmExportResult {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const runningRef = useRef<AbortController | null>(null);
@@ -28,7 +28,7 @@ export function useFilmExport(picture: Omit<FilmPicture, "images">, workspaceId:
     exportFilm({
       // A saved video always moves: whoever watches it did not ask for less motion.
       picture: { ...picture, still: false },
-      loadImage: (artifactId) => loadFilmImage(workspaceId, artifactId),
+      loadPage: (step) => loadFilmPage(workspaceId, step),
       signal: running.signal,
       // A cancelled export can report once more before it stops.
       onProgress: (share) => {

@@ -23,5 +23,7 @@ export const RunFilmStepSchema = z
     /** Why the step failed or did not run. */
     note: z.string().nullable(),
     screenshotId: z.string().min(1).nullable(),
+    /** The step's moving pictures. They may be deleted since; the screenshot then stands in. */
+    footageId: z.string().min(1).nullable(),
   })
   .strict()

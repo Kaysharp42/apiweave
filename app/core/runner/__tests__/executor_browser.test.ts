@@ -10,6 +10,7 @@ import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
+import { FootageRecorder } from "../browser/footage"
 import { launchChannel } from "../browser/launch_channel"
 import { PageTracker } from "../browser/page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../browser/step"
@@ -19,6 +20,7 @@ import { sanitizeAgentReadValue } from "../../services/secret_utils"
 import { pickElement, type PickOutcome } from "../browser/pick"
 import { buildConsoleReport, buildHtmlReport, buildJUnitReport } from "../reporters"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "./browser_test_channel"
+import { decodeFootage } from "@shared/browser/footage_file"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { Run } from "@shared/types/Run"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
@@ -335,6 +337,8 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
   let workspaceId: string
   let artifacts: RunArtifactInput[]
   let events: string[]
+  /** Whether runs keep moving pictures; the tests that count artifacts want screenshots only. */
+  let keepFootage: boolean
 
   beforeEach((context) => {
     if (channel === undefined) context.skip()
@@ -348,6 +352,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     workspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Local", slug: "local" }).workspaceId
     artifacts = []
     events = []
+    keepFootage = false
     const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
     const rng = new SeededRandomProvider("0xDEADBEEF")
     scheduler = new RunScheduler({
@@ -366,6 +371,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         artifacts.push(artifact)
         return `artifact-${artifacts.length}`
       },
+      keepFootage: () => keepFootage,
     })
   })
 
@@ -609,6 +615,59 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(artifacts).toHaveLength(3)
     expect(artifacts[2]).toMatchObject({ nodeId: "greets", kind: "screenshot", mime: "image/jpeg" })
     expect([...artifacts[2]!.body.subarray(0, 2)]).toEqual([0xff, 0xd8])
+  })
+
+  it("keeps moving pictures of a step and where it clicked, but none of one that typed a secret or had it on the page", async () => {
+    keepFootage = true
+    const stored = await run(
+      create([
+        step("open", { action: "navigate", url: `${base}/dashboard?user=Ada` }),
+        step("query", { action: "fill", locator: role("textbox", "Query"), value: "shoes" }),
+        step("delete", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
+        step("secret", { action: "fill", locator: role("textbox", "Query"), value: "{{secrets.TEST_PASSWORD}}" }),
+        step("shown", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
+        step("leave", { action: "navigate", url: `${base}/arrived` }),
+      ]),
+    )
+
+    expect(stored.results.map(({ nodeId, status }) => [nodeId, status])).not.toContainEqual([expect.anything(), "failed"])
+    const footageOf = (nodeId: string) => artifacts.find((artifact) => artifact.kind === "footage" && artifact.nodeId === nodeId)
+    expect(["secret", "shown", "leave"].map(footageOf)).toEqual([undefined, undefined, undefined])
+    expect(storedBrowser(stored, "secret")).toMatchObject({ screenshotArtifactId: expect.any(String) })
+
+    const clicked = footageOf("delete")!
+    expect(storedBrowser(stored, "delete").footageArtifactId).toBe(`artifact-${artifacts.indexOf(clicked) + 1}`)
+    const { durationMs, frames, points } = decodeFootage(clicked.body)
+    expect(frames.length).toBeGreaterThan(1)
+    for (const { atMs, jpeg } of frames) {
+      expect(atMs).toBeLessThanOrEqual(durationMs)
+      expect([...jpeg.subarray(0, 2)]).toEqual([0xff, 0xd8])
+    }
+    // The button sits near the top left of the page.
+    expect(points).toHaveLength(1)
+    expect(points[0]!.x).toBeLessThan(0.5)
+    expect(points[0]!.y).toBeLessThan(0.5)
+  })
+
+  it("passes a step whose moving pictures cannot be taken or stored", async () => {
+    keepFootage = true
+    const steps = [step("open", { action: "navigate", url: `${base}/login` }), step("in", { action: "click", locator: role("button", "Sign in") })]
+    const push = vi.spyOn(artifacts, "push").mockImplementation((artifact) => {
+      if (artifact?.kind === "footage") throw new Error("disk full")
+      return 1
+    })
+    const unstored = await run(create(steps))
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ kind: "footage" }))
+    expect(unstored.status).toBe("completed")
+    expect(storedBrowser(unstored, "in").footageArtifactId).toBeUndefined()
+
+    push.mockRestore()
+    const start = vi.spyOn(FootageRecorder, "start").mockRejectedValue(new Error("no screencast"))
+    const untaken = await run(create(steps))
+    expect(start).toHaveBeenCalled()
+    start.mockRestore()
+    expect(untaken.status).toBe("completed")
+    expect(artifacts.map((artifact) => artifact.kind)).toEqual(["screenshot", "screenshot"])
   })
 
   it("keeps a multi-line secret and a failed fill's value out of the stored run, agent read and reports", async () => {

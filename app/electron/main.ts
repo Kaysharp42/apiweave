@@ -855,6 +855,7 @@ if (!hasSingleInstanceLock) {
       // A failed browser step's screenshot (migration 033) is stored by the
       // executor's evidence path and read back by `runs.getArtifact`.
       saveArtifact: (artifact) => runArtifacts.save(artifact),
+      keepFootage: () => storageSettings.read().keepFootage,
       // Settings > Browser, read at launch. The scheduler forces headless for an
       // agent-started run, so `showBrowser` only ever affects the user's own.
       browser: () => ({ ...browserLaunch(), headless: !browserSettings.get().showBrowser }),

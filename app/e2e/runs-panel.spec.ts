@@ -439,6 +439,7 @@ const FILM = {
       saved: [],
       note: null,
       screenshotId: null,
+      footageId: null,
     },
     {
       id: "2",
@@ -458,6 +459,7 @@ const FILM = {
       saved: [],
       note: "1 check failed",
       screenshotId: null,
+      footageId: null,
     },
   ],
   note: null,

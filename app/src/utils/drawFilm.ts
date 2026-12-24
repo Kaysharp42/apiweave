@@ -1,9 +1,11 @@
 import type { RunFilm } from "@shared/types/RunFilm";
 import type { RunFilmCheck } from "@shared/types/RunFilmCheck";
 import type { RunFilmStep } from "@shared/types/RunFilmStep";
+import type { FilmPage } from "../types/FilmPage";
 import type { FilmPicture } from "../types/FilmPicture";
 import type { FilmScene } from "../types/FilmScene";
 import type { FilmStyle } from "../types/FilmStyle";
+import { sceneTimeOf } from "./filmFootage";
 import { sceneIndexAt } from "./filmTimeline";
 
 /**
@@ -129,15 +131,15 @@ function drawClosing(ctx: Ctx, film: RunFilm, style: FilmStyle, elapsed: number)
 
 function drawSteps(ctx: Ctx, picture: FilmPicture, scene: FilmScene, elapsed: number): void {
   const { film, style } = picture;
-  const told = scene.kind === "chapter" || elapsed >= RETURNED_MS;
   const current = scene.steps.at(-1)!;
+  const told = scene.kind === "chapter" || elapsed >= toldAfter(picture, film.steps[current]!, scene.lengthMs);
   drawHeader(ctx, film, style, current);
   panel(ctx, style, STAGE);
   ctx.save();
   roundRect(ctx, STAGE);
   ctx.clip();
   if (scene.kind === "chapter") drawChapter(ctx, scene.steps.map((step) => film.steps[step]!), style);
-  else drawStage(ctx, picture, film.steps[current]!, elapsed, scene.lengthMs);
+  else drawStage(ctx, picture, film.steps[current]!, elapsed, scene.lengthMs, told);
   ctx.restore();
   drawList(ctx, film, style, scene.steps, told);
   if (scene.kind === "chapter") drawCaption(ctx, style, `${film.steps[current]!.chapter}: ${scene.steps.length} steps passed`, null, false);
@@ -155,13 +157,19 @@ function drawHeader(ctx: Ctx, film: RunFilm, style: FilmStyle, current: number):
   text(ctx, `${current + 1} of ${ran}`, FILM_WIDTH - MARGIN, 38, { font: `500 17px ${style.sans}`, color: style.secondary, align: "right" });
 }
 
-function drawStage(ctx: Ctx, picture: FilmPicture, step: RunFilmStep, elapsed: number, lengthMs: number): void {
+/** When a scene gives its step's verdict: once the answer is back, or once its page has stopped moving. */
+function toldAfter({ pages }: FilmPicture, step: RunFilmStep, lengthMs: number): number {
+  const page = pages.get(step.id);
+  return page ? Math.max(RETURNED_MS, sceneTimeOf(page, step, lengthMs)(page.durationMs)) : RETURNED_MS;
+}
+
+function drawStage(ctx: Ctx, picture: FilmPicture, step: RunFilmStep, elapsed: number, lengthMs: number, told: boolean): void {
   const { style } = picture;
   if (step.type === "browser") {
-    const image = step.screenshotId === null ? null : picture.images.get(step.screenshotId);
-    if (image) drawScreenshot(ctx, style, step, image);
+    const page = step.screenshotId === null && step.footageId === null ? null : picture.pages.get(step.id);
+    if (page) drawPage(ctx, picture, step, page, elapsed, lengthMs, told);
     // Undefined is a picture still loading: say nothing rather than claim it is gone.
-    else if (image === null) drawPlain(ctx, style, step, "No screenshot is kept for this step");
+    else if (page === null) drawPlain(ctx, style, step, "No screenshot is kept for this step");
     return;
   }
   if (step.request !== null) drawRequest(ctx, style, step, elapsed, lengthMs);
@@ -177,7 +185,10 @@ function drawPlain(ctx: Ctx, style: FilmStyle, step: RunFilmStep, detail: string
   text(ctx, detail, x, y + 34, { font: `400 19px ${style.sans}`, color: style.secondary, max: STAGE.width - 80, align: "center" });
 }
 
-function drawScreenshot(ctx: Ctx, style: FilmStyle, step: RunFilmStep, image: ImageBitmap): void {
+/** The step's page as it was at this moment, with the pointer that worked it. */
+function drawPage(ctx: Ctx, { style, still }: FilmPicture, step: RunFilmStep, page: FilmPage, elapsed: number, lengthMs: number, told: boolean): void {
+  const sceneTime = sceneTimeOf(page, step, lengthMs);
+  const { image } = page.frames.findLast((frame) => sceneTime(frame.atMs) <= elapsed) ?? page.frames[0]!;
   const inset = 12;
   const scale = Math.min((STAGE.width - inset * 2) / image.width, (STAGE.height - inset * 2) / image.height);
   const width = image.width * scale;
@@ -185,10 +196,67 @@ function drawScreenshot(ctx: Ctx, style: FilmStyle, step: RunFilmStep, image: Im
   const x = STAGE.x + (STAGE.width - width) / 2;
   const y = STAGE.y + (STAGE.height - height) / 2;
   ctx.drawImage(image, x, y, width, height);
-  ctx.strokeStyle = step.outcome === "failed" ? style.failed : style.border;
-  ctx.lineWidth = step.outcome === "failed" ? 3 : 1;
+  const failed = told && step.outcome === "failed";
+  ctx.strokeStyle = failed ? style.failed : style.border;
+  ctx.lineWidth = failed ? 3 : 1;
   ctx.strokeRect(x, y, width, height);
+  const points = page.points.map((point) => ({ at: sceneTime(point.atMs), x: x + point.x * width, y: y + point.y * height }));
+  if (points.length > 0) drawPointer(ctx, style, points, { x: x + width / 2, y: y + height / 2 }, elapsed, still);
 }
+
+const POINTER_TRAVEL_MS = 500;
+const PRESS_MS = 450;
+
+/** The pointer on its way to each place the step acted on, and a ring as it acts. */
+function drawPointer(
+  ctx: Ctx,
+  style: FilmStyle,
+  points: readonly { readonly at: number; readonly x: number; readonly y: number }[],
+  start: { readonly x: number; readonly y: number },
+  elapsed: number,
+  still: boolean,
+): void {
+  let place = start;
+  let left = 0;
+  for (const point of points) {
+    const leave = Math.max(left, point.at - POINTER_TRAVEL_MS);
+    if (elapsed < leave) break;
+    const share = point.at > leave ? ease((elapsed - leave) / (point.at - leave)) : 1;
+    place = { x: place.x + (point.x - place.x) * share, y: place.y + (point.y - place.y) * share };
+    const pressed = (elapsed - point.at) / PRESS_MS;
+    if (!still && pressed >= 0 && pressed < 1) {
+      ctx.globalAlpha = 1 - pressed;
+      ctx.strokeStyle = style.running;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 8 + 22 * ease(pressed), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    left = point.at;
+  }
+  // White with a dark edge, as pointers are: it shows on any page.
+  ctx.beginPath();
+  ctx.moveTo(place.x, place.y);
+  for (const [dx, dy] of POINTER_SHAPE) ctx.lineTo(place.x + dx, place.y + dy);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+}
+
+/** From its tip, the outline of an arrow pointer. */
+const POINTER_SHAPE = [
+  [0, 22],
+  [5.5, 17],
+  [9, 25],
+  [12.5, 23.5],
+  [9, 15.8],
+  [16, 15.5],
+] as const;
 
 /** Milliseconds into the scene: at the service, answering, back. The same for every step, so a failure's extra time is for reading. */
 const SENT_MS = 500;

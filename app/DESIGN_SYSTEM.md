@@ -316,7 +316,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `EmptyState`          | `molecules/EmptyState.tsx`          | Reusable empty state with `icon`, `title`, `description`, `action`.                                                         |
 | `ShortcutHints`       | `molecules/ShortcutHints.tsx`       | Row of everyday shortcut key hints (New, Cycle, Close, Shortcuts).                                                         |
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
-| `FilmCanvas`          | `molecules/FilmCanvas.tsx`          | A run film's frame at one moment, drawn by `utils/drawFilm.ts` from the theme's tokens at the size it is shown. |
+| `FilmCanvas`          | `molecules/FilmCanvas.tsx`          | A run film's frame at one moment, a browser step's moving page and pointer included, drawn by `utils/drawFilm.ts` from the theme's tokens at the size it is shown. |
 | `FilmScrubber`        | `molecules/FilmScrubber.tsx`        | The film's position: a native range slider with a mark at each step, red and taller for a failed one. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |
