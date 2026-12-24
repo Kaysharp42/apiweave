@@ -1,10 +1,14 @@
 import { useState, type DragEvent } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
+import { apiweave } from "../../utils/apiweaveClient";
+import { recordChanged } from "../../utils/recordFields";
+import { useUnappliedChanges } from "../../hooks/useUnappliedChanges";
 import type { NodePaletteItem, NodePaletteSectionProps } from "../../types";
 
 export function NodePaletteSection({
   section,
+  workspaceId,
   onDragStart,
   onSelect,
   onRenamePreset,
@@ -13,7 +17,28 @@ export function NodePaletteSection({
 }: NodePaletteSectionProps) {
   const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  // The name the rename was started on: a reload changes the list under it.
+  const [openedName, setOpenedName] = useState("");
   const Icon = section.icon;
+  const renaming = () =>
+    section.nodes.find(
+      (node) => editingPresetId !== null && node.presetId === editingPresetId,
+    );
+  useUnappliedChanges(
+    workspaceId,
+    () => (renaming()?.label ?? draftName) !== draftName,
+    {
+      name: () => renaming()?.label ?? "a preset",
+      changed: async () =>
+        editingPresetId !== null && workspaceId
+          ? recordChanged(openedName, async () => {
+              const { items } = await apiweave.nodePresets.list(workspaceId);
+              return items.find((p) => p.presetId === editingPresetId)?.name;
+            })
+          : false,
+      discard: () => setEditingPresetId(null),
+    },
+  );
 
   const commitRename = (presetId: string, previous: string): void => {
     const trimmed = draftName.trim();
@@ -85,6 +110,7 @@ export function NodePaletteSection({
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
+                          setOpenedName(node.label);
                           setDraftName(node.label);
                           setEditingPresetId(node.presetId!);
                         }}

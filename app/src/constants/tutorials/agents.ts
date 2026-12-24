@@ -214,6 +214,13 @@ export const agentsChapter: TutorialChapter = {
             "Graph writes return a static diagnosis, so a missing edge handle or unaddressable assertion path is visible without firing a live request.",
         },
         {
+          title: "Test a feature on its own branch",
+          instruction:
+            "In a git-tracked workspace, tell the agent to test the feature in APIWeave on the same branch as your code. It opens or creates that branch, and a notice offers Switch back. Ask it to merge when the code is merged. It cannot delete an unmerged branch.",
+          detail:
+            "APIWeave asks before you leave a branch the agent is working on; if you switch anyway, its next change is refused instead of landing on that branch.",
+        },
+        {
           title: "Watch agent activity in the app",
           instruction:
             "Observe that an agent-started run appears on the canvas exactly like one you started, with nodes lighting up and the camera following. An agent write to another surface triggers a refetch of the affected list.",

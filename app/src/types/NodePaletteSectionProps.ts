@@ -13,4 +13,6 @@ export interface NodePaletteSectionProps {
   ) => void;
   readonly onDeletePreset: (presetId: string, name: string) => void;
   readonly defaultOpen: boolean;
+  /** The workspace the presets belong to. */
+  readonly workspaceId?: string | null;
 }

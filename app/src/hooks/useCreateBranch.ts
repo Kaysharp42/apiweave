@@ -2,6 +2,7 @@ import { useState } from "react";
 import { git } from "../utils/apiweaveClient";
 import { errorText } from "../utils/gitRemote";
 import { settleWorkspaceTabs } from "../utils/confirmCloseWorkspaceTabs";
+import { confirmLeaveBranch } from "../stores/LeaveBranchStore";
 import type { SettledEdits } from "../types";
 
 /**
@@ -22,6 +23,8 @@ export function useCreateBranch(
     setError(null);
     let edits: SettledEdits | null = null;
     try {
+      // The open branch changes its name either way.
+      if (!(await confirmLeaveBranch(workspaceId, openBranch, name))) return;
       if (from !== openBranch) {
         edits = await settleWorkspaceTabs(workspaceId);
         if (edits === null) return;

@@ -80,9 +80,10 @@ platform can self-install.
   your git tool. A pull request is opened on the host's page and followed there.
 - **The review is a list, not a diff.** It names what changed; it does not show
   the old and new values. Read those in the pull request or with git.
-- **Switching branches can be refused.** It is refused while a run or a browser
-  recording is in progress, while a merge is waiting, or when the target holds
-  another workspace. A branch that holds a record you have since moved to another
+- **Switching and creating branches can be refused.** Both are refused while a
+  run or a browser recording is in progress or an agent is in the middle of a
+  change. A switch is also refused while a merge is waiting, or when the target
+  holds another workspace. A branch that holds a record you have since moved to another
   workspace cannot be opened until you move the record back.
 - **The limit on kept runs counts every branch.** A workflow keeps a set number
   of runs across all its branches, so many runs on one branch can push out the
@@ -533,6 +534,24 @@ browser, and a wildcard host entry is skipped there.
   secrets and destinations. **Skip secret approval for agent runs** can turn the
   question off for all agent-started runs, but the destination and script limits
   still apply.
+- **The wrong-branch refusal needs a session.** APIWeave remembers an agent's
+  branch per client. A client that sends single requests without a session is
+  not covered, and neither is one that connects directly over HTTP and was
+  dropped after 10 idle minutes: it starts again from the branch that is open.
+- **After APIWeave restarts, an agent starts from the branch that is open.**
+- **Two agents cannot work on two branches of one workspace at once.** A
+  workspace has one open branch.
+- **Only the desktop window is asked to save before an agent changes
+  branch.** An unsaved canvas in a web-interface tab is not checked.
+- **An edit made in the moment an agent changes the record under it is not
+  kept.** When an agent opens another branch or merges, an editor or form whose
+  record reads differently there closes without saving, and APIWeave names what
+  lost changes. One whose record is the same stays open. A canvas edit takes
+  another branch's copy the same way; when main's changes are imported into the
+  open branch, saving it asks **Load latest** or **Overwrite** instead. Edits on
+  the canvas of a workflow the opened branch does not have stay on their tab.
+- **History turned on while an agent is connected:** the agent takes its branch
+  from its next call.
 - **Load runs and snapshot acceptance are not agent tools.** A load run — one
   workflow fanned out as up to thousands of parallel iterations — is started
   from **Run options → Load run…** or with the CLI's `--concurrency`, and a

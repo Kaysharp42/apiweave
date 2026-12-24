@@ -14,11 +14,19 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 import "@fontsource/jetbrains-mono/latin-600.css";
 // @ts-expect-error - CSS module type declaration handled by Vite
 import "./index.css";
-import { desktop } from "./utils/apiweaveClient";
+import { desktop, git } from "./utils/apiweaveClient";
 import { isDesktopShell } from "./utils/isDesktopShell";
 import { isWebInterface } from "./utils/isWebInterface";
 import { installWebBridge } from "./utils/webBridge";
-import { confirmCloseAll, hasUnsavedEdits } from "./stores/PendingEditsStore";
+import {
+  confirmCloseAll,
+  hasUnsavedEdits,
+} from "./stores/PendingEditsStore";
+import {
+  editsSettleEnded,
+  noteAgentBranch,
+  settleForAgent,
+} from "./stores/AgentSwitchHold";
 import { ErrorBoundary } from "./components/molecules/ErrorBoundary";
 import { UnsavedChangesDialog } from "./components/organisms/UnsavedChangesDialog";
 
@@ -38,6 +46,10 @@ if (isWebInterface()) {
 // Main asks before the window closes or the app quits. Registered here, outside
 // React, so it answers even when the tree failed to render.
 desktop.onCloseRequested(confirmCloseAll);
+// And before an agent opens another branch: unsaved edits stay on this one.
+git.onEditsSettleRequested(settleForAgent);
+git.onAgentBranch(noteAgentBranch);
+git.onEditsSettleEnded((workspaceId) => void editsSettleEnded(workspaceId));
 
 // UpdateStatusProvider sits above the router and outside App so the one IPC
 // subscription survives navigation — the nav-bar dot, the ready-to-install

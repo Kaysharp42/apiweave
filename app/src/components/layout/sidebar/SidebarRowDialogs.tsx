@@ -5,6 +5,7 @@ import {
   projectMoveWarnings,
   workflowMoveWarnings,
 } from "../../../utils/workspaceMoveWarnings";
+import { apiweave } from "../../../utils/apiweaveClient";
 import type { SidebarRowDialogsProps } from "../../../types";
 
 /**
@@ -31,23 +32,39 @@ export function SidebarRowDialogs({
     <>
       <PromptDialog
         open={!!targets.renameProject}
+        workspaceId={workspaceId}
         onClose={close.renameProject}
         onSubmit={submit.renameProject}
         title="Rename project"
         message="Enter a new name for this project."
         placeholder="My project"
         defaultValue={targets.renameProject?.name ?? ""}
+        readCurrent={async () => {
+          const { items } = await apiweave.projects.list(workspaceId ?? "");
+          return items.find(
+            (p) => p.collectionId === targets.renameProject?.collectionId,
+          )?.name;
+        }}
         submitLabel="Rename"
       />
 
       <PromptDialog
         open={!!targets.renameWorkflow}
+        workspaceId={workspaceId}
         onClose={close.renameWorkflow}
         onSubmit={submit.renameWorkflow}
         title="Rename workflow"
         message="Enter a new name for this workflow."
         placeholder="My workflow"
         defaultValue={targets.renameWorkflow?.name ?? ""}
+        readCurrent={async () =>
+          (
+            await apiweave.workflows.get(
+              workspaceId ?? "",
+              targets.renameWorkflow?.workflowId ?? "",
+            )
+          ).name
+        }
         submitLabel="Rename"
       />
 

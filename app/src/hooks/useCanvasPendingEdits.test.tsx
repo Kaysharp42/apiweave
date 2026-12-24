@@ -66,6 +66,7 @@ function mountEditedCanvas(
       flush: () => Promise.resolve(),
       save: () => Promise.resolve(),
       hold: () => Promise.resolve(() => undefined),
+      settled: async () => undefined,
       show: () => undefined,
       readCanvas: () => ({
         nodes,

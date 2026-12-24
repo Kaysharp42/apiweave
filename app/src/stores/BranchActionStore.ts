@@ -4,6 +4,7 @@ import type { GitBranchRefusal } from "@shared/types/GitBranchRefusal";
 import type { GitIdentity } from "@shared/types/GitIdentity";
 import { git } from "../utils/apiweaveClient";
 import { errorText } from "../utils/gitRemote";
+import { confirmLeaveBranch } from "./LeaveBranchStore";
 import { settleWorkspaceTabs } from "../utils/confirmCloseWorkspaceTabs";
 import { withoutKey } from "../utils/withoutKey";
 import type {
@@ -92,6 +93,21 @@ const PERFORM: Readonly<Record<BranchActionKind, Perform>> = {
   openBase,
 };
 
+/** Whether the action may run: two of them leave the branch for the main one. */
+async function mayRun({
+  workspaceId,
+  branch,
+  baseBranch,
+  kind,
+  deleteBranch,
+}: BranchAction): Promise<boolean> {
+  if (kind !== "merge" && kind !== "openBase") return true;
+  return confirmLeaveBranch(workspaceId, branch, baseBranch, {
+    merging: kind === "merge",
+    deleting: deleteBranch === true,
+  });
+}
+
 function perform(action: BranchAction): Promise<Ended> {
   const { identity } = action;
   return PERFORM[action.kind](
@@ -175,6 +191,7 @@ const useBranchActionStore = create<BranchActionState>()((set, get) => ({
     }));
     let ended: Ended = {};
     try {
+      if (!(await mayRun(action))) return;
       const edits = await settleWorkspaceTabs(workspaceId, "reviewing");
       if (edits === null) return;
       try {

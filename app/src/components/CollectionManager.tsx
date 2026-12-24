@@ -39,6 +39,9 @@ import {
 import { useScopeContext } from "../hooks/useScopeContext";
 import { projectInWorkspace } from "../utils/projectInWorkspace";
 import { projectDeleteFailureMessage } from "../utils/projectDeletion";
+import { useUnappliedChanges } from "../hooks/useUnappliedChanges";
+import { assertUnchanged, sameValue } from "../utils/assertUnchanged";
+import { recordChanged } from "../utils/recordFields";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
 import { apiweave } from "../utils/apiweaveClient";
@@ -96,6 +99,13 @@ const createInitialState = (): ProjectManagerState => ({
   formData: { name: "", description: "", color: DefaultCollectionColor },
   error: "",
   deleteTarget: null,
+});
+
+/** What the form edits of a project; a new one's blanks. */
+const projectFields = (project: ExtendedProject | null) => ({
+  name: project?.name ?? "",
+  description: project?.description ?? "",
+  color: project?.color || DefaultCollectionColor,
 });
 
 interface ProjectManagerProps {
@@ -192,6 +202,25 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     }));
   }, []);
 
+  useUnappliedChanges(
+    workspaceId,
+    () => isEditing && !sameValue(formData, projectFields(selectedProject)),
+    {
+      name: () => selectedProject?.name ?? "a new project",
+      changed: async () =>
+        selectedProject && workspaceId
+          ? recordChanged(projectFields(selectedProject), async () => {
+              const { items } = await apiweave.projects.list(workspaceId);
+              const current = (items as ExtendedProject[]).find(
+                (p) => getProjectId(p) === getProjectId(selectedProject),
+              );
+              return current && projectFields(current);
+            })
+          : false,
+      discard: resetEditingState,
+    },
+  );
+
   const updateFormData = useCallback((patch: Partial<ProjectFormData>) => {
     setState((prev) => ({
       ...prev,
@@ -234,6 +263,17 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     }
     try {
       if (selectedProject) {
+        const latest = await fetchProjects();
+        // The list too, so that reopening shows the project as it is now.
+        setState((prev) => ({ ...prev, projects: latest }));
+        const current = latest.find(
+          (p) => getProjectId(p) === getProjectId(selectedProject),
+        );
+        assertUnchanged(
+          "project",
+          projectFields(selectedProject),
+          current && projectFields(current),
+        );
         await apiweave.projects.update(
           workspaceId,
           getProjectId(selectedProject),

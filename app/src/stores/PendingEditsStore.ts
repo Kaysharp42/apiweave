@@ -25,6 +25,8 @@ interface PendingEditsState {
   promptFor: string | null;
   /** What the answer is needed for, as the question words it. */
   purpose: "closing" | "switching" | "reviewing";
+  /** The work cannot be saved from here: only given up, or kept. */
+  discardOnly: boolean;
   answer: (choice: UnsavedChangesChoice) => void;
 }
 
@@ -34,6 +36,7 @@ let resolvePrompt: ((choice: UnsavedChangesChoice) => void) | null = null;
 const usePendingEditsStore = create<PendingEditsState>()((set) => ({
   promptFor: null,
   purpose: "closing",
+  discardOnly: false,
   answer: (choice) => {
     const resolve = resolvePrompt;
     resolvePrompt = null;
@@ -45,13 +48,22 @@ const usePendingEditsStore = create<PendingEditsState>()((set) => ({
 function ask(
   name: string,
   purpose: PendingEditsState["purpose"],
+  discardOnly = false,
 ): Promise<UnsavedChangesChoice> {
   // One dialog at a time: a second close request supersedes the first.
   resolvePrompt?.("cancel");
   return new Promise((resolve) => {
     resolvePrompt = resolve;
-    usePendingEditsStore.setState({ promptFor: name, purpose });
+    usePendingEditsStore.setState({ promptFor: name, purpose, discardOnly });
   });
+}
+
+/** Whether the user gives up what open editors and forms have not applied. */
+export async function confirmDiscardUnapplied(
+  names: string,
+  purpose: "switching" | "reviewing",
+): Promise<boolean> {
+  return (await ask(names, purpose, true)) === "discard";
 }
 
 export function registerPendingEdits(
@@ -147,7 +159,7 @@ async function saveDraft(id: string): Promise<void> {
 }
 
 /** The mounted canvas, or else the draft an unmounted one left on the tab. */
-function pendingEditsFor(id: string): PendingEdits | undefined {
+export function pendingEditsFor(id: string): PendingEdits | undefined {
   const mounted = registered.get(id);
   if (mounted) return mounted;
   if (!findTab(id)?.draft) return undefined;
@@ -165,7 +177,7 @@ interface DiscardTarget {
 }
 
 /** Whether the open branch has no such workflow, so nothing can save it. */
-async function isMissing(tab: WorkspaceTab): Promise<boolean> {
+export async function isMissing(tab: WorkspaceTab): Promise<boolean> {
   try {
     await apiweave.workflows.get(tab.workspaceId, tab.workflowId);
     return false;
@@ -271,7 +283,7 @@ export async function confirmCloseTabs(
 }
 
 /** Puts a tab that stays open back on the server's copy of its workflow. */
-async function revertTab(target: DiscardTarget): Promise<void> {
+export async function revertTab(target: DiscardTarget): Promise<void> {
   try {
     const saved = WorkflowSchema.parse(
       await apiweave.workflows.get(target.workspaceId, target.workflowId),

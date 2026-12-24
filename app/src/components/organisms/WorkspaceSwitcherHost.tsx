@@ -6,6 +6,8 @@ import { useSwitcherMerge } from "../../hooks/useSwitcherMerge";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { DeleteBranchDialog } from "./DeleteBranchDialog";
+import { LeaveBranchDialog } from "./LeaveBranchDialog";
+import { useAgentBranchNotice } from "../../hooks/useAgentBranchNotice";
 import useBranchActionStore from "../../stores/BranchActionStore";
 import { WorkspaceSwitcherMenu } from "./WorkspaceSwitcherMenu";
 import type { Workspace } from "../../types/Workspace";
@@ -48,6 +50,7 @@ export function WorkspaceSwitcherHost() {
   );
 
   const { conflict, closeMerge } = useSwitcherMerge();
+  useAgentBranchNotice();
 
   const handleCreated = async (workspace: Workspace): Promise<void> => {
     await refresh();
@@ -66,6 +69,7 @@ export function WorkspaceSwitcherHost() {
         <NewBranchDialog workspaceId={view.workspaceId} name={view.name} />
       )}
       {deleting !== null && <DeleteBranchDialog deletion={deleting} />}
+      <LeaveBranchDialog />
       {conflict?.state === "merging" && (
         <Suspense fallback={null}>
           <MergeView

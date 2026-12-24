@@ -18,6 +18,8 @@ export interface PendingEdits {
    * returned function is called. A canvas only; a draft never saves by itself.
    */
   hold?: () => Promise<() => void>;
+  /** Resolves once a save already on its way has ended. A canvas only. */
+  settled?: () => Promise<void>;
   /** Leaves the canvas's unsaved content on its tab as a draft. A canvas only. */
   keepDraft?: () => void;
   /** Replaces the canvas with a server copy, dropping what it held. */

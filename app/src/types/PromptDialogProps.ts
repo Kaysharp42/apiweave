@@ -12,4 +12,8 @@ export interface PromptDialogProps {
   cancelLabel?: string;
   /** The icon beside the title. Defaults to a document, for the naming prompts this dialog mostly serves. */
   icon?: LucideIcon;
+  /** Set when the answer is written to this workspace: a changed one is unsaved work. */
+  /** The stored value that `defaultValue` was taken from, as it is now. */
+  readonly readCurrent?: (() => Promise<string | undefined>) | undefined;
+  readonly workspaceId?: string | null;
 }

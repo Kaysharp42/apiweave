@@ -49,6 +49,7 @@ vi.mock("../organisms/AgentLaunchButton", () => ({
 }));
 
 import { CollectionManager } from "../CollectionManager";
+import { unappliedIn } from "../../stores/unappliedChanges";
 
 const project = {
   id: "p-1",
@@ -120,6 +121,29 @@ async function openWorkflowOrder(): Promise<void> {
     await screen.findByRole("button", { name: "Manage workflow order" }),
   );
 }
+
+describe("CollectionManager — editing a project", () => {
+  it("counts the form as unsaved, and does not save over a project that changed", async () => {
+    const user = userEvent.setup();
+    render(<CollectionManager open onClose={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Edit project" }));
+    expect(unappliedIn("ws-1")).toHaveLength(0);
+    await user.type(screen.getByDisplayValue("Shop API"), " two");
+    expect(unappliedIn("ws-1")).toHaveLength(1);
+
+    apiMock.projects.list.mockResolvedValue({
+      items: [{ ...project, description: "From main" }],
+      total: 1,
+    });
+    await user.click(screen.getByRole("button", { name: /save|update/i }));
+
+    expect(
+      await screen.findByText(/changed since you opened it, so nothing was saved/),
+    ).toBeInTheDocument();
+    expect(apiMock.projects.update).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Shop API two")).toBeInTheDocument();
+  });
+});
 
 describe("CollectionManager — Add more workflows", () => {
   it("assigns a picked workflow to the project before the order is saved", async () => {

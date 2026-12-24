@@ -79,6 +79,9 @@ export default function useCanvasPendingEdits(
       save: () => latest.current.save(),
       isUnsaved,
       hold: () => latest.current.hold(),
+      settled: async () => {
+        await latest.current.settled();
+      },
       show: (workflow) => latest.current.show(workflow),
     });
 

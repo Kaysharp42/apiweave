@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import WorkspaceEnvironmentsPage from "../../../pages/WorkspaceEnvironmentsPage";
 import useEnvironmentStore from "../../../stores/EnvironmentStore";
 import { apiweave } from "../../../utils/apiweaveClient";
 import type { ScopedEnvironment } from "../../../types";
+
+let reloadRecords: () => void | Promise<void> = () => undefined;
 
 const source = readFileSync(
   join(process.cwd(), "src/pages/WorkspaceEnvironmentsPage.tsx"),
@@ -79,13 +81,20 @@ vi.mock("../../../contexts/WorkspaceContext", () => ({
 }));
 
 vi.mock("../../../hooks/useAgentWriteRefresh", () => ({
-  default: () => undefined,
+  default: (_domains: unknown, refresh: typeof reloadRecords) => {
+    reloadRecords = refresh;
+  },
 }));
 
 vi.mock("../../../utils/apiweaveClient", () => ({
   apiweave: {
     workspaces: { list: vi.fn() },
-    environments: { list: vi.fn(), delete: vi.fn(), setDefault: vi.fn() },
+    environments: {
+      list: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      setDefault: vi.fn(),
+    },
     workflows: { list: vi.fn() },
   },
 }));
@@ -173,6 +182,52 @@ describe("WorkspaceEnvironmentsPage — deleting an environment", () => {
         "env-staging",
       ),
     );
+  });
+
+  it("keeps an open form's draft while the records are reloaded", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/?edit=env-staging"]}>
+        <WorkspaceEnvironmentsPage />
+      </MemoryRouter>,
+    );
+    await user.type(await screen.findByDisplayValue("Staging"), " two");
+
+    // A branch switch imports the records under the open form.
+    // Left loading, so that the page is seen as it is meanwhile.
+    vi.mocked(apiweave.workspaces.list).mockReturnValue(new Promise(() => {}));
+    act(() => void reloadRecords());
+
+    expect(screen.getByDisplayValue("Staging two")).toBeInTheDocument();
+  });
+
+  it("does not save over an environment that changed since the form opened", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/?edit=env-staging"]}>
+        <WorkspaceEnvironmentsPage />
+      </MemoryRouter>,
+    );
+    await user.type(await screen.findByDisplayValue("Staging"), " two");
+
+    // Another branch's copy takes its place.
+    vi.mocked(apiweave.environments.list).mockResolvedValue({
+      items: [{ ...staging, description: "From main" }],
+      total: 1,
+    });
+    await act(async () => reloadRecords());
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await screen.findByText(/changed since you opened it, so nothing was saved/),
+    ).toBeInTheDocument();
+    expect(apiweave.environments.update).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Staging two")).toBeInTheDocument();
+
+    // The details are of the environment as it is now.
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    // In the list and in the details.
+    expect(screen.getAllByText("From main")).toHaveLength(2);
   });
 
   it("does not offer a delete it would refuse for the default environment", async () => {

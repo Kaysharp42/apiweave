@@ -86,6 +86,8 @@ export function useNodeDraft(
   const workingDataRef = draft.working;
   const [, setDraftRevision] = useState(0);
 
+  const isUnapplied = (): boolean => workingDataRef.current !== draft.applied;
+
   const applyDraft = () => {
     if (workingDataRef.current === draft.applied) return;
     draft.applied = workingDataRef.current;
@@ -98,6 +100,7 @@ export function useNodeDraft(
   return {
     ...http,
     workingDataRef,
+    isUnapplied,
     applyDraft,
     notifyDraftChange: () => setDraftRevision((revision) => revision + 1),
     handleLabelChange: (newLabel: string) => {

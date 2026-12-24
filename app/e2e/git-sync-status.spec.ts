@@ -238,6 +238,10 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
         ],
       }),
       onSignInPrompt: () => () => undefined,
+      agentAtWork: async () => null,
+      onAgentBranch: () => () => undefined,
+      onEditsSettleRequested: () => () => undefined,
+      onEditsSettleEnded: () => () => undefined,
       onStatusChanged: (callback: (status: unknown) => void) => {
         listeners.add(callback);
         return () => listeners.delete(callback);

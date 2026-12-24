@@ -23,6 +23,15 @@ interface FakeBranch {
   /** Answers given in order by each method, before the default success. */
   answers: Record<string, unknown[]>;
   announce: (patch?: object) => void;
+  /** An agent is at work on the open branch, and has just taken the workspace to it. */
+  agentTakes: () => void;
+  settle: () => Promise<boolean>;
+  settleEnded: () => void;
+  /** The agent opens a branch that exists already, under an open settle. */
+  agentOpens: () => void;
+  /** The branch opened lacks the open workflow, and the app is told it is gone. */
+  lose: () => void;
+  imports: () => void;
 }
 
 declare global {
@@ -82,6 +91,67 @@ async function installBranchBridge(
         const gate = new Promise<void>((resolve) => (fake.release = resolve));
         fake.fetch = { gate, behind: fetchedBehind };
       }
+      let working = false;
+      const agentListeners: Array<(change: object) => void> = [];
+      const agentChanged = (change: object) =>
+        agentListeners.forEach((listener) => listener(change));
+      fake.agentOpens = () =>
+        agentChanged({
+          workspaceId,
+          agent: "claude-code",
+          branch: "fix/vat",
+          previousBranch: branch,
+          created: false,
+          merged: false,
+        });
+      fake.agentTakes = () => {
+        working = true;
+        agentChanged({
+          workspaceId,
+          agent: "claude-code",
+          branch,
+          previousBranch: "main",
+          created: true,
+        });
+      };
+      // The import's announcement, and reads, of a branch that lacks the workflow.
+      const workflowListeners = new Set<(event: object) => void>();
+      const ipc = window.__APIWEAVE_IPC__ as unknown as {
+        invoke: (domain: string, action: string, payload: unknown) => Promise<unknown>;
+        onWorkflowChanged: (listener: (event: object) => void) => () => void;
+      };
+      const invoke = ipc.invoke;
+      let lacking = false;
+      ipc.invoke = async (domain, action, payload) =>
+        lacking && domain === "workflows" && (action === "get" || action === "update")
+          ? { ok: false, error: { code: "not_found", message: "no such workflow" } }
+          : invoke(domain, action, payload);
+      ipc.onWorkflowChanged = (listener) => {
+        workflowListeners.add(listener);
+        return () => workflowListeners.delete(listener);
+      };
+      // Main's changes imported into the open branch: a newer revision.
+      let imported = 0;
+      const before = ipc.invoke;
+      ipc.invoke = async (domain, action, payload) => {
+        const result = (await before(domain, action, payload)) as {
+          ok: boolean;
+          data?: { rev: number };
+        };
+        if (domain !== "workflows" || !result.ok || imported === 0) return result;
+        const rev = result.data!.rev + imported;
+        const { expectedRevision } = payload as { expectedRevision?: number };
+        if (action === "update" && expectedRevision !== rev)
+          return { ok: false, error: { code: "conflict", message: "revision conflict" } };
+        return { ...result, data: { ...result.data, rev } };
+      };
+      fake.imports = () => void (imported += 1);
+      fake.lose = () => {
+        lacking = true;
+        workflowListeners.forEach((listener) =>
+          listener({ kind: "delete", workspaceId, workflowId }),
+        );
+      };
       window.__branch__ = fake;
       window.__gitCalls__ = [];
       const answer = (method: string, args: unknown[]) => {
@@ -99,6 +169,26 @@ async function installBranchBridge(
       window.__APIWEAVE_GIT__ = {
         status: async () => status,
         statusAll: async () => [status],
+        agentAtWork: async () =>
+          working
+            ? {
+                agent: "claude-code",
+                at: new Date(Date.now() - 20_000).toISOString(),
+                workflowName: "Checkout with Apple Pay",
+              }
+            : null,
+        onAgentBranch: (listener: (change: object) => void) => {
+          agentListeners.push(listener);
+          return () => agentListeners.splice(agentListeners.indexOf(listener), 1);
+        },
+        onEditsSettleRequested: (handler: (id: string) => Promise<boolean>) => {
+          fake.settle = () => handler(workspaceId);
+          return () => undefined;
+        },
+        onEditsSettleEnded: (listener: (id: string) => void) => {
+          fake.settleEnded = () => listener(workspaceId);
+          return () => undefined;
+        },
         onStatusChanged: (listener: (next: unknown) => void) => {
           listeners.add(listener);
           return () => listeners.delete(listener);
@@ -466,6 +556,119 @@ test("drops Resolve merge once the merge is gone, and opens the next one", async
   await expect(page.getByRole("button", { name: "Resolve merge" })).toHaveCount(0);
   await page.getByRole("button", { name: "Update from main" }).click();
   await expect(page.getByRole("heading", { name: `Update ${BRANCH} from main` })).toBeVisible();
+});
+
+test("says an agent changed branch, and asks before the user takes it away", async ({ page }) => {
+  await installBranchBridge(page);
+  const settle = () => page.evaluate(() => window.__branch__.settle());
+  await navigateDesktop(page, "/personal/personal/workflows");
+  await page.getByRole("button", { name: /Desktop smoke workflow/ }).first().click();
+  await page.locator('.react-flow__node[data-id="request-1"]').dblclick();
+  const name = page.getByLabel("Node name");
+  await expect(name).toBeVisible();
+  expect(await settle()).toBe(true);
+  await page.evaluate(() => window.__branch__.settleEnded());
+  await name.fill("Get admins");
+  expect(await settle()).toBe(false);
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(name).toHaveCount(0);
+  expect(await settle()).toBe(true);
+  await page.evaluate(() => window.__branch__.settleEnded());
+
+  // Typed after the answer, then another branch opens under the editor.
+  await page.locator('.react-flow__node[data-id="request-1"]').dblclick();
+  expect(await settle()).toBe(true);
+  await name.fill("Get admins");
+  await page.evaluate(() => {
+    window.__branch__.agentOpens();
+    // That branch holds the workflow differently.
+    window.__branch__.imports();
+    window.__branch__.settleEnded();
+  });
+  await expect(name).toHaveCount(0);
+  const lost = page
+    .getByRole("listitem")
+    .filter({ hasText: "Your last edit to Desktop smoke workflow was not kept" });
+  await expect(lost).toBeVisible();
+  // It stays until closed, over the review page's buttons.
+  await lost.getByRole("button", { name: "Close toast" }).click();
+  await expect(lost).toHaveCount(0);
+  await openReview(page);
+
+  await page.evaluate(() => window.__branch__.agentTakes());
+  await expect(page.getByText("Claude Code started a branch")).toBeVisible();
+  const asked = page.getByRole("dialog");
+  await merge(page).click();
+  await expect(asked).toContainText(
+    "Merging opens main, so its next change is refused instead of landing there.",
+  );
+  // The merge deletes the branch, so nothing is said about going back to it.
+  await expect(asked).not.toContainText("switch back");
+  await expect(asked.getByRole("button", { name: "Merge anyway" })).toBeVisible();
+  await asked.getByRole("button", { name: "Stay on this branch" }).click();
+  await expect(asked).toHaveCount(0);
+  expect(await calls(page, "mergeIntoBase")).toEqual([]);
+  const back = page.getByRole("button", { name: "Switch back to main" });
+  await back.click();
+
+  await expect(asked).toContainText("It last worked on Checkout with Apple Pay 20 seconds ago");
+  const stay = asked.getByRole("button", { name: "Stay on this branch" });
+  await expect(stay).toBeFocused();
+  await stay.click();
+  await expect(asked).toHaveCount(0);
+  expect(await calls(page, "switchBranch")).toEqual([]);
+
+  await back.click();
+  await asked.getByRole("button", { name: "Switch to main" }).click();
+  await expect(page.getByText("Claude Code started a branch")).toHaveCount(0);
+  expect(await calls(page, "switchBranch")).toEqual([["switchBranch", "main"]]);
+});
+
+for (const applied of [true, false]) {
+  const what = applied ? "keeps a changed canvas" : "names the closed editor";
+  test(`${what} when the agent's branch lacks the workflow`, async ({ page }) => {
+    await installBranchBridge(page);
+    await navigateDesktop(page, "/personal/personal/workflows");
+    await page.getByRole("button", { name: /Desktop smoke workflow/ }).first().click();
+    const node = page.locator('.react-flow__node[data-id="request-1"]');
+    await node.dblclick();
+    expect(await page.evaluate(() => window.__branch__.settle())).toBe(true);
+    await page.getByLabel("Node name").fill("Get admins");
+    // Closing the editor applies it to the canvas, which is held from saving.
+    if (applied) await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click();
+
+    await page.evaluate(() => {
+      window.__branch__.agentOpens();
+      window.__branch__.lose();
+      window.__branch__.settleEnded();
+    });
+
+    await expect(page.getByLabel("Node name")).toHaveCount(0);
+    if (applied) await expect(node).toContainText("Get admins");
+    else {
+      await expect(page.getByText(/to Desktop smoke workflow was not kept/)).toBeVisible();
+      await expect(node).toHaveCount(0);
+    }
+  });
+}
+
+test("shows the revision conflict for a canvas edit typed while main was imported", async ({ page }) => {
+  await installBranchBridge(page);
+  await navigateDesktop(page, "/personal/personal/workflows");
+  await page.getByRole("button", { name: /Desktop smoke workflow/ }).first().click();
+  const node = page.locator('.react-flow__node[data-id="request-1"]');
+  await node.dblclick();
+  expect(await page.evaluate(() => window.__branch__.settle())).toBe(true);
+  await page.getByLabel("Node name").fill("Get admins");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click();
+
+  await page.evaluate(() => {
+    window.__branch__.imports();
+    window.__branch__.settleEnded();
+  });
+
+  await expect(page.getByText("This workflow was changed elsewhere")).toBeVisible();
+  await expect(node).toContainText("Get admins");
 });
 
 test("the review page gives way to Home without git, as in the web interface", async ({

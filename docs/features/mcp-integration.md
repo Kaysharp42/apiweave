@@ -234,6 +234,54 @@ Empty lists are left out; a list longer than 20 names is cut and the rest
 counted in `omitted`. Everything comes from names and path templates, never a
 config value, and the latest runs for a page come from a single query.
 
+### Branches
+
+- `branches_status`
+- `branches_use`
+- `branches_merge`
+- `branches_delete`
+
+A git-tracked workspace has [branches](../guides/git-workflows.md#choose-and-switch-branches),
+and these four tools are the only git an agent reaches.
+
+- `branches_status` returns the open branch, the main one, the other branches
+  (`merged` marks one whose work is already on the main branch) and what the
+  open branch changes against it, up to 50 of each.
+- `branches_use` opens a branch by name, and creates it when it does not exist,
+  from the open branch or from the one `from` names. Creating one first commits
+  the uncommitted edits to the branch being left; a branch started from the open
+  one holds them too.
+- `branches_merge` merges the open branch into the main one, updating it from
+  the main branch first, and leaves the main branch open. Conflicts come back to
+  the agent, which calls again with `picks` to settle them, or with `cancel` to
+  drop the update. `deleteBranch` removes the merged branch. The result also
+  lists secrets and changed files, and says when older APIWeave builds can no
+  longer open the main branch.
+- `branches_delete` deletes a branch that is already merged, here and on the
+  remote.
+
+An agent cannot delete a branch holding work that is not merged, discard
+changes, connect a repository, choose a Git account or get past a protected main
+branch. Those stay with you. When the host refuses the push to the main branch,
+`branches_merge` returns the pull request address for you, where APIWeave has
+one for that host. In **Commit automatically** mode, an agent's commits are
+pushed to the repository you connected, as yours are.
+
+`branches_use` and `branches_merge` are refused while a run or a browser
+recording is in progress, or while another agent is in the middle of a change.
+A merge that updating from the main branch started is continued or cancelled
+with `branches_merge`. A merge with the remote copy that is waiting is yours to
+settle in APIWeave.
+Before an agent opens, creates or merges a branch, APIWeave saves pending canvas
+edits; if anything in the window stays unsaved, the call is refused.
+
+**The wrong-branch refusal.** APIWeave remembers which branch each agent is
+working on. If the workspace has moved since, because you switched or another
+agent did, the agent's next change or run is refused with a `conflict` naming
+both branches, and nothing happens. The agent can then call `branches_use` to go
+back to its branch. Reading is not refused. It does not cover
+[every client](../reference/known-limitations.md#mcp-and-agents).
+
 ### Workflows
 
 - `workflows_search`
