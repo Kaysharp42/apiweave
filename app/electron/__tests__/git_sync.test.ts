@@ -6,6 +6,7 @@ import type { GitAccountList } from "@shared/types/GitAccountList"
 import type { HostCliService, HostCliSignInOptions } from "../../core/git/accounts/host_cli_service"
 import type { GitSyncService } from "../../core/git/git_sync_service"
 import { GIT_CHANNELS } from "../../core/ipc/channels"
+import type { CodeLink } from "../../core/git/code_link"
 import { GitSignIns, cancelSignInWhenDocumentGoes, registerGitHandlers, type GitSignInPorts } from "../git_sync"
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
@@ -22,7 +23,7 @@ const NO_PORTS: GitSignInPorts = {
 function handlersOf(gitSync: GitSyncService, hostCli = {} as HostCliService, ports = NO_PORTS): Map<string, Handler> {
   const handlers = new Map<string, Handler>()
   const ipcMain = { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain
-  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null)
+  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null, {} as CodeLink)
   return handlers
 }
 
@@ -50,7 +51,7 @@ describe("the git bridge's registration", () => {
     const refuse = (): never => {
       throw new Error("untrusted sender")
     }
-    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null)
+    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null, {} as CodeLink)
 
     expect([...handlers.keys()].sort()).toEqual(Object.values(GIT_CHANNELS).sort())
     for (const [channel, handler] of handlers) {

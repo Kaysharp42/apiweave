@@ -34,7 +34,7 @@ export interface AgentLocalPathEntry {
  */
 export interface AgentPathResolution {
   readonly localPath: string | null
-  readonly source: "workflow" | "project" | "none"
+  readonly source: "workflow" | "project" | "workspace" | "none"
 }
 
 /**

@@ -1,6 +1,8 @@
 // fallow-ignore-file code-duplication -- a bridge interface is a list of parallel one-line method signatures; the run is the interface's shape, not shared behaviour to extract.
 import type { AgentAtWork } from "./AgentAtWork"
 import type { AgentBranchChange } from "./AgentBranchChange"
+import type { CodeFolder } from "./CodeFolder"
+import type { CodePullRequest } from "./CodePullRequest"
 import type { BranchReviewResult } from "./BranchReviewResult"
 import type { BranchStatusResult } from "./BranchStatusResult"
 import type { GitAccountList } from "./GitAccountList"
@@ -267,4 +269,15 @@ export interface GitBridge {
    * `problems` is `listRepositories`'.
    */
   readonly listTaggedWorkspaces: (account: GitAccountRef) => Promise<GitRepositoryList>
+  /** The folder of the user's code the workspace follows, and what it has checked out; null when none is linked. */
+  readonly codeFolder: (workspaceId: string) => Promise<CodeFolder | null>
+  /** Link a folder picked in the OS dialog, on this computer only. Null when the dialog is cancelled. */
+  readonly chooseCodeFolder: (workspaceId: string) => Promise<CodeFolder | null>
+  readonly clearCodeFolder: (workspaceId: string) => Promise<void>
+  /**
+   * The newest pull request of the code branch named like the open branch, or
+   * null: for no folder, the main branch open, no account, offline or none.
+   * Its `url` is an https page, to open as any external link.
+   */
+  readonly codePullRequest: (workspaceId: string) => Promise<CodePullRequest | null>
 }

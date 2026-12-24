@@ -22,7 +22,7 @@ import {
   launchInExternalTerminal,
   NoTerminalFoundError,
 } from "../agents/external_terminal"
-import { codeBranch } from "../agents/code_branch"
+import { readCodeHead } from "../git/code_folder"
 import { MCP_CONFIG_SCRATCH, renderMcpConfigArgs, renderMcpConfigEnv, writeAgentMcpConfig } from "../agents/mcp_config"
 import {
   BRIEFING_SCRATCH,
@@ -55,6 +55,8 @@ const AVAILABILITY_TTL_MS = 30_000
 export interface AgentEnvironment {
   /** Opens the OS directory picker in the main process. `null` when cancelled. */
   readonly pickDirectory: (options: { readonly title: string; readonly defaultPath?: string }) => Promise<string | null>
+  /** The folder of the user's code the workspace is linked to, for a scope with none of its own. */
+  readonly codeFolder?: (workspaceId: string) => string | undefined
   /** Live MCP bridge config, or `null` when the bridge is not running. */
   readonly getMcpConfig: () => McpClientConfig | null
   /**
@@ -686,6 +688,9 @@ export class AgentService {
       throw new ValidationError(`${definition.detectCmd} was not found on PATH`)
     }
 
+    // Read once, before anything is waited for: the briefing and the guard must name the same branch.
+    const branches = this.environment.openBranches?.(request.workspaceId) ?? null
+
     return {
       definition,
       cwd,
@@ -693,8 +698,8 @@ export class AgentService {
       promptArgs: promptArgsFor(definition, request.prompt),
       stdinPrompt: stdinPromptFor(definition, request.prompt),
       env: this.launchEnvFor(request, definition),
-      briefing: this.briefingFor(request, definition, cwd),
-      briefedBranch: this.briefedBranch(request.workspaceId),
+      briefing: await this.briefingFor(request, definition, cwd, branches),
+      briefedBranch: branches === null ? null : { workspaceId: request.workspaceId, open: branches.open },
     }
   }
 
@@ -707,7 +712,12 @@ export class AgentService {
    * out of the same row that check used, so a briefing can never describe a
    * workflow the caller was not authorized for.
    */
-  private briefingFor(request: AgentLaunchRequest, definition: AgentDefinition, cwd: string): string | null {
+  private async briefingFor(
+    request: AgentLaunchRequest,
+    definition: AgentDefinition,
+    cwd: string,
+    branches: AgentBriefingContext["branches"] | null,
+  ): Promise<string | null> {
     // Two carriers, not one: argv flags, or a launcher config the launch env
     // points the agent at (OpenCode has flags for neither). An agent with no
     // carrier at all learns what it can from the MCP server's own
@@ -716,7 +726,8 @@ export class AgentService {
       return null
     }
     return buildSessionBriefing({
-      ...this.branchContext(request.workspaceId, cwd),
+      // Nothing of branches for a workspace with no version history.
+      ...(branches ? { branches, codeBranch: (await readCodeHead(cwd)).branch } : {}),
       workspaceId: request.workspaceId,
       scopeKind: request.scope.kind,
       scopeId: request.scope.id,
@@ -735,17 +746,6 @@ export class AgentService {
           this.environment.hasGlobalMcpEntry?.(definition.agentKey) === true) &&
         this.environment.getMcpConfig() !== null,
     })
-  }
-
-  private briefedBranch(workspaceId: string): PreparedLaunch["briefedBranch"] {
-    const open = this.environment.openBranches?.(workspaceId)?.open
-    return open === undefined ? null : { workspaceId, open }
-  }
-
-  /** What the briefing says of branches: nothing for a workspace with no version history. */
-  private branchContext(workspaceId: string, cwd: string): Pick<AgentBriefingContext, "branches" | "codeBranch"> {
-    const branches = this.environment.openBranches?.(workspaceId) ?? null
-    return branches === null ? {} : { branches, codeBranch: codeBranch(cwd) }
   }
 
   /** The workflow's or project's own name, or null when the row has none. */
@@ -1098,7 +1098,8 @@ export class AgentService {
   }
 
   /**
-   * Workflow override first, then the project the workflow belongs to. The
+   * Workflow override first, then the project the workflow belongs to, then
+   * the workspace's code folder. The
    * two-level lookup is what makes monorepos work: the project maps to the
    * repository and a workflow may map to a sub-package inside it.
    */
@@ -1109,16 +1110,12 @@ export class AgentService {
     if (own !== undefined) {
       return { localPath: own, source: scope.kind === "workflow" ? "workflow" : "project" }
     }
-    if (scope.kind === "project") {
-      return { localPath: null, source: "none" }
-    }
+    const collectionId = scope.kind === "workflow" ? this.workflows.getByIdInWorkspace(scope.id, workspaceId)?.collectionId : undefined
+    const inherited = collectionId ? this.agents.getLocalPath({ kind: "project", id: collectionId }) : undefined
+    if (inherited !== undefined) return { localPath: inherited, source: "project" }
 
-    const collectionId = this.workflows.getByIdInWorkspace(scope.id, workspaceId)?.collectionId
-    if (collectionId === undefined || collectionId === null) {
-      return { localPath: null, source: "none" }
-    }
-    const inherited = this.agents.getLocalPath({ kind: "project", id: collectionId })
-    return inherited === undefined ? { localPath: null, source: "none" } : { localPath: inherited, source: "project" }
+    const folder = this.environment.codeFolder?.(workspaceId)
+    return folder === undefined ? { localPath: null, source: "none" } : { localPath: folder, source: "workspace" }
   }
 
   /**
