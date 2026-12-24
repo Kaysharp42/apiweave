@@ -58,6 +58,43 @@ describe("a project's id", () => {
   })
 })
 
+describe("projects_reorderWorkflows", () => {
+  it("moves the named workflows first, keeps the settings and members it leaves out, and refuses an outsider", async () => {
+    const { collections, workflows } = runtime.repositories
+    const { collectionId } = collections.create({ workspaceId, name: "Checkout" })
+    const add = (name: string, project: string | null = collectionId): string =>
+      workflows.create({ workspaceId, name, collectionId: project }).workflowId
+    const [login, pay, refund, late, outsider] = [add("Login"), add("Pay"), add("Refund"), add("Late"), add("Other", null)]
+    collections.update(collectionId, {
+      workflowOrder: [
+        { workflowId: login, order: 0, enabled: true, continueOnFail: true },
+        { workflowId: pay, order: 1, enabled: true, continueOnFail: true },
+        { workflowId: refund, order: 2, enabled: false, continueOnFail: false },
+      ],
+    })
+
+    const result = await call("projects_reorderWorkflows", {
+      workspaceId,
+      collectionId,
+      workflows: [{ workflowId: refund, enabled: true }, { workflowId: login }],
+    })
+
+    const expected = [
+      { workflowId: refund, order: 0, enabled: true, continueOnFail: false },
+      { workflowId: login, order: 1, enabled: true, continueOnFail: true },
+      { workflowId: pay, order: 2, enabled: true, continueOnFail: true },
+      { workflowId: late, order: 3, enabled: true, continueOnFail: true },
+    ]
+    expect(result.isError, result.text).toBe(false)
+    expect((JSON.parse(result.text) as { workflowOrder: unknown }).workflowOrder).toEqual(expected)
+
+    const refused = await call("projects_reorderWorkflows", { workspaceId, collectionId, workflows: [{ workflowId: pay }, { workflowId: outsider }] })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain("not in this project")
+    expect(collections.getById(collectionId)?.workflowOrder).toEqual(expected)
+  })
+})
+
 describe("the guides", () => {
   const guide = (slug: string): string => MCP_GUIDES.find((item) => item.slug === slug)?.text ?? ""
 

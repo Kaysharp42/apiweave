@@ -10,6 +10,7 @@ import type { ProjectRunRepository } from "../repositories/ProjectRunRepository"
 import type { RunRepository } from "../repositories/RunRepository"
 import type { WorkflowRepository } from "../repositories/WorkflowRepository"
 import { NotFoundError, ValidationError } from "../ipc/errors"
+import { projectOrder } from "../services/project_order"
 
 /** The part of {@link RunScheduler} a project run drives. */
 export interface ProjectRunScheduler {
@@ -59,24 +60,10 @@ interface ActiveProjectRun {
   currentRunId: string | null
 }
 
-/**
- * The workflows a project run executes, in order: the project's saved order
- * first, then any member not in it yet (oldest first), keeping only enabled
- * ones. An order entry for a workflow that has left the project is ignored.
- */
+/** The workflows a project run executes: the enabled ones, in the project's order. */
 export function planProjectRun(project: Collection, members: readonly Workflow[]): ProjectRunItem[] {
   const byId = new Map(members.map((workflow) => [workflow.workflowId, workflow]))
-  const rows: { workflowId: string; enabled: boolean; continueOnFail: boolean }[] = []
-  const seen = new Set<string>()
-  for (const entry of [...project.workflowOrder].sort((left, right) => left.order - right.order)) {
-    if (!byId.has(entry.workflowId) || seen.has(entry.workflowId)) continue
-    seen.add(entry.workflowId)
-    rows.push(entry)
-  }
-  for (const workflow of [...members].reverse()) {
-    if (!seen.has(workflow.workflowId)) rows.push({ workflowId: workflow.workflowId, enabled: true, continueOnFail: true })
-  }
-  return rows
+  return projectOrder(project, members)
     .filter((row) => row.enabled)
     .map((row) => ({
       workflowId: row.workflowId,

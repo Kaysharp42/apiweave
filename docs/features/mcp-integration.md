@@ -434,6 +434,7 @@ an older one gets the usual conflict. A layout replaces a hand-made arrangement;
 - `projects_get`
 - `projects_create`
 - `projects_update`
+- `projects_reorderWorkflows`
 - `projects_delete`
 - `projects_run`
 - `projects_getRun`
@@ -451,6 +452,12 @@ that `runs_get` reads by the item's `runId`, and one that would send stored
 secrets waits for the user's approval like any run an agent starts. Project
 membership itself is read with `workflows_search` and written with
 `workflows_attachToCollection`.
+
+`projects_update` renames a project. `projects_reorderWorkflows` sets the order
+its workflows run in, and each one's `enabled` and `continueOnFail`. The
+workflows it names go first; the others follow in their present order, and a
+setting it leaves out is kept. `projects_delete` refuses a project that still
+has workflows.
 
 ### Environments
 
