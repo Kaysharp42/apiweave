@@ -9,7 +9,7 @@ interface WorkspaceSwitcherFooterProps {
   readonly hasGit: boolean;
   /** The workspace whose branches are listed; null with none. */
   readonly branchesOf: Workspace | null;
-  /** A branch is being opened. */
+  /** A branch is being opened: the menu stays until that settles. */
   readonly busy: boolean;
   readonly query: string;
   readonly onNewWorkspace: () => void;
@@ -36,6 +36,7 @@ export function WorkspaceSwitcherFooter({
           variant="ghost"
           size="sm"
           icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+          disabled={busy}
           onClick={() => {
             close();
             onNewWorkspace();
@@ -48,6 +49,7 @@ export function WorkspaceSwitcherFooter({
             variant="ghost"
             size="sm"
             icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
+            disabled={busy}
             onClick={() => {
               close();
               onOpenFromGit();
