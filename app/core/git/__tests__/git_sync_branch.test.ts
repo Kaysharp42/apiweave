@@ -118,6 +118,26 @@ describe("GitSyncService branches", () => {
     }
   }, 30_000)
 
+  it("keeps each branch's own order of the sidebar", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories } = harness
+    const project = (name: string): string => repositories.collections.create({ workspaceId, name }).collectionId
+    const [shop, billing] = [project("Shop"), project("Billing")]
+    const listed = (): string[] => repositories.collections.listByWorkspace(workspaceId).items.map((item) => item.collectionId)
+    const unordered = listed()
+    const reversed = [...unordered].reverse()
+    expect([...unordered].sort()).toEqual([shop, billing].sort())
+    await sync.commitLocal(workspaceId, { message: "Add projects" })
+    await sync.createBranch(workspaceId, "feature")
+
+    repositories.workspaces.setListOrder(workspaceId, { projectOrder: reversed })
+    await sync.switchBranch(workspaceId, "main")
+    expect(listed()).toEqual(unordered)
+
+    await sync.switchBranch(workspaceId, "feature")
+    expect(listed()).toEqual(reversed)
+  })
+
   it("switches to another branch, imports its tree, and switching back restores the first", async () => {
     const { harness } = await connectedHarness()
     expect(harness.repositories.workspaces.getById(harness.workspaceId)?.description).toBeNull()

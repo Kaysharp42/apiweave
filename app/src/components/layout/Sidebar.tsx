@@ -33,6 +33,7 @@ import useNavigationStore from "../../stores/NavigationStore";
 import { useScopeContext } from "../../hooks/useScopeContext";
 import { focusMainColumn } from "../../hooks/useSidebarChrome";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
+import { useSidebarOrder } from "../../hooks/useSidebarOrder";
 import { useSidebarRowActions } from "../../hooks/useSidebarRowActions";
 import { useShowWorkflow } from "../../hooks/useShowWorkflow";
 import { getLogger } from "../../utils/logger";
@@ -321,6 +322,8 @@ export function Sidebar({
       }),
   });
 
+  const order = useSidebarOrder(isScopeReady ? workspaceId : null);
+
   const filteredWorkflows = useMemo(() => {
     if (!searchQuery) return workflows;
     const q = searchQuery.toLowerCase();
@@ -450,6 +453,9 @@ export function Sidebar({
                   rowActions.open.moveWorkflowToWorkspace
                 }
                 onCreateWorkflow={createNewWorkflow}
+                onReorderWorkflows={
+                  searchQuery ? undefined : order.reorderWorkflows
+                }
               />
             </SidebarScrollPanel>
             <SidebarScrollPanel
@@ -494,6 +500,10 @@ export function Sidebar({
                   setAddWorkflowToProjectTarget(projectId);
                 }}
                 onAssignWorkflowToProject={handleAssignWorkflowToProject}
+                onReorderProjects={
+                  searchQuery ? undefined : order.reorderProjects
+                }
+                onReorderProjectWorkflows={order.reorderProjectWorkflows}
               />
             </SidebarScrollPanel>
             {selectedNav === "agents" && <AgentsManager className="h-full" />}

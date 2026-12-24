@@ -1,8 +1,9 @@
 import { slugify } from "@shared/text/slugify"
 import type { Workspace } from "@shared/types/Workspace"
+import type { WorkspaceListOrder } from "@shared/types/WorkspaceListOrder"
 import { MAX_SLUG_LENGTH } from "@shared/workspace-repo/format"
 import type { WorkflowRepository, WorkspaceRepository, WorkspaceUpdate } from "../repositories"
-import { ConflictError, NotFoundError } from "../ipc/errors"
+import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import type { ScopeResolver } from "./scope_resolver"
 
 /** Input for creating a workspace. `slug` is derived from `name` when omitted. */
@@ -67,6 +68,28 @@ export class WorkspaceService {
     const updated = this.workspaces.update(workspaceId, next)
     if (updated === undefined) throw new NotFoundError(`workspace ${workspaceId} not found`)
     return updated
+  }
+
+  /**
+   * Put the `named` records first in one of the workspace's lists, in the order
+   * given; the others follow as they are. `listed` is the list as it stands.
+   * Returns the whole new order.
+   */
+  async reorder(workspaceId: string, list: keyof WorkspaceListOrder, named: readonly string[], listed: readonly string[]): Promise<string[]> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const rest = new Set(listed)
+    for (const id of named) {
+      if (!rest.delete(id)) {
+        throw new ValidationError(
+          list === "projectOrder"
+            ? `project ${id} is named twice or is not in this workspace`
+            : `workflow ${id} is named twice, is not in this workspace, or is in a project (order those with projects_reorderWorkflows)`,
+        )
+      }
+    }
+    const order = [...named, ...rest]
+    this.workspaces.setListOrder(workspaceId, { [list]: order })
+    return order
   }
 
   async delete(workspaceId: string): Promise<void> {

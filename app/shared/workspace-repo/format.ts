@@ -5,6 +5,7 @@ import type { JsonValue } from "../types/JsonValue"
 import { CanvasLayoutSchema } from "../zod-schemas/CanvasLayoutSchema"
 import type { WorkflowBrowserSettings } from "../types/WorkflowBrowserSettings"
 import type { Workspace } from "../types/Workspace"
+import type { WorkspaceListOrder } from "../types/WorkspaceListOrder"
 import { WorkflowBrowserSettingsSchema } from "../zod-schemas/WorkflowBrowserSettingsSchema"
 import { JsonValueSchema } from "../zod-schemas/JsonValueSchema"
 import { NodePresetNodeTypeSchema } from "../zod-schemas/NodePresetNodeTypeSchema"
@@ -17,7 +18,7 @@ import { WorkflowNodeSchema } from "../zod-schemas/WorkflowNodeSchema"
  *
  *   .apiweave/format.json            {"format": "apiweave-workspace", "version": 3}
  *   .gitattributes                   * text=auto eol=lf
- *   workspace.json                   id, name, description
+ *   workspace.json                   id, name, description, order of projects and of workflows outside one
  *   projects/<slug>--<id>.json       name, description, color, workflow order
  *   workflows/<slug>--<id>.json      one file per workflow, in a project or not
  *   environments/<slug>--<id>.json   workspace-scoped environments: base, variables
@@ -169,7 +170,15 @@ const VariablesSchema = z
 /** The name and optional description the workspace, its projects and its environments carry alike. */
 const titled = { name: NameSchema, description: DescriptionSchema.nullable() }
 
-export const WorkspaceFileSchema = z.object({ workspaceId: RecordIdSchema, ...titled }).strict()
+/** The two orders are written only once someone has ordered that list; see `WorkspaceListOrder`. */
+export const WorkspaceFileSchema = z
+  .object({
+    workspaceId: RecordIdSchema,
+    ...titled,
+    projectOrder: z.array(RecordIdSchema).optional(),
+    workflowOrder: z.array(RecordIdSchema).optional(),
+  })
+  .strict()
 
 export const ProjectFileSchema = z
   .object({
@@ -339,8 +348,17 @@ export function isTreePath(path: string): boolean {
     segment !== "" && segment !== "." && segment !== ".." && !/[\\:\0]/.test(segment) && !GIT_FOLDER.test(segment.replace(HFS_IGNORABLE, "")))
 }
 
-export function workspaceDocument(workspace: Pick<Workspace, "workspaceId" | "name" | "description">): Record<string, JsonValue> {
-  return { workspaceId: workspace.workspaceId, name: workspace.name, description: workspace.description ?? null }
+export function workspaceDocument(
+  workspace: Pick<Workspace, "workspaceId" | "name" | "description"> & { readonly [K in keyof WorkspaceListOrder]?: WorkspaceListOrder[K] | undefined },
+): Record<string, JsonValue> {
+  const { projectOrder = [], workflowOrder = [] } = workspace
+  return {
+    workspaceId: workspace.workspaceId,
+    name: workspace.name,
+    description: workspace.description ?? null,
+    ...(projectOrder.length > 0 ? { projectOrder: [...projectOrder] } : {}),
+    ...(workflowOrder.length > 0 ? { workflowOrder: [...workflowOrder] } : {}),
+  }
 }
 
 export function projectDocument(project: ProjectContent): Record<string, JsonValue> {

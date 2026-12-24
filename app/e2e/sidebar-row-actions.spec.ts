@@ -172,6 +172,9 @@ async function installBridge(
           return { ...base, name: name ?? base.name };
         },
         "workflows.moveToWorkspace": () => seed.loose,
+        "workflows.reorder": (payload) => ({
+          workflowIds: (payload as { workflowIds: string[] }).workflowIds,
+        }),
         "workflows.attachToCollection": () => seed.loose,
         "projects.list": (payload) =>
           (payload as { workspaceId?: string }).workspaceId ===
@@ -854,4 +857,43 @@ test.describe("sidebar row focus ring", () => {
     await expect(exportButton).toBeFocused();
     await expect(exportButton).toHaveCSS("outline-width", "2px");
   });
+});
+
+test("a row is reordered by dragging it, with a line where it will land", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await navigateDesktop(page, "/personal/workflows");
+  const [first, second] = [
+    sidebarRow(page, /Log in/),
+    sidebarRow(page, /Place order/),
+  ];
+  const [from, to] = [await first.boundingBox(), await second.boundingBox()];
+  if (from === null || to === null) throw new Error("the rows are not shown");
+  expect(from.y).toBeLessThan(to.y);
+
+  await page.mouse.move(from.x + 40, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + to.height - 4, { steps: 8 });
+
+  const line = () =>
+    rowSurfaceOf(second).evaluate(
+      (element) => getComputedStyle(element, "::after").height,
+    );
+  await expect.poll(line).toBe("2px");
+  await page.screenshot({ path: ".omo/evidence/sidebar-reorder.png" });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => (await callsOf(page, "workflows", "reorder"))[0]?.payload)
+    .toEqual({
+      workspaceId: PERSONAL.workspaceId,
+      workflowIds: ["workflow-attached", "workflow-loose"],
+    });
+  await expect.poll(line).not.toBe("2px");
+  const [movedFirst, movedSecond] = [
+    await first.boundingBox(),
+    await second.boundingBox(),
+  ];
+  expect(movedFirst?.y).toBeGreaterThan(movedSecond?.y ?? Infinity);
 });

@@ -58,6 +58,32 @@ describe("a project's id", () => {
   })
 })
 
+describe("projects_reorder and workflows_reorder", () => {
+  it("list the named ones first, a later one at the top, and refuse what the list does not hold", async () => {
+    const { collections, workflows } = runtime.repositories
+    const project = (name: string): string => collections.create({ workspaceId, name }).collectionId
+    const loose = (name: string): string => workflows.create({ workspaceId, name }).workflowId
+    const [shop, billing, search] = [project("Shop"), project("Billing"), project("Search")]
+    const [ping, login] = [loose("Ping"), loose("Login")]
+    const member = workflows.create({ workspaceId, name: "Pay", collectionId: shop }).workflowId
+
+    const projects = await call("projects_reorder", { workspaceId, collectionIds: [shop, search] })
+    expect(JSON.parse(projects.text)).toEqual({ collectionIds: [shop, search, billing] })
+    const order = await call("workflows_reorder", { workspaceId, workflowIds: [ping] })
+    expect(JSON.parse(order.text)).toEqual({ workflowIds: [ping, login] })
+
+    const late = project("Late")
+    const listed = JSON.parse((await call("projects_list", { workspaceId })).text) as { items: { collectionId: string }[] }
+    expect(listed.items.map((item) => item.collectionId)).toEqual([late, shop, search, billing])
+    expect(workflows.listItems(workspaceId).items.map((item) => item.workflowId)).toEqual([ping, login])
+
+    const refused = await call("workflows_reorder", { workspaceId, workflowIds: [login, member] })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain("projects_reorderWorkflows")
+    expect(workflows.listItems(workspaceId).items.map((item) => item.workflowId)).toEqual([ping, login])
+  })
+})
+
 describe("projects_reorderWorkflows", () => {
   it("moves the named workflows first, keeps the settings and members it leaves out, and refuses an outsider", async () => {
     const { collections, workflows } = runtime.repositories

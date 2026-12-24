@@ -8,6 +8,7 @@ import { contextMenuKeyPoint, workflowRowMenuItems } from "./rowContextMenus";
 import {
   ROW_BUTTON_FOCUS,
   ROW_FOCUS_RING,
+  rowDragState,
   rowIconColor,
   rowSurface,
 } from "./rowStyles";
@@ -24,6 +25,7 @@ import type { WorkflowItemProps } from "../../../types";
 export function WorkflowItem({
   workflow,
   isActive,
+  reorder,
   environments,
   onWorkflowClick,
   onExportWorkflow,
@@ -54,11 +56,13 @@ export function WorkflowItem({
   return (
     <li>
       <div
+        {...reorder?.dragProps}
         onContextMenu={contextMenu.openAt}
         className={[
           "group relative flex w-full items-start gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(isActive, contextMenu.isOpen),
           ROW_FOCUS_RING,
+          rowDragState(reorder),
         ].join(" ")}
       >
         <button
@@ -115,7 +119,7 @@ export function WorkflowItem({
             onMoveWorkflowToWorkspace,
             onExportWorkflow,
             onDeleteWorkflow,
-          })}
+          }, reorder)}
         />
       )}
     </li>

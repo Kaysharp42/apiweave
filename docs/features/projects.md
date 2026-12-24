@@ -120,6 +120,8 @@ Execution order (drag to reorder)
 
 Rows dragged in the view are only reordered in memory until **Save order**. **Remove** is different: it unassigns the workflow at once, as the bullet above describes.
 
+An expanded project in the sidebar lists its workflows in this same order. Dragging one there, or choosing **Move up** or **Move down** in its row menu, changes the run order and saves it at once. The projects themselves are reordered the same way; see [Reorder the lists](app-tour.md#reorder-the-lists).
+
 ## Enabled and Continue/Stop
 
 The two controls in each row of **Manage workflows** decide what a project run does with that workflow.

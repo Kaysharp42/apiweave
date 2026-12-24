@@ -1,3 +1,5 @@
+import type { WorkflowOrderItem } from "@shared/types/WorkflowOrderItem";
+
 /**
  * Project — workspace-scoped grouping of workflows.
  * Maps to the SQLite `collections` table (backend type: `Collection`).
@@ -15,8 +17,8 @@ export interface Project {
   color?: string;
   /** Number of workflows in this project. */
   workflowCount: number;
-  /** Ordered list of workflow IDs for sequential execution. */
-  workflowOrder?: Array<{ workflowId: string; continueOnFail?: boolean }>;
+  /** The saved run order; read it through `projectOrder`, which adds the members it lacks. */
+  workflowOrder?: WorkflowOrderItem[];
   /** ID of the workspace this project belongs to. */
   workspaceId?: string;
   /** Workflow IDs attached to this project. */

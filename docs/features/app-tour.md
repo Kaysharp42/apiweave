@@ -123,6 +123,12 @@ The **row menu** opens on right-click, or with `Shift+F10` or the ContextMenu ke
 
 Delete is only ever in the menu, never one click from the row.
 
+#### Reorder the lists
+
+Drag a project, or a workflow outside a project, up or down its list; a line shows where it will land. **Move up** and **Move down** in the row menu do the same from the keyboard. The order is saved at once and belongs to the workspace: in a git-tracked workspace it is committed in `workspace.json`, so your teammates get it and each branch keeps its own. A new project or workflow appears at the top.
+
+Under an expanded project, the order is the one the project [runs its workflows in](projects.md#ordering-workflows). While the filter has text in it, the filtered list cannot be reordered.
+
 ### The sidebar footer
 
 The footer holds the app-wide controls:

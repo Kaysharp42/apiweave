@@ -2,6 +2,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { ChevronDown, FilePlus, Plus } from "lucide-react";
 import { IconButton } from "../../atoms/IconButton";
 import { WorkflowItem } from "./WorkflowItem";
+import { useRowReorder } from "../../../hooks/useRowReorder";
 import type { ProjectWorkflowListProps } from "../../../types";
 
 export function ProjectWorkflowList({
@@ -11,15 +12,26 @@ export function ProjectWorkflowList({
   selectedWorkflowId,
   onAddWorkflowToProject,
   onAssignWorkflowToProject,
+  onReorderProjectWorkflows,
   ...workflowHandlers
 }: ProjectWorkflowListProps) {
+  const { listProps, rowReorder } = useRowReorder(
+    workflows.map((workflow) => workflow.workflowId),
+    onReorderProjectWorkflows &&
+      ((ids) => onReorderProjectWorkflows(projectId, ids)),
+  );
+
   return (
-    <ul className="relative ml-3 mt-0.5 space-y-1 overflow-x-hidden pl-3 before:absolute before:bottom-0 before:left-0 before:top-0 before:w-px before:bg-border">
+    <ul
+      className="relative ml-3 mt-0.5 space-y-1 overflow-x-hidden pl-3 before:absolute before:bottom-0 before:left-0 before:top-0 before:w-px before:bg-border"
+      {...listProps}
+    >
       {workflows.map((workflow) => (
         <WorkflowItem
           key={workflow.workflowId}
           workflow={workflow}
           isActive={selectedWorkflowId === workflow.workflowId}
+          reorder={rowReorder(workflow.workflowId)}
           {...workflowHandlers}
         />
       ))}

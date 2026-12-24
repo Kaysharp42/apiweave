@@ -27,10 +27,11 @@ const byField = (field: string) => (item: JsonValue): string | undefined => {
   return typeof key === "string" ? key : undefined
 }
 
-/** A tag is its own key: the tags are a set, written in the order they were added. */
+/** A tag is its own key: the tags are a set, written in the order they were added. So is an id in a workspace's list orders. */
 const itself = (item: JsonValue): string | undefined => (typeof item === "string" ? item : undefined)
 
 const KEYED_ARRAYS: Readonly<Partial<Record<WorkspacePendingChangeKind, Readonly<Record<string, KeyedArray>>>>> = {
+  workspace: { projectOrder: { keyOf: itself, ordered: true }, workflowOrder: { keyOf: itself, ordered: true } },
   project: { workflowOrder: { keyOf: byField("workflowId"), ordered: true } },
   workflow: {
     nodes: { keyOf: byField("nodeId"), ordered: false },

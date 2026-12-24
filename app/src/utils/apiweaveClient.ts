@@ -376,11 +376,17 @@ export const apiweave = {
         workspaceId,
         includeAttached,
       }),
-    /** The sidebar's rows — identity, project, revision, node count and move-warning references, no graph. Newest first. */
+    /** The sidebar's rows — identity, project, revision, node count and move-warning references, no graph. In the saved order; with `includeAttached`, newest first. */
     listItems: (workspaceId: string, includeAttached?: boolean) =>
       invoke<ListResult<WorkflowListItem>>("workflows", "listItems", {
         workspaceId,
         includeAttached,
+      }),
+    /** The order the workspace's workflows outside a project are listed in. */
+    reorder: (workspaceId: string, workflowIds: readonly string[]) =>
+      invoke<{ readonly workflowIds: string[] }>("workflows", "reorder", {
+        workspaceId,
+        workflowIds,
       }),
     /** `expectedRevision` makes the save fail with `conflict` if someone else's edit landed first. */
     update: (
@@ -914,6 +920,23 @@ export const apiweave = {
       }),
     delete: (workspaceId: string, collectionId: string) =>
       invoke<null>("projects", "delete", { workspaceId, collectionId }),
+    /** The order the workspace's projects are listed in. */
+    reorder: (workspaceId: string, collectionIds: readonly string[]) =>
+      invoke<{ readonly collectionIds: string[] }>("projects", "reorder", {
+        workspaceId,
+        collectionIds,
+      }),
+    /** The order a project runs its workflows in; each keeps its settings. */
+    reorderWorkflows: (
+      workspaceId: string,
+      collectionId: string,
+      workflowIds: readonly string[],
+    ) =>
+      invoke<Project>("projects", "reorderWorkflows", {
+        workspaceId,
+        collectionId,
+        workflows: workflowIds.map((workflowId) => ({ workflowId })),
+      }),
     /** Move a project and every workflow in it to another workspace. */
     moveToWorkspace: (
       workspaceId: string,

@@ -67,10 +67,11 @@ function renderProjectItem(
   handlers: Partial<
     Pick<ProjectItemProps, "onOpenProject" | "onExportProject" | "onToggle">
   > = {},
+  project: Project = PROJECT,
 ): void {
   render(
     <ProjectItem
-      project={PROJECT}
+      project={project}
       isExpanded
       workflows={workflows}
       environments={[]}
@@ -188,6 +189,35 @@ describe("workflow row Duplicate action", () => {
 
     expect(onDuplicateWorkflow).toHaveBeenCalledTimes(1);
     expect(onDuplicateWorkflow).toHaveBeenCalledWith(WORKFLOW);
+  });
+});
+
+describe("a project's workflows", () => {
+  it("are listed in the order the project runs them", () => {
+    const member = (workflowId: string, name: string): WorkflowListItem => ({
+      ...WORKFLOW,
+      workflowId,
+      name,
+      collectionId: PROJECT.collectionId,
+    });
+    const project: Project = {
+      ...PROJECT,
+      workflowOrder: [
+        { workflowId: "pay", order: 0, enabled: true, continueOnFail: true },
+        { workflowId: "login", order: 1, enabled: true, continueOnFail: true },
+      ],
+    };
+    // Newest first, as the store holds them.
+    renderProjectItem(
+      [member("late", "Late"), member("pay", "Pay"), member("login", "Login")],
+      {},
+      project,
+    );
+
+    const names = screen
+      .getAllByText(/^(Late|Pay|Login)$/)
+      .map((element) => element.textContent);
+    expect(names).toEqual(["Pay", "Login", "Late"]);
   });
 });
 

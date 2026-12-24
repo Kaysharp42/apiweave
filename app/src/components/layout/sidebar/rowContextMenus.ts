@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Building2,
   Copy,
   Download,
@@ -14,6 +16,7 @@ import type {
   ContextMenuOrigin,
   Project,
   ProjectItemProps,
+  RowReorder,
   WorkflowListItem,
   WorkflowItemProps,
 } from "../../../types";
@@ -76,6 +79,29 @@ function exportItem(
   return { key: "export", icon: Download, label: "Export…", separated, onSelect };
 }
 
+/** Dragging a row, from the keyboard. Missing where the row cannot be dragged either. */
+function reorderItems(reorder: RowReorder | undefined): ContextMenuItem[] {
+  if (reorder === undefined) return [];
+  const { moveUp, moveDown } = reorder;
+  return [
+    {
+      key: "move-up",
+      icon: ArrowUp,
+      label: "Move up",
+      separated: true,
+      disabled: moveUp === undefined,
+      onSelect: () => moveUp?.(),
+    },
+    {
+      key: "move-down",
+      icon: ArrowDown,
+      label: "Move down",
+      disabled: moveDown === undefined,
+      onSelect: () => moveDown?.(),
+    },
+  ];
+}
+
 /** Delete is menu-only and always separated at the end: never one click from the row. */
 function deleteItem(label: string, onSelect: () => void): ContextMenuItem {
   return {
@@ -91,6 +117,7 @@ function deleteItem(label: string, onSelect: () => void): ContextMenuItem {
 export function workflowRowMenuItems(
   workflow: WorkflowListItem,
   actions: WorkflowActions,
+  reorder?: RowReorder,
 ): ContextMenuItem[] {
   return [
     renameItem(() => actions.onRenameWorkflow(workflow)),
@@ -107,6 +134,7 @@ export function workflowRowMenuItems(
       onSelect: () => actions.onMoveWorkflowToProject(workflow),
     },
     moveToWorkspaceItem(() => actions.onMoveWorkflowToWorkspace(workflow)),
+    ...reorderItems(reorder),
     exportItem(() => actions.onExportWorkflow(workflow), true),
     deleteItem("Delete workflow…", () =>
       actions.onDeleteWorkflow(workflow.workflowId, workflow.name),
@@ -118,6 +146,7 @@ export function projectRowMenuItems(
   project: Project,
   projectId: string,
   actions: ProjectActions,
+  reorder?: RowReorder,
 ): ContextMenuItem[] {
   return [
     {
@@ -128,6 +157,7 @@ export function projectRowMenuItems(
     },
     renameItem(() => actions.onRenameProject(project)),
     moveToWorkspaceItem(() => actions.onMoveProjectToWorkspace(project)),
+    ...reorderItems(reorder),
     {
       key: "add-workflow",
       icon: Plus,

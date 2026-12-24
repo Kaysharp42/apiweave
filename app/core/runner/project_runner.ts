@@ -10,7 +10,7 @@ import type { ProjectRunRepository } from "../repositories/ProjectRunRepository"
 import type { RunRepository } from "../repositories/RunRepository"
 import type { WorkflowRepository } from "../repositories/WorkflowRepository"
 import { NotFoundError, ValidationError } from "../ipc/errors"
-import { projectOrder } from "../services/project_order"
+import { projectOrder } from "@shared/order/project_order"
 
 /** The part of {@link RunScheduler} a project run drives. */
 export interface ProjectRunScheduler {
