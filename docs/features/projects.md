@@ -173,7 +173,8 @@ An agent connected over MCP can start a project run with `projects_run` and foll
 
 **Watch** plays every workflow of a finished project run in one short video, for a release review or a ticket.
 
-- **A workflow that passed** is one scene: the list of its steps and, when it used a browser, the page it ended on.
+- **A workflow that passed** is one scene with the list of its steps.
+- **A browser workflow** shows the page moving, step by step, with a pointer where each step clicked or typed. When it has more than 40 steps, or its moving pictures are no longer kept, its passed steps are one scene with the list and the page they ended on.
 - **A workflow that failed** shows its passed steps together, then the failed step by itself, with the expected and the received value.
 - **The last card** lists the workflows that failed and why, those that did not run, and those that passed.
 

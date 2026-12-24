@@ -7,6 +7,7 @@ import { buildFilmTimeline, sceneIndexAt } from "./filmTimeline";
 function film(steps: readonly Partial<RunFilmStep>[]): RunFilm {
   return {
     project: null,
+    parts: [{}, {}],
     steps: steps.map((step) => ({ outcome: "passed", part: 0, chapter: "Orders", checks: [], footageId: null, ...step })),
   } as unknown as RunFilm;
 }
@@ -46,6 +47,15 @@ describe("buildFilmTimeline", () => {
 
     expect(buildFilmTimeline(project, false).scenes.map((scene) => scene.steps)).toEqual([[], [0, 1], [2, 3], [4], []]);
     expect(buildFilmTimeline(project, true).scenes.map((scene) => scene.steps)).toEqual([[], [0], [1], [2], [3], [4], []]);
+  });
+
+  it("plays the moving pictures of a project's browser steps one by one, but not of a long workflow", () => {
+    const moving = { footageId: "f", durationMs: 200 };
+    const project = (steps: readonly Partial<RunFilmStep>[]) => ({ ...film(steps), project: "Shop" });
+    const scenesOf = (steps: readonly Partial<RunFilmStep>[]) => buildFilmTimeline(project(steps), false).scenes.map((scene) => scene.steps);
+
+    expect(scenesOf([{}, {}, moving, moving, {}])).toEqual([[], [0, 1], [2], [3], [4], []]);
+    expect(scenesOf(Array.from({ length: 41 }, () => moving))).toHaveLength(3);
   });
 
   it("gives a step's moving pictures room to play, sped up when it took long, and stops them before the scene ends", () => {

@@ -24,16 +24,27 @@ const CHAPTER_MS = 2_600;
 const PROJECT_CHAPTER_MS = 3_600;
 const PROJECT_CLOSING_MS = 9_000;
 
-/** Above this many steps, passed chapters play as one scene each. */
+/** Above this many steps, passed chapters play as one scene each, and a project's browser workflow stops moving. */
 export const GROUP_ABOVE_STEPS = 40;
+
+function ranSteps(steps: readonly RunFilmStep[]): number {
+  return steps.filter((step) => step.outcome !== "not-run").length;
+}
 
 function stepLength(step: RunFilmStep): number {
   const base = step.outcome === "failed" ? FAILED_MS : PASSED_MS;
   return Math.max(base + PER_CHECK_MS * Math.min(step.checks.length, TIMED_CHECKS), footageSceneMs(step));
 }
 
-/** Neighbouring steps that all passed, of one chapter or, in a project's film, of one workflow. */
-function passedRuns({ project, steps }: RunFilm): number[][] {
+/**
+ * Neighbouring steps that all passed, of one chapter or, in a project's film, of
+ * one workflow. There, a step with moving pictures stays by itself so that they
+ * play, unless its workflow is long.
+ */
+function passedRuns(film: RunFilm): number[][] {
+  const { project, steps } = film;
+  const plays = film.parts.map((_, part) => project !== null && ranSteps(steps.filter((step) => step.part === part)) <= GROUP_ABOVE_STEPS);
+  const moves = (step: RunFilmStep): boolean => step.footageId !== null && plays[step.part]!;
   const runs: number[][] = [];
   steps.forEach((step, index) => {
     if (step.outcome === "not-run") return;
@@ -44,7 +55,9 @@ function passedRuns({ project, steps }: RunFilm): number[][] {
       previous.part === step.part &&
       (project !== null || (step.chapter !== null && previous.chapter === step.chapter)) &&
       previous.outcome === "passed" &&
-      step.outcome === "passed";
+      step.outcome === "passed" &&
+      !moves(previous) &&
+      !moves(step);
     if (joins) last!.push(index);
     else runs.push([index]);
   });
@@ -53,8 +66,7 @@ function passedRuns({ project, steps }: RunFilm): number[][] {
 
 /** Whether a film's passed chapters are shortened: a long run's, and always a project's, which is an overview. */
 export function isGroupable(film: RunFilm): boolean {
-  const ran = film.steps.filter((step) => step.outcome !== "not-run").length;
-  return (film.project !== null || ran > GROUP_ABOVE_STEPS) && passedRuns(film).some((run) => run.length > 1);
+  return (film.project !== null || ranSteps(film.steps) > GROUP_ABOVE_STEPS) && passedRuns(film).some((run) => run.length > 1);
 }
 
 export function buildFilmTimeline(film: RunFilm, everyStep: boolean): FilmTimeline {

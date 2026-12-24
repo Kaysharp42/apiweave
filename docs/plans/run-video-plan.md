@@ -223,6 +223,7 @@ footage failure never fails a step.
 
 A project's film has the same shape as a run's (`RunFilm`), with its workflows as `parts`, so the player, the drawing and the
 export are shared. `projects.runFilm` builds it, off the MCP whitelist like `runs.film`. The title and the picked workflows are not stored.
+Browser steps with footage play one by one there too, unless their workflow has more than 40 steps.
 
 Tests: a passed, a failed, a skipped and a deleted run in one project; a left-out failure is named; **Watch** only on a finished run.
 
