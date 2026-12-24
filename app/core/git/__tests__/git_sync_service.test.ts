@@ -1,3 +1,4 @@
+import { FORMAT_FILE, WORKSPACE_FORMAT_VERSION } from "@shared/workspace-repo/format"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -674,5 +675,22 @@ describe("GitSyncService", () => {
 
     await expect(harness.sync.track("../escape")).rejects.toThrow("is not a workspace id")
     await expect(harness.sync.setMode(harness.workspaceId, "manual")).rejects.toThrow("track it first")
+  })
+})
+
+describe("GitSyncService in a repository a newer APIWeave wrote", () => {
+  it("commits nothing over it, and says why", async () => {
+    const { sync, git, dir, workspaceId, repositories } = openHarness()
+    await sync.track(workspaceId)
+    fs.writeFileSync(path.join(dir, FORMAT_FILE), JSON.stringify({ format: "apiweave-workspace", version: WORKSPACE_FORMAT_VERSION + 1 }))
+    await git.add(dir, ["."])
+    const newer = await git.commit(dir, "Written by a newer APIWeave")
+    repositories.workspaces.update(workspaceId, { description: "Edited in this version" })
+
+    const status = await sync.syncNow(workspaceId)
+
+    expect(status).toMatchObject({ state: "error", lastError: { message: expect.stringContaining("written by a newer APIWeave") } })
+    expect(await git.revParse(dir, "HEAD")).toBe(newer)
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Edited in this version")
   })
 })

@@ -2758,8 +2758,11 @@ export class GitSyncService {
    * Serialize the workspace into its clone and commit what changed; undefined
    * when nothing did. Either way, the write count it serialized is recorded:
    * what arrives after that read is what {@link uncommittedWrites} reports.
+   * Refused in a repository a newer APIWeave has written: this one would write
+   * its own, older format over it and drop what only the newer one knows.
    */
   private async writeAndCommit(workspaceId: string, directory: string, message?: string): Promise<string | undefined> {
+    if ((await this.git.revParse(directory, "HEAD")) !== undefined) await this.assertWorkspaceFormat(directory, "HEAD")
     // Read and serialized synchronously, so the commit holds one consistent state of the database.
     const seen = this.writes.get(workspaceId) ?? 0
     await writeWorkspaceTree(directory, serializeWorkspace(workspaceSnapshot(this.records(workspaceId))))
@@ -2784,8 +2787,10 @@ export class GitSyncService {
     branch: string,
   ): Promise<{ readonly tree: ReadonlyMap<string, string>; readonly head: readonly GitTreeEntry[] }> {
     await this.prepareClone(workspaceId, directory, branch, {})
+    const born = (await this.git.revParse(directory, "HEAD")) !== undefined
+    if (born) await this.assertWorkspaceFormat(directory, "HEAD")
     const tree = serializeWorkspace(workspaceSnapshot(this.records(workspaceId)))
-    const head = (await this.git.revParse(directory, "HEAD")) === undefined ? [] : await this.git.lsTree(directory, "HEAD", FORMAT_PATHS)
+    const head = born ? await this.git.lsTree(directory, "HEAD", FORMAT_PATHS) : []
     return { tree, head }
   }
 
