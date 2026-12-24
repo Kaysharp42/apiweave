@@ -2501,7 +2501,7 @@ function WorkflowCanvas({
         onClose={() => setLeavingTo(null)}
         onConfirm={() => leavingTo && applyLayout(leavingTo)}
         intent="warning"
-        {...leavingMapText(nodes, leavingTo)}
+        {...(leavingTo ? leavingMapText(nodes, leavingTo) : { message: "" })}
         cancelLabel="Keep the map"
       />
 

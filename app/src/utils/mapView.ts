@@ -45,6 +45,20 @@ const DRAWN_DATA = ["folded", "chapter"] as const;
 const drawnNodes = new WeakMap<CanvasNode, { key: string; node: CanvasNode }>();
 const mergedEdges = new WeakMap<CanvasEdge, CanvasEdge>();
 
+// Dragging in an open chapter, selecting and running redraw the map without
+// changing what is arranged, so the last arrangement is kept.
+let lastLayout: { key: string; places: ReturnType<typeof layoutGraph> } | undefined;
+
+/** `layoutGraph` in rows. For boxes without parents or notes it never reads `position`. */
+function placeBoxes(
+  boxes: Parameters<typeof layoutGraph>[0],
+  links: Parameters<typeof layoutGraph>[1],
+): ReturnType<typeof layoutGraph> {
+  const key = JSON.stringify([boxes.map(({ id, type, width, height }) => [id, type, width, height]), links]);
+  if (lastLayout?.key !== key) lastLayout = { key, places: layoutGraph(boxes, links, "rows") };
+  return lastLayout.places;
+}
+
 /** `real` with the drawn fields over it, the same object as last time when nothing differs. */
 function drawn(
   real: CanvasNode,
@@ -117,7 +131,7 @@ export function mapView(
     return [];
   });
   // An open frame goes in without its members, so its inside stays as saved.
-  const places = layoutGraph(sized, links, "rows");
+  const places = placeBoxes(sized, links);
 
   let x = 0;
   const notesTop = Math.max(0, ...sized.map((box) => places.get(box.id)!.y + box.height)) + ROW_GAP;
