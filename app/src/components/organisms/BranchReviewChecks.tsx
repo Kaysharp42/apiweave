@@ -137,6 +137,7 @@ function CodeCheck({
   if (state === "closed") return null;
   const merged = state === "merged";
   const link = <CodePullRequestLink pullRequest={pullRequest} />;
+  const age = pullRequestAge(pullRequest);
   return (
     <Check
       icon={GitPullRequest}
@@ -146,7 +147,7 @@ function CodeCheck({
       }
     >
       {repository}
-      {merged && `, ${pullRequestAge(pullRequest)}`}
+      {merged && age !== "" && `, ${age}`}
     </Check>
   );
 }

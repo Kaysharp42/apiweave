@@ -122,14 +122,14 @@ Main risk: a query that forgets the set-aside flag would show hidden records. Th
 
 The checks on the review page inform and never block. That includes a secret the branch needs that exists only on this computer, because secrets are never written to the repository.
 
-### Phase 4: agents
+### Phase 4: agents (done)
 
 - `branches_status`, `branches_use`, `branches_merge`, `branches_delete` and the wrong-branch guard.
 - The agent guide says to use the code branch's name when asked to test a feature. An agent launched from APIWeave is told both branch names when it starts.
 - A notice with **Switch back** when an agent changes branch (screen 5).
 - Switching, creating and merging are refused only where data is at stake: a run or recording in progress, another agent in the middle of a change, a waiting merge, or edits the window cannot save.
 
-### Phase 5: follow the code branch
+### Phase 5: follow the code branch (done)
 
 - Link a code folder to a workspace. APIWeave only reads from it.
 - When the code moves to another branch, offer to switch to or create the matching one. It never switches by itself.

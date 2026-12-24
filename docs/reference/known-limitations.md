@@ -76,7 +76,8 @@ platform can self-install.
   workspace shows, so two people or agents on one device cannot work on two
   branches of the same workspace at once.
 - **Following your code goes by branch names.** APIWeave matches a code
-  branch to the workspace branch of the same name. It looks only at the open
+  branch to the workspace branch of the same name, and a name that differs only
+  in case counts as the same. It looks only at the open
   workspace, about every 5 seconds while the window is visible. A repository
   that stores its refs as reftable has no branch APIWeave can read.
 - **The pull request line can miss or mislead.** A pull request opened from a
@@ -88,6 +89,10 @@ platform can self-install.
   GitLab through `gh` or `glab`, for the `origin` of the code folder, and can be
   a minute old. Without an account for that host, or when the host cannot be
   reached, nothing is shown.
+- **The code folder's `origin` address is read as written.** An SSH host alias
+  from `~/.ssh/config`, such as `git@github-work:acme/shop.git`, or a
+  `url.<base>.insteadOf` rewrite names a host that no signed-in account matches,
+  so no pull request line is shown.
 - **Branches merge into the main one only.** APIWeave updates a branch from the
   main branch and merges it back; merging between two side branches happens in
   your git tool. A pull request is opened on the host's page and followed there.

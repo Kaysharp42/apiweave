@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { git } from "../utils/apiweaveClient";
+import { sameBranch } from "../utils/codeBranchIn";
 import { useCodeFolder } from "./useCodeFolder";
 
 /**
@@ -13,7 +14,9 @@ export function useNewBranchName(workspaceId: string, name: string) {
   const folder = useCodeFolder(workspaceId);
   const codeBranch = folder?.onMain === false ? folder.branch : null;
   const offered =
-    listed !== null && codeBranch !== null && !listed.includes(codeBranch)
+    listed !== null &&
+    codeBranch !== null &&
+    !listed.some((name) => sameBranch(name, codeBranch))
       ? codeBranch
       : "";
   const branch = typed ?? offered;

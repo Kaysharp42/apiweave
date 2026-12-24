@@ -7,8 +7,8 @@ import useBranchActionStore from "./BranchActionStore";
 import useCodeFolderStore from "./CodeFolderStore";
 import { agentNoticeAbout } from "../hooks/useAgentBranchNotice";
 import { git } from "../utils/apiweaveClient";
-import { codeBranchIn } from "../utils/codeBranchIn";
-import { createGuardedLocalStorage } from "../utils/guardedStorage";
+import { forgetHandled, markHandled } from "../utils/codeBranchHandled";
+import { codeBranchIn, sameBranch } from "../utils/codeBranchIn";
 import { errorText } from "../utils/gitRemote";
 import { openWorkspaceBranch } from "../utils/openWorkspaceBranch";
 import { CodeBranchOfferAction } from "../components/molecules/CodeBranchOfferAction";
@@ -32,23 +32,10 @@ interface Offer {
 const offers = new Map<string, Offer>();
 let raised = 0;
 
-/**
- * The code branch last answered for, per workspace and across restarts: offered
- * once, or already matched. Only a move of the code brings an offer back.
- */
-const storage = createGuardedLocalStorage();
-const handledKey = (workspaceId: string) => `apiweave:v1:codeBranch:${workspaceId}`;
-
 export const offerFor = (workspaceId: string): Offer | undefined =>
   offers.get(workspaceId);
 
 export const offeredWorkspaces = (): readonly string[] => [...offers.keys()];
-
-export const isHandled = (workspaceId: string, code: string): boolean =>
-  storage.getItem(handledKey(workspaceId)) === code;
-
-export const markHandled = (workspaceId: string, code: string): void =>
-  storage.setItem(handledKey(workspaceId), code);
 
 export function withdraw(workspaceId: string): void {
   const offer = offers.get(workspaceId);
@@ -60,7 +47,7 @@ export function withdraw(workspaceId: string): void {
 /** Withdraw an offer that cannot stand right now, so that it can return. */
 export function suspend(workspaceId: string): void {
   if (!offers.has(workspaceId)) return;
-  storage.removeItem(handledKey(workspaceId));
+  forgetHandled(workspaceId);
   withdraw(workspaceId);
 }
 
@@ -73,26 +60,38 @@ export function mustWait(status: WorkspaceGitStatus, target: string): boolean {
   );
 }
 
-const has = (branches: readonly WorkspaceBranch[], name: string): boolean =>
-  branches.some((branch) => branch.name === name);
+/** The workspace's own spelling of the branch, or null when it has none. */
+const named = (
+  branches: readonly WorkspaceBranch[],
+  name: string,
+): string | null =>
+  (
+    branches.find((branch) => branch.name === name) ??
+    branches.find((branch) => sameBranch(branch.name, name))
+  )?.name ?? null;
 
-/** Whether the workspace has the branch, asking the remote when it looks absent. */
-async function branchExists(
+/** The workspace's branch of that name, asking the remote when it looks absent. */
+async function branchNamed(
   workspaceId: string,
   name: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const known = await git.listBranches(workspaceId);
-  if (has(known, name)) return true;
   // Offline, what is known here stands.
-  const fresh = await git.listBranches(workspaceId, true).catch(() => known);
-  return has(fresh, name);
+  return (
+    named(known, name) ??
+    named(await git.listBranches(workspaceId, true).catch(() => known), name)
+  );
 }
 
 /**
  * The button. The offer may be old by now, so the folder and the branches are
  * read again: code that has moved on withdraws it, and nothing else happens.
  */
-async function accept(workspaceId: string, offer: Offer): Promise<void> {
+async function accept(
+  workspaceId: string,
+  offer: Offer,
+  review: boolean,
+): Promise<void> {
   const stillUp = () => offers.get(workspaceId) === offer;
   const folder = await useCodeFolderStore.getState().read(workspaceId);
   if (!stillUp()) return;
@@ -102,20 +101,28 @@ async function accept(workspaceId: string, offer: Offer): Promise<void> {
   const status = useWorkspaceSwitcherStore.getState().statuses.get(workspaceId);
   if (status?.tracked !== true) return withdraw(workspaceId);
   const target = codeBranchIn(folder, status.baseBranch) ?? offer.target;
-  if (status.branch === target) return withdraw(workspaceId);
-
-  const exists =
-    target === status.baseBranch || (await branchExists(workspaceId, target));
-  if (!stillUp()) return;
-  if (!exists) {
+  if (sameBranch(status.branch, target)) return withdraw(workspaceId);
+  if (review) {
     withdraw(workspaceId);
+    // The switcher's host goes to the workspace's review page.
+    useBranchActionStore.setState({ returnTo: workspaceId });
+    return;
+  }
+
+  const existing =
+    target === status.baseBranch
+      ? target
+      : await branchNamed(workspaceId, target);
+  if (!stillUp()) return;
+  if (existing === null) {
+    // The offer stays: a cancelled dialog leaves it, a new branch withdraws it.
     useWorkspaceSwitcherStore
       .getState()
       .openNewBranch(workspaceId, target, status.baseBranch);
     return;
   }
   // Through the switcher's own path, with all its questions.
-  if (await openWorkspaceBranch(workspaceId, status.branch, target))
+  if (await openWorkspaceBranch(workspaceId, status.branch, existing))
     withdraw(workspaceId);
 }
 
@@ -128,6 +135,8 @@ export async function raise(
   status: WorkspaceGitStatus,
   code: string,
   target: string,
+  /** The code is on its main branch. */
+  onMain: boolean,
 ): Promise<void> {
   const { workspaceId, branch: open, baseBranch } = status;
   const offer = {
@@ -138,11 +147,18 @@ export async function raise(
     target,
   };
   offers.set(workspaceId, offer);
-  let exists: boolean;
+  let existing: string | null;
+  let merged = false;
   try {
-    exists =
-      target === baseBranch ||
-      has(await git.listBranches(workspaceId), target);
+    const known = await git.listBranches(workspaceId);
+    existing = target === baseBranch ? target : named(known, target);
+    if (onMain) {
+      // Only a refreshed list says what is merged. Offline, what is known here stands.
+      const fresh = await git
+        .listBranches(workspaceId, true)
+        .catch(() => known);
+      merged = fresh.find((branch) => branch.name === open)?.merged === true;
+    }
   } catch {
     // The next read tries again.
     if (offers.get(workspaceId) === offer) offers.delete(workspaceId);
@@ -156,18 +172,34 @@ export async function raise(
     return;
   }
   markHandled(workspaceId, code);
-  show(workspaceName, offer, exists);
-  if (exists) return;
+  // Back on main with work that is not there yet: merging comes before leaving.
+  // Edits not yet committed are not on the main branch.
+  const review = onMain && !(merged && !now.uncommitted);
+  show(workspaceName, offer, existing, review);
+  if (existing !== null) return;
   // Only the remote may have it. Offline or withdrawn meanwhile, nothing changes.
   const fresh = await git.listBranches(workspaceId, true).catch(() => []);
-  if (offers.get(workspaceId) === offer && has(fresh, target))
-    show(workspaceName, offer, true);
+  const there = named(fresh, target);
+  if (offers.get(workspaceId) === offer && there !== null)
+    show(workspaceName, offer, there, false);
+}
+
+function label(existing: string | null, review: boolean): string {
+  if (review) return "Review and merge";
+  return existing === null ? "New branch…" : `Switch to ${existing}`;
 }
 
 /** Put the offer up, or redraw the one that is. */
-function show(workspaceName: string, offer: Offer, exists: boolean): void {
+function show(
+  workspaceName: string,
+  offer: Offer,
+  /** The workspace's spelling of the branch to switch to, or null when it has none. */
+  existing: string | null,
+  /** The open branch is to be reviewed and merged instead. */
+  review: boolean,
+): void {
   const { workspaceId, code, open, target } = offer;
-  toast(`Your code is on ${code}`, {
+  toast(`Your code is ${review ? "back " : ""}on ${code}`, {
     id: offer.id,
     duration: Infinity,
     // Dismissed by the user: it stays handled.
@@ -183,12 +215,13 @@ function show(workspaceName: string, offer: Offer, exists: boolean): void {
     description: (
       <>
         <p className="break-words">
-          {workspaceName} is still on {branchName(open)}.
+          {workspaceName} is still on {branchName(open)}
+          {review && `, which is not merged into ${target} yet`}.
         </p>
         <CodeBranchOfferAction
-          label={exists ? `Switch to ${target}` : "New branch…"}
+          label={label(existing, review)}
           onAct={() =>
-            accept(workspaceId, offer).catch((reason) => {
+            accept(workspaceId, offer, review).catch((reason) => {
               toast.error(errorText(reason));
             })
           }
