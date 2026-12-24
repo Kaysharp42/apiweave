@@ -614,10 +614,10 @@ Scripting, presets, data-driven runs, load runs, network settings and the tutori
 git clone https://github.com/Kaysharp42/apiweave.git
 cd apiweave
 ./scripts/setup.sh          # Windows: .\scripts\setup.ps1
-cd app && npm run dev       # launch the desktop app in development mode
+cd app && npm run dev       # development app, with its own data in app/.dev-profile
 ```
 
-Source builds need Node.js 22.12+. On Linux, `node-pty` compiles a native addon, so you also need `make`, `python3` and a C++ compiler. Build an installer with `scripts/desktop.sh build` (or `scripts/desktop.ps1 build` on Windows). See [Architecture](docs/reference/architecture.md) for the moving parts.
+Source builds need Node.js 22.12+. On Linux, `node-pty` compiles a native addon, so you also need `make`, `python3` and a C++ compiler. Build an installer with `scripts/desktop.sh release` (or `scripts/desktop.ps1 release` on Windows). See [Architecture](docs/reference/architecture.md) for the moving parts.
 
 ```text
 app/

@@ -44,6 +44,10 @@ function copyWindowArt() {
 
 const { dependencies } = require("./package.json")
 
+// Every build is a development build that keeps its data in this checkout (see
+// electron/dev_profile.ts) unless `--release` asks for the one users install.
+const devProfile = process.argv.includes("--release") ? null : path.join(__dirname, ".dev-profile")
+
 const common = {
   bundle: true,
   tsconfig: "tsconfig.desktop.json",
@@ -118,6 +122,7 @@ const buildDesktop = () => Promise.all([
   esbuild.build({
     ...common,
     entryPoints: ["electron/main.ts"],
+    define: { __DEV_PROFILE__: JSON.stringify(devProfile) },
     outfile: "dist/desktop/main.cjs",
   }),
   esbuild.build({

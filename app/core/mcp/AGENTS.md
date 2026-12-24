@@ -32,4 +32,4 @@ This writes other applications' configs, so it happens only on a click, and only
 
 ## Checking a change
 
-Run the affected tests as the root `AGENTS.md` describes, and `npm run build:electron` when the launcher changed. If the tool list changed, enable the bridge in Settings, connect an MCP client, and confirm that it lists the expected tools.
+Run the affected tests as the root `AGENTS.md` describes, and `npm run build:electron` when the launcher changed. If the tool list changed, start `npm run dev`, enable the bridge in that app's Settings, connect an MCP client to the URL and token shown there, and confirm that it lists the expected tools. Do not use the `apiweave` server your client already has: that is the installed app, with the user's real data. A development build prefers port 47272 and refuses **Connect your agents**, which would replace the installed app's entry.

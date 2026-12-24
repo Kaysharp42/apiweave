@@ -1,9 +1,9 @@
 // Launch the packaged app electron-builder left in release/ with --smoke-test
 // (see electron/smoke_test.ts) in a throwaway profile, and exit with its code.
 // It also fails if the app's Playwright Firefox install-and-launch log line is
-// missing, so skipping that check can never pass CI. Run after
-// `electron-builder --dir` or any full build: both leave the unpacked app beside
-// the installers. On Linux it needs a display — `xvfb-run` in CI.
+// missing, so skipping that check can never pass CI, and if the app is a
+// development build. Run after `npm run build:release -- --dir`, or without
+// `--dir`: both leave the unpacked app in release/. On Linux it needs a display — `xvfb-run` in CI.
 import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -44,7 +44,7 @@ function packagedBinary() {
     : appDirectories(releaseEntries(), layout).map((dir) => path.join(releaseDir, dir, ...layout.executable))
   const found = candidates.find((candidate) => existsSync(candidate))
   if (found === undefined) {
-    console.error(`[smoke] no packaged app for ${process.platform} in ${releaseDir} — run "npx electron-builder --dir" first`)
+    console.error(`[smoke] no packaged app for ${process.platform} in ${releaseDir} — run "npm run build:release -- --dir" first`)
     process.exit(1)
   }
   return found
@@ -81,9 +81,15 @@ function decide(code, signal) {
   decided = true
   clearTimeout(timer)
   clearTimeout(closeTimer)
+  const usedProfile = existsSync(path.join(userData, "apiweave.db"))
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
   console.log(`[smoke] exited with ${exitLabel(code, signal)}`)
   if (code !== 0) {
+    process.exit(1)
+  }
+  // A development build ignores --user-data-dir. Users must never be shipped one.
+  if (!usedProfile) {
+    console.error("[smoke] the app did not use the given profile: it was not bundled with build:app:release")
     process.exit(1)
   }
   if (!output.includes("Playwright Firefox installed and launched")) {
