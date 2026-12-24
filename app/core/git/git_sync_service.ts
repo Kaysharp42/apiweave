@@ -35,7 +35,7 @@ import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange"
 import { describeMergeNote } from "@shared/git-merge/notes"
 import type { GitMergeTreeResult } from "@shared/git-merge/tree"
-import { FORMAT_FILE, FormatFileSchema, RecordIdSchema, WORKSPACE_FILE, WorkspaceFileSchema, issueText } from "@shared/workspace-repo/format"
+import { ATTRIBUTES_FILE, FORMAT_FILE, FormatFileSchema, isAppWritten, RecordIdSchema, WORKSPACE_FILE, WorkspaceFileSchema, issueText } from "@shared/workspace-repo/format"
 import { assertNoSecretValues } from "@shared/workspace-repo/secret_storage"
 import { canonicalizeRecord, recordIdOf } from "@shared/conflict-diff/canonicalize"
 import { AppError, ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
@@ -78,9 +78,10 @@ import { awaitWithin } from "./git_process"
 import type { GitService } from "./git_service"
 import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_status_facts"
 import { inProcessTreeWork, type GitTreeWork } from "./git_tree_work"
-import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry } from "./git_types"
+import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry, GitTreeListing } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
-import { describePendingChanges, diffTrees, recordIdOfFile } from "./pending_changes"
+import { blobId, describePendingChanges, diffTrees, recordIdOfFile } from "./pending_changes"
+import { describeFileConflicts, isFormatPath } from "./opaque_files"
 import { settleTreeEntries, withoutPaths } from "./tree_entries"
 import { FORMAT_PATHS, readWorkspaceTree, readWorkspaceTreeAt, removeCheckedOutEntry, treeTarget, writeWorkspaceTree } from "./workspace_tree"
 
@@ -290,6 +291,9 @@ export type GitSyncGit = Pick<
   | "mergeNoCommit"
   | "mergeAbort"
   | "show"
+  | "checkoutBlob"
+  | "removeFromIndex"
+  | "writeTree"
   | "readTreeFiles"
   | "resetHard"
   | "countAheadBehind"
@@ -323,6 +327,10 @@ interface MergeComputation {
   readonly copies: readonly ReadonlyMap<string, string>[]
   /** Links and submodules the remote copy removed, which the merge removes too; every other one stays as our commit holds it. */
   readonly entryRemovals: readonly string[]
+  /** The files the format does not own, by the reference that stands for each in the trees. */
+  readonly unread: ReadonlyMap<string, GitTreeListing>
+  /** Your copy's files, which the checkout already holds. */
+  readonly held: ReadonlyMap<string, string>
 }
 
 export interface GitSyncServiceOptions {
@@ -487,6 +495,7 @@ export class GitSyncService {
       lastSyncedAt: binding.remoteUrl === null ? null : binding.lastSyncedAt,
       lastCommit,
       unrelatedHistory: merge !== undefined ? merge.baseCommit === null : binding.state === "diverged" && binding.unrelatedMerge,
+      ...(merge?.fromBase === true ? { fromBranch: binding.baseBranch } : {}),
     }
   }
 
@@ -995,8 +1004,7 @@ export class GitSyncService {
     if ((await this.branchReader.fingerprintAt(directory, published, head)) !== fingerprint) {
       return refuse("changed", `${branch} or ${baseBranch} changed since the review. Review it again, then merge.`)
     }
-    const tree = await this.git.revParse(directory, `${head}^{tree}`)
-    if (tree === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
+    const tree = await this.mergeableTree(workspaceId, directory, head)
     const parents = [...new Set([main, head])]
     const merged = await this.git.commitTree(directory, tree, parents, `Merge branch '${branch}' into ${baseBranch}`)
     const credential = remoteUrl === null ? undefined : await this.boundCredential(workspaceId, directory, true)
@@ -1013,6 +1021,27 @@ export class GitSyncService {
     }
     this.branchReader.noteMerged(head, merged)
     return this.landMerge(workspaceId, directory, binding, head, merged, { deleteBranch, ownTree: true })
+  }
+
+  /**
+   * The tree a merge of `head` gives the main branch: its own, with the app's
+   * two files as the app writes them. Someone else's edit of one is neither
+   * committed alone nor reviewed, so it must not travel there.
+   */
+  private async mergeableTree(workspaceId: string, directory: string, head: string): Promise<string> {
+    const files = await this.treeWork.serialize(this.records(workspaceId))
+    const held = new Map((await this.git.lsTree(directory, head, [FORMAT_FILE, ATTRIBUTES_FILE])).map(({ path: file, oid }) => [file, oid]))
+    const own = [...files].filter(([file]) => isAppWritten(file))
+    if (own.every(([file, text]) => held.get(file) === blobId(text, head.length === 64 ? "sha256" : "sha1"))) {
+      const tree = await this.git.revParse(directory, `${head}^{tree}`)
+      if (tree === undefined) throw new ConflictError(NO_COMMIT_BRANCH_MESSAGE)
+      return tree
+    }
+    await writeWorkspaceTree(directory, files)
+    await this.git.add(directory, own.map(([file]) => file))
+    const tree = await this.git.writeTree(directory)
+    await this.git.resetHard(directory)
+    return tree
   }
 
   /**
@@ -1811,12 +1840,14 @@ export class GitSyncService {
     const sides = picks.filter((pick) => !("value" in pick))
     // The conflicts the copies' own picks leave: a value is asked about against the merge it will settle.
     const conflicts = (await this.computeMerge({ ...merge, picks: sides }, directory)).result.conflicts
-    const listed = new Map(conflicts.map((conflict) => [pickPlaceOf(conflict.recordId, conflict.path), conflict.kind]))
+    const listed = new Map(conflicts.map((conflict) => [pickPlaceOf(conflict.recordId, conflict.path), conflict]))
     return picks.filter((pick) => {
       if (!("value" in pick)) return true
-      const kind = listed.get(pickPlaceOf(pick.recordId, pick.path))
-      if (kind === undefined) return false
-      assertMergeValueFits(pick, kind)
+      const conflict = listed.get(pickPlaceOf(pick.recordId, pick.path))
+      if (conflict === undefined) return false
+      // What is shown of such a file describes it: written as a value, the description would replace the file.
+      if (conflict.opaque === true) throw new ValidationError(`${pick.recordId} is not text: keep one copy of it`)
+      assertMergeValueFits(pick, conflict.kind)
       return true
     })
   }
@@ -2862,10 +2893,15 @@ export class GitSyncService {
     const theirs = withoutPaths(theirTree.files, entries.paths)
     // A tree APIWeave cannot read is never merged over: the merge reports which
     // copy and which file, rather than committing a guess.
+    const unread = new Map([...(baseTree?.unread ?? []), ...ourTree.unread, ...theirTree.unread])
+    const result = await this.treeWork.merge(base, ours, theirs, merge.picks)
+    const commits = { base: merge.baseCommit, ours: merge.ourCommit, theirs: merge.theirCommit }
     return {
-      result: await this.treeWork.merge(base, ours, theirs, merge.picks),
+      result: { ...result, conflicts: await describeFileConflicts(this.git, directory, result.conflicts, unread, commits) },
       copies: base === null ? [ours, theirs] : [base, ours, theirs],
       entryRemovals: entries.removals,
+      unread,
+      held: ours,
     }
   }
 
@@ -2943,7 +2979,9 @@ export class GitSyncService {
       await this.git.mergeNoCommit(directory, merge.theirCommit, { allowUnrelated: merge.baseCommit === null })
       await this.writeMergedTree(directory, computation)
       await this.git.add(directory, ["."])
-      await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject))
+      const { branch, baseBranch } = this.trackedBinding(workspaceId)
+      const sides = merge.fromBase ? { ours: branch, theirs: baseBranch } : undefined
+      await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject, sides))
       const imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), undefined, { requireIdle })
       if (!imported) await this.returnTo(workspaceId, directory, head)
       return imported
@@ -2975,15 +3013,37 @@ export class GitSyncService {
    */
   private async writeMergedTree(directory: string, computation: MergeComputation): Promise<void> {
     const { files } = computation.result
+    const texts = new Map<string, string>()
+    const blobs: GitTreeListing[] = []
+    for (const [relative, content] of files) {
+      // A value the user typed for a whole file is its text; everything else unread is a reference.
+      const entry = isFormatPath(relative) ? undefined : computation.unread.get(content)
+      if (entry === undefined) texts.set(relative, content)
+      else if (computation.held.get(relative) !== content) {
+        treeTarget(directory, relative)
+        blobs.push({ ...entry, path: relative })
+      }
+    }
     const gone = new Set<string>()
     for (const copy of computation.copies) {
       for (const relative of copy.keys()) if (!files.has(relative)) gone.add(relative)
     }
     const removals = [...gone].map((relative) => treeTarget(directory, relative))
+    // Where the disk ignores letter case, removing `logo.png` takes a kept `Logo.png` with it: such a file is written again.
+    const goneNames = new Set([...gone].map((relative) => relative.toLowerCase()))
+    for (const [relative, content] of files) {
+      const entry = computation.unread.get(content)
+      if (entry !== undefined && computation.held.get(relative) === content && goneNames.has(relative.toLowerCase())) {
+        blobs.push({ ...entry, path: relative })
+      }
+    }
     const entryRemovals = computation.entryRemovals.map((relative) => treeTarget(directory, relative))
     for (const target of entryRemovals) await removeCheckedOutEntry(target)
-    await writeWorkspaceTree(directory, files)
+    // Out of the index by name, and off the disk before anything is written: a file may be becoming a folder.
+    if (gone.size > 0) await this.git.removeFromIndex(directory, [...gone])
     for (const target of removals) await rm(target, { force: true })
+    await writeWorkspaceTree(directory, texts)
+    for (const blob of blobs) await this.git.checkoutBlob(directory, blob)
   }
 
   /** `git merge --abort`, for a merge git still knows about; the reset that follows is what clears anything else. */
@@ -3237,7 +3297,10 @@ export class GitSyncService {
     await this.git.add(directory, ["."])
     const { entries } = await this.git.status(directory)
     const subject = message?.trim() ?? ""
-    const sha = entries.length === 0 ? undefined : await this.git.commit(directory, subject === "" ? describeChanges(entries) : subject)
+    const changed = entries.filter(({ path }) => !isAppWritten(path))
+    const sha = changed.length === 0 ? undefined : await this.git.commit(directory, subject === "" ? describeChanges(changed) : subject)
+    // Nobody asked for a commit of the app's own files alone: they are put back, and written again before the next one.
+    if (changed.length === 0 && entries.length > 0) await this.git.resetHard(directory)
     this.committedWrites.set(workspaceId, seen)
     return sha
   }
@@ -3638,10 +3701,10 @@ function parseJsonValue(text: string): JsonValue | undefined {
  * what the merge settled by itself — positions both copies moved, a dropped
  * edge — so the user can see why the result is not either copy.
  */
-function mergeCommitMessage(notes: readonly GitMergeNote[], named?: string): string {
+function mergeCommitMessage(notes: readonly GitMergeNote[], named?: string, sides?: { readonly ours: string; readonly theirs: string }): string {
   const subject = named?.trim() || "Merge the remote's changes"
   if (notes.length === 0) return subject
-  return [subject, "", "Settled by the merge:", ...notes.map((note) => `- ${describeMergeNote(note)}`)].join("\n")
+  return [subject, "", "Settled by the merge:", ...notes.map((note) => `- ${describeMergeNote(note, sides)}`)].join("\n")
 }
 
 /**

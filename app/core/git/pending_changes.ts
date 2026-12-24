@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import type { BranchReviewFile } from "@shared/types/BranchReviewFile"
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange"
 import type { WorkspacePendingChangeKind } from "@shared/types/WorkspacePendingChangeKind"
-import { ATTRIBUTES_FILE, FORMAT_FILE, WORKSPACE_FILE } from "@shared/workspace-repo/format"
+import { isAppWritten, WORKSPACE_FILE } from "@shared/workspace-repo/format"
 import { describeRecordFile, type RecordFileSummary } from "../services/workspace_repo_format"
 import type { GitTreeEntry, GitTreeListing } from "./git_types"
 
@@ -46,6 +46,7 @@ export function diffTrees(tree: ReadonlyMap<string, string>, head: readonly GitT
   const algorithm = head[0]?.oid.length === 64 ? "sha256" : "sha1"
   const changes: PathChange[] = []
   for (const [path, text] of tree) {
+    if (isAppWritten(path)) continue
     const headOid = committed.get(path)
     if (headOid === undefined || blobId(text, algorithm) !== headOid) changes.push({ path, headOid, inTree: true })
   }
@@ -131,11 +132,6 @@ export function recordIdOfFile(relative: string): string | undefined {
 /** A file that holds a record: what a commit takes from the database rather than from the checkout. */
 export function isRecordFile(relative: string): boolean {
   return relative === WORKSPACE_FILE || DELETABLE_PATH.test(relative)
-}
-
-/** The two files the app writes over whatever anyone else put there, so nobody else's edit of them is ever merged. */
-function isAppWritten(relative: string): boolean {
-  return relative === FORMAT_FILE || relative === ATTRIBUTES_FILE
 }
 
 /** What tells one entry's content from another's. A record's mode is not part of it: the app writes records as plain files. */

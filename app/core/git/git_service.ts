@@ -28,6 +28,7 @@ import {
   parseTreeListings,
   parseVersion,
 } from "./git_parse"
+import { blobRef } from "./opaque_files"
 import {
   credentialConfigArgs,
   credentialEnvironment,
@@ -402,12 +403,14 @@ export class GitService {
 
   /**
    * Check out `branch`, resetting it to `startPoint` (`-B`): a target branch
-   * that already exists locally moves rather than being refused.
+   * that already exists locally moves rather than being refused. `--force`,
+   * because the clone is the app's own and holds no edits by then, yet git can
+   * take a binary file with CRLF bytes for an edited one.
    */
   async checkout(repoDir: string, branch: string, startPoint: string): Promise<void> {
     assertRefName(branch)
     assertRevision(startPoint)
-    await this.run("checkout", ["checkout", "-B", branch, startPoint, "--"], repoDir)
+    await this.run("checkout", ["checkout", "--force", "-B", branch, startPoint, "--"], repoDir)
   }
 
   /** The file as stored at `rev` (`git show <rev>:<path>`), or undefined when `rev` has no such path. */
@@ -488,8 +491,9 @@ export class GitService {
     if (entries.length > limits.maxFiles) {
       throw new ValidationError(`the tree at ${rev} holds ${entries.length} files; at most ${limits.maxFiles} are read`)
     }
+    const read = limits.readsText === undefined ? entries : entries.filter((entry) => limits.readsText!(entry.path))
     let totalBytes = 0
-    for (const entry of entries) {
+    for (const entry of read) {
       if (entry.size > limits.maxFileBytes) {
         throw new ValidationError(`${entry.path} at ${rev} is ${entry.size} bytes; at most ${limits.maxFileBytes} are read from one file`)
       }
@@ -501,7 +505,7 @@ export class GitService {
       }
     }
     const files = new Map<string, string>()
-    for (const batch of batchesBySize(entries)) {
+    for (const batch of batchesBySize(read)) {
       const blobs = await this.readBlobs(repoDir, batch.map((entry) => entry.oid))
       for (const entry of batch) {
         const text = blobs.get(entry.oid)
@@ -509,7 +513,30 @@ export class GitService {
         files.set(entry.path, text)
       }
     }
-    return { files, otherEntries }
+    const unread = new Map<string, GitTreeListing>()
+    for (const entry of entries) {
+      if (files.has(entry.path)) continue
+      files.set(entry.path, blobRef(entry))
+      unread.set(blobRef(entry), entry)
+    }
+    return { files, unread, otherEntries }
+  }
+
+  /** The tree the index holds, stored. */
+  async writeTree(repoDir: string): Promise<string> {
+    return (await this.run("commit", ["write-tree"], repoDir)).trim()
+  }
+
+  /** Drop `paths` from the index, spelled as they are, whatever the disk holds there. */
+  async removeFromIndex(repoDir: string, paths: readonly string[]): Promise<void> {
+    await this.run("add", ["update-index", "--force-remove", "-z", "--stdin"], repoDir, paths.map((relative) => `${relative}\0`).join(""))
+  }
+
+  /** Put a blob at `path`, in the index and on disk, byte for byte and with its mode. */
+  async checkoutBlob(repoDir: string, { path: relative, mode, oid }: GitTreeListing): Promise<void> {
+    assertObjectId(oid)
+    await this.run("add", ["update-index", "--add", "--replace", "--cacheinfo", `${mode},${oid},${relative}`], repoDir)
+    await this.run("checkout", ["checkout-index", "--force", "--index", "--", relative], repoDir)
   }
 
   /** Delete the untracked files and folders under `paths`; tracked files and ignored ones stay. */

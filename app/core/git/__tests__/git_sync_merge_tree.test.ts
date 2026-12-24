@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
+import { rawGit } from "./git_test_utils"
 import { dirOf, headOf, remoteHead, binding, cloneText, headCommitOf, type SharedPair, sharedPair, pushFromElsewhere, type TreeBuilder, pushHandBuiltTree, ENTRY_PATH, pushEntryFromElsewhere, entryAt } from "./git_sync_devices"
 
 describe("the sync cycle", () => {
@@ -160,3 +161,117 @@ describe("the sync cycle", () => {
     })
   })
 })
+
+/** An upload as a host's web page makes one: the exact bytes and mode, whatever `.gitattributes` says. */
+function upload({ sandbox, remote }: SharedPair, files: Record<string, Buffer | string>, executable: readonly string[] = [], removed: readonly string[] = []): void {
+  const clone = fs.mkdtempSync(path.join(sandbox.root, "upload-"))
+  rawGit(sandbox.root, sandbox.env, "clone", remote.url, clone)
+  fs.writeFileSync(path.join(clone, ".git", "info", "attributes"), "* -text\n")
+  if (removed.length > 0) rawGit(clone, sandbox.env, "rm", "-r", "-q", "--", ...removed)
+  for (const [name, bytes] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(clone, name)), { recursive: true })
+    fs.writeFileSync(path.join(clone, name), bytes)
+  }
+  rawGit(clone, sandbox.env, "add", "-A")
+  for (const name of executable) rawGit(clone, sandbox.env, "update-index", "--chmod=+x", name)
+  rawGit(clone, sandbox.env, "-c", "user.name=U", "-c", "user.email=u@example.invalid", "commit", "-m", "upload")
+  rawGit(clone, sandbox.env, "push", "origin", "main")
+}
+
+/** A PNG's header, which holds a CRLF, and bytes no text decoder can carry. */
+const png = (tag: number): Buffer => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, tag, 0xff, 0x80, 0x0d, 0x0a])
+
+/** The mode and blob id of `name` on the remote's main branch, and the id git gives `bytes` as they are. */
+const onRemote = ({ sandbox, remote }: SharedPair, name: string): string => rawGit(remote.dir, sandbox.env, "ls-tree", "main", "--", name).split("\t")[0]!
+const entryOf = ({ sandbox }: SharedPair, bytes: Buffer, mode = "100644"): string => {
+  const file = path.join(sandbox.root, "hashed")
+  fs.writeFileSync(file, bytes)
+  return `${mode} blob ${rawGit(sandbox.root, sandbox.env, "hash-object", "--no-filters", file).trim()}`
+}
+
+describe("a binary file in the repository", () => {
+  it("keeps its bytes and mode through a commit and a merge", async () => {
+    const pair = await sharedPair()
+    const { a, b, workspaceId, opened } = pair
+    upload(pair, { "logo.png": png(1) })
+    await a.sync.syncNow(workspaceId)
+    await b.sync.syncNow(opened)
+    a.repositories.workflows.create({ workspaceId, name: "After the logo" })
+    await a.sync.syncNow(workspaceId)
+    expect(onRemote(pair, "logo.png")).toBe(entryOf(pair, png(1)))
+
+    b.repositories.workflows.create({ workspaceId: opened, name: "Both sides" })
+    expect(await b.sync.syncNow(opened)).toMatchObject({ state: "idle", lastError: null })
+    await a.sync.syncNow(workspaceId)
+    upload(pair, { "logo.png": png(2) }, ["logo.png"])
+    a.repositories.workflows.create({ workspaceId, name: "While the logo changed" })
+    expect(await a.sync.syncNow(workspaceId)).toMatchObject({ state: "idle", lastError: null })
+    expect(onRemote(pair, "logo.png")).toBe(entryOf(pair, png(2), "100755"))
+  })
+
+  it("is a whole-file conflict when both sides changed it, described rather than shown", async () => {
+    const pair = await sharedPair()
+    const { b, opened } = pair
+    upload(pair, { "logo.png": png(1), "README.md": "one\n" })
+    await b.sync.syncNow(opened)
+    upload(pair, { "logo.png": png(2), "README.md": "theirs\n" })
+    fs.writeFileSync(path.join(dirOf(b, opened), "logo.png"), png(3))
+    fs.writeFileSync(path.join(dirOf(b, opened), "README.md"), "ours\n")
+
+    expect(await b.sync.syncNow(opened)).toMatchObject({ state: "merging" })
+    const { conflicts } = await b.sync.mergeState(opened)
+    expect(conflicts.find(({ path: at, name }) => at === "" && name === "README.md")).toMatchObject({ ours: "ours\n", theirs: "theirs\n" })
+    const logo = conflicts.find(({ name }) => name === "logo.png")!
+    expect(logo.ours).toMatch(/^Binary file, 16 bytes \([0-9a-f]{8}\)$/)
+    expect(logo.theirs).not.toBe(logo.ours)
+    // Its description is not its content: only a copy can be picked.
+    expect(logo.opaque).toBe(true)
+    const typed = [{ recordId: logo.recordId, path: logo.path, value: logo.ours as string }]
+    await expect(b.sync.mergeState(opened, typed)).rejects.toThrow(/logo\.png/)
+
+    const picks = conflicts.map((conflict) => ({ recordId: conflict.recordId, path: conflict.path, side: "ours" as const }))
+    expect(await b.sync.resolveMerge(opened, picks)).toMatchObject({ state: "idle" })
+    expect(onRemote(pair, "logo.png")).toBe(entryOf(pair, png(3)))
+  })
+
+  it("merges a file that became a folder, the reverse, and a change of letter case", async () => {
+    const pair = await sharedPair()
+    const { b, sandbox, remote, opened } = pair
+    upload(pair, { "docs": "a file\n", "notes/one.md": "one\n", "logo.png": png(1), "icon.png": png(2) })
+    await b.sync.syncNow(opened)
+    upload(pair, { "docs/index.md": "a folder\n", "notes": "a file now\n", "Logo.png": png(1) }, [], ["docs", "notes/one.md", "logo.png"])
+    fs.renameSync(path.join(dirOf(b, opened), "icon.png"), path.join(dirOf(b, opened), "Icon.png"))
+    rawGit(dirOf(b, opened), sandbox.env, "mv", "-f", "icon.png", "Icon.png")
+    b.repositories.workflows.create({ workspaceId: opened, name: "Mine" })
+
+    expect(await b.sync.syncNow(opened)).toMatchObject({ state: "idle", lastError: null })
+    const files = rawGit(remote.dir, sandbox.env, "ls-tree", "-r", "--name-only", "main").split("\n")
+    expect(files.filter((file) => /docs|notes|logo|icon/i.test(file)).sort()).toEqual(["Icon.png", "Logo.png", "docs/index.md", "notes"])
+  })
+})
+
+describe("a repository holding an older build's own files", () => {
+  const old = { ".gitattributes": "* text eol=lf\n", ".apiweave/format.json": '{"format":"apiweave-workspace","version":3}\n' }
+
+  it("is not committed to for them alone, and they travel with the next commit", async () => {
+    const pair = await sharedPair()
+    const { a, sandbox, remote, workspaceId } = pair
+    upload(pair, { ...old, "logo.png": png(1) })
+    const theirs = remoteHead(sandbox, remote.dir)
+
+    expect(await a.sync.syncNow(workspaceId)).toMatchObject({ state: "idle", uncommitted: false })
+    await a.sync.setMode(workspaceId, "manual")
+    await a.restart()
+    await a.sync.start()
+    await a.sync.settled()
+    expect(await a.sync.status(workspaceId)).toMatchObject({ uncommitted: false, outgoing: 0 })
+    await a.sync.syncNow(workspaceId)
+    expect(remoteHead(sandbox, remote.dir)).toBe(theirs)
+
+    a.repositories.workflows.create({ workspaceId, name: "Real work" })
+    await a.sync.syncNow(workspaceId)
+    expect(rawGit(remote.dir, sandbox.env, "show", "main:.gitattributes")).toBe("* text=auto eol=lf\n")
+    expect(onRemote(pair, "logo.png")).toBe(entryOf(pair, png(1)))
+  })
+})
+

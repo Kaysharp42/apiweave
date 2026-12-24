@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { renameSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { createServer, type AddressInfo, type Socket } from "node:net"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -317,6 +317,37 @@ describe("GitSyncService branches", () => {
 
     await sync.switchBranch(workspaceId, "feature")
     expect(layout()).toBe("rows")
+  })
+
+  it("switches between branches whose images differ, under the attributes line older versions wrote", async () => {
+    const { harness } = await connectedHarness()
+    const { workspaceId, sync, dir } = harness
+    // Every PNG holds CRLF bytes, which the old line made git take for an edit.
+    const logo = (last: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, last])
+    const push = async (branch: string, last: number) => {
+      const work = path.join(harness.sandbox.root, `logo-${branch}`)
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sara", "-c", "user.email=sara@example.invalid", ...args], { cwd: work })
+      await harness.git.clone(binding(harness).remoteUrl ?? "", work)
+      git("checkout", "-q", "-B", branch)
+      writeFileSync(path.join(work, ".gitattributes"), "* -text\n")
+      writeFileSync(path.join(work, "logo.png"), logo(last))
+      git("add", "logo.png")
+      writeFileSync(path.join(work, ".gitattributes"), "* text eol=lf\n")
+      git("add", ".gitattributes")
+      git("commit", "-q", "-m", `Logo for ${branch}`)
+      git("push", "-q", "origin", branch)
+    }
+    await push("other", 1)
+    await push("main", 2)
+    await sync.syncNow(workspaceId)
+    await sync.listBranches(workspaceId, true)
+
+    for (const [branch, last] of [["other", 1], ["main", 2], ["other", 1], ["main", 2]] as const) {
+      // Read again, as git does for a file written in the same moment as its index.
+      utimesSync(path.join(dir, "logo.png"), new Date(), new Date(Date.now() + 5000 * last))
+      expect(await sync.switchBranch(workspaceId, branch)).toMatchObject({ branch })
+      expect(readFileSync(path.join(dir, "logo.png"))).toEqual(logo(last))
+    }
   })
 
   it("refuses names that differ only in letter case, and keeps main's records when one is there anyway", async () => {

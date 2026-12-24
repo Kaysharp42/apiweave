@@ -1,5 +1,7 @@
 /** Pure parts of "is this branch already on the main branch". */
 
+import { isAppWritten } from "@shared/workspace-repo/format"
+
 /**
  * Whether merging a branch into the main branch changes nothing there: the
  * merge settled by itself and left exactly the main branch''s files. That is
@@ -12,10 +14,9 @@ export function mergeAddsNothing(
   return merge.conflicts.length === 0 && sameFiles(merge.files, main)
 }
 
+/** Whether two trees hold the same, the app's own two files aside: an older build wrote them differently. */
 export function sameFiles(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): boolean {
-  if (left.size !== right.size) return false
-  for (const [path, text] of left) if (right.get(path) !== text) return false
-  return true
+  return [...new Set([...left.keys(), ...right.keys()])].every((path) => isAppWritten(path) || left.get(path) === right.get(path))
 }
 
 /**

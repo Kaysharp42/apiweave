@@ -6,6 +6,7 @@ import { ValidationError } from "../ipc/errors"
 import { checkFileSize, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES } from "../services/workspace_repo_format"
 import type { GitService } from "./git_service"
 import type { GitTreeContents } from "./git_types"
+import { isFormatPath } from "./opaque_files"
 
 /** The folders whose `.json` files belong to the format: a file there that maps to no record is the format's to remove. */
 export const RECORD_FOLDERS = ["projects", "workflows", "environments", "presets"] as const
@@ -153,7 +154,12 @@ export function readWorkspaceTreeAt(
   directory: string,
   rev: string,
 ): Promise<GitTreeContents> {
-  return git.readTreeFiles(directory, rev, { maxFiles: MAX_TREE_FILES, maxTotalBytes: MAX_TREE_BYTES, maxFileBytes: MAX_FILE_BYTES })
+  return git.readTreeFiles(directory, rev, {
+    maxFiles: MAX_TREE_FILES,
+    maxTotalBytes: MAX_TREE_BYTES,
+    maxFileBytes: MAX_FILE_BYTES,
+    readsText: isFormatPath,
+  })
 }
 
 /**

@@ -24,4 +24,6 @@ export interface GitMergeConflict {
   readonly theirs?: JsonValue
   /** Only on a whole-record conflict whose two copies' changes do not make a valid record together: why not. Keeping one whole copy is the way out. */
   readonly invalid?: string
+  /** A file that is binary or too large to load: `ours` and `theirs` describe it, and only a side can be picked. */
+  readonly opaque?: true
 }

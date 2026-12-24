@@ -1,13 +1,15 @@
 import type { GitMergeNote } from "../types/GitMergeNote"
 
-/** A note as one line of a merge commit's message. */
-export function describeMergeNote(note: GitMergeNote): string {
+/** A note as one line of a merge commit's message. `sides` names the two copies where they are branches. */
+export function describeMergeNote(note: GitMergeNote, sides?: { readonly ours: string; readonly theirs: string }): string {
   const workflow = `workflow "${note.name}"`
+  const theirs = sides === undefined ? "the remote copy" : sides.theirs
+  const ours = sides === undefined ? "your" : `${sides.ours}'s`
   switch (note.type) {
     case "positions":
-      return `${workflow}: kept the remote copy's position for ${plural(note.nodeIds.length, "node")} both copies moved (${note.nodeIds.join(", ")})`
+      return `${workflow}: kept ${theirs}'s position for ${plural(note.nodeIds.length, "node")} both copies moved (${note.nodeIds.join(", ")})`
     case "order":
-      return `project "${note.name}": kept the remote copy's workflow order, with your new workflows after it`
+      return `project "${note.name}": kept ${theirs}'s workflow order, with ${ours} new workflows after it`
     case "droppedEdge":
       return `${workflow}: dropped edge ${note.edgeId}, whose ${note.end} ${note.nodeId} was deleted`
     case "freedNode":

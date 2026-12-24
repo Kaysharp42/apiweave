@@ -231,7 +231,7 @@ describe("workspace repository format", () => {
       "workspace.json",
     ])
     expect(files.get(".apiweave/format.json")).toBe('{\n  "format": "apiweave-workspace",\n  "version": 3\n}\n')
-    expect(files.get(".gitattributes")).toBe("* text eol=lf\n")
+    expect(files.get(".gitattributes")).toBe("* text=auto eol=lf\n")
     for (const text of files.values()) {
       expect(text.endsWith("\n")).toBe(true)
       expect(text).not.toContain("\r")

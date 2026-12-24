@@ -95,13 +95,18 @@ export interface GitTreeListing extends GitTreeEntry {
 
 /** A commit's tree as a merge reads it: every plain file's text, and what is not a plain file as the entry git lists, never read. */
 export interface GitTreeContents {
+  /** Each file's text; its mode and blob id instead where {@link GitTreeLimits.readsText} declined it. */
   readonly files: ReadonlyMap<string, string>
+  /** The entries behind those references. */
+  readonly unread: ReadonlyMap<string, GitTreeListing>
   /** Symbolic links and submodules, by path. */
   readonly otherEntries: ReadonlyMap<string, GitTreeListing>
 }
 
 /** The most a committed tree may hold before it is refused unread: the same caps the checkout walk enforces. */
 export interface GitTreeLimits {
+  /** Which files to read; the others are listed only, and the byte caps do not count them. All of them when unset. */
+  readonly readsText?: (path: string) => boolean
   /** At most this many files. */
   readonly maxFiles: number
   /** At most this many bytes in total. */

@@ -117,6 +117,7 @@ describe("update from main", () => {
     const { device, workspaceId, sharedId, before } = feature
     const waiting = await device.sync.mergeState(workspaceId)
     expect(waiting.fromBranch).toBe("main")
+    expect(await device.sync.status(workspaceId)).toMatchObject({ state: "merging", fromBranch: "main" })
 
     const [conflict] = waiting.conflicts
     const status = await device.sync.resolveMerge(workspaceId, [{ recordId: conflict!.recordId, path: conflict!.path, side: "ours" }])
@@ -573,6 +574,31 @@ describe("what a review must cover", () => {
     const { confirm } = warned as { confirm: string }
 
     expect(await device.sync.deleteBranch(workspaceId, "twin", { confirm })).toMatchObject({ ok: false, code: "unmerged" })
+  })
+})
+
+describe("after the attributes line changed", () => {
+  it("still tells merged work and no work apart in a repository an older build wrote", async () => {
+    const feature = await onFeature()
+    const { device, workspaceId, sandbox, remote } = feature
+    await commitOnFeature(feature)
+    await device.sync.syncNow(workspaceId)
+    await device.sync.createBranch(workspaceId, "empty", "main")
+    await device.sync.syncNow(workspaceId)
+    const show = (ref: string, file: string): string => rawGit(remote.dir, sandbox.env, "show", `${ref}:${file}`)
+    const added = rawGit(remote.dir, sandbox.env, "diff", "--name-only", "main", "feature", "--", "workflows").trim()
+    const old = { ".gitattributes": "* text eol=lf\n" }
+    pushByHand(feature, "feature", old)
+    pushByHand(feature, "empty", old)
+    // The branch's work squashed onto main, as a host's button does it.
+    pushByHand(feature, "main", { ...old, [added]: show("feature", added) })
+
+    const branches = await device.sync.listBranches(workspaceId, true)
+    expect(branches.find(({ name }) => name === "feature")).toMatchObject({ merged: true })
+    expect(branches.find(({ name }) => name === "empty")).not.toHaveProperty("merged")
+    await device.sync.switchBranch(workspaceId, "empty")
+    await device.sync.syncNow(workspaceId)
+    expect(await reviewOf(feature)).toMatchObject({ canMerge: false, merged: false })
   })
 })
 

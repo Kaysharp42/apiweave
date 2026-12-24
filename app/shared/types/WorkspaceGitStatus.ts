@@ -42,4 +42,6 @@ export interface WorkspaceGitStatus {
    * conflicts. False when no merge waits, or when it has one.
    */
   readonly unrelatedHistory: boolean
+  /** The main branch, while the waiting merge came from updating from it; as `GitMergeState.fromBranch`. Absent otherwise. */
+  readonly fromBranch?: string
 }

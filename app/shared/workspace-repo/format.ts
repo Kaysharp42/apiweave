@@ -16,7 +16,7 @@ import { WorkflowNodeSchema } from "../zod-schemas/WorkflowNodeSchema"
  * A workspace as a tree of JSON files, the repository git sync commits:
  *
  *   .apiweave/format.json            {"format": "apiweave-workspace", "version": 3}
- *   .gitattributes                   * text eol=lf
+ *   .gitattributes                   * text=auto eol=lf
  *   workspace.json                   id, name, description
  *   projects/<slug>--<id>.json       name, description, color, workflow order
  *   workflows/<slug>--<id>.json      one file per workflow, in a project or not
@@ -82,9 +82,21 @@ export const WORKSPACE_FORMAT_VERSION = 3
 const READABLE_FORMAT_VERSIONS: readonly number[] = [1, 2, WORKSPACE_FORMAT_VERSION]
 export const FORMAT_FILE = ".apiweave/format.json"
 export const ATTRIBUTES_FILE = ".gitattributes"
-/** What `.gitattributes` always holds: every file is text with LF endings, whatever a checkout's settings say. */
-export const ATTRIBUTES_TEXT = "* text eol=lf\n"
+/**
+ * What `.gitattributes` always holds: text files are stored and checked out
+ * with LF endings, whatever a checkout's settings say. `auto` leaves a binary
+ * file's bytes alone; without it git rewrites every CRLF in one.
+ */
+export const ATTRIBUTES_TEXT = "* text=auto eol=lf\n"
 export const WORKSPACE_FILE = "workspace.json"
+
+/**
+ * The two files the app writes over whatever anyone else put there. A change to
+ * them alone is no change: it travels with the next commit of a record.
+ */
+export function isAppWritten(path: string): boolean {
+  return path === FORMAT_FILE || path === ATTRIBUTES_FILE
+}
 /** The folder each kind of record file sits in, directly. */
 export const RECORD_FOLDER = { project: "projects", workflow: "workflows", environment: "environments", preset: "presets" } as const
 /** The longest slug a record file's name (and a workspace's slug) may carry. */

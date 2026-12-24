@@ -155,6 +155,9 @@ export function passthrough(git: GitService): GitSyncGit {
     countMissing: git.countMissing.bind(git),
     firstParentLine: git.firstParentLine.bind(git),
     checkout: git.checkout.bind(git),
+    checkoutBlob: git.checkoutBlob.bind(git),
+    removeFromIndex: git.removeFromIndex.bind(git),
+    writeTree: git.writeTree.bind(git),
   }
 }
 
