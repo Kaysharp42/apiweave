@@ -231,12 +231,13 @@ async function dispatchAsTool(
   let layoutPending = false
   let result
   try {
-    result = await guardedCall(session, router, spec, payload, agent, () =>
+    result = await guardedCall(session, router, spec, payload, agent, (agentBranch) =>
       router.dispatch(
         { domain: spec.domain, action: spec.action, payload },
         {
           redactSecrets: true,
           agent,
+          ...(agentBranch !== undefined ? { agentBranch } : {}),
           layoutPending: () => {
             layoutPending = true
           },

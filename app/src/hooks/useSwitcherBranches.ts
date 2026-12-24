@@ -1,6 +1,8 @@
 import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import useBranchActionStore from "../stores/BranchActionStore";
 import { useWorkspaceBranches } from "./useWorkspaceBranches";
+import { useCodeFolder } from "./useCodeFolder";
+import { codeBranchIn, sameBranch } from "../utils/codeBranchIn";
 import { branchEntries } from "../utils/branchEntries";
 
 /**
@@ -22,9 +24,17 @@ export function useSwitcherBranches(
     tracked ? selectedId : null,
     selectedId === currentId,
   );
+  const folder = useCodeFolder(tracked ? selectedId : null);
+  const named = tracked ? codeBranchIn(folder, status.baseBranch) : null;
+  // In the workspace's own spelling: capitals alone do not make another branch.
+  const codeBranch =
+    named === null
+      ? null
+      : (feed.branches?.find((branch) => sameBranch(branch.name, named))
+          ?.name ?? named);
   const entries =
     tracked && feed.branches !== null
-      ? branchEntries(feed.branches, status, query)
+      ? branchEntries(feed.branches, status, query, codeBranch)
       : [];
-  return { statuses, status, feed, entries, acting };
+  return { statuses, status, feed, entries, acting, codeBranch };
 }

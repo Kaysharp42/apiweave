@@ -176,6 +176,10 @@ export const GIT_CHANNELS = {
   listRepositories: "git:listRepositories",
   listTaggedWorkspaces: "git:listTaggedWorkspaces",
   agentAtWork: "git:agentAtWork",
+  codeFolder: "git:codeFolder",
+  chooseCodeFolder: "git:chooseCodeFolder",
+  clearCodeFolder: "git:clearCodeFolder",
+  codePullRequest: "git:codePullRequest",
 } as const
 
 /** The one-time code a sign-in in progress printed, pushed to the renderer for its dialog. */

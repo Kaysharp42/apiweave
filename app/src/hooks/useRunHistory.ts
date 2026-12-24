@@ -5,6 +5,7 @@ import type { RunSummary } from "@shared/types/RunSummary";
 import { apiweave, onRunStarted } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
 import useRunStatusStore from "../stores/RunStatusStore";
+import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import type { RunDeleteTarget, UseRunHistoryResult } from "../types";
 
 const PAGE_SIZE = 20;
@@ -218,6 +219,11 @@ export function useRunHistory(
     [workspaceId, workflowId, isShown],
   );
 
+  // The list is the open branch's: a switch, or a new branch, starts it again.
+  const branch = useWorkspaceSwitcherStore(
+    (state) => state.statuses.get(workspaceId ?? "")?.branch,
+  );
+
   useEffect(() => {
     shownIds.current = { workspaceId, workflowId };
     // Whatever was in flight belonged to the old ids.
@@ -230,7 +236,7 @@ export function useRunHistory(
     setIsLoading(true);
     void fetchPage();
     // `fetchPage` changes when either id does, so it names the fetch too.
-  }, [workspaceId, workflowId, fetchPage]);
+  }, [workspaceId, workflowId, fetchPage, branch]);
 
   const loadMore = useCallback(() => {
     if (nextCursor === null) return;

@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   CircleCheck,
   CircleDashed,
+  GitPullRequest,
   KeyRound,
   TriangleAlert,
   type LucideIcon,
@@ -9,6 +10,9 @@ import {
 import type { ReactNode } from "react";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
+import { CodePullRequestLink } from "../molecules/CodePullRequestLink";
+import { pullRequestAge } from "../../utils/pullRequestAge";
+import type { CodePullRequest } from "@shared/types/CodePullRequest";
 import { branchRunProblem } from "../../utils/branchRunProblem";
 import type { BranchReview } from "@shared/types/BranchReview";
 import type { BranchReviewChange } from "@shared/types/BranchReviewChange";
@@ -22,7 +26,7 @@ function Check({
 }: {
   readonly icon: LucideIcon;
   readonly tone?: string;
-  readonly title: string;
+  readonly title: ReactNode;
   readonly children?: ReactNode;
   readonly action?: ReactNode;
 }) {
@@ -123,6 +127,31 @@ function BaseCheck({
   );
 }
 
+/** Where the code branch's pull request stands. A closed one says nothing. */
+function CodeCheck({
+  pullRequest,
+}: {
+  readonly pullRequest: CodePullRequest;
+}) {
+  const { state, repository } = pullRequest;
+  if (state === "closed") return null;
+  const merged = state === "merged";
+  const link = <CodePullRequestLink pullRequest={pullRequest} />;
+  const age = pullRequestAge(pullRequest);
+  return (
+    <Check
+      icon={GitPullRequest}
+      tone="text-(--aw-branch-edge)"
+      title={
+        merged ? <>Code: {link} merged</> : <>Code: {link} is still open</>
+      }
+    >
+      {repository}
+      {merged && age !== "" && `, ${age}`}
+    </Check>
+  );
+}
+
 function SecretsCheck({
   secrets,
 }: {
@@ -148,11 +177,16 @@ function SecretsCheck({
 
 interface BranchReviewChecksProps {
   readonly review: BranchReview;
+  readonly pullRequest: CodePullRequest | null;
   readonly onOpen: (workflowId: string) => void;
 }
 
 /** What is worth knowing before a merge. These inform; none of them blocks. */
-export function BranchReviewChecks({ review, onOpen }: BranchReviewChecksProps) {
+export function BranchReviewChecks({
+  review,
+  pullRequest,
+  onOpen,
+}: BranchReviewChecksProps) {
   const runnable = review.changes.filter(
     (change) => change.kind === "workflow" && change.change !== "deleted",
   );
@@ -165,6 +199,7 @@ export function BranchReviewChecks({ review, onOpen }: BranchReviewChecksProps) 
           <WorkflowsCheck runnable={runnable} onOpen={onOpen} />
         )}
         {!merged && <BaseCheck behind={behind} baseBranch={baseBranch} />}
+        {pullRequest !== null && <CodeCheck pullRequest={pullRequest} />}
         {secrets.length > 0 && <SecretsCheck secrets={secrets} />}
         {!merged && upgradesBase && (
           <Check

@@ -623,4 +623,40 @@ describe("RunRepository — runs of another branch", () => {
     expect(runs.deleteByWorkflow(workflowId, workspaceId)).toBe(1)
     expect(runs.getById(feature)?.runId).toBe(feature)
   })
+
+  it("off the main branch, clears only that branch's runs and deletes no row of another branch", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    const unlabelled = seedRun(workflowId, { at: minute(1) })
+    const workspaceGit = new WorkspaceGitRepository(db.kvStore)
+    workspaceGit.insert(workspaceId, "auto")
+    const onMain = seedRun(workflowId, { at: minute(2) })
+    workspaceGit.openBranch(workspaceId, "feature")
+    const feature = seedRun(workflowId, { at: minute(3) })
+
+    // A row from a list read before the switch.
+    expect(runs.delete(onMain, workspaceId)).toBe(false)
+    expect(runs.deleteByWorkflow(workflowId, workspaceId)).toBe(1)
+    expect(runs.getById(feature)).toBeUndefined()
+    // Made before version history was on: main's, though every branch lists it.
+    expect(runs.listByWorkflow(workflowId, workspaceId).items.map((run) => run.runId)).toEqual([unlabelled])
+
+    workspaceGit.openBranch(workspaceId, "main")
+    expect(runs.deleteByWorkflow(workflowId, workspaceId)).toBe(2)
+  })
+
+  it("hides the runs of a workflow the open branch does not have from every read and delete by workflow", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    const run = seedRun(workflowId, { at: minute(1), status: "failed", environmentId: "env" })
+    db.kvStore.set("UPDATE workflows SET parked = 1 WHERE id = ?", [workflowId])
+
+    expect(runs.listByWorkflow(workflowId, workspaceId).total).toBe(0)
+    expect(runs.getLatestRun(workflowId, workspaceId)).toBeUndefined()
+    expect(runs.getLatestFailedRun(workflowId, workspaceId)).toBeUndefined()
+    expect(runs.latestRunsByWorkflow(workspaceId, [workflowId]).size).toBe(0)
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 5, undefined, [workflowId])).toEqual([])
+    expect(runs.countRunsByEnvironment(workspaceId, minute(0))).toEqual([])
+    expect(runs.listNodeTimings(workspaceId, workflowId, [run])).toEqual([])
+    expect(runs.delete(run, workspaceId)).toBe(false)
+    expect(runs.deleteByWorkflow(workflowId, workspaceId)).toBe(0)
+  })
 })

@@ -130,6 +130,43 @@ describe("update from main", () => {
     expect(await merge(feature)).toMatchObject({ ok: true, opened: true })
   })
 
+  it("pushes nothing when a conflict is settled in manual mode, as a clean update pushes nothing", async () => {
+    const feature = await onFeature()
+    const { device, workspaceId, sharedId, sandbox, remote } = feature
+    await device.sync.setMode(workspaceId, "manual")
+    device.repositories.workflows.update(sharedId, { name: "Ours" })
+    await device.sync.commitLocal(workspaceId)
+    await moveMain(feature, (other) => other.repositories.workflows.update(sharedId, { name: "Theirs" }))
+    expect(await device.sync.updateFromBase(workspaceId)).toMatchObject({ ok: true, status: { state: "merging" } })
+
+    const [conflict] = (await device.sync.mergeState(workspaceId)).conflicts
+    const status = await device.sync.resolveMerge(workspaceId, [{ recordId: conflict!.recordId, path: conflict!.path, side: "ours" }])
+
+    expect(status).toMatchObject({ state: "idle", lastError: null, branch: "feature" })
+    expect(refOf(remote.dir, sandbox.env, "refs/heads/feature")).toBe("")
+  })
+
+  it("settles a conflict without a remote and ends idle", async () => {
+    const device = openDevice(makeSandbox(), "a")
+    const { workflows, workspaces } = device.repositories
+    const workspaceId = workspaces.create({ name: "Acme QA", slug: "acme-qa" }).workspaceId
+    await device.sync.track(workspaceId)
+    const sharedId = workflows.create({ workspaceId, name: "Shared" }).workflowId
+    await device.sync.commitLocal(workspaceId)
+    await device.sync.createBranch(workspaceId, "feature")
+    workflows.update(sharedId, { name: "Ours" })
+    await device.sync.switchBranch(workspaceId, "main")
+    workflows.update(sharedId, { name: "Theirs" })
+    await device.sync.switchBranch(workspaceId, "feature")
+    expect(await device.sync.updateFromBase(workspaceId)).toMatchObject({ ok: true, status: { state: "merging" } })
+
+    const [conflict] = (await device.sync.mergeState(workspaceId)).conflicts
+    const status = await device.sync.resolveMerge(workspaceId, [{ recordId: conflict!.recordId, path: conflict!.path, side: "theirs" }])
+
+    expect(status).toMatchObject({ state: "idle", lastError: null })
+    expect(workflows.getById(sharedId)!.name).toBe("Theirs")
+  })
+
   it("cancels after a restart, keeping edits, with sync carrying on", async () => {
     const feature = await conflicting()
     const { device, workspaceId, sharedId, before } = feature
@@ -715,6 +752,8 @@ describe("pull request page", () => {
     ],
     ["ssh://git@ssh.github.com:443/acme/tests.git", "github", "https://github.com/acme/tests/compare/main...feature/a%23b?expand=1"],
     ["https://github.com/acme/my%20tests.git", "github", "https://github.com/acme/my%20tests/compare/main...feature/a%23b?expand=1"],
+    ["http://github.local:8080/acme/tests.git", "github", "https://github.local/acme/tests/compare/main...feature/a%23b?expand=1"],
+    ["https://github.local:8443/acme/tests.git", "github", "https://github.local:8443/acme/tests/compare/main...feature/a%23b?expand=1"],
   ] as const)("is built from %s", (remote, provider, expected) => {
     const repository = remoteWebRepository(remote)!
     expect(pullRequestUrl(provider, repository.host, repository.path, "main", "feature/a#b")).toBe(expected)

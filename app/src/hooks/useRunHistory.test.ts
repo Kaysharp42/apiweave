@@ -17,7 +17,9 @@ vi.mock("../utils/downloadFile", () => ({ downloadReport: vi.fn() }));
 
 import { apiweave, onRunStarted } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
+import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import useRunStatusStore from "../stores/RunStatusStore";
+import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import { useRunHistory } from "./useRunHistory";
 
 function summary(runId: string): RunSummary {
@@ -103,6 +105,28 @@ describe("useRunHistory", () => {
     );
     expect(apiweave.runs.history).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ cursor: expect.anything() }),
+    );
+  });
+
+  it("starts again from page 1 when the workspace's open branch changes", async () => {
+    const open = (branch: string) =>
+      useWorkspaceSwitcherStore.setState({
+        statuses: new Map([["ws-1", { branch } as WorkspaceGitStatus]]),
+      });
+    open("main");
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [summary("run-feature")],
+      nextCursor: null,
+    });
+    act(() => open("feature"));
+
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual([
+        "run-feature",
+      ]),
     );
   });
 

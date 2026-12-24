@@ -6,6 +6,9 @@ import {
 } from "lucide-react";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import { Button } from "../atoms/Button";
+import { CodePullRequestLink } from "../molecules/CodePullRequestLink";
+import { useCodePullRequest } from "../../hooks/useCodePullRequest";
+import { pullRequestAge } from "../../utils/pullRequestAge";
 import type { BranchActionKind } from "../../types/BranchActionKind";
 
 interface WorkspaceSwitcherOpenActionsProps {
@@ -26,11 +29,21 @@ export function WorkspaceSwitcherOpenActions({
   onReview,
   onDelete,
 }: WorkspaceSwitcherOpenActionsProps) {
+  // Mounted only while the menu shows the open branch off the main one.
+  const pullRequest = useCodePullRequest(status.workspaceId, status.branch);
+  const age = pullRequest === null ? "" : pullRequestAge(pullRequest);
   return (
     <>
       {merged && (
         <p className="px-2 pb-1.5 text-xs text-text-secondary">
           This branch&apos;s work is already on {status.baseBranch}.
+        </p>
+      )}
+      {pullRequest?.state === "merged" && (
+        <p className="px-2 pb-1.5 text-xs break-words text-text-secondary">
+          Code branch merged{age === "" ? "" : ` ${age}`} (
+          <CodePullRequestLink pullRequest={pullRequest} withRepository />
+          )
         </p>
       )}
       <div className="flex flex-wrap gap-1.5 px-2 pb-2">

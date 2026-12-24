@@ -20,6 +20,7 @@ import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import type { SecretRepository } from "../core/repositories"
 import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
 import type { HostCliService } from "../core/git/accounts/host_cli_service"
+import { CodeLink, type CodeLinkOptions } from "../core/git/code_link"
 import { secretNamesWithValue } from "../core/git/branch_secrets"
 import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
@@ -64,7 +65,7 @@ export function createGitSync(
   settleEdits: (workspaceId: string) => void,
   secrets: SecretRepository,
 ): GitSyncService {
-  const hooksDir = path.join(userDataPath, "git-hooks")
+  const hooksDir = hooksDirOf(userDataPath)
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
     cloneRoot: path.join(userDataPath, "git"),
@@ -86,6 +87,17 @@ export function createGitSync(
     secretsWithValue: (workspaceId) => secretNamesWithValue(secrets, repositories.environments, workspaceId),
     providerOf: async (host) => (await hostCli.listAccounts()).accounts.find((account) => account.host === host)?.provider,
   })
+}
+
+/** Where git calls run with no hooks, and the one that reads a config file runs in no repository. */
+const hooksDirOf = (userDataPath: string): string => path.join(userDataPath, "git-hooks")
+
+/** The code folder link: its git call reads one file, from an empty directory of APIWeave's own. */
+export function createCodeLink(userDataPath: string, options: Omit<CodeLinkOptions, "originUrl">): CodeLink {
+  const neutral = hooksDirOf(userDataPath)
+  mkdirSync(neutral, { recursive: true })
+  const git = new GitService({ hooksDir: neutral })
+  return new CodeLink({ ...options, originUrl: (configFile) => git.originUrl(configFile, neutral) })
 }
 
 function workspaceIdOf(value: unknown): string {
@@ -211,6 +223,8 @@ export function registerGitHandlers(
   hostCli: HostCliService,
   signInPorts: GitSignInPorts,
   agentAtWork: (workspaceId: string) => AgentAtWork | null,
+  codeLink: CodeLink,
+  publishRefresh: (event: AgentWriteEvent) => void,
 ): GitSignIns {
   const handleWorkspace = (channel: string, call: (workspaceId: string) => Promise<unknown>): void => {
     ipcMain.handle(channel, guard((workspaceId: unknown) => call(workspaceIdOf(workspaceId))))
@@ -299,13 +313,17 @@ export function registerGitHandlers(
   )
   ipcMain.handle(
     GIT_CHANNELS.createBranch,
-    guard((workspaceId: unknown, branch: unknown, from: unknown) =>
-      gitSync.createBranch(
-        workspaceIdOf(workspaceId),
+    guard(async (workspaceId: unknown, branch: unknown, from: unknown) => {
+      const id = workspaceIdOf(workspaceId)
+      const status = await gitSync.createBranch(
+        id,
         BranchSchema.parse(branch),
         from === undefined || from === null ? undefined : BranchSchema.parse(from),
-      ),
-    ),
+      )
+      // A branch started from the open one imports nothing, but lists by branch changed: its runs are not the new one's.
+      for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId: id })
+      return status
+    }),
   )
   ipcMain.handle(
     GIT_CHANNELS.branchReview,
@@ -331,6 +349,10 @@ export function registerGitHandlers(
       openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
     ),
   )
+  handleWorkspace(GIT_CHANNELS.codeFolder, (workspaceId) => codeLink.codeFolder(workspaceId))
+  handleWorkspace(GIT_CHANNELS.chooseCodeFolder, (workspaceId) => codeLink.chooseCodeFolder(workspaceId))
+  handleWorkspace(GIT_CHANNELS.clearCodeFolder, async (workspaceId) => codeLink.clearCodeFolder(workspaceId))
+  handleWorkspace(GIT_CHANNELS.codePullRequest, (workspaceId) => codeLink.codePullRequest(workspaceId))
   ipcMain.handle(GIT_CHANNELS.agentAtWork, guard((workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId))))
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
   const signIns = new GitSignIns(hostCli, signInPorts)

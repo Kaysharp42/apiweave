@@ -7,6 +7,7 @@ import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { DeleteBranchDialog } from "./DeleteBranchDialog";
 import { LeaveBranchDialog } from "./LeaveBranchDialog";
+import { useCodeBranchOffer } from "../../hooks/useCodeBranchOffer";
 import { useAgentBranchNotice } from "../../hooks/useAgentBranchNotice";
 import useBranchActionStore from "../../stores/BranchActionStore";
 import { WorkspaceSwitcherMenu } from "./WorkspaceSwitcherMenu";
@@ -20,6 +21,30 @@ const OpenWorkspaceFromGitModal = lazy(() =>
     default: module.OpenWorkspaceFromGitModal,
   })),
 );
+
+/** The merge view of a conflict a switch or an update left to settle. */
+function SwitcherMerge({
+  conflict,
+  onClose,
+}: {
+  readonly conflict: ReturnType<typeof useSwitcherMerge>["conflict"];
+  readonly onClose: () => void;
+}) {
+  if (conflict?.state !== "merging") return null;
+  return (
+    <Suspense fallback={null}>
+      <MergeView
+        key={conflict.workspaceId}
+        status={conflict}
+        onClose={onClose}
+        onStatus={(next) => {
+          if (next.state === "merging")
+            useBranchActionStore.setState({ conflict: next });
+        }}
+      />
+    </Suspense>
+  );
+}
 
 /**
  * The switcher's menu and dialogs, mounted once by the shell: they work with
@@ -51,6 +76,7 @@ export function WorkspaceSwitcherHost() {
 
   const { conflict, closeMerge } = useSwitcherMerge();
   useAgentBranchNotice();
+  useCodeBranchOffer();
 
   const handleCreated = async (workspace: Workspace): Promise<void> => {
     await refresh();
@@ -66,23 +92,15 @@ export function WorkspaceSwitcherHost() {
         />
       )}
       {view.kind === "newBranch" && (
-        <NewBranchDialog workspaceId={view.workspaceId} name={view.name} />
+        <NewBranchDialog
+          workspaceId={view.workspaceId}
+          name={view.name}
+          from={view.from}
+        />
       )}
       {deleting !== null && <DeleteBranchDialog deletion={deleting} />}
       <LeaveBranchDialog />
-      {conflict?.state === "merging" && (
-        <Suspense fallback={null}>
-          <MergeView
-            key={conflict.workspaceId}
-            status={conflict}
-            onClose={closeMerge}
-            onStatus={(next) => {
-              if (next.state === "merging")
-                useBranchActionStore.setState({ conflict: next });
-            }}
-          />
-        </Suspense>
-      )}
+      <SwitcherMerge conflict={conflict} onClose={closeMerge} />
       <CreateWorkspaceModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}

@@ -216,6 +216,17 @@ export class AgentRepository {
     return row?.local_path
   }
 
+  /** The folder last chosen for any project or workflow of the workspace. */
+  public anyLocalPath(workspaceId: string): string | undefined {
+    return this.store.get<AgentLocalPathRow>(
+      `SELECT scope_kind, scope_id, local_path FROM agent_local_paths
+        WHERE (scope_kind = 'project' AND scope_id IN (SELECT id FROM collections WHERE workspace_id = ?))
+           OR (scope_kind = 'workflow' AND scope_id IN (SELECT id FROM workflows WHERE workspace_id = ?))
+        ORDER BY updatedAt DESC LIMIT 1`,
+      [workspaceId, workspaceId],
+    )?.local_path
+  }
+
   public setLocalPath(scope: AgentScope, localPath: string): void {
     this.store.set(
       `INSERT INTO agent_local_paths (scope_kind, scope_id, local_path) VALUES (?, ?, ?)

@@ -37,7 +37,7 @@ import {
 } from "../core/repositories"
 import type { GitSyncService } from "../core/git/git_sync_service"
 import { HostCliService } from "../core/git/accounts/host_cli_service"
-import { cancelSignInWhenDocumentGoes, createGitSync, IMPORTED_DOMAINS, registerGitHandlers, type GitSignIns } from "./git_sync"
+import { cancelSignInWhenDocumentGoes, createCodeLink, createGitSync, IMPORTED_DOMAINS, registerGitHandlers, type GitSignIns } from "./git_sync"
 import { withEditsSettled, type EditsSettleTarget } from "./edits_settle"
 import { KeyfileLocked, KeyfileMissing, openKeyfile, type Keyfile } from "../core/secrets/keyfile"
 import { osKeyProtector } from "./key_protector"
@@ -1422,6 +1422,24 @@ if (!hasSingleInstanceLock) {
       secretStore,
     )
     gitSync = sync
+    // The picker runs here, in main, so the path the renderer eventually sees
+    // came from the OS rather than from the renderer.
+    const pickDirectory = async ({ title, defaultPath }: { readonly title: string; readonly defaultPath?: string }): Promise<string | null> => {
+      const { dialog } = await import("electron")
+      const result = await dialog.showOpenDialog({
+        title,
+        properties: ["openDirectory", "createDirectory"],
+        ...(defaultPath === undefined ? {} : { defaultPath }),
+      })
+      return result.canceled ? null : (result.filePaths[0] ?? null)
+    }
+    const codeLink = createCodeLink(app.getPath("userData"), {
+      workspaces,
+      bindingOf: (workspaceId) => workspaceGit.get(workspaceId),
+      agentFolder: (workspaceId) => agents.anyLocalPath(workspaceId),
+      pickDirectory,
+      hostCli,
+    })
     gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {
       // Only ever a page gh or glab printed for the host being signed in to.
       openExternal: (url) => shell.openExternal(url),
@@ -1434,7 +1452,7 @@ if (!hasSingleInstanceLock) {
       focus: () => {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
-    }, (workspaceId) => agentGuard.atWork(workspaceId))
+    }, (workspaceId) => agentGuard.atWork(workspaceId), codeLink, publishDataRefresh)
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so
@@ -1456,17 +1474,8 @@ if (!hasSingleInstanceLock) {
     })
     agentProcesses = agentPtyHost
     const agentService = new AgentService(agents, workflows, collections, scopeResolver, {
-      // The picker runs here, in main, so the path the renderer eventually sees
-      // came from the OS rather than from the renderer.
-      pickDirectory: async ({ title, defaultPath }) => {
-        const { dialog } = await import("electron")
-        const result = await dialog.showOpenDialog({
-          title,
-          properties: ["openDirectory", "createDirectory"],
-          ...(defaultPath === undefined ? {} : { defaultPath }),
-        })
-        return result.canceled ? null : (result.filePaths[0] ?? null)
-      },
+      pickDirectory,
+      codeFolder: (workspaceId) => workspaces.getCodeFolder(workspaceId),
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
       hasGlobalMcpEntry,
       openBranches: (workspaceId) => {

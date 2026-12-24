@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { CodePullRequest } from "@shared/types/CodePullRequest"
 import type { GitAccount } from "@shared/types/GitAccount"
 import type { GitProtocol } from "@shared/types/GitProtocol"
 import type { GitProvider } from "@shared/types/GitProvider"
@@ -436,4 +437,62 @@ export function lastLine(stderr: string): string | undefined {
 /** The first line of a tool's own explanation, for a message. Never stdout: that is where a token would be. */
 export function firstLine(stderr: string): string | undefined {
   return stderr.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0)
+}
+
+/** One pull request as a lookup needs it: all but the provider and repository, which the caller asked. */
+type ListedPullRequest = Omit<CodePullRequest, "provider" | "repository">
+
+/** The first entry of a list that is the one looked for; null when none is, undefined for an unreadable answer. */
+function firstOf<T>(entry: z.ZodType<T>, stdout: string, wanted: (value: T) => boolean): T | null | undefined {
+  const parsed = z.array(entry).safeParse(parseJson(stdout))
+  return parsed.success ? (parsed.data.find(wanted) ?? null) : undefined
+}
+
+const GhPullRepository = z.object({ full_name: z.string() }).nullable()
+
+const GhPullSchema = z.object({
+  number: z.number(),
+  state: z.string(),
+  merged_at: z.string().nullable(),
+  html_url: z.string(),
+  head: z.object({ ref: z.string(), repo: GhPullRepository }),
+  base: z.object({ repo: GhPullRepository }),
+})
+
+/**
+ * The first of `GET /repos/{owner}/{repo}/pulls`, newest first, whose head is
+ * `branch` of the repository itself. Checked here too: GitHub ignores a `head`
+ * filter it cannot read and lists everything. Undefined for an unreadable answer.
+ */
+export function parseGhPulls(stdout: string, branch: string): ListedPullRequest | null | undefined {
+  const pull = firstOf(
+    GhPullSchema,
+    stdout,
+    ({ head, base }) => head.ref === branch && head.repo !== null && head.repo.full_name === base.repo?.full_name,
+  )
+  if (!pull) return pull
+  const state = pull.merged_at !== null ? "merged" : pull.state === "open" ? "open" : "closed"
+  return { number: pull.number, state, mergedAt: pull.merged_at, url: pull.html_url }
+}
+
+const GitLabMergeRequestSchema = z.object({
+  iid: z.number(),
+  state: z.string(),
+  merged_at: z.string().nullish(),
+  web_url: z.string(),
+  source_branch: z.string(),
+  source_project_id: z.number(),
+  target_project_id: z.number(),
+})
+
+/** As {@link parseGhPulls}, for `GET /projects/:id/merge_requests`. `locked` is one being merged. */
+export function parseGitLabMergeRequests(stdout: string, branch: string): ListedPullRequest | null | undefined {
+  const request = firstOf(
+    GitLabMergeRequestSchema,
+    stdout,
+    (each) => each.source_branch === branch && each.source_project_id === each.target_project_id,
+  )
+  if (!request) return request
+  const state = request.state === "merged" ? "merged" : request.state === "closed" ? "closed" : "open"
+  return { number: request.iid, state, mergedAt: state === "merged" ? (request.merged_at ?? null) : null, url: request.web_url }
 }

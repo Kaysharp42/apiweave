@@ -531,6 +531,9 @@ describe("OrgWorkspaceSwitcher's branches", () => {
     await user.click(await screen.findByRole("option", { name: /fix\/vat/ }));
     await press();
     expect(menu()).toBeInTheDocument();
+    // The footer's ways out wait for the switch too.
+    expect(screen.getByRole("button", { name: "New workspace" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open from git…" })).toBeDisabled();
   });
 
   it("names each workspace's repository from its remote", async () => {

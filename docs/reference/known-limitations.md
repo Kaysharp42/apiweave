@@ -75,6 +75,24 @@ platform can self-install.
 - **One branch open per workspace at a time.** Switching replaces what the
   workspace shows, so two people or agents on one device cannot work on two
   branches of the same workspace at once.
+- **Following your code goes by branch names.** APIWeave matches a code
+  branch to the workspace branch of the same name, and a name that differs only
+  in case counts as the same. It looks only at the open
+  workspace, about every 5 seconds while the window is visible. A repository
+  that stores its refs as reftable has no branch APIWeave can read.
+- **The pull request line can miss or mislead.** A pull request opened from a
+  fork into the upstream repository is not found. When a branch name is used
+  again, an older merge under that name can be shown.
+- **One code folder per workspace.** APIWeave follows the folder you linked,
+  not the repository's other worktrees.
+- **The pull request line needs a signed-in account.** It comes from GitHub or
+  GitLab through `gh` or `glab`, for the `origin` of the code folder, and can be
+  a minute old. Without an account for that host, or when the host cannot be
+  reached, nothing is shown.
+- **The code folder's `origin` address is read as written.** An SSH host alias
+  from `~/.ssh/config`, such as `git@github-work:acme/shop.git`, or a
+  `url.<base>.insteadOf` rewrite names a host that no signed-in account matches,
+  so no pull request line is shown.
 - **Branches merge into the main one only.** APIWeave updates a branch from the
   main branch and merges it back; merging between two side branches happens in
   your git tool. A pull request is opened on the host's page and followed there.
@@ -85,9 +103,17 @@ platform can self-install.
   change. A switch is also refused while a merge is waiting, or when the target
   holds another workspace. A branch that holds a record you have since moved to another
   workspace cannot be opened until you move the record back.
+- **Deleting a branch needs the remote.** When the workspace has a remote, it
+  must be reachable, even for a branch that was never pushed.
 - **The limit on kept runs counts every branch.** A workflow keeps a set number
   of runs across all its branches, so many runs on one branch can push out the
   oldest ones of another.
+- **Snapshot baselines are shared by every branch.** A `matchesSnapshot`
+  baseline is kept per workflow, step and rule in the local database, like a
+  secret's value, not per branch. Accepting a snapshot on one branch changes
+  what the next run of that workflow compares against on every other branch,
+  the main one included. After switching back, accept the snapshot again on the
+  branch you are on.
 - **A typed-in credential can be lost between branches.** A password typed
   straight into a request is never written to git. If the other branch has the
   same workflow without that request, the request comes back with `<SECRET>` in

@@ -4,7 +4,7 @@ import { useWorkspace } from "../../contexts/WorkspaceContext";
 import { useSwitcherBranches } from "../../hooks/useSwitcherBranches";
 import { useHighlightedBranch } from "../../hooks/useHighlightedBranch";
 import { git } from "../../utils/apiweaveClient";
-import { workspaceSwitcherTrigger } from "../../utils/focusWorkspaceSwitcherTrigger";
+import { workspaceSwitcherAnchor } from "../../utils/focusWorkspaceSwitcherTrigger";
 import { useSwitcherOpener } from "../../hooks/useSwitcherOpener";
 import { useSwitcherBranchCommands } from "../../hooks/useSwitcherBranchCommands";
 import { useSwitcherFocus } from "../../hooks/useSwitcherFocus";
@@ -25,7 +25,8 @@ const MARGIN = 8;
 
 /** Under the visible switcher button, held inside the window. */
 function menuPosition(width: number) {
-  const rect = workspaceSwitcherTrigger()?.getBoundingClientRect();
+  // The menu's own dialog makes the button inert, so a resize still finds it.
+  const rect = workspaceSwitcherAnchor()?.getBoundingClientRect();
   const fittedWidth = Math.min(width, window.innerWidth - MARGIN * 2);
   const top = (rect?.bottom ?? MARGIN) + 4;
   const height = Math.min(
@@ -82,11 +83,8 @@ export function WorkspaceSwitcherMenu({
   const opener = useSwitcherOpener(currentId);
   const { busy, error, switching, dismiss, open } = opener;
 
-  const { statuses, status, feed, entries, acting } = useSwitcherBranches(
-    selectedId,
-    currentId,
-    query,
-  );
+  const { statuses, status, feed, entries, acting, codeBranch } =
+    useSwitcherBranches(selectedId, currentId, query);
   const tracked = status?.tracked === true;
 
   const highlight = useHighlightedBranch(entries, query);
@@ -146,6 +144,7 @@ export function WorkspaceSwitcherMenu({
                 workspaceName={selected.name}
                 status={status}
                 entries={entries}
+                codeBranch={codeBranch}
                 loading={feed.branches === null && feed.error === null}
                 query={query}
                 highlight={highlight}

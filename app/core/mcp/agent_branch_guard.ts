@@ -79,6 +79,23 @@ export class AgentBranchGuard {
     keep(this.branches, client, known, MAX_CLIENTS)
   }
 
+  /** The branch this client works on in a workspace, when it is remembered. */
+  public branchOf(client: string | undefined, workspaceId: string): string | undefined {
+    return client === undefined ? undefined : this.branches.get(client)?.get(workspaceId)
+  }
+
+  /**
+   * The client opened `branch` itself, or merged its way to it. A launch
+   * briefed for this workspace follows, so that the agent is still there when
+   * it reconnects as a new client.
+   */
+  public moveTo(client: string | undefined, workspaceId: string, branch: string, launchedAs?: string): void {
+    if (client === undefined || this.forgotten.has(client)) return
+    this.setBranch(client, workspaceId, branch)
+    const launch = launchedAs === undefined ? undefined : this.launches.get(launchedAs)
+    if (launch?.has(workspaceId) === true) launch.set(workspaceId, branch)
+  }
+
   /** A second session under a client's id starts where that client is, and remembers on its own from there. */
   public fork(from: string, to: string): void {
     for (const [workspaceId, branch] of this.branches.get(from) ?? []) this.setBranch(to, workspaceId, branch)
@@ -89,10 +106,7 @@ export class AgentBranchGuard {
     const mine = client === undefined ? undefined : this.branches.get(client)?.get(workspaceId)
     const open = this.options.openBranch(workspaceId)
     if (mine === undefined || open === null || mine === open) return null
-    return (
-      `This workspace moved to another branch: you were working on ${JSON.stringify(mine)}, and ${JSON.stringify(open)} is open now. `
-      + "Nothing was changed. Call branches_use with the branch your task belongs on, then retry."
-    )
+    return movedMessage(mine, open)
   }
 
   /** Count these workspaces as busy until the returned function is called. */
@@ -149,6 +163,14 @@ export class AgentBranchGuard {
     const since = this.now() - AT_WORK_MS
     return [...(this.changes.get(workspaceId) ?? [])].filter(([, change]) => change.at > since)
   }
+}
+
+/** What an agent is told when the workspace is on `open` and it works on `mine`. */
+export function movedMessage(mine: string, open: string): string {
+  return (
+    `This workspace moved to another branch: you were working on ${JSON.stringify(mine)}, and ${JSON.stringify(open)} is open now. `
+    + "Nothing was changed. Call branches_use with the branch your task belongs on, then retry."
+  )
 }
 
 /** Add `value`, dropping the oldest once the set would pass {@link MAX_CLIENTS}. */

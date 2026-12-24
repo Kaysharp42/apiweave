@@ -99,6 +99,7 @@ beforeEach(() => {
   const environment: AgentEnvironment = {
     pickDirectory: pickDirectory as unknown as AgentEnvironment["pickDirectory"],
     getMcpConfig: () => null,
+    codeFolder: (workspaceId) => workspaces.getCodeFolder(workspaceId),
     agentFilesDir,
     pty,
   }
@@ -352,6 +353,18 @@ describe("AgentService — local paths", () => {
       localPath: "/src/shop-api",
       source: "project",
     })
+  })
+
+  it("falls back to the workspace's code folder for a workflow or project with none", async () => {
+    const { workspaceId, projectId, workflowId } = seed()
+    workspaces.setCodeFolder(workspaceId, "/src/code")
+
+    for (const scope of [{ kind: "project", id: projectId }, { kind: "workflow", id: workflowId }] as const) {
+      await expect(service.resolveLocalPath(workspaceId, scope)).resolves.toEqual({ localPath: "/src/code", source: "workspace" })
+    }
+    expect(agentRepository.anyLocalPath(workspaceId)).toBeUndefined()
+    agentRepository.setLocalPath({ kind: "workflow", id: workflowId }, "/src/agent")
+    expect(agentRepository.anyLocalPath(workspaceId)).toBe("/src/agent")
   })
 
   it("prefers a workflow override over the project path", async () => {
@@ -1442,6 +1455,23 @@ describe("AgentService — session briefings", () => {
       rows: 30,
     })
 
+    expect(bindAgentBranch).toHaveBeenCalledWith(session.sessionId, seeded.workspaceId, "feat")
+  })
+
+  it("binds the branch it briefed, though another is opened while the code folder is read", async () => {
+    const bindAgentBranch = vi.fn()
+    const openBranches = vi.fn(() => ({ open: "other", main: "main" })).mockReturnValueOnce({ open: "feat", main: "main" })
+    const { seeded, briefed } = await seedBriefed(BRIEFED_AGENT, true, { openBranches, bindAgentBranch })
+
+    const session = await briefed.launchEmbedded({
+      workspaceId: seeded.workspaceId,
+      agentKey: "briefed-runner",
+      scope: { kind: "workflow", id: seeded.workflowId },
+      cols: 100,
+      rows: 30,
+    })
+
+    expect(briefingHandedOver()?.text).toContain('open branch: "feat"')
     expect(bindAgentBranch).toHaveBeenCalledWith(session.sessionId, seeded.workspaceId, "feat")
   })
 
