@@ -42,7 +42,7 @@ A workspace tracked in git is a directory whose `.apiweave/format.json` declares
 
 A project bundle is a JSON file with `"type": "aweproject"` and `"schemaVersion": "2.0"`.
 
-- **1.x exports `2.0` and imports `2.0`.** A bundle imports into the release that exported it and every later 1.x release. Workflows in a bundle also carry `canvasLayout`, which releases up to 1.6 refuse to import; those releases can still exchange bundles with each other.
+- **1.x exports `2.0` and imports `2.0`.** A bundle imports into the release that exported it and every later 1.x release. Workflows in a bundle also carry `canvasLayout`; releases up to 1.6 import the bundle without that layout.
 - **Secret references only.** A bundle carries the names and scopes of secrets, never values, ciphertext or private keys. That is a security property, not a version-specific detail, and it does not change in 1.x.
 - **`2.0` files remain readable throughout 1.x.** If the bundle shape needs a breaking change, it gets a new schema version in a major release. The importer warns when it sees a version it does not expect; do not rely on a newer bundle importing cleanly into an older app.
 - **The import result may gain fields.** Reported warnings, counts and missing-secret information are additive.

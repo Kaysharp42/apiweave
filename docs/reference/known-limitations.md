@@ -113,8 +113,8 @@ platform can self-install.
   what the next run of that workflow compares against on every other branch,
   the main one included. After switching back, accept the snapshot again on the
   branch you are on.
-- **A typed-in credential can be lost between branches.** A password typed
-  straight into a request is never written to git. If the other branch has the
+- **A typed-in credential can be lost between branches.** A credential APIWeave
+  recognises in a request is never written to git. If the other branch has the
   same workflow without that request, the request comes back with `<SECRET>` in
   place of the password. Use `{{secrets.NAME}}` instead.
 - **Local version history is not git history.** A workflow's version history
@@ -611,6 +611,15 @@ browser, and a wildcard host entry is skipped there.
   credentials as `<SECRET>`; neither includes secret values or run history.
   JUnit and HTML run reports are built from the stored, masked run and leave out
   headers, bodies and variables.
+- **Not every typed-in credential is recognised.** A password in a plain-text or
+  XML request body, such as `user=qa&password=...`, and a login or token in an
+  environment's Swagger doc URL are written to the repository and to bundles as
+  typed, and connected agents can read that URL. Use `{{secrets.NAME}}` in
+  bodies, and a URL without credentials.
+- **A secret split across parts of a page can stay visible.** A screenshot or a
+  run video hides a secret that one element shows whole. When a page splits it
+  over several elements, it can stay readable. Look at a video or a screenshot
+  before you share it.
 - **A secret that is itself a JSON object is not masked as a whole.** When a
   response echoes its fields as ordinary values, each field is treated like any
   other text, so a short field name or value can stay readable. Keep secrets
