@@ -250,6 +250,16 @@ describe("AgentLaunchButton", () => {
     expect(screen.queryByRole("button", { name: "Agent options" })).toBeNull();
   });
 
+  it("names the workspace's folder, and does not offer to clear it", async () => {
+    agentsMock.resolveLocalPath.mockResolvedValue({ localPath: "C:/repo", source: "workspace" });
+    await renderWithFolder();
+
+    await userEvent.click(screen.getByRole("button", { name: "Agent options" }));
+
+    expect(await screen.findByText("Folder — inherited from workspace")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Clear folder" })).toBeNull();
+  });
+
   it("keeps the hand-off verb on the folder prompt before a folder is set", async () => {
     agentsMock.resolveLocalPath.mockResolvedValue(NO_FOLDER);
     agentsMock.chooseLocalPath.mockResolvedValue(null);

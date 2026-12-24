@@ -10,8 +10,14 @@ export function arrangeBranches(
   entries: readonly BranchEntry[],
   status: WorkspaceGitStatus,
   query: string,
+  codeBranch: string | null = null,
 ) {
-  const listedFirst = [query.trim(), status.branch, status.baseBranch];
+  const listedFirst = [
+    query.trim(),
+    status.branch,
+    status.baseBranch,
+    codeBranch,
+  ];
   const isRemote = (entry: BranchEntry): boolean =>
     entry.kind === "branch" &&
     !entry.branch.local &&

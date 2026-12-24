@@ -207,6 +207,19 @@ Your code is on a branch, say `feat/checkout-v2`, and an agent is [connected ove
 
 An agent merges when you ask it to. It can open, create and merge branches, settle conflicts and delete merged ones. It cannot delete an unmerged branch, discard changes, connect a repository, choose an account or get past a protected main branch; there it gives you the pull request address, where APIWeave has one for the host.
 
+## Follow your code
+
+Link the folder of the code you are testing, and APIWeave says when the two are on different branches. In **Settings › Version history (git) › Code folder**, click **Choose folder…**. APIWeave only reads which branch that folder is on: it writes nothing there and runs no git command in it. The link is per workspace and stays on this computer.
+
+[Agents](../features/coding-agents.md) use the folder too: one launched from a workflow or project that has no folder of its own starts in it, and can change files there like any agent in its working folder.
+
+- **An offer to follow.** When the code is on another branch than the open workspace, a notice says so, with **Switch to <branch>**, or **New branch…** when the workspace has no branch of that name. APIWeave never switches by itself. It offers each code branch once: dismiss it, or switch elsewhere, and nothing more is said until the code moves again.
+- **Main goes with main.** When the code is on its main branch (what `origin` names, else `main` or `master`), the matching branch is the workspace's main one, whatever either is called.
+- **In the menu.** The matching branch says **matches your code**, and **New branch** starts with the code's branch name.
+- **When the code is merged.** With a branch other than the main one open, the menu and the review page ask GitHub or GitLab for the code repository's newest pull request of the branch with the same name, and say whether it is merged or still open. It informs only; nothing is blocked.
+
+To run the matching tests for a pull request in the code repository, see [Test a code pull request](ci.md#test-a-code-pull-request-with-the-matching-tests-branch).
+
 ## Git accounts
 
 APIWeave signs in to GitHub and GitLab with their own command-line tools, [`gh`](https://cli.github.com) and [`glab`](https://gitlab.com/gitlab-org/cli), which keep the tokens in your system keychain; APIWeave stores none. A workspace connected over `https://` can sync as one of their accounts instead of whatever your credential helper answers with, which is how two accounts on one host each push to their own repositories.

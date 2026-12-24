@@ -339,6 +339,11 @@ export const versionHistoryChapter: TutorialChapter = {
             "Retry still attempts the push, in either mode. Only a push that sends commits and succeeds clears Read-only; one that sends nothing proves nothing, so the flag stays.",
         },
         {
+          title: "Follow your code's branch",
+          instruction:
+            "In Version history (git), under Code folder, click Choose folder… and pick the folder of the code you are testing. When the code is on another branch, a notice offers to switch to or create the matching one. APIWeave only reads the folder's branch and never switches by itself. An agent you launch from a workflow or project with no folder of its own starts in this one.",
+        },
+        {
           title: "Switch to another branch",
           instruction:
             "Click Switch branch… under Remote in Version history (git), or the workspace button above the sidebar list (Ctrl+Shift+B). Choose a branch to load its files into the workspace, or type a new name to create one.",

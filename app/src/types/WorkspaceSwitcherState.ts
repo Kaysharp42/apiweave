@@ -7,6 +7,10 @@ export interface WorkspaceSwitcherState {
   readonly statuses: ReadonlyMap<string, WorkspaceGitStatus>;
   readonly toggleMenu: () => void;
   readonly openMenu: () => void;
-  readonly openNewBranch: (workspaceId: string, name?: string) => void;
+  readonly openNewBranch: (
+    workspaceId: string,
+    name?: string,
+    from?: string,
+  ) => void;
   readonly close: () => void;
 }

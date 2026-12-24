@@ -429,11 +429,7 @@ export function AgentLaunchButton({
       {menuOpen ? (
         <AgentLaunchMenu
           id={menuId}
-          headerLabel={
-            path.source === "project" && scope.kind === "workflow"
-              ? "Folder — inherited from project"
-              : "Folder"
-          }
+          headerLabel={folderLabel(path.source, scope.kind)}
           folderPath={path.localPath}
           empty={launchable.length === 0}
           items={menuItems}
@@ -449,6 +445,17 @@ export function AgentLaunchButton({
       )}
     </div>
   );
+}
+
+/** Says whose folder it is, when the scope has none of its own. */
+function folderLabel(
+  source: AgentPathResolution["source"],
+  scopeKind: AgentScope["kind"],
+): string {
+  if (source === "workspace") return "Folder — inherited from workspace";
+  if (source === "project" && scopeKind === "workflow")
+    return "Folder — inherited from project";
+  return "Folder";
 }
 
 function describe(cause: unknown): string {

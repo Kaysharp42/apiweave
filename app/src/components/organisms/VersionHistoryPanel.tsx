@@ -1,3 +1,4 @@
+import { CodeFolderCard } from "./CodeFolderCard";
 import { useState, type ReactNode } from "react";
 import type { GitAccount } from "@shared/types/GitAccount";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
@@ -321,6 +322,7 @@ function Tracked({
         </div>
       </Card>
       {remote}
+      <CodeFolderCard workspaceId={status.workspaceId} />
       <Card
         title="Stop tracking"
         // No body: flush keeps the empty body from padding a gap above the footer.

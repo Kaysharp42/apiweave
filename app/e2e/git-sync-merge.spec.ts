@@ -207,6 +207,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
           throw new Error("not used by this spec");
         },
         agentAtWork: async () => null,
+        codeFolder: async () => null,
         onAgentBranch: () => () => undefined,
         onEditsSettleRequested: () => () => undefined,
         onEditsSettleEnded: () => () => undefined,

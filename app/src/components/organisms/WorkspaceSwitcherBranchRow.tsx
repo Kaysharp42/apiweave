@@ -10,6 +10,8 @@ interface WorkspaceSwitcherBranchRowProps {
   readonly entry: BranchEntry;
   readonly status: WorkspaceGitStatus;
   readonly query: string;
+  /** The branch matching the one in the linked code folder. */
+  readonly codeBranch: string | null;
   readonly remoteHeading: string;
   readonly highlighted: boolean;
   /** The branch being opened; nothing else can be picked meanwhile. */
@@ -83,6 +85,7 @@ export function WorkspaceSwitcherBranchRow({
   entry,
   status,
   query,
+  codeBranch,
   remoteHeading,
   highlighted,
   busy,
@@ -112,20 +115,14 @@ export function WorkspaceSwitcherBranchRow({
         }`}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1">
-        <span
-          className={`block truncate text-body font-medium ${card ? "text-(--aw-branch-edge)" : "text-text-primary"}`}
-          title={name}
-        >
-          {entry.kind === "create" ? `Create branch “${name}”` : name}
-        </span>
-        {entry.kind === "branch" && (
-          <span className="block truncate text-xs text-text-secondary">
-            {branchDetails(entry.branch, status, query, remoteHeading)}
-          </span>
-        )}
-      </span>
-      <RowState busy={busy === name} open={open} />
+      <RowText
+        entry={entry}
+        card={card}
+        status={status}
+        query={query}
+        remoteHeading={remoteHeading}
+      />
+      <RowState busy={busy === name} open={open} matchesCode={entry.kind === "branch" && name === codeBranch} />
     </button>
   );
   if (card) return <div role="presentation">{option}</div>;
@@ -133,32 +130,87 @@ export function WorkspaceSwitcherBranchRow({
     <div role="presentation" className="relative">
       {option}
       {deletable && highlighted && (
-        <IconButton
-          size="sm"
-          aria-label={`Delete branch ${name}`}
-          tooltip="Delete branch"
+        <DeleteBranchButton
+          name={name}
           disabled={busy !== null || acting}
-          className="absolute top-1/2 right-1 -translate-y-1/2"
-          onClick={() => onDelete(name)}
-        >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-        </IconButton>
+          onDelete={onDelete}
+        />
       )}
     </div>
+  );
+}
+
+/** The row's name, and under a branch's where it is and who last wrote to it. */
+function RowText({
+  entry,
+  card,
+  status,
+  query,
+  remoteHeading,
+}: Pick<
+  WorkspaceSwitcherBranchRowProps,
+  "entry" | "status" | "query" | "remoteHeading"
+> & { readonly card: boolean }) {
+  const name = entry.kind === "branch" ? entry.branch.name : entry.name;
+  return (
+    <span className="min-w-0 flex-1">
+      <span
+        className={`block truncate text-body font-medium ${card ? "text-(--aw-branch-edge)" : "text-text-primary"}`}
+        title={name}
+      >
+        {entry.kind === "create" ? `Create branch “${name}”` : name}
+      </span>
+      {entry.kind === "branch" && (
+        <span className="block truncate text-xs text-text-secondary">
+          {branchDetails(entry.branch, status, query, remoteHeading)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function DeleteBranchButton({
+  name,
+  disabled,
+  onDelete,
+}: {
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly onDelete: (branch: string) => void;
+}) {
+  return (
+    <IconButton
+      size="sm"
+      aria-label={`Delete branch ${name}`}
+      tooltip="Delete branch"
+      disabled={disabled}
+      className="absolute top-1/2 right-1 -translate-y-1/2"
+      onClick={() => onDelete(name)}
+    >
+      <Trash2 className="h-4 w-4" aria-hidden="true" />
+    </IconButton>
   );
 }
 
 function RowState({
   busy,
   open,
+  matchesCode,
 }: {
   readonly busy: boolean;
   readonly open: boolean;
+  readonly matchesCode: boolean;
 }) {
   if (busy) return <Spinner size="sm" />;
-  return (
-    open && (
+  if (open)
+    return (
       <span className="shrink-0 text-xs text-text-secondary">Current</span>
+    );
+  return (
+    matchesCode && (
+      <span className="shrink-0 rounded-(--aw-radius-sm) bg-(--aw-branch-edge)/12 px-1.5 py-0.5 text-2xs font-medium text-(--aw-branch-edge)">
+        matches your code
+      </span>
     )
   );
 }

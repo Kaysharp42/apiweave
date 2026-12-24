@@ -432,6 +432,87 @@ jobs:
 
 The run step fails the job on exit code `1` or `2`. `if: always()` keeps the reports when it does. Any JUnit-aware test reporter action can read `reports/apiweave.xml`.
 
+## Test a code pull request with the matching tests branch
+
+When the tests live in their own repository, a pull request in the **code** repository can run the tests from the branch of the same name, or from `main` when there is none. These jobs go in the code repository.
+
+The branch name is written by whoever opens the pull request, so treat it as untrusted input. Pass it to the script as an environment variable and quote it; never put `${{ }}` inside a script. Give the job a token that can only read the tests repository. The name also chooses which existing tests branch runs with your test secrets, so limit who can push to that repository.
+
+### GitHub Actions
+
+Make a fine-grained personal access token for the tests repository only, with **Contents: Read-only**, and store it as the `TESTS_TOKEN` secret.
+
+```yaml
+name: API tests
+on: pull_request
+
+jobs:
+  api-tests:
+    # A fork gets no secrets, so this job could not run for it.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Its token would otherwise be sent for the tests repository too.
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # Start the service under test here.
+      - name: Fetch the matching tests
+        env:
+          BRANCH: ${{ github.head_ref }}
+          TESTS_URL: https://github.com/acme/shop-api-tests.git
+          TESTS_TOKEN: ${{ secrets.TESTS_TOKEN }}
+        run: |
+          set -eu
+          git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$TESTS_TOKEN"; }; f'
+          found=$(git ls-remote --heads "$TESTS_URL" "refs/heads/$BRANCH")
+          if [ -z "$found" ]; then BRANCH=main; fi
+          echo "Tests from branch: $BRANCH"
+          git clone --depth 1 --branch "$BRANCH" "$TESTS_URL" "$RUNNER_TEMP/tests"
+      - name: Run API tests
+        env:
+          APIWEAVE_SECRET_API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          curl -fsSL -o apiweave-cli.tgz \
+            https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
+          npm install -g ./apiweave-cli.tgz
+          apiweave run "$RUNNER_TEMP/tests" --env Staging
+```
+
+The credential helper answers for `github.com` only; for GitHub Enterprise Server, put your server's address in `credential.https://….helper`. A failure to reach the tests repository fails the job; it does not fall back to `main`. A pull request from a fork is skipped, and GitHub shows the job as skipped. Do not switch to `pull_request_target` to run it: that hands your secrets to the fork's code.
+
+### GitLab CI
+
+Make a project access token for the tests project with only the `read_repository` scope, and store it as the `TESTS_TOKEN` CI/CD variable, **masked**. Do not mark it **protected**, or merge request branches will not receive it. Every script in the job can read it.
+
+```yaml
+api-tests:
+  image: node:24
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
+  variables:
+    TESTS_URL: https://gitlab.com/acme/shop-api-tests.git
+  script:
+    - |
+      set -eu
+      git config --global credential.https://gitlab.com.helper '!f() { echo username=oauth2; echo "password=$TESTS_TOKEN"; }; f'
+      BRANCH="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      found=$(git ls-remote --heads "$TESTS_URL" "refs/heads/$BRANCH")
+      if [ -z "$found" ]; then BRANCH=main; fi
+      echo "Tests from branch: $BRANCH"
+      git clone --depth 1 --branch "$BRANCH" "$TESTS_URL" /tmp/tests
+    - curl -fsSL -o apiweave-cli.tgz https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
+    - npm install -g ./apiweave-cli.tgz
+    - apiweave run /tmp/tests --env Staging
+```
+
+The rule leaves out merge requests from forks: their pipelines run in the fork, without your variables. A member can still run one in your project by hand from the merge request; that runs the fork's code with your variables, so read it first. The credential helper answers for `gitlab.com` only; a self-hosted GitLab needs its own address in `credential.https://….helper`, as well as in `TESTS_URL`.
+
 ## Troubleshooting
 
 - **If `apiweave run` exits `2` saying the run was not started and names an `{{env.…}}` or `{{secrets.…}}`**, the run reads a value that is not set: pass `--env <name>` for an environment that defines it, or supply it with `--var`/`--env-file` or `--secret`/`--secrets-file`. Nothing was sent.

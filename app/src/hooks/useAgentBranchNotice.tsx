@@ -13,8 +13,21 @@ import { Button } from "../components/atoms/Button";
  * The notices up, by workspace. Kept outside React, so that a remount of the
  * host still knows them.
  */
-const shown = new Map<string, { readonly id: string; readonly branch: string }>();
+const shown = new Map<
+  string,
+  {
+    readonly id: string;
+    readonly branch: string;
+    readonly previousBranch: string;
+  }
+>();
 let raised = 0;
+
+/** Whether an agent's notice is up about this branch of the workspace. */
+export function agentNoticeAbout(workspaceId: string, branch: string): boolean {
+  const notice = shown.get(workspaceId);
+  return notice?.branch === branch || notice?.previousBranch === branch;
+}
 
 function withdraw(workspaceId: string): void {
   const notice = shown.get(workspaceId);
@@ -39,7 +52,7 @@ async function switchBack({
 
 /** Put up the workspace's one notice, which stays: the user is often in their terminal. */
 function raise(
-  { workspaceId, branch }: AgentBranchChange,
+  { workspaceId, branch, previousBranch }: AgentBranchChange,
   title: string,
   description: ReactNode,
 ): void {
@@ -47,10 +60,13 @@ function raise(
   // Never an id used before: Sonner drops a toast that takes the id of one it
   // is still dismissing.
   const id = `agent-branch:${workspaceId}:${++raised}`;
-  shown.set(workspaceId, { id, branch });
+  shown.set(workspaceId, { id, branch, previousBranch });
   toast(title, {
     id,
     duration: Infinity,
+    onDismiss: () => {
+      if (shown.get(workspaceId)?.id === id) shown.delete(workspaceId);
+    },
     icon: (
       <GitBranch
         className="h-4 w-4 text-(--aw-branch-edge)"

@@ -20,6 +20,8 @@ interface WorkspaceSwitcherBranchesProps {
   readonly workspaceName: string;
   readonly status: WorkspaceGitStatus;
   readonly entries: readonly BranchEntry[];
+  /** The branch matching the one in the linked code folder. */
+  readonly codeBranch: string | null;
   /** The list has not been read yet. */
   readonly loading: boolean;
   readonly query: string;
@@ -38,6 +40,15 @@ interface WorkspaceSwitcherBranchesProps {
   readonly onLeave: () => void;
 }
 
+function BranchError({ error }: { readonly error: string | null }) {
+  if (error === null) return null;
+  return (
+    <div className="px-2 pb-1.5">
+      <Notice tone="error">{error}</Notice>
+    </div>
+  );
+}
+
 /**
  * The switcher's right column: a field that filters or names a branch, and the
  * branches. Focus stays in the field; the arrows move the highlighted row and
@@ -47,6 +58,7 @@ export function WorkspaceSwitcherBranches({
   workspaceName,
   status,
   entries,
+  codeBranch,
   loading,
   query,
   highlight,
@@ -83,6 +95,7 @@ export function WorkspaceSwitcherBranches({
       entry={entry}
       status={status}
       query={query}
+      codeBranch={codeBranch}
       remoteHeading={remoteHeading}
       highlighted={index === active}
       busy={busy}
@@ -98,6 +111,7 @@ export function WorkspaceSwitcherBranches({
     entries,
     status,
     query,
+    codeBranch,
   );
 
   return (
@@ -113,11 +127,8 @@ export function WorkspaceSwitcherBranches({
         onQuery={onQuery}
         onKeyDown={handleKeyDown}
       />
-      {error !== null && (
-        <div className="px-2 pb-1.5">
-          <Notice tone="error">{error}</Notice>
-        </div>
-      )}
+      <BranchError error={error} />
+
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <WorkspaceSwitcherBranchLists
           id={id}
