@@ -1,4 +1,5 @@
 import os from "node:os"
+import type { CodePullRequest } from "@shared/types/CodePullRequest"
 import type { GitAccountList } from "@shared/types/GitAccountList"
 import type { GitAccountRef } from "@shared/types/GitAccountRef"
 import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository"
@@ -22,6 +23,8 @@ import {
   firstLine,
   lastLine,
   parseApiError,
+  parseGhPulls,
+  parseGitLabMergeRequests,
   parseCliVersion,
   parseGhAccounts,
   parseGhOrganizations,
@@ -408,6 +411,24 @@ export class HostCliService {
     } while (cursor !== null && repositories.length < REPOSITORY_LIST_CAP)
     if (cursor !== null) problems.add(`${checked.host}: only the ${REPOSITORY_LIST_CAP} most recently active repositories are listed. Use a URL for one that is not.`)
     return { repositories, problems: [...problems] }
+  }
+
+  /**
+   * The newest pull request (GitLab: merge request) from `branch` of
+   * `repository` into that same repository, whatever its state; null when
+   * there is none. Rejects when the host cannot be asked.
+   */
+  async newestPullRequest(account: GitAccountRef, repository: string, branch: string): Promise<CodePullRequest | null> {
+    const checked = checkedAccount(account)
+    const api = await this.apiAs(checked)
+    const github = checked.provider === "github"
+    const endpoint = github
+      ? `repos/${repository.split("/").map(encodeURIComponent).join("/")}/pulls?state=all&sort=created&direction=desc&per_page=100&head=${encodeURIComponent(`${repository.split("/")[0]}:${branch}`)}`
+      : `projects/${encodeURIComponent(repository)}/merge_requests?state=all&order_by=created_at&sort=desc&per_page=100&source_branch=${encodeURIComponent(branch)}`
+    const outcome = await api.call([endpoint])
+    const listed = succeeded(outcome) ? (github ? parseGhPulls : parseGitLabMergeRequests)(outcome.stdout, branch) : undefined
+    if (listed === undefined) throw new Error(`the pull requests of ${repository} could not be listed: ${api.failure(outcome)}`)
+    return listed === null ? null : { ...listed, provider: checked.provider, repository }
   }
 
   /**

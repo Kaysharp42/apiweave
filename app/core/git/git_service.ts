@@ -615,6 +615,15 @@ export class GitService {
     return output.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0)
   }
 
+  /**
+   * The URL git fetches `origin` from, its first, as written in `configFile`, run from `cwd` with includes off:
+   * nothing that file names is read or run, and no repository is opened.
+   */
+  async originUrl(configFile: string, cwd: string): Promise<string | undefined> {
+    const urls = await this.runOptional("config", ["config", "--file", configFile, "--no-includes", "--get-all", "remote.origin.url"], cwd)
+    return urls?.split(/\r?\n/)[0]
+  }
+
   /** The URL git will really clone `url` from, `insteadOf` rules applied, run in `cwd`. Local: no network. */
   async resolvedUrl(url: string, cwd: string): Promise<string> {
     assertSafeRemoteUrl(url)

@@ -2,6 +2,7 @@
 import type { KVStore, SqliteRow } from "../db"
 import type { Workspace } from "@shared/types/Workspace"
 import { generateId } from "../id"
+import { deleteSetting, getSetting, setSetting } from "./settings_table"
 import { mustExist, parseJson, toJson } from "./helpers"
 import { holdNotificationsUntilCommit, notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
@@ -92,14 +93,31 @@ export class WorkspaceRepository {
 
   public delete(workspaceId: string): boolean {
     const deleted = this.store.delete("DELETE FROM workspaces WHERE id = ?", [workspaceId]).changes > 0
+    this.clearCodeFolder(workspaceId)
     if (deleted) this.notifyChanged(workspaceId)
     return deleted
+  }
+
+  // The folder of the user's code is a path on this computer: kept in
+  // `app_settings`, which no export and no workspace repository reads.
+  public getCodeFolder(workspaceId: string): string | undefined {
+    return getSetting(this.store, codeFolderKey(workspaceId))
+  }
+
+  public setCodeFolder(workspaceId: string, folder: string): void {
+    setSetting(this.store, codeFolderKey(workspaceId), folder)
+  }
+
+  public clearCodeFolder(workspaceId: string): void {
+    deleteSetting(this.store, codeFolderKey(workspaceId))
   }
 
   private notifyChanged(workspaceId: string): void {
     notifyWorkspaceWrite(this.store, this.onChanged, workspaceId, "workspace-notify")
   }
 }
+
+const codeFolderKey = (workspaceId: string): string => `workspaces.code_folder.${workspaceId}`
 
 function rowToWorkspace(row: WorkspaceRow): Workspace {
   const settings = parseJson<WorkspaceSettings>(row.settings_json)
