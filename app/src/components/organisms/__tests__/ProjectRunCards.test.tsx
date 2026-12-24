@@ -47,12 +47,16 @@ function runState(overrides: Partial<ProjectRunState> = {}): ProjectRunState {
 afterEach(cleanup);
 
 describe("ProjectRunCards", () => {
-  it("exports a finished run's report from the Report menu, and offers none while it runs", async () => {
+  it("plays a finished run and exports its report, and offers neither while it runs", async () => {
     const finished = projectRun({ status: "failed" });
     const state = runState({ selected: finished, runs: [finished] });
+    const onWatch = vi.fn();
     const { rerender } = render(
-      <ProjectRunCards run={state} onOpenRun={vi.fn()} />,
+      <ProjectRunCards run={state} onOpenRun={vi.fn()} onWatch={onWatch} />,
     );
+
+    await userEvent.click(screen.getByRole("button", { name: "Watch" }));
+    expect(onWatch).toHaveBeenCalledWith("pr-1");
 
     await userEvent.click(screen.getByRole("button", { name: "Report" }));
     await userEvent.click(
@@ -71,9 +75,11 @@ describe("ProjectRunCards", () => {
       <ProjectRunCards
         run={runState({ selected: running, runs: [running] })}
         onOpenRun={vi.fn()}
+        onWatch={vi.fn()}
       />,
     );
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Watch" })).toBeNull();
   });
 
   it("shows the latest run's figures and one row per workflow, opening only a run that exists", async () => {
@@ -90,6 +96,7 @@ describe("ProjectRunCards", () => {
       <ProjectRunCards
         run={runState({ selected: finished, runs: [finished] })}
         onOpenRun={onOpenRun}
+        onWatch={vi.fn()}
       />,
     );
 
@@ -129,7 +136,7 @@ describe("ProjectRunCards", () => {
       ],
     });
     const state = runState({ selected: running, runs: [running, earlier] });
-    render(<ProjectRunCards run={state} onOpenRun={vi.fn()} />);
+    render(<ProjectRunCards run={state} onOpenRun={vi.fn()} onWatch={vi.fn()} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(state.cancelRun).toHaveBeenCalledWith("pr-1");
@@ -149,6 +156,7 @@ describe("ProjectRunCards", () => {
       <ProjectRunCards
         run={runState({ selected: running, runs: [running] })}
         onOpenRun={vi.fn()}
+        onWatch={vi.fn()}
       />,
     );
     expect(

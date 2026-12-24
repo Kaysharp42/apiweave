@@ -9,13 +9,16 @@ import { Card } from "../molecules/Card";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { Notice } from "../molecules/Notice";
 import { SettingRow } from "../molecules/SettingRow";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import ButtonSelect from "../ButtonSelect";
 import { storage } from "../../utils/apiweaveClient";
 import useOnboardingStore from "../../stores/OnboardingStore";
 import { formatSize } from "../../utils/formatNodeMetrics";
 
-type LimitKey = keyof StorageSettings;
+type SettingKey = keyof StorageSettings;
+/** The settings chosen from a list; `keepFootage` is a switch. */
+type LimitKey = Exclude<SettingKey, "keepFootage">;
 
 const number = (value: number): string => value.toLocaleString("en-US");
 
@@ -72,6 +75,7 @@ const LIMITS: readonly {
 const NOUNS: Readonly<Record<StorageDataKind, string>> = {
   runs: "run",
   screenshots: "screenshot",
+  footage: "video clip",
   backups: "backup",
   logs: "log file",
 };
@@ -89,7 +93,7 @@ const KINDS: readonly {
     button: "Clear runs",
     question: "Clear run history?",
     warning: (amount) =>
-      `This deletes ${amount} and their screenshots, in every workspace. Runs in progress are kept.`,
+      `This deletes ${amount} and their screenshots and video clips, in every workspace. Runs in progress are kept.`,
   },
   {
     kind: "screenshots",
@@ -97,6 +101,14 @@ const KINDS: readonly {
     button: "Clear screenshots",
     question: "Clear screenshots?",
     warning: (amount) => `This deletes ${amount}. The runs stay.`,
+  },
+  {
+    kind: "footage",
+    title: "Videos",
+    button: "Clear videos",
+    question: "Clear videos?",
+    warning: (amount) =>
+      `This deletes ${amount}. The runs stay, and watching one shows its screenshots instead.`,
   },
   {
     kind: "backups",
@@ -134,7 +146,7 @@ function message(cause: unknown): string {
 }
 
 /** The change or deletion in flight; every control waits for it. */
-type Busy = LimitKey | StorageDataKind | "compact" | null;
+type Busy = SettingKey | StorageDataKind | "compact" | null;
 
 function LimitsCard({
   settings,
@@ -143,7 +155,7 @@ function LimitsCard({
 }: {
   readonly settings: StorageSettings;
   readonly busy: Busy;
-  readonly onChange: (key: LimitKey, next: StorageSettings) => void;
+  readonly onChange: (key: SettingKey, next: StorageSettings) => void;
 }) {
   return (
     <Card title="Limits" flush>
@@ -175,6 +187,13 @@ function LimitsCard({
             }
           />
         ))}
+        <SwitchRow
+          title="Moving video of browser steps"
+          description="Kept for each workflow's last run and last passing run. Other runs show screenshots when you watch them."
+          checked={settings.keepFootage}
+          disabled={busy !== null}
+          onChange={(keepFootage) => onChange("keepFootage", { ...settings, keepFootage })}
+        />
       </div>
     </Card>
   );
@@ -277,7 +296,7 @@ function describePreview(preview: Readonly<Record<StorageDataKind, number>>): st
 }
 
 /**
- * Settings > Storage: how long run history, screenshots, backups and logs are
+ * Settings > Storage: how long run history, screenshots, videos, backups and logs are
  * kept, what they take up now, and deleting them. Main does the deleting; this
  * asks before anything goes.
  */
@@ -329,7 +348,7 @@ export function StorageSettingsPanel() {
     await loadUsage();
   };
 
-  const change = async (key: LimitKey, next: StorageSettings): Promise<void> => {
+  const change = async (key: SettingKey, next: StorageSettings): Promise<void> => {
     setBusy(key);
     try {
       const deleted = describePreview(await storage.preview(next));

@@ -6,6 +6,7 @@ import {
   FileCode,
   FileSpreadsheet,
   FileText,
+  Play,
   RotateCcw,
   Timer,
   Trash2,
@@ -15,6 +16,7 @@ import type { RunSummary } from "@shared/types/RunSummary";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
 import { formatRunDuration, formatRunRelativeTime } from "../../utils/formatRunTime";
 import { formatRunIteration } from "../../utils/formatRunIteration";
+import { hasRunFilm, isLiveRunStatus } from "../../utils/runViewFacts";
 import { IconButton } from "../atoms/IconButton";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
@@ -27,11 +29,6 @@ import { Notice } from "../molecules/Notice";
 import { RowList } from "../molecules/RowList";
 import { StatusBadge } from "../molecules/StatusBadge";
 import type { RunHistoryListProps, UseRunHistoryResult } from "../../types";
-
-const LIVE_STATUSES: ReadonlySet<RunSummary["status"]> = new Set([
-  "pending",
-  "running",
-]);
 
 /** One part of a row's meta line, with the separator a screen reader needs inside it. */
 function MetaPart({ children }: { readonly children: ReactNode }) {
@@ -118,10 +115,12 @@ function RunRowActions({
   run,
   history,
   onRerunFailed,
+  onWatch,
 }: {
   readonly run: RunSummary;
   readonly history: UseRunHistoryResult;
   readonly onRerunFailed: RunHistoryListProps["onRerunFailed"];
+  readonly onWatch: RunHistoryListProps["onWatch"];
 }) {
   return (
     <>
@@ -138,10 +137,19 @@ function RunRowActions({
             <RotateCcw className="h-4 w-4" />
           </IconButton>
         )}
-      {!LIVE_STATUSES.has(run.status) && (
+      {!isLiveRunStatus(run.status) && (
         <ActionMenu
           label={`More actions for run ${run.runId.slice(0, 8)}`}
           items={[
+            ...(hasRunFilm(run)
+              ? [
+                  {
+                    label: "Watch",
+                    icon: Play,
+                    onSelect: () => onWatch(run.runId),
+                  },
+                ]
+              : []),
             {
               label: "Export JUnit XML",
               icon: FileCode,
@@ -175,6 +183,7 @@ function RunRow(props: {
   readonly history: UseRunHistoryResult;
   readonly onSelectRun: RunHistoryListProps["onSelectRun"];
   readonly onRerunFailed: RunHistoryListProps["onRerunFailed"];
+  readonly onWatch: RunHistoryListProps["onWatch"];
 }) {
   const { run, isMarked, markedLabel } = props;
   return (
@@ -209,6 +218,7 @@ function RunRow(props: {
           run={run}
           history={props.history}
           onRerunFailed={props.onRerunFailed}
+          onWatch={props.onWatch}
         />
       }
     />
@@ -284,6 +294,7 @@ export function RunHistoryList({
   markedLabel,
   onSelectRun,
   onRerunFailed,
+  onWatch,
   headerExtra,
 }: RunHistoryListProps) {
   const { runs, isLoading, error, pendingDelete, nextCursor } = history;
@@ -330,6 +341,7 @@ export function RunHistoryList({
                 history={history}
                 onSelectRun={onSelectRun}
                 onRerunFailed={onRerunFailed}
+                onWatch={onWatch}
               />
             ))}
           </RowList>

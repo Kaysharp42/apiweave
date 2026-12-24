@@ -4,10 +4,13 @@ import { WEB_INTERFACE_CHANNELS } from "../core/ipc/channels"
 import type { IpcRouter } from "../core/ipc/router"
 import type { AppSettingsRepository } from "../core/repositories"
 import { WebHost } from "../core/web"
+import { isDevBuild } from "./dev_profile"
 
 const ENABLED_SETTING = "web.enabled"
 /** The port last used and the hashes of signed-in browsers' tokens. */
 const STATE_SETTING = "web.state"
+/** A development build leaves port 80 and its backup to the installed app. */
+const DEV_PORT = 47281
 
 interface WebInterfaceOptions {
   readonly router: IpcRouter
@@ -29,6 +32,7 @@ export class WebInterface {
     this.host = new WebHost({
       router,
       serveFile,
+      ...(isDevBuild() ? { ports: [DEV_PORT] } : {}),
       state: {
         read: () => settings.get(STATE_SETTING),
         write: (state) => settings.set(STATE_SETTING, state),

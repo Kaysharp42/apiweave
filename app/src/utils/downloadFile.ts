@@ -1,15 +1,19 @@
 import type { ReportFormat } from "@shared/types/ReportFormat";
 
-/**
- * Saves text as a file through a browser download, which Electron answers
- * with the native Save dialog. Every export in the app leaves this way.
- */
 export function downloadTextFile(
   fileName: string,
   content: string,
   type: string,
 ): void {
-  const url = URL.createObjectURL(new Blob([content], { type }));
+  downloadBlob(fileName, new Blob([content], { type }));
+}
+
+/**
+ * Saves a file through a browser download, which Electron answers with the
+ * native Save dialog. Every export in the app leaves this way.
+ */
+export function downloadBlob(fileName: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

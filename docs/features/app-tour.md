@@ -348,12 +348,13 @@ Background operation is what lets an agent keep working after you close the wind
 | **Runs kept per workflow** | 10 to 500. A data-driven or load run counts as one | 100 |
 | **Delete runs older than** | 7, 14, 30 or 90 days, or never | Never |
 | **Screenshots of passed steps** | None, the last 5, 10 or 25 runs, or all kept runs. Failed steps keep theirs as long as the run | Last 10 runs |
+| **Moving video of browser steps** | On or off. Kept for each workflow's last run and last passing run | On |
 | **Delete backups after** | 7, 14 or 30 days, or never | 14 days |
 | **Delete logs after** | 3, 7, 14 or 30 days | 14 days |
 
-A run is deleted when it passes either run limit. Before a lower limit is saved, the page says what it would delete now and asks you to confirm.
+A run is deleted when it passes either run limit. Before a change that deletes something is saved, the page says what it would delete now and asks you to confirm.
 
-**Space used** shows the size of run history, screenshots, backups and logs, with a button to delete each. Runs in progress and today's log are never deleted. **Compact now** returns unused space in the database to the disk and deletes nothing.
+**Space used** shows the size of run history, screenshots, videos, backups and logs, with a button to delete each. Runs in progress and today's log are never deleted. **Compact now** returns unused space in the database to the disk and deletes nothing.
 
 Agents cannot read or change these settings over MCP.
 

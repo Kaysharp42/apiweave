@@ -6,6 +6,7 @@ import {
   PostmanImportPreviewSchema,
   PostmanImportResultSchema,
   ProjectRunSchema,
+  RunFilmSchema,
   WorkflowBrowserSettingsSchema,
   WorkflowSchema,
   WorkflowOrderItemSchema,
@@ -299,6 +300,16 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
         runs: runs.filter((run) => run !== null),
         workflows: workflows.filter((workflow) => workflow !== null),
       })
+    },
+  })
+
+  // What Watch plays on the project page. Renderer only, like `runs.film`.
+  router.register("projects", "runFilm", {
+    input: projectRunIdInput,
+    output: RunFilmSchema,
+    handle: (i) => {
+      if (deps.runFilm === undefined) throw new NotFoundError("Run videos are unavailable")
+      return deps.runFilm.getProject(i.workspaceId, i.projectRunId)
     },
   })
 

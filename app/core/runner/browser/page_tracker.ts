@@ -162,6 +162,6 @@ export class PageTracker {
  * so `playwright-core` stays pinned to an exact version and `page_tracker.test.ts`
  * reads it from real browsers.
  */
-function serverHalf<T>(object: Page | BrowserContext): T {
+export function serverHalf<T>(object: Page | BrowserContext): T {
   return (object as unknown as { readonly _connection: { toImpl(object: unknown): T } })._connection.toImpl(object)
 }
