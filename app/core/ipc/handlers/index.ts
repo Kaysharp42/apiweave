@@ -1,6 +1,7 @@
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { registerWorkspaceHandlers } from "./workspaces"
+import { registerBranchHandlers } from "./branches"
 import { registerAppHandlers } from "./app"
 import { registerOnboardingHandlers } from "./onboarding"
 import { registerWorkflowHandlers } from "./workflows"
@@ -32,6 +33,7 @@ export function registerAllHandlers(router: IpcRouter, deps: HandlerDeps): void 
   if (deps.canvasSettings !== undefined) registerCanvasSettingsHandlers(router, deps.canvasSettings)
   if (deps.onboarding !== undefined) registerOnboardingHandlers(router, deps.onboarding)
   registerWorkspaceHandlers(router, deps)
+  registerBranchHandlers(router, deps)
   registerWorkflowHandlers(router, deps)
   registerAssertionHandlers(router, deps)
   registerGuideHandlers(router)

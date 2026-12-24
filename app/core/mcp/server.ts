@@ -5,6 +5,7 @@ import { z } from "zod"
 import type { IpcRouter } from "../ipc/router"
 import type { RunEventBroker } from "../runner/run_event_broker"
 import { registerBridgeTools } from "./bridge"
+import type { McpAgentSession } from "./guarded_call"
 import { MCP_GUIDES, MCP_INSTRUCTIONS, guideUri } from "./guide"
 import { registerResources } from "./resources"
 import { MCP_PROMPTS, MCP_PROMPT_LIST } from "./prompts"
@@ -23,7 +24,12 @@ export const MCP_SERVER_NAME = "APIWeave"
  * enumerates every tool with its schema + description, which is exactly what an
  * agent needs to discover the surface.
  */
-export function createMcpServer(router: IpcRouter, version: string, broker?: RunEventBroker): McpServer {
+export function createMcpServer(
+  router: IpcRouter,
+  version: string,
+  broker?: RunEventBroker,
+  session?: McpAgentSession,
+): McpServer {
   // `instructions` rides along in the `initialize` result, which is the only
   // documentation a client receives without asking for it. Most of the agent
   // roster has no flag for standing instructions, so for those agents this is
@@ -35,7 +41,7 @@ export function createMcpServer(router: IpcRouter, version: string, broker?: Run
     { instructions: MCP_INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   )
 
-  registerBridgeTools(server, router)
+  registerBridgeTools(server, router, session)
   registerResources(server, router, broker)
 
   server.registerTool(

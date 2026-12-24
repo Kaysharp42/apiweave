@@ -2,6 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { codeBranch } from "../code_branch"
 import {
   BRIEFING_SCRATCH,
   buildSessionBriefing,
@@ -33,6 +34,24 @@ function context(overrides: Partial<AgentBriefingContext> = {}): AgentBriefingCo
 }
 
 describe("session briefing text", () => {
+  it("names the workspace's branches and the code folder's, read from a worktree's HEAD", () => {
+    const gitDir = path.join(scratchDir, "repo.git", "worktrees", "feature")
+    const folder = path.join(scratchDir, "feature", "api")
+    fs.mkdirSync(gitDir, { recursive: true })
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(scratchDir, "feature", ".git"), `gitdir: ${gitDir}\n`)
+    fs.writeFileSync(path.join(gitDir, "HEAD"), "ref: refs/heads/feat/checkout\n")
+
+    const text = buildSessionBriefing(context({ branches: { open: "fix", main: "main" }, codeBranch: codeBranch(folder) }))
+    expect(text).toContain(`open branch: "fix", its main branch: "main"`)
+    expect(text).toContain(`code folder is on branch: "feat/checkout"`)
+
+    // Detached: there is no branch to name.
+    fs.writeFileSync(path.join(gitDir, "HEAD"), `${"a".repeat(40)}\n`)
+    expect(codeBranch(folder)).toBeNull()
+    expect(buildSessionBriefing(context())).not.toContain("branch")
+  })
+
   /**
    * The three facts the user would otherwise type every single time: which
    * workflow, which workspace, which folder.

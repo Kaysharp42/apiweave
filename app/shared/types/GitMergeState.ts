@@ -14,4 +14,6 @@ export interface GitMergeState {
   readonly fromBranch?: string
   readonly picks: readonly GitMergePick[]
   readonly notes: readonly GitMergeNote[]
+  /** What still conflicts with those picks applied, with why where a pick does not fit. Absent when no merge waits. */
+  readonly unsettled?: readonly GitMergeConflict[]
 }

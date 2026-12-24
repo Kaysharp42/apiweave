@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,6 +9,7 @@ import { IpcRouter } from "../../ipc/router"
 import { registerAllHandlers } from "../../ipc/handlers"
 import { createMcpBenchmarkRuntime } from "../harness/services"
 import type { McpBenchmarkRuntime } from "../harness/types"
+import { AgentBranchGuard } from "../agent_branch_guard"
 import { McpHost } from "../host"
 import { McpLauncher } from "../launcher/launcher"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE, readCatalog } from "../launcher/contract"
@@ -16,13 +17,14 @@ import { MCP_CATALOG_FILE, MCP_TOKEN_FILE, readCatalog } from "../launcher/contr
 let dataDir: string
 let runtime: McpBenchmarkRuntime
 let host: McpHost
+let router: IpcRouter
 let agent: Client | null = null
 let launcher: McpLauncher | null = null
 
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), "apiweave-mcp-launcher-"))
   runtime = createMcpBenchmarkRuntime()
-  const router = new IpcRouter()
+  router = new IpcRouter()
   registerAllHandlers(router, runtime.deps)
   host = new McpHost({
     router,
@@ -129,6 +131,29 @@ describe("McpLauncher", () => {
 
     expect(result.isError, text(result)).toBeFalsy()
     expect(host.getSessionCount()).toBe(1)
+  })
+
+  it("is the same client to the app across the sessions it opens", async () => {
+    const guard = new AgentBranchGuard({ openBranch: () => "main", workflowName: () => null })
+    const seen = vi.spyOn(guard, "see")
+    host = new McpHost({
+      router,
+      guard,
+      tokenFilePath: join(dataDir, MCP_TOKEN_FILE),
+      catalogFilePath: join(dataDir, MCP_CATALOG_FILE),
+      version: "test",
+      preferredPort: 0,
+    })
+    await host.start()
+    const client = await connectAgent({ startApp: () => void host.start() })
+    await client.callTool({ name: "workflows_search", arguments: { workspaceId: "ws-1" } })
+    await host.stop()
+    await host.start()
+    await client.callTool({ name: "workflows_search", arguments: { workspaceId: "ws-1" } })
+
+    const ids = seen.mock.calls.map(([id]) => id)
+    expect(ids).toEqual([ids[0], ids[0]])
+    expect(ids[0]).toMatch(/^[A-Za-z0-9-]{36}$/)
   })
 
   it("tells the agent what to do when the app never comes up", async () => {

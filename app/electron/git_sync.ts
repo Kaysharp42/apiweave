@@ -4,6 +4,7 @@ import path from "node:path"
 import { Worker } from "node:worker_threads"
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron"
 import { z } from "zod"
+import type { AgentAtWork } from "@shared/types"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
 import type { GitAccountRef } from "@shared/types/GitAccountRef"
 import type { GitCreateRepositoryRequest } from "@shared/types/GitCreateRepositoryRequest"
@@ -36,7 +37,7 @@ type TrustedSenderGuard = <Args extends unknown[], R>(
 ) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
 
 /** What an import from the remote can rewrite: every domain the renderer refetches for an agent's write that the workspace's tree holds. */
-const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments", "nodePresets"] as const
+export const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments", "nodePresets"] as const
 
 /**
  * The sync service over the user's own git: clones under `userData/git`, and
@@ -209,6 +210,7 @@ export function registerGitHandlers(
   gitSync: GitSyncService,
   hostCli: HostCliService,
   signInPorts: GitSignInPorts,
+  agentAtWork: (workspaceId: string) => AgentAtWork | null,
 ): GitSignIns {
   const handleWorkspace = (channel: string, call: (workspaceId: string) => Promise<unknown>): void => {
     ipcMain.handle(channel, guard((workspaceId: unknown) => call(workspaceIdOf(workspaceId))))
@@ -329,6 +331,7 @@ export function registerGitHandlers(
       openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
     ),
   )
+  ipcMain.handle(GIT_CHANNELS.agentAtWork, guard((workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId))))
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
   const signIns = new GitSignIns(hostCli, signInPorts)
   ipcMain.handle(

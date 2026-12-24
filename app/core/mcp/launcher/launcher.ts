@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import path from "node:path"
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
@@ -32,7 +33,13 @@ import {
   type McpCatalog,
 } from "./contract"
 
-export interface McpLauncherOptions {
+/** The APIWeave agent session that started this process: it says only where to start, never who is calling. */
+function launchedSession(): string {
+  const sessionId = process.env["APIWEAVE_SESSION_ID"]
+  return sessionId === undefined || sessionId === "" ? "" : `&session=${encodeURIComponent(sessionId)}`
+}
+
+interface McpLauncherOptions {
   /** The agent's side: stdio in production, an in-memory pair in tests. */
   readonly agent: Transport
   /** The app's user-data folder, where its MCP token, catalog and launch command are. */
@@ -99,6 +106,8 @@ export class McpLauncher {
   private initParams: InitializeRequest["params"] | null = null
   private catalog: McpCatalog | null = null
   private answeredFromCatalog = false
+  /** Who this agent is to the app, across the sessions the app drops. */
+  private readonly clientId = randomUUID()
   private readonly subscriptions = new Set<string>()
   private readonly ownResponses = new Map<RequestId, JSONRPCMessage>()
   private ownRequestCount = 0
@@ -279,7 +288,7 @@ export class McpLauncher {
   private async openSession(): Promise<StreamableHTTPClientTransport> {
     const info = loadTokenInfo(path.join(this.options.dataDir, MCP_TOKEN_FILE))
     if (info === null) throw new NotListening()
-    const app = new StreamableHTTPClientTransport(new URL(`http://${LOOPBACK_HOST}:${info.port}${MCP_PATH}`), {
+    const app = new StreamableHTTPClientTransport(new URL(`http://${LOOPBACK_HOST}:${info.port}${MCP_PATH}?client=${this.clientId}${launchedSession()}`), {
       requestInit: { headers: { Authorization: `Bearer ${info.token}` } },
     })
     app.onmessage = (message) => this.fromApp(message)

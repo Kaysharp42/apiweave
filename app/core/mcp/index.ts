@@ -1,3 +1,4 @@
+export { AgentBranchGuard } from "./agent_branch_guard"
 export { McpHost, DEFAULT_MCP_PORT } from "./host"
 export { LOOPBACK_HOST, MCP_PATH } from "./launcher/contract"
 export type { McpHostOptions } from "./host"

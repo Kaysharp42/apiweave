@@ -7,6 +7,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
 import type { IpcRouter } from "../ipc/router"
 import type { RunEventBroker } from "../runner/run_event_broker"
 import type { McpClientConfig } from "@shared/types/McpClientConfig"
+import type { AgentBranchGuard } from "./agent_branch_guard"
 import { buildMcpCatalog } from "./catalog"
 import { LOOPBACK_HOST, MCP_PATH, writeJsonFile } from "./launcher/contract"
 import { createMcpServer } from "./server"
@@ -26,7 +27,12 @@ interface Session {
   idleTimer: NodeJS.Timeout | null
   /** In-flight tool/resource requests — idle expiry must not evict mid-wait. */
   inflight: number
+  /** Who the branch guard takes this session's caller for; see {@link clientKey}. */
+  clientKey: () => string | undefined
 }
+
+/** An agent's own id for itself across sessions, in the MCP URL's `client` parameter. */
+const CLIENT_ID = /^[A-Za-z0-9-]{8,64}$/
 
 /** Fixed loopback port (decision #15). Falls back to an ephemeral port on collision. */
 export const DEFAULT_MCP_PORT = 47271
@@ -45,6 +51,8 @@ export interface McpHostOptions {
   readonly maxBodyBytes?: number
   /** When supplied, stateful sessions can subscribe to live run updates. */
   readonly broker?: RunEventBroker
+  /** Keeps agents' writes on the branch they work on; absent, nothing is guarded. */
+  readonly guard?: AgentBranchGuard
   readonly maxSessions?: number
   readonly idleTimeoutMs?: number
 }
@@ -71,6 +79,7 @@ export class McpHost {
   private readonly preferredPort: number
   private readonly maxBodyBytes: number
   private readonly broker: RunEventBroker | undefined
+  private readonly guard: AgentBranchGuard | undefined
   private readonly maxSessions: number
   private readonly idleTimeoutMs: number
 
@@ -92,6 +101,7 @@ export class McpHost {
     this.preferredPort = options.preferredPort ?? DEFAULT_MCP_PORT
     this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_MCP_BODY_BYTES
     this.broker = options.broker
+    this.guard = options.guard
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS
     this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
   }
@@ -220,15 +230,8 @@ export class McpHost {
 
     const sessionId = headerValue(req.headers[SESSION_HEADER])
 
-    // GET (server→client SSE) and DELETE (teardown) only make sense against an
-    // established session. Route them or reject as a bad request. The SSE
-    // stream stays open, so it never counts as in-flight for idle purposes —
-    // otherwise a subscribed session could never be evicted.
     if (req.method === "GET" || req.method === "DELETE") {
-      const session = sessionId ? this.sessions.get(sessionId) : undefined
-      if (!session) return json(res, 400, { error: "no_session" })
-      this.touchSession(session)
-      await session.transport.handleRequest(req, res)
+      await this.handleSessionStream(sessionId, req, res)
       return
     }
 
@@ -262,16 +265,38 @@ export class McpHost {
     // A sessionless `initialize` opens a stateful session; any other sessionless
     // POST is served as a stateless one-shot (the poll fallback).
     if (isInitializeRequest(body)) {
-      await this.handleInitialize(req, res, body)
+      await this.handleInitialize(req, res, body, url)
       return
     }
     await this.handleStateless(req, res, body)
   }
 
+  /**
+   * GET (server→client SSE) and DELETE (teardown) only make sense against an
+   * established session. Route them or reject as a bad request. The SSE stream
+   * stays open, so it never counts as in-flight for idle purposes — otherwise a
+   * subscribed session could never be evicted.
+   */
+  private async handleSessionStream(
+    sessionId: string | undefined,
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    const session = sessionId ? this.sessions.get(sessionId) : undefined
+    if (!session) return json(res, 400, { error: "no_session" })
+    this.touchSession(session)
+    // The client's own goodbye; an idle eviction is not one.
+    const leaving = req.method === "DELETE" ? session.clientKey() : undefined
+    await session.transport.handleRequest(req, res)
+    if (leaving !== undefined) this.forgetClient(leaving)
+  }
+
   /** Stateless one-shot: fresh server + JSON-response transport, torn down when
    *  the response closes. No session id, no subscriptions. */
   private async handleStateless(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): Promise<void> {
-    const mcp = createMcpServer(this.router, this.version)
+    // No memory of the caller, but it still may not switch the branch under another agent.
+    const session = this.guard === undefined ? undefined : { guard: this.guard, client: () => undefined }
+    const mcp = createMcpServer(this.router, this.version, undefined, session)
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true })
     res.on("close", () => {
       void transport.close()
@@ -282,13 +307,34 @@ export class McpHost {
   }
 
   /** Open a retained, session-scoped server for an `initialize` request. */
-  private async handleInitialize(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): Promise<void> {
+  private async handleInitialize(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    body: unknown,
+    url: URL,
+  ): Promise<void> {
     if (this.sessions.size >= this.maxSessions) {
       return json(res, 503, { error: "too_many_sessions" })
     }
 
-    const mcp = createMcpServer(this.router, this.version, this.broker)
-    const transport = new StreamableHTTPServerTransport({
+    let transport: StreamableHTTPServerTransport
+    const own = idFrom(url, "client")
+    // A second session open under one id may be another process, one that
+    // inherited its parent's configuration, or the same one reconnecting: it
+    // gets a memory of its own, begun from the latest one's.
+    const latest = own === undefined ? undefined : this.latestKey(own)
+    const named = latest === undefined ? own : `${own}~${randomUUID()}`
+    if (latest !== undefined && named !== undefined) this.guard?.fork(latest, named)
+    // Which launch this is, for the branch it starts on.
+    const launchedAs = idFrom(url, "session") ?? own
+    const clientKey = (): string | undefined => named ?? transport.sessionId
+    const mcp = createMcpServer(
+      this.router,
+      this.version,
+      this.broker,
+      this.guard === undefined ? undefined : { guard: this.guard, client: clientKey, launchedAs },
+    )
+    transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       // POST replies stay plain JSON (simple clients); the separate GET SSE
       // stream still carries server→client resource-updated notifications.
@@ -298,16 +344,32 @@ export class McpHost {
         this.touchSession(session)
       },
     })
-    const session: Session = { transport, server: mcp, idleTimer: null, inflight: 0 }
+    const session: Session = { transport, server: mcp, idleTimer: null, inflight: 0, clientKey }
     // Any teardown path (DELETE, client disconnect, our own close) removes the
     // session and clears its idle timer — no orphaned listener or transport.
     transport.onclose = () => {
       const id = transport.sessionId
       if (id !== undefined) this.sessions.delete(id)
+      // Known only by its session id, the client cannot come back as itself.
+      if (id !== undefined && named === undefined) this.guard?.forget(id)
       if (session.idleTimer) clearTimeout(session.idleTimer)
     }
     await mcp.connect(transport as unknown as Transport)
     await transport.handleRequest(req, res, body)
+  }
+
+  /** The key of the newest session open under the client id `own`, if one is. */
+  private latestKey(own: string): string | undefined {
+    const keys = [...this.sessions.values()].map((session) => session.clientKey())
+    return keys.filter((key) => key === own || key?.startsWith(`${own}~`) === true).at(-1)
+  }
+
+  /** Drop what the guard remembers of a client that has no other session open. */
+  private forgetClient(key: string): void {
+    for (const session of this.sessions.values()) {
+      if (session.clientKey() === key) return
+    }
+    this.guard?.forget(key)
   }
 
   /**
@@ -374,6 +436,12 @@ export class McpHost {
     if (typeof header !== "string" || !header.startsWith("Bearer ")) return false
     return safeEqual(header.slice("Bearer ".length), this.token)
   }
+}
+
+/** An id from the MCP URL, when it is one we take. */
+function idFrom(url: URL, name: "client" | "session"): string | undefined {
+  const value = url.searchParams.get(name)
+  return value !== null && CLIENT_ID.test(value) ? value : undefined
 }
 
 function listen(server: http.Server, port: number): Promise<number> {

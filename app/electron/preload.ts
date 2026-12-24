@@ -23,6 +23,7 @@ import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus"
 import type { BrowserBridge } from "@shared/types/BrowserBridge"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
+import type { AgentBranchChange } from "@shared/types/AgentBranchChange"
 import type { GitBridge } from "@shared/types/GitBridge"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
 import type { WindowChromeRequest } from "@shared/types/WindowChromeState"
@@ -36,7 +37,11 @@ import {
   BROWSER_CHANNELS,
   BROWSER_INSTALL_STATUS_CHANNEL,
   BROWSER_RECORDING_CHANNEL,
+  GIT_AGENT_BRANCH_CHANNEL,
   GIT_CHANNELS,
+  GIT_EDITS_SETTLE_ENDED_CHANNEL,
+  GIT_EDITS_SETTLE_REPLY_CHANNEL,
+  GIT_EDITS_SETTLE_REQUEST_CHANNEL,
   GIT_SIGN_IN_PROMPT_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
   INVOKE_CHANNEL,
@@ -346,6 +351,18 @@ const gitBridge: GitBridge = {
   listTaggedWorkspaces: invokeBridge(GIT_CHANNELS.listTaggedWorkspaces),
   onSignInPrompt: (callback) => subscribe<GitSignInPrompt>(GIT_SIGN_IN_PROMPT_CHANNEL, callback),
   onStatusChanged: (callback) => subscribe<WorkspaceGitStatus>(GIT_STATUS_CHANGED_CHANNEL, callback),
+  agentAtWork: invokeBridge(GIT_CHANNELS.agentAtWork),
+  onAgentBranch: (callback) => subscribe<AgentBranchChange>(GIT_AGENT_BRANCH_CHANNEL, callback),
+  onEditsSettleRequested: (handler) => {
+    const listener = (_event: unknown, requestId: number, workspaceId: string): void => {
+      const reply = (saved: boolean): void => ipcRenderer.send(GIT_EDITS_SETTLE_REPLY_CHANNEL, requestId, saved)
+      // A save that throws left something unsaved.
+      void handler(workspaceId).then(reply, () => reply(false))
+    }
+    ipcRenderer.on(GIT_EDITS_SETTLE_REQUEST_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(GIT_EDITS_SETTLE_REQUEST_CHANNEL, listener)
+  },
+  onEditsSettleEnded: (callback) => subscribe<string>(GIT_EDITS_SETTLE_ENDED_CHANNEL, callback),
 }
 
 contextBridge.exposeInMainWorld("__APIWEAVE_GIT__", gitBridge)

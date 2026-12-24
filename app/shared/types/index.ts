@@ -1,4 +1,6 @@
+export type { AgentAtWork } from "./AgentAtWork"
 export type { AgentAvailability, AgentAvailabilityState } from "./AgentAvailability"
+export type { AgentBranchChange } from "./AgentBranchChange"
 export type { AgentDefinition, AgentPromptMode, StoredAgentDefinition } from "./AgentDefinition"
 export { AGENT_OUTPUT_PORT_MESSAGE_KEY } from "./AgentOutputEvent"
 export type { AgentOutputEvent } from "./AgentOutputEvent"

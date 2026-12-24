@@ -147,6 +147,14 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
   tool("workspaces", "delete", "write", "Delete a workspace and its contents.", { destructive: true, idempotent: true }),
   tool("workspaces", "map", "read", "Workspace map: every workflow's endpoints (METHOD /path), variables produced and consumed, env and secret reference names, sub-workflow calls and last run status, paged. Names and path templates only, never values. Orient here in an unfamiliar workspace."),
 
+  // Branches — the only git an agent reaches. Discarding, connecting a
+  // repository, choosing an account and turning version history on or off stay
+  // with the user.
+  tool("branches", "status", "read", "Branches of a workspace: the open one, the main one, the others (merged marks work already on main) and what the open branch changes against main, the secrets it needs and upgradesBase (older APIWeave builds cannot open main after a merge). Tell the user both before merging. tracked:false means the workspace has no version history."),
+  tool("branches", "use", "write", "Open a branch of a workspace by name, creating it when it does not exist, from the open branch or from `from`. When another feature branch is open and the user did not ask to build on it, pass the main branch as `from`. Asked to test a feature that is on a code branch, call this with the code branch's name before anything else. Refused while a run or recording is in progress or a merge waits.", { idempotent: true }),
+  tool("branches", "merge", "write", "Merge the open branch into main, updating it from main first; main is open afterwards. Only when the user asks, normally once the code branch is merged, after telling them upgradesBase and secrets from branches_status. merged:false with conflicts: call again with picks, or cancel: true; ask the user before cancelling or replacing a pick on a merge you did not start. merged:false with pullRequestUrl: main is protected. branch, when given, must be the open one. deleteBranch removes the merged branch. The result lists secrets, changed files and upgradesBase (older APIWeave builds cannot open main afterwards): tell the user."),
+  tool("branches", "delete", "write", "Delete a branch whose work is already on main. It deletes the copy on the remote too, so only when the user asks. One with unmerged work is refused: only the user can delete it.", { destructive: true }),
+
   // Workflows — discovery is graph-free summaries (workflows_search), never full
   // graphs; structure reads are outline/node views (workflows_get). The raw
   // `workflows.list` IPC stays for the renderer's workspace tab but is not an

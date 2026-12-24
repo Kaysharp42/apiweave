@@ -62,15 +62,20 @@ class EmptySecretWriteStore implements SecretWriteStore {
   }
 }
 
-/** Builds the real service bundle over a fresh in-memory database. */
-export function createMcpBenchmarkRuntime(): McpBenchmarkRuntime {
-  const db = createMcpBenchmarkDatabase()
-  const workspaces = new WorkspaceRepository(db.kvStore)
-  const workflows = new WorkflowRepository(db.kvStore)
+/** A database of the caller's, with the repositories that report their writes to it. */
+type WiredDatabase = Pick<McpBenchmarkRuntime, "db"> & {
+  readonly repositories: Omit<McpBenchmarkRuntime["repositories"], "runs">
+}
+
+/** Builds the real service bundle over a fresh in-memory database, or over `given`. */
+export function createMcpBenchmarkRuntime(given?: WiredDatabase): McpBenchmarkRuntime {
+  const db = given?.db ?? createMcpBenchmarkDatabase()
+  const workspaces = given?.repositories.workspaces ?? new WorkspaceRepository(db.kvStore)
+  const workflows = given?.repositories.workflows ?? new WorkflowRepository(db.kvStore)
   const runs = new RunRepository(db.kvStore)
-  const environments = new EnvironmentRepository(db.kvStore)
-  const nodePresets = new NodePresetRepository(db.kvStore)
-  const collections = new CollectionRepository(db.kvStore)
+  const environments = given?.repositories.environments ?? new EnvironmentRepository(db.kvStore)
+  const nodePresets = given?.repositories.nodePresets ?? new NodePresetRepository(db.kvStore)
+  const collections = given?.repositories.collections ?? new CollectionRepository(db.kvStore)
   const scopeResolver = new ScopeResolver({
     workspaceExists: (id) => workspaces.getById(id) !== undefined,
     environmentExists: (id) => environments.getById(id) !== undefined,
