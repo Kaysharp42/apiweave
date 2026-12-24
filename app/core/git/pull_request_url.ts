@@ -12,8 +12,8 @@ export function remoteWebRepository(remoteUrl: string): { readonly host: string;
   if (/^(?:https?|ssh):\/\//i.test(remoteUrl)) {
     if (!URL.canParse(remoteUrl)) return undefined
     const url = new URL(remoteUrl)
-    // An ssh port is not the web server''s.
-    host = url.protocol === "ssh:" ? url.hostname : url.host
+    // An ssh or http port is not the https web server's.
+    host = url.protocol === "https:" ? url.host : url.hostname
     repository = url.pathname
   } else {
     const scp = SCP_LIKE.exec(remoteUrl)

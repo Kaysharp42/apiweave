@@ -16,8 +16,14 @@ export interface WorkspaceGitBinding {
   readonly remoteUrl: string | null
   /** The branch open now: the one the database holds and the remote is synced with. */
   readonly branch: string
-  /** The branch the others start from and merge into. */
+  /**
+   * The branch the others start from and merge into. While
+   * {@link baseBranchKnown} is false this is only the open branch's name
+   * standing in, and nothing may merge or delete on the strength of it.
+   */
   readonly baseBranch: string
+  /** False for a workspace tracked before it could have branches, until its repository has been asked which one is its main branch. */
+  readonly baseBranchKnown: boolean
   readonly mode: WorkspaceGitMode
   readonly readOnly: boolean
   readonly state: WorkspaceGitState
@@ -85,8 +91,30 @@ export interface BranchRun {
   readonly workflowRev: number | null
 }
 
-/** What a remote left on the row: where a sync got to, and whether it refused our pushes. None of it carries over to another remote. */
-const CLEAR_SYNC_RECORD = "last_synced_commit = NULL, last_synced_at = NULL, read_only = 0"
+/**
+ * What a remote left on the row: where a sync got to, whether it refused our
+ * pushes, and how the branches that are not open stand with it. None of it
+ * carries over to another remote.
+ */
+const CLEAR_SYNC_RECORD = "last_synced_commit = NULL, last_synced_at = NULL, read_only = 0, left_branches = '{}'"
+
+/**
+ * How a branch stood when another one was opened in its place: apart from its
+ * remote copy after a merge the user gave up on, or refused by the host. Only
+ * these outlast a switch. A cycle's failure is retried by the next cycle, on
+ * whichever branch is open then.
+ */
+interface LeftBranch {
+  readonly diverged: boolean
+  readonly lastError: WorkspaceGitError | null
+  readonly readOnly: boolean
+  readonly unrelatedMerge: boolean
+}
+
+/** The branches left, by name. A Map, because a branch may be called anything an object already has. */
+function readLeft(text: string): Map<string, LeftBranch> {
+  return new Map(Object.entries(parseJson<Record<string, LeftBranch>>(text)))
+}
 
 const STATES: readonly string[] = ["idle", "syncing", "merging", "diverged", "error"] satisfies readonly WorkspaceGitState[]
 
@@ -98,7 +126,7 @@ interface WorkspaceGitRow extends SqliteRow {
   readonly workspace_id: string
   readonly remote_url: string | null
   readonly branch: string
-  readonly base_branch: string
+  readonly base_branch: string | null
   readonly mode: string
   readonly read_only: number
   readonly state: string
@@ -140,8 +168,12 @@ export class WorkspaceGitRepository {
     return queryMapped(this.store, `SELECT ${COLUMNS} FROM workspace_git ORDER BY workspace_id`, [], rowToBinding)
   }
 
+  /** A history that starts now has one branch, which is its main one. */
   public insert(workspaceId: string, mode: WorkspaceGitMode): WorkspaceGitBinding {
-    this.store.set("INSERT INTO workspace_git (workspace_id, mode) VALUES (?, ?)", [workspaceId, mode])
+    this.store.transaction((store) => {
+      store.set("INSERT INTO workspace_git (workspace_id, mode) VALUES (?, ?)", [workspaceId, mode])
+      store.set("UPDATE workspace_git SET base_branch = branch WHERE workspace_id = ?", [workspaceId])
+    })
     return mustExist(this.get(workspaceId), `workspace_git ${workspaceId} missing after insert`)
   }
 
@@ -151,10 +183,12 @@ export class WorkspaceGitRepository {
 
   /**
    * `branch` is open now, after a switch that has already moved the clone. How
-   * the branch being left stood, whether the host refused its pushes and what
-   * its last cycle ran into, says nothing about this one. A run still going
-   * moves along, or it would vanish from the lists while running: only a new
-   * branch can be opened during one, as a switch is refused.
+   * the branch being left stood, whether the host refused its pushes and
+   * whether it was left apart from its remote copy, says nothing about this
+   * one: it is kept for the branch being left, and this one gets back what was
+   * kept for it, or starts idle. A run still going moves along, or it would
+   * vanish from the lists while running: only a new branch can be opened
+   * during one, as a switch is refused.
    */
   public openBranch(workspaceId: string, branch: string): void {
     this.store.transaction((store) => {
@@ -166,13 +200,57 @@ export class WorkspaceGitRepository {
         `UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch IS NOT NULL AND status IN ('pending', 'running')`,
         [branch, workspaceId],
       )
+      const leaving = this.get(workspaceId)
+      if (leaving === undefined) return
+      const left = this.leftBranches(store, workspaceId)
+      const diverged = leaving.state === "diverged"
+      const refusal = leaving.readOnly && leaving.lastError?.code === "permission_denied"
+      if (diverged || leaving.readOnly) {
+        left.set(leaving.branch, {
+          diverged,
+          lastError: diverged || refusal ? leaving.lastError : null,
+          readOnly: leaving.readOnly,
+          unrelatedMerge: leaving.unrelatedMerge,
+        })
+      } else {
+        left.delete(leaving.branch)
+      }
+      const back = left.get(branch)
+      left.delete(branch)
       store.set(
-        `UPDATE workspace_git SET branch = ?, state = 'idle', last_error = NULL, unrelated_merge = 0, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
-        [branch, workspaceId],
+        "UPDATE workspace_git SET branch = ?, state = ?, last_error = ?, unrelated_merge = ?, read_only = ?, " +
+          "last_synced_commit = NULL, last_synced_at = NULL, left_branches = ? WHERE workspace_id = ?",
+        [
+          branch,
+          back?.diverged === true ? "diverged" : "idle",
+          back === undefined || back.lastError === null ? null : toJson(back.lastError),
+          back?.unrelatedMerge === true ? 1 : 0,
+          back?.readOnly === true ? 1 : 0,
+          toJson(Object.fromEntries(left)),
+          workspaceId,
+        ],
       )
     })
   }
 
+  /** `branch` is gone, or the host has just taken a push to it: how it was left is over. */
+  public forgetBranch(workspaceId: string, branch: string): void {
+    this.store.transaction((store) => {
+      const left = this.leftBranches(store, workspaceId)
+      if (left.delete(branch)) this.setLeftBranches(store, workspaceId, left)
+    })
+  }
+
+  private leftBranches(store: KVStore, workspaceId: string): Map<string, LeftBranch> {
+    const row = store.get<{ left_branches: string } & SqliteRow>("SELECT left_branches FROM workspace_git WHERE workspace_id = ?", [workspaceId])
+    return row === undefined ? new Map() : readLeft(row.left_branches)
+  }
+
+  private setLeftBranches(store: KVStore, workspaceId: string, left: ReadonlyMap<string, LeftBranch>): void {
+    store.set("UPDATE workspace_git SET left_branches = ? WHERE workspace_id = ?", [toJson(Object.fromEntries(left)), workspaceId])
+  }
+
+  /** Which branch is the main one: said once, when a workspace is opened from git or one tracked before branches is first asked. */
   public setBaseBranch(workspaceId: string, branch: string): void {
     this.store.set("UPDATE workspace_git SET base_branch = ? WHERE workspace_id = ?", [branch, workspaceId])
   }
@@ -299,14 +377,22 @@ export class WorkspaceGitRepository {
   /**
    * Reach the same remote as another account, or as the user's own
    * credentials. A refused push was this user's, so whether the next one is
-   * refused is open again: the read-only flag goes. Where the two last agreed
-   * is about the remote, not who reads it, and stays.
+   * refused is open again: the read-only flag goes, on the branches that are
+   * not open too. Where the two last agreed is about the remote, not who reads
+   * it, and stays.
    */
   public setAccount(workspaceId: string, account: GitAccountRef | null): boolean {
-    return this.store.set(`UPDATE workspace_git SET ${SET_ACCOUNT}, read_only = 0 WHERE workspace_id = ?`, [
-      ...accountValues(account),
-      workspaceId,
-    ]).changes > 0
+    return this.store.transaction((store) => {
+      const left = new Map<string, LeftBranch>()
+      for (const [branch, was] of this.leftBranches(store, workspaceId)) {
+        if (was.diverged) left.set(branch, { ...was, readOnly: false })
+      }
+      this.setLeftBranches(store, workspaceId, left)
+      return store.set(`UPDATE workspace_git SET ${SET_ACCOUNT}, read_only = 0 WHERE workspace_id = ?`, [
+        ...accountValues(account),
+        workspaceId,
+      ]).changes > 0
+    })
   }
 
   /**
@@ -437,7 +523,8 @@ function rowToBinding(row: WorkspaceGitRow): WorkspaceGitBinding {
     workspaceId: row.workspace_id,
     remoteUrl: row.remote_url,
     branch: row.branch,
-    baseBranch: row.base_branch,
+    baseBranch: row.base_branch ?? row.branch,
+    baseBranchKnown: row.base_branch !== null,
     mode: row.mode,
     readOnly: row.read_only === 1,
     state: row.state,
