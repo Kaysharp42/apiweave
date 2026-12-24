@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { RunSchema, RunSnapshotSourceSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RunSchema, RunSnapshotSourceSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, RunFilmSchema, unknownKeyError } from "@shared/zod-schemas"
 import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
 import { RUN_OVERVIEW_MAX_WORKFLOW_IDS } from "@shared/run-overview/limits"
 import type { IpcRouter } from "../router"
@@ -285,6 +285,17 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
       // this workspace is not_found.
       await runs.get(workspaceId, artifact.runId)
       return { mime: artifact.mime, base64: artifact.body.toString("base64") }
+    },
+  })
+
+  // What the Watch dialog plays. Off the MCP whitelist: an agent reads the run
+  // itself, and this is only a retelling of it for a person.
+  router.register("runs", "film", {
+    input: runIdInput,
+    output: RunFilmSchema,
+    handle: (i) => {
+      if (deps.runFilm === undefined) throw new ValidationError("Run videos are unavailable")
+      return deps.runFilm.get(i.workspaceId, i.runId)
     },
   })
 

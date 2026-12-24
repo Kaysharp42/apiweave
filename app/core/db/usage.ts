@@ -2,7 +2,7 @@ import type { StorageUsage } from "@shared/types/StorageUsage"
 import type { Database, BetterSqlite3Factory } from "./sqlite-types"
 
 /** The part of {@link StorageUsage} that lives in the database file. */
-export type DatabaseUsage = Pick<StorageUsage, "runs" | "screenshots" | "freeBytes">
+export type DatabaseUsage = Pick<StorageUsage, "runs" | "screenshots" | "footage" | "freeBytes">
 
 const RUN_TABLES = ["runs", "run_node_results", "run_node_statuses", "run_node_blobs", "run_blobs"]
 const LIVE = "(SELECT id FROM runs WHERE status IN ('pending', 'running'))"
@@ -25,7 +25,10 @@ export function readDatabaseUsage(database: Database): DatabaseUsage {
     ).map((row) => [row.name, row.bytes]),
   )
   const runs = one("SELECT count(*) AS n FROM runs WHERE status NOT IN ('pending', 'running')")
-  const screenshots = one(`SELECT count(*) AS n FROM run_artifacts WHERE run_id NOT IN ${LIVE}`)
+  const artifacts = (what: string, kind: string): number =>
+    one(`SELECT ${what} AS n FROM run_artifacts WHERE kind = '${kind}' AND run_id NOT IN ${LIVE}`)
+  const screenshots = artifacts("count(*)", "screenshot")
+  const footageBytes = artifacts("coalesce(sum(length(body)), 0)", "footage")
   const liveRunBytes = (): number =>
     one(`SELECT coalesce(sum(octet_length(result_json)), 0) AS n FROM run_node_results WHERE run_id IN ${LIVE}`) +
     one(
@@ -36,7 +39,7 @@ export function readDatabaseUsage(database: Database): DatabaseUsage {
       "SELECT coalesce(sum(octet_length(extracted_variables_json) + octet_length(response_metadata_json)), 0) AS n " +
         "FROM runs WHERE status IN ('pending', 'running')",
     )
-  const liveScreenshotBytes = (): number =>
+  const liveArtifactBytes = (): number =>
     one(`SELECT coalesce(sum(length(body)), 0) AS n FROM run_artifacts WHERE run_id IN ${LIVE}`)
   const tableBytes = (names: readonly string[]): number =>
     names.reduce((sum, name) => sum + (pages.get(name) ?? 0), 0)
@@ -44,8 +47,9 @@ export function readDatabaseUsage(database: Database): DatabaseUsage {
     runs: { count: runs, bytes: runs === 0 ? 0 : Math.max(0, tableBytes(RUN_TABLES) - liveRunBytes()) },
     screenshots: {
       count: screenshots,
-      bytes: screenshots === 0 ? 0 : Math.max(0, tableBytes(["run_artifacts"]) - liveScreenshotBytes()),
+      bytes: screenshots === 0 ? 0 : Math.max(0, tableBytes(["run_artifacts"]) - liveArtifactBytes() - footageBytes),
     },
+    footage: { count: artifacts("count(*)", "footage"), bytes: footageBytes },
     freeBytes:
       one("SELECT freelist_count AS n FROM pragma_freelist_count") * one("SELECT page_size AS n FROM pragma_page_size"),
   }

@@ -6,4 +6,6 @@ export interface ProjectRunCardsProps {
   readonly run: ProjectRunState;
   /** Show one workflow's run from a project run (its canvas, History open on that run). */
   readonly onOpenRun: (workflowId: string, runId: string) => void;
+  /** Play a finished project run as a video. */
+  readonly onWatch: (projectRunId: string) => void;
 }

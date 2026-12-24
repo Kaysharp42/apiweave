@@ -164,6 +164,10 @@ What to buy:
 
 The signed path has not been exercised in CI yet: expect to iterate on the first signed release (for example macOS entitlements for notarization), and run it on the throwaway repo first.
 
+## Release bundles
+
+Bundles are development builds, with their data in the checkout, unless they are made with `npm run build:app:release`. Both workflows that package the app use it, and the packaged smoke test fails on anything else. To reproduce it locally without opening your own data, run `npm run build:release -- --dir` and then `node scripts/smoke-packaged.mjs`, which uses a throwaway profile.
+
 ## Packaged-build hardening
 
 `build.electronFuses` in `app/package.json` flips Electron's fuses when electron-builder packages the app: `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` / `NODE_EXTRA_CA_CERTS` and `--inspect` are ignored; only `app.asar` is loaded, with its integrity checked on macOS and Windows; cookies are encrypted at rest; and `file://` pages get no extra privileges. A side effect for users: a corporate root CA can no longer be added through `NODE_EXTRA_CA_CERTS`. Requests trust the OS certificate store by default, and **Settings › Network** can add a CA file (see [Network](../features/network.md)). The fuses only apply to packaged builds; `npm run dev` is unaffected.
@@ -172,7 +176,7 @@ Packaged builds also ignore `APIWEAVE_FRONTEND_DIST` and always serve the render
 
 ## Rehearsing the update path before users run it
 
-`app.isPackaged` is false in dev, so electron-updater's own `isUpdaterActive()` refuses to check and `UpdateManager.runCheck` short-circuits. Left alone, the first execution of the real download-and-install path is on a user's machine.
+Development builds never check for updates: `app.isPackaged` is false in `npm run dev`, so electron-updater's own `isUpdaterActive()` refuses to check and `UpdateManager.runCheck` short-circuits. Left alone, the first execution of the real download-and-install path is on a user's machine.
 
 `APIWEAVE_DEV_UPDATES=1` lifts both guards. electron-updater then reads [`app/dev-app-update.yml`](../../app/dev-app-update.yml) instead of the packaged `app-update.yml`, and everything downstream — provider, manifest parsing, sha512 verification, signature verification, install-on-quit — behaves exactly as it does in a shipped build. That includes refusing every update while `update_signing_key.ts` holds the placeholder, and refusing manifests signed by any key other than the embedded one.
 

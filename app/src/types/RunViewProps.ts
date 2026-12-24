@@ -15,5 +15,6 @@ export interface RunViewProps {
   readonly notice: string | null;
   readonly onBack: () => void;
   readonly onRerunFailed: (runId: string, openRerun: boolean) => void;
+  readonly onWatch: (runId: string) => void;
   readonly onConfirmDelete: () => Promise<void>;
 }

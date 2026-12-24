@@ -9,6 +9,11 @@ export function isLiveRunStatus(status: string): boolean {
   return LIVE_STATUSES.has(status);
 }
 
+/** Whether a run can be watched: finished, and not one of a load run's many. */
+export function hasRunFilm(run: Pick<RunSummary, "status" | "iteration">): boolean {
+  return !isLiveRunStatus(run.status) && run.iteration?.load !== true;
+}
+
 /** The list row is read first; the full record fills in until the list has the run. */
 export function deriveRunViewFacts(
   runs: readonly RunSummary[],

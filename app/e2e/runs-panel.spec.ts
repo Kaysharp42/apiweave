@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import type { RunFilm } from "@shared/types/RunFilm";
 import { DESKTOP_WORKSPACE } from "./fixtures/desktop";
 
 /**
@@ -137,10 +138,10 @@ declare global {
 /** The desktop IPC mock, plus a run stream and a mutable live run. */
 async function installRunsIpc(
   page: Page,
-  options: { adoptionLookupDelayMs?: number; alreadyRunning?: boolean } = {},
+  options: { adoptionLookupDelayMs?: number; alreadyRunning?: boolean; film?: RunFilm } = {},
 ): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, finishedResults, adoptionLookupDelayMs, alreadyRunning }) => {
+    ({ workflow, workspace, finishedResults, adoptionLookupDelayMs, alreadyRunning, film }) => {
       const listeners: { runId: string; callback: (event: unknown) => void }[] =
         [];
       const startedListeners: ((event: unknown) => void)[] = [];
@@ -282,6 +283,7 @@ async function installRunsIpc(
               asQuery(input),
             ),
           ),
+        "runs.film": () => ok(film),
         "secrets.list": () => ok([]),
         "environments.list": () => ok({ items: [], total: 0 }),
       };
@@ -377,6 +379,7 @@ async function installRunsIpc(
       finishedResults: FINISHED_RESULTS,
       adoptionLookupDelayMs: options.adoptionLookupDelayMs,
       alreadyRunning: options.alreadyRunning ?? false,
+      film: options.film ?? FILM,
     },
   );
 }
@@ -410,6 +413,75 @@ async function emitRun(page: Page, events: RunEvent[]): Promise<void> {
   }, events);
   await page.waitForTimeout(700);
 }
+
+/** What `runs.film` answers for the finished run. */
+const FILM = {
+  id: FINISHED_RUN_ID,
+  title: WORKFLOW.name,
+  project: null,
+  parts: [
+    {
+      workflowId: WORKFLOW_ID,
+      name: WORKFLOW.name,
+      runId: FINISHED_RUN_ID,
+      outcome: "failed",
+      note: "Token issued: 1 check failed",
+    },
+  ],
+  environmentName: "staging",
+  status: "failed",
+  startedAt: "2026-07-20T00:00:00.000Z",
+  durationMs: 220,
+  steps: [
+    {
+      id: "1",
+      part: 0,
+      nodeId: "login",
+      name: "Login",
+      type: "http-request",
+      outcome: "passed",
+      durationMs: 120,
+      chapter: null,
+      caption: "Login · POST /auth/login · 200 in 120 ms",
+      request: { method: "POST", host: "api.shop.dev", path: "/auth/login" },
+      statusCode: 200,
+      statusText: "OK",
+      attempts: 1,
+      page: null,
+      checks: [],
+      saved: [],
+      note: null,
+      screenshotId: null,
+      footageId: null,
+    },
+    {
+      id: "2",
+      part: 0,
+      nodeId: "assert-token",
+      name: "Token issued",
+      type: "assertion",
+      outcome: "failed",
+      durationMs: 0,
+      chapter: null,
+      caption: "Token issued · 1 of 2 checks passed",
+      request: null,
+      statusCode: null,
+      statusText: null,
+      attempts: 1,
+      page: null,
+      checks: [
+        { text: "status equals 200", outcome: "passed" },
+        { text: "accessToken is present", outcome: "failed", received: "nothing" },
+      ],
+      saved: [],
+      note: "1 check failed",
+      screenshotId: null,
+      footageId: null,
+    },
+  ],
+  note: null,
+  versionKept: true,
+} satisfies RunFilm;
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
@@ -486,6 +558,34 @@ test.describe("Runs tab", () => {
     );
     await expect(selected).toBeVisible({ timeout: 15_000 });
     await expect(selected).toBeInViewport();
+  });
+
+  test("a run can be watched, and its failed step shown on the canvas", async ({ page }) => {
+    await installRunsIpc(page);
+    await openCanvas(page);
+    await openRunsTab(page);
+
+    await page.getByRole("button", { name: /More actions for run/ }).first().click();
+    await page.getByRole("menuitem", { name: "Watch" }).click();
+
+    const dialog = page.getByRole("dialog", { name: /Watch run/ });
+    const picture = dialog.getByRole("img");
+    await expect(picture).toHaveAccessibleName(/POST \/auth\/login/);
+    await dialog.getByRole("button", { name: "Pause" }).click();
+    await dialog.getByRole("button", { name: "Next step" }).click();
+    await expect(picture).toHaveAccessibleName(/1 of 2 checks passed/);
+    await scan(page, "Watch dialog");
+
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      dialog.getByRole("button", { name: "Save video" }).click(),
+    ]);
+    expect(file.suggestedFilename()).toMatch(/^runs-panel-checkout-2026-07-20\.(mp4|webm)$/);
+    await expect(dialog.getByRole("button", { name: "Save video" })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Show on canvas" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.react-flow__node.selected[data-id="assert-token"]')).toBeInViewport();
   });
 
   test("the panel has no horizontal overflow at its 280px minimum", async ({
