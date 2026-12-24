@@ -10,6 +10,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { NotFoundError, ValidationError } from "../ipc/errors"
+import { downstreamOf } from "../runner/resume"
 import type { CollectionRepository, EnvironmentRepository, WorkflowRepository } from "../repositories"
 import type { ProjectRunService } from "./project_run_service"
 import { executedStep, stepName } from "./run_film_steps"
@@ -236,20 +237,6 @@ function chaptersOf(graph: Graph | undefined): ReadonlyMap<string, string> {
   return new Map([...found, ...framed])
 }
 
-/** Every step reachable from `from`, those excluded. */
-function downstream(graph: Graph, from: readonly string[]): ReadonlySet<string> {
-  const reached = new Set<string>()
-  const queue = [...from]
-  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
-    for (const edge of graph.edges) {
-      if (edge.source !== id || reached.has(edge.target)) continue
-      reached.add(edge.target)
-      queue.push(edge.target)
-    }
-  }
-  return reached
-}
-
 function notRunSteps(
   run: Run,
   graph: Graph,
@@ -261,14 +248,14 @@ function notRunSteps(
   const nodes = new Map(graph.nodes.map((node) => [node.nodeId, node]))
   const blockers = executed
     .filter((result) => result.status === "failed")
-    .map((result) => ({ name: stepName(nodes.get(result.nodeId), result.nodeId), blocks: downstream(graph, [result.nodeId]) }))
+    .map((result) => ({ name: stepName(nodes.get(result.nodeId), result.nodeId), blocks: downstreamOf(graph.edges, [result.nodeId]) }))
   // A rerun keeps the results of the steps before it from the run it reused.
   const entries = run.resumeFromNodeIds ?? []
-  const inRerun = run.resumeFromRunId && entries.length > 0 ? downstream(graph, entries) : undefined
+  const inRerun = run.resumeFromRunId && entries.length > 0 ? downstreamOf(graph.edges, entries) : undefined
   const reasonFor = (nodeId: string): string => {
     const blocker = blockers.find((candidate) => candidate.blocks.has(nodeId))
     if (blocker !== undefined) return `${blocker.name} failed`
-    if (inRerun !== undefined && !inRerun.has(nodeId) && !entries.includes(nodeId)) return "Not part of this rerun"
+    if (inRerun !== undefined && !inRerun.has(nodeId)) return "Not part of this rerun"
     if (run.status === "cancelled") return "The run was cancelled"
     if (run.status === "interrupted") return "The run was interrupted"
     return "Not on the path this run took"

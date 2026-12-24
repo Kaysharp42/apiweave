@@ -1431,7 +1431,7 @@ export class WorkflowExecutor {
     try {
       return await this.browserSession.run(async (pages): Promise<NodeResult> => {
         const { page } = pages
-        const recorder = this.deps.saveFootage === undefined ? null : await footageRecorder(page)
+        const recorder: FootageRecorder | null = this.deps.saveFootage === undefined ? null : await footageRecorder(page)
         await recorder?.begin(this.maskedValues())
         let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
@@ -1548,19 +1548,22 @@ export class WorkflowExecutor {
         notes.push("The screenshot could not be stored.")
       }
     }
-    let footageArtifactId: string | undefined
-    try {
-      // Without it the video shows the screenshot, so a failure here needs no note.
-      if (footage !== null) footageArtifactId = this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
-    } catch {
-      footageArtifactId = undefined
-    }
+    const footageArtifactId = footage === null ? undefined : this.storeFootage(nodeId, footage)
     return {
       ...(footageArtifactId !== undefined ? { footageArtifactId } : {}),
       ...(evidence.ariaSnapshot !== undefined ? { ariaSnapshot: evidence.ariaSnapshot } : {}),
       ...(screenshotArtifactId !== undefined ? { screenshotArtifactId } : {}),
       ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}),
       ...facts,
+    }
+  }
+
+  /** Without it the video shows the screenshot, so a failure needs no note. */
+  private storeFootage(nodeId: string, footage: Uint8Array): string | undefined {
+    try {
+      return this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+    } catch {
+      return undefined
     }
   }
 

@@ -34,7 +34,7 @@ export interface ResumeSeed {
 }
 
 /** Every node reachable from `ids`, the ids themselves included. */
-export function downstreamOf(edges: readonly WorkflowEdge[], ids: Iterable<string>): Set<string> {
+export function downstreamOf(edges: readonly Pick<WorkflowEdge, "source" | "target">[], ids: Iterable<string>): Set<string> {
   const reached = new Set<string>()
   const pending = [...ids]
   for (let id = pending.pop(); id !== undefined; id = pending.pop()) {

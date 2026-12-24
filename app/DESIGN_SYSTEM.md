@@ -318,6 +318,8 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
 | `FilmCanvas`          | `molecules/FilmCanvas.tsx`          | A run film's frame at one moment, a browser step's moving page and pointer included, drawn by `utils/drawFilm.ts` from the theme's tokens at the size it is shown. |
 | `FilmScrubber`        | `molecules/FilmScrubber.tsx`        | The film's position: a native range slider with a mark at each step, red and taller for a failed one. |
+| `FilmTransport`       | `molecules/FilmTransport.tsx`       | The film's play, step, time and speed controls. Play takes the focus as it appears. |
+| `SaveFilmButton`      | `molecules/SaveFilmButton.tsx`      | **Save video**, and **Cancel saving** with its progress while the file is being made. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
