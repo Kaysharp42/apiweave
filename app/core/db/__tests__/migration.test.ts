@@ -776,7 +776,7 @@ describe("database migrations", () => {
     }
   })
 
-  it("takes a new backup when the original is gone, or an older release changed the database since", () => {
+  it("takes a new backup when the original is damaged, or an older release changed the database since", () => {
     const tempRoot = makeTempRoot()
     const databasePath = path.join(tempRoot, "apiweave.db")
     const v35 = copyMigrations(tempRoot, 35)
@@ -789,8 +789,11 @@ describe("database migrations", () => {
     fs.appendFileSync(second, "\nINSERT INTO missing_table VALUES (1);")
     const backups = path.join(tempRoot, "backups")
     const launch = () => initDatabase({ databasePath, migrationsPath })
+    fs.mkdirSync(backups)
+    fs.writeFileSync(path.join(backups, "apiweave.db.partial"), "left by an interrupted backup")
 
     expect(launch).toThrow("migration failed: 036")
+    expect(fs.readdirSync(backups)).toEqual([expect.stringMatching(/-v35\.db$/)])
     const older = initDatabase({ databasePath, migrationsPath: v35 })
     seedRunParentRows(older)
     older.close()
@@ -801,7 +804,7 @@ describe("database migrations", () => {
     expect(copy.kvStore.get("SELECT id FROM workflows")).toEqual({ id: "workflow-1" })
     copy.close()
 
-    fs.rmSync(backups, { recursive: true })
+    fs.truncateSync(path.join(backups, current!), 5000)
     initDatabase({ databasePath }).close()
     expect(fs.readdirSync(backups)).toEqual([expect.stringMatching(/-v36\.db$/)])
   })

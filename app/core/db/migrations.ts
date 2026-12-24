@@ -84,6 +84,9 @@ export function runMigrations(
   const pending = migrations.filter((migration) => migration.version > currentVersion)
   if (pending.length > 0) {
     beforeApply?.(currentVersion)
+  } else {
+    // A later release's upgrade stopped here, and this one goes on using the file: that copy is out of date.
+    database.exec("DROP TABLE IF EXISTS pending_upgrade_backup")
   }
   for (const migration of pending) {
     timed(log, `migration ${migration.fileName}`, () => applyMigration(database, migration, migration.version === latestVersion))

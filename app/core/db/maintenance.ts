@@ -39,18 +39,44 @@ export function backupDatabase(database: Database, databasePath: string, schemaV
 
 /**
  * The copy an unfinished upgrade took. Undefined when there is none, when its
- * file is gone, or when no migration has committed since: an older release may
- * have opened and changed the database in the meantime, so it needs a new copy.
+ * file is gone or damaged, or when no migration has committed since: an older
+ * release may have changed the database in the meantime, so it needs a new copy.
+ * That replaced copy goes first, or a nearly full disk could not hold the new one.
  */
 function originalBackup(database: Database, directory: string, schemaVersion: number): string | undefined {
   if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'pending_upgrade_backup'").get()) return undefined
   const backup = database.prepare<{ name: string; version: number }>("SELECT name, version FROM pending_upgrade_backup").get()
-  if (!backup || backup.version >= schemaVersion) return undefined
+  if (!backup) return undefined
   const file = path.join(directory, path.basename(backup.name))
-  return fs.existsSync(file) ? file : undefined
+  if (backup.version < schemaVersion && isIntactCopy(database, file, backup.version)) return file
+  fs.rmSync(file, { force: true })
+  return undefined
+}
+
+function isIntactCopy(database: Database, file: string, version: number): boolean {
+  if (!fs.existsSync(file)) return false
+  try {
+    database.prepare("ATTACH ? AS original").run(file)
+    try {
+      return (
+        database.pragma<number>("original.user_version", { simple: true }) === version &&
+        database.pragma<string>("original.quick_check", { simple: true }) === "ok"
+      )
+    } finally {
+      database.exec("DETACH original")
+    }
+  } catch {
+    return false
+  }
 }
 
 function createBackup(database: Database, directory: string, schemaVersion: number): string {
+  // What an interrupted attempt left would take the space this one needs.
+  const partial = path.join(directory, "apiweave.db.partial")
+  const removePartial = (): void => {
+    for (const file of [partial, `${partial}-journal`]) fs.rmSync(file, { force: true })
+  }
+  removePartial()
   const needed = liveBytes(database)
   const free = freeBytes(directory)
   if (free < needed) {
@@ -63,11 +89,13 @@ function createBackup(database: Database, directory: string, schemaVersion: numb
   const backupPath = path.join(directory, `apiweave-${stamp}-v${schemaVersion}.db`)
   try {
     database.exec("DROP TABLE IF EXISTS pending_upgrade_backup")
-    database.prepare("VACUUM INTO ?").run(backupPath)
+    database.prepare("VACUUM INTO ?").run(partial)
+    fs.renameSync(partial, backupPath)
     database
       .prepare("CREATE TABLE pending_upgrade_backup AS SELECT ? AS name, CAST(? AS INTEGER) AS version")
       .run(path.basename(backupPath), schemaVersion)
   } catch (error) {
+    removePartial()
     fs.rmSync(backupPath, { force: true })
     throw error
   }
