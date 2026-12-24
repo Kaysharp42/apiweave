@@ -99,7 +99,7 @@ afterEach(() => {
   current = SHOP;
   localStorage.clear();
   useCodeFolderStore.setState({ folders: new Map() });
-  useBranchActionStore.setState({ running: {} });
+  useBranchActionStore.setState({ running: {}, returnTo: null });
   useWorkspaceSwitcherStore.setState({
     view: { kind: "closed" },
     statuses: new Map(),
@@ -130,6 +130,86 @@ describe("the offer to follow the code's branch", () => {
         from: "main",
       }),
     );
+    // A cancelled dialog leaves the offer to try again.
+    expect(offered("feat/b")).not.toBeNull();
+  });
+
+  it("is made again for another code folder on the same branch", async () => {
+    const user = userEvent.setup();
+    const { bridge, change, move } = setup("feat/a");
+    await user.click(await screen.findByRole("button", { name: "Close toast" }));
+    await gone("feat/a");
+
+    const other = { folder: "/code/other" };
+    vi.mocked(bridge.chooseCodeFolder).mockResolvedValueOnce({
+      ...other,
+      branch: "feat/a",
+      onMain: false,
+      problem: null,
+    });
+    change(other);
+    await act(() => useCodeFolderStore.getState().choose("ws-1"));
+    await move({});
+    expect(offered("feat/a")).not.toBeNull();
+  });
+
+  it("switches to the workspace's spelling of a branch that differs in case", async () => {
+    const user = userEvent.setup();
+    const { bridge, move } = setup("Feat/A");
+
+    await user.click(
+      await screen.findByRole("button", { name: "Switch to feat/a" }),
+    );
+    await waitFor(() =>
+      expect(bridge.switchBranch).toHaveBeenCalledWith("ws-1", "feat/a"),
+    );
+    // The two now match: nothing more is offered.
+    open("feat/a");
+    await move({});
+    expect(offered("Feat/A")).toBeNull();
+  });
+
+  it("offers the review when the code is back on main before the branch is merged", async () => {
+    const user = userEvent.setup();
+    const { listBranches, move } = setup("feat/a");
+    open("feat/a");
+    await gone("feat/a");
+
+    listBranches.mockImplementation(async () => [
+      ...branches("main"),
+      { ...branches("feat/a")[0]!, merged: true },
+    ]);
+    await move({ branch: "trunk", onMain: true });
+    expect(
+      await screen.findByRole("button", { name: "Switch to main" }),
+    ).toBeInTheDocument();
+
+    await move({ branch: "feat/a", onMain: false });
+    listBranches.mockImplementation(async () => branches("main", "feat/a"));
+    await move({ branch: "trunk", onMain: true });
+    expect(screen.getByText("Your code is back on trunk")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review and merge" }));
+    await waitFor(() =>
+      expect(useBranchActionStore.getState().returnTo).toBe("ws-1"),
+    );
+  });
+
+  it("keeps an unlink over a read that began before it", async () => {
+    let answer: (folder: CodeFolder) => void = () => undefined;
+    const { bridge } = installGitBridge(trackedStatus(), {
+      codeFolder: vi.fn(
+        () => new Promise<CodeFolder>((resolve) => (answer = resolve)),
+      ),
+    });
+    const { read, unlink } = useCodeFolderStore.getState();
+
+    const reading = read("ws-1");
+    await unlink("ws-1");
+    answer({ folder: "/code/shop-api", branch: "main", onMain: true, problem: null });
+
+    expect(await reading).toBeNull();
+    expect(useCodeFolderStore.getState().folders.get("ws-1")).toBeNull();
+    expect(bridge.clearCodeFolder).toHaveBeenCalledWith("ws-1");
   });
 
   it("is withdrawn on a match, pairs the main branches and ignores a detached HEAD", async () => {

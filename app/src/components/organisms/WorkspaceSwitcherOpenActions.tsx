@@ -31,6 +31,7 @@ export function WorkspaceSwitcherOpenActions({
 }: WorkspaceSwitcherOpenActionsProps) {
   // Mounted only while the menu shows the open branch off the main one.
   const pullRequest = useCodePullRequest(status.workspaceId, status.branch);
+  const age = pullRequest === null ? "" : pullRequestAge(pullRequest);
   return (
     <>
       {merged && (
@@ -40,7 +41,7 @@ export function WorkspaceSwitcherOpenActions({
       )}
       {pullRequest?.state === "merged" && (
         <p className="px-2 pb-1.5 text-xs break-words text-text-secondary">
-          Code branch merged {pullRequestAge(pullRequest)} (
+          Code branch merged{age === "" ? "" : ` ${age}`} (
           <CodePullRequestLink pullRequest={pullRequest} withRepository />
           )
         </p>

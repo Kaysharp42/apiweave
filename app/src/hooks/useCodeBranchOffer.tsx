@@ -6,8 +6,6 @@ import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import useBranchActionStore from "../stores/BranchActionStore";
 import useCodeFolderStore from "../stores/CodeFolderStore";
 import {
-  isHandled,
-  markHandled,
   mustWait,
   offeredWorkspaces,
   offerFor,
@@ -16,7 +14,8 @@ import {
   withdraw,
 } from "../stores/codeBranchOffers";
 import { git } from "../utils/apiweaveClient";
-import { codeBranchIn } from "../utils/codeBranchIn";
+import { isHandled, markHandled } from "../utils/codeBranchHandled";
+import { codeBranchIn, sameBranch } from "../utils/codeBranchIn";
 
 const READ_EVERY_MS = 5000;
 
@@ -42,7 +41,7 @@ function follow(
   }
 
   if (offerFor(workspaceId)?.code !== code) withdraw(workspaceId);
-  if (branch === target) {
+  if (sameBranch(branch, target)) {
     withdraw(workspaceId);
     markHandled(workspaceId, code);
     return;
@@ -50,7 +49,7 @@ function follow(
   if (mustWait(status, target)) return suspend(workspaceId);
   if (offerFor(workspaceId) !== undefined || isHandled(workspaceId, code))
     return;
-  void raise(workspaceName, status, code, target);
+  void raise(workspaceName, status, code, target, folder.onMain);
 }
 /**
  * Offers the branch named like the code's when the code folder of the open

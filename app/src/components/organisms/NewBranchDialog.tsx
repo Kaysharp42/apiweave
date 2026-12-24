@@ -45,6 +45,10 @@ export function NewBranchDialog({
   const nameRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const from = chosen ?? openBranch;
+  // The list can still be loading, or have failed: the value needs an option.
+  const unlisted = [...new Set([openBranch, from])].filter(
+    (listed) => !branches.includes(listed),
+  );
 
   const finish = (): void => {
     close();
@@ -124,13 +128,7 @@ export function NewBranchDialog({
             disabled={creating}
             onChange={(event) => setChosen(event.target.value)}
           >
-            <BranchOptions
-              names={
-                branches.includes(openBranch)
-                  ? branches
-                  : [openBranch, ...branches]
-              }
-            />
+            <BranchOptions names={[...unlisted, ...branches]} />
           </Select>
         </FormField>
         <p className="text-xs text-text-secondary">

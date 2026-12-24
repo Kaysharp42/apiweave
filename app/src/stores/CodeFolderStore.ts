@@ -1,10 +1,13 @@
 import { create } from "zustand";
 import type { CodeFolder } from "@shared/types/CodeFolder";
 import { git } from "../utils/apiweaveClient";
+import { forgetHandled } from "../utils/codeBranchHandled";
 import type { CodeFolderState } from "../types";
 
 /** The one read under way per workspace. */
 const reading = new Map<string, Promise<CodeFolder | null | undefined>>();
+/** How many choices and unlinks have answered, per workspace. */
+const changes = new Map<string, number>();
 
 /**
  * The code folder linked to each workspace, as last read: `null` for none,
@@ -21,9 +24,16 @@ const useCodeFolderStore = create<CodeFolderState>()((set, get) => {
     workspaceId: string,
     action: () => Promise<CodeFolder | null | undefined>,
   ): Promise<void> => {
-    await reading.get(workspaceId);
     const folder = await action();
-    if (folder !== undefined) keep(workspaceId, folder);
+    if (folder === undefined) return;
+    // Another folder's branches were never offered.
+    if (
+      folder === null ||
+      folder.folder !== get().folders.get(workspaceId)?.folder
+    )
+      forgetHandled(workspaceId);
+    changes.set(workspaceId, (changes.get(workspaceId) ?? 0) + 1);
+    keep(workspaceId, folder);
   };
 
   return {
@@ -31,9 +41,13 @@ const useCodeFolderStore = create<CodeFolderState>()((set, get) => {
     read: (workspaceId) => {
       let pending = reading.get(workspaceId);
       if (pending === undefined) {
+        const before = changes.get(workspaceId);
         pending = git
           .codeFolder(workspaceId)
           .then((folder) => {
+            // A choice or an unlink that answered meanwhile knows better.
+            if (changes.get(workspaceId) !== before)
+              return get().folders.get(workspaceId);
             keep(workspaceId, folder);
             return folder;
           })
