@@ -1,4 +1,4 @@
-/** The theme's colours and fonts as canvas values. */
+/** A video's colours and fonts as canvas values. */
 export interface FilmStyle {
   readonly ground: string;
   readonly panel: string;

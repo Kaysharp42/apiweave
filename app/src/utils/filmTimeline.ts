@@ -12,7 +12,7 @@ import { footageSceneMs } from "./filmFootage";
  * moving pictures to play, and a failure gets the most. Its real duration is written on screen instead.
  */
 
-const OPENING_MS = 2_400;
+const OPENING_MS = 3_200;
 const CLOSING_MS = 6_000;
 const PASSED_MS = 1_800;
 /** Extra for each check there is to read, for the first few. */

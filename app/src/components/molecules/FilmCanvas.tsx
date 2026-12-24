@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FilmCanvasProps } from "../../types/FilmCanvasProps";
-import { drawFilm, FILM_HEIGHT, FILM_WIDTH } from "../../utils/drawFilm";
+import { drawFilm } from "../../utils/drawFilm";
+import { FILM_HEIGHT, FILM_WIDTH } from "../../utils/filmShapes";
 
 /** Draws the film at the size it is shown, so its text stays sharp. */
 export function FilmCanvas({ picture, timeMs, label }: FilmCanvasProps) {

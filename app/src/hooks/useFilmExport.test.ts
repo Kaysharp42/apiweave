@@ -12,7 +12,7 @@ import { downloadBlob } from "../utils/downloadFile";
 import { exportFilm } from "../utils/exportFilm";
 import { useFilmExport } from "./useFilmExport";
 
-const picture = { film: { id: "run-1", project: null } } as FilmPicture;
+const picture = { film: { id: "run-1", project: null, title: "Checkout: staging", startedAt: "2026-12-24T09:12:00.000Z" } } as FilmPicture;
 const file: FilmFile = { blob: new Blob(["video"]), extension: ".mp4" };
 
 beforeEach(() => vi.clearAllMocks());
@@ -43,5 +43,5 @@ it("stays cancelled when the export reports once more, then saves the next one",
 
   vi.mocked(exportFilm).mockResolvedValueOnce(file);
   await act(async () => result.current.save());
-  expect(downloadBlob).toHaveBeenCalledExactlyOnceWith("apiweave-run-run-1.mp4", file.blob);
+  expect(downloadBlob).toHaveBeenCalledExactlyOnceWith("checkout-staging-2026-12-24.mp4", file.blob);
 });

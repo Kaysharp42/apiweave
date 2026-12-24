@@ -8,7 +8,7 @@ import { useFilmSteps } from "../../hooks/useFilmSteps";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { FilmScene } from "../../types/FilmScene";
 import type { RunFilmPlayerProps } from "../../types/RunFilmPlayerProps";
-import { loadFilmFonts, readFilmStyle } from "../../utils/filmStyle";
+import { FILM_STYLE, loadFilmFonts } from "../../utils/filmStyle";
 import { chapterName, pictureStep } from "../../utils/filmScene";
 import { buildFilmTimeline, isGroupable } from "../../utils/filmTimeline";
 import { Button } from "../atoms/Button";
@@ -35,7 +35,7 @@ function sceneStep(film: RunFilm, scene: FilmScene): number {
 
 const NOTHING: NonNullable<RunFilmPlayerProps["leftOut"]> = [];
 /** How many browser pages are held: the one before, the current one, and those after it, loaded ahead. */
-const HELD_PAGES = 4;
+const HELD_PAGES = 3;
 
 /** Plays a run film: the picture, where it is, and what moves it. Starts as it opens. */
 export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep }: RunFilmPlayerProps) {
@@ -55,7 +55,7 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
   }, [film, timeline, sceneIndex]);
   const pages = useFilmPages(pictured, workspaceId);
   // `fontsLoaded` redraws the frame: a canvas does not when a font arrives.
-  const scenery = useMemo(() => ({ film, leftOut, timeline, style: readFilmStyle(), still }), [film, leftOut, timeline, still, fontsLoaded]);
+  const scenery = useMemo(() => ({ film, leftOut, timeline, style: FILM_STYLE, still }), [film, leftOut, timeline, still, fontsLoaded]);
   const picture = useMemo(() => ({ ...scenery, pages }), [scenery, pages]);
   const saving = useFilmExport(scenery, workspaceId);
 

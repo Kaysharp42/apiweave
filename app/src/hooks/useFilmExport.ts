@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { RunFilm } from "@shared/types/RunFilm";
 import type { FilmPicture } from "../types/FilmPicture";
 import type { UseFilmExportResult } from "../types/UseFilmExportResult";
 import { downloadBlob } from "../utils/downloadFile";
 import { exportFilm, NoVideoEncoderError } from "../utils/exportFilm";
 import { loadFilmPage } from "../utils/filmPages";
 
-/** Saves the film as it plays now: its theme and its grouping. Closing the player stops it. */
+/** `checkout-2026-12-24`: what the video is of and when it ran, so a folder of them can be told apart. */
+export function filmFileName({ title, startedAt }: Pick<RunFilm, "title" | "startedAt">): string {
+  const name = title
+    .normalize("NFKD")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return [name || "apiweave-run", ...(startedAt === null ? [] : [startedAt.slice(0, 10)])].join("-");
+}
+
+/** Saves the film as it plays now, with its grouping. Closing the player stops it. */
 export function useFilmExport(picture: Omit<FilmPicture, "pages">, workspaceId: string): UseFilmExportResult {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +46,7 @@ export function useFilmExport(picture: Omit<FilmPicture, "pages">, workspaceId: 
         if (runningRef.current === running) setProgress(share);
       },
     })
-      .then(({ blob, extension }) => downloadBlob(`apiweave-${picture.film.project === null ? "run" : "project-run"}-${picture.film.id}${extension}`, blob))
+      .then(({ blob, extension }) => downloadBlob(`${filmFileName(picture.film)}${extension}`, blob))
       .catch((cause: unknown) => {
         if (running.signal.aborted) return;
         setError(cause instanceof NoVideoEncoderError ? "This computer cannot make a video file." : "The video could not be saved.");
