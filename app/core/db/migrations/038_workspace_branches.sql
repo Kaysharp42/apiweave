@@ -39,6 +39,7 @@ CREATE INDEX idx_workflows_parked ON workflows(id) WHERE parked = 1;
 ALTER TABLE runs ADD COLUMN branch TEXT;
 ALTER TABLE project_runs ADD COLUMN branch TEXT;
 
--- The branch the others start from and merge into.
-ALTER TABLE workspace_git ADD COLUMN base_branch TEXT NOT NULL DEFAULT 'main';
-UPDATE workspace_git SET base_branch = branch;
+-- The branch the others start from and merge into. Null on the workspaces
+-- tracked before this: the branch one has open need not be its main one, and
+-- only its repository can say which is. The sync service asks it, once.
+ALTER TABLE workspace_git ADD COLUMN base_branch TEXT;

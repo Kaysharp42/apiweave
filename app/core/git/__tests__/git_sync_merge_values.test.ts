@@ -3,6 +3,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { dirOf, headOf, remoteHead, workflowFileOf, cloneText, headCommitOf, sharedPair, renameConflict, pushFromElsewhere } from "./git_sync_devices"
+import { rawGit } from "./git_test_utils"
 
 describe("the sync cycle", () => {
   describe("a merge that needs the user", () => {
@@ -124,6 +125,28 @@ describe("the sync cycle", () => {
         // Keeping one copy is the way out, as the invalid path says.
         const resolved = await b.sync.resolveMerge(opened, [{ recordId: sharedId, path: "name", side: "theirs" }])
         expect(resolved).toMatchObject({ state: "idle", lastError: null })
+      })
+
+      it("withholds a credential typed as a value, as a commit of that record would", async () => {
+        const pair = await sharedPair()
+        const { a, b, sandbox, remote, workspaceId, opened, sharedId } = pair
+        a.repositories.workflows.update(sharedId, { variables: { apiToken: "{{secrets.TOKEN_A}}", region: "eu" } })
+        await a.sync.syncNow(workspaceId)
+        b.repositories.workflows.update(sharedId, { variables: { apiToken: "{{secrets.TOKEN_B}}", region: "us" } })
+        expect(await b.sync.syncNow(opened)).toMatchObject({ state: "merging" })
+        const [region, token] = (await b.sync.mergeState(opened)).conflicts.filter((conflict) => conflict.path.includes("region") || conflict.path.includes("apiToken"))
+          .sort((left, right) => (left.path.includes("region") ? -1 : right.path.includes("region") ? 1 : 0))
+
+        const resolved = await b.sync.resolveMerge(opened, [
+          { recordId: sharedId, path: token!.path, value: "sk_live_typed_by_hand" },
+          { recordId: sharedId, path: region!.path, value: "ap" },
+        ])
+
+        expect(resolved).toMatchObject({ state: "idle", lastError: null })
+        const file = workflowFileOf(b, opened, sharedId)
+        const committed = JSON.parse(rawGit(dirOf(b, opened), sandbox.env, "show", `HEAD:${file}`)) as { variables: Record<string, JsonValue> }
+        expect(committed.variables).toEqual({ apiToken: "<SECRET>", region: "ap" })
+        expect(rawGit(remote.dir, sandbox.env, "show", `HEAD:${file}`)).not.toContain("sk_live_typed_by_hand")
       })
 
       it("settles a whole-file conflict with text of the user's own, and refuses a value that is not text", async () => {

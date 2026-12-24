@@ -89,11 +89,12 @@ Each phase ships on its own and leaves the app working.
 No new screens: creating a branch works in the engine, and gets its button in phase 2. Fixes the data loss and removes the limits that would block daily use.
 
 - Records the target branch lacks are **set aside** instead of deleted: hidden from every list, lookup and agent tool, with runs, secrets and versions intact. They come back when a branch that has them is opened. Merging or pulling a real deletion still deletes.
-- Deleting a record on a branch other than `main` sets it aside too, because `main` may still have it.
-- A set-aside record is deleted for good once no branch holds it, neither here nor on the remote as last fetched. Nothing is deleted when git reports a damaged branch or the main branch cannot be found.
+- Deleting a record sets it aside too, on `main` as on any other branch, because another branch may still have it. An untracked workspace has no branches, so there it is deleted at once.
+- A set-aside record is deleted for good once no branch holds it, neither here nor on the remote as last fetched. This is checked after every commit that had edits to record, and after every switch and pull, so with `main` alone a deleted record is gone as soon as the deletion is committed. Nothing is deleted when git reports a damaged branch, or the main branch cannot be found or is not known yet.
+- A workspace tracked before branches existed does not know which branch is its main one, because it may have had another one open. APIWeave asks its remote for the default branch once, at the first sync that reaches it. Until then nothing can be reviewed, merged or deleted against `main`. Without a remote the open branch is the main one.
 - Switching works with commits that are not pushed, without a network, and without a remote. The commits stay on their branch.
 - Create a branch from `main` or from the current one. Uncommitted edits move with you to a new branch, and are committed to the old one when switching to an existing branch.
-- Read-only, last error and sync state belong to a branch, so a protected `main` does not mark a feature branch read-only.
+- Read-only, last error and sync state belong to a branch, so a protected `main` does not mark a feature branch read-only. A branch left read-only, or apart from its remote copy after an abandoned merge, is that way again when it is reopened.
 - A switch is refused while a run or a recording is in progress, and saves the open canvas first.
 - Every run records its branch from now on. Older runs cannot be labelled afterwards.
 

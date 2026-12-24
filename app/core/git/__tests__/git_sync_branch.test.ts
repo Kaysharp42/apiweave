@@ -7,6 +7,7 @@ import { environmentDocument, fileText, presetDocument, WORKSPACE_FILE } from "@
 import { PendingLayouts } from "../../mcp/pendingLayouts"
 import { RunRepository } from "../../repositories"
 import { readWorkspaceTree, writeWorkspaceTree } from "../workspace_tree"
+import { renameConflict, sharedPair } from "./git_sync_devices"
 import { openHarness, passthrough, type Harness } from "./git_sync_harness"
 import { makeBareRemote } from "./git_test_utils"
 
@@ -210,7 +211,62 @@ describe("GitSyncService branches", () => {
     expect(workflows.getById(kept)?.name).toBe("Login")
     expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [temporary])).toEqual([])
     workflows.delete(kept)
+    await harness.sync.commitLocal(workspaceId)
     expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [kept])).toEqual([])
+  })
+
+  it("keeps a record deleted on main, with its runs, for the branch that still holds it", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories, db } = harness
+    const { workflows } = repositories
+    const workflow = workflows.create({ workspaceId, name: "Login" }).workflowId
+    const run = new RunRepository(db.kvStore).create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+    await harness.sync.commitLocal(workspaceId)
+    await harness.sync.createBranch(workspaceId, "feature")
+    await harness.sync.switchBranch(workspaceId, "main")
+
+    workflows.delete(workflow)
+    await harness.sync.commitLocal(workspaceId)
+
+    expect(workflows.getById(workflow)).toBeUndefined()
+    await harness.sync.switchBranch(workspaceId, "feature")
+    expect(workflows.getById(workflow)?.name).toBe("Login")
+    expect(db.kvStore.query("SELECT id FROM runs WHERE workflow_id = ?", [workflow])).toEqual([{ id: run }])
+  })
+
+  it("returns to a branch as it was left: apart from its remote copy, or refused by the host", async () => {
+    const pair = await sharedPair()
+    const { b, opened } = pair
+    await renameConflict(pair)
+    expect(await b.sync.abandonMerge(opened)).toMatchObject({ state: "diverged" })
+    b.repositories.workspaceGit.setReadOnly(opened, true)
+
+    expect(await b.sync.createBranch(opened, "feature")).toMatchObject({ branch: "feature", state: "idle", readOnly: false, lastError: null })
+    const back = await b.sync.switchBranch(opened, "main")
+
+    expect(back).toMatchObject({ branch: "main", state: "diverged", readOnly: true })
+    expect(back.lastError?.message).toMatch(/the merge was abandoned/)
+    expect(b.repositories.workspaceGit.getMerge(opened)).toBeUndefined()
+  })
+
+  it("asks the remote which branch is main for a workspace tracked before branches, and treats none as main until it answers", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, db } = harness
+    await harness.sync.createBranch(workspaceId, "side")
+    await harness.sync.syncNow(workspaceId)
+    // As the upgrade leaves a workspace that had a side branch open.
+    db.kvStore.set("UPDATE workspace_git SET base_branch = NULL WHERE workspace_id = ?", [workspaceId])
+    const moved = `${remote.dir}-away`
+    renameSync(remote.dir, moved)
+
+    expect(await harness.sync.deleteBranch(workspaceId, "main")).toMatchObject({ ok: false, code: "offline" })
+    expect(await harness.sync.updateFromBase(workspaceId)).toMatchObject({ ok: false, code: "offline" })
+    expect(binding(harness).baseBranchKnown).toBe(false)
+
+    renameSync(moved, remote.dir)
+    expect(await harness.sync.branchReview(workspaceId)).toMatchObject({ ok: true })
+    expect(binding(harness)).toMatchObject({ branch: "side", baseBranch: "main", baseBranchKnown: true })
+    expect(await harness.sync.deleteBranch(workspaceId, "main")).toMatchObject({ ok: false, code: "is_base" })
   })
 
   it("starts a branch from the open one with its uncommitted edits, and from main without them", async () => {

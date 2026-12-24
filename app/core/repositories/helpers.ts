@@ -100,16 +100,16 @@ export function parkRow(store: KVStore, table: BranchTable, id: string): boolean
 }
 
 /**
- * Delete one row the user asked to delete. On a branch other than the
- * workspace's main one it is parked instead: main may still have the record,
- * and deleting the row would take its runs and secrets from main as well.
+ * Delete one row the user asked to delete. In a workspace with a git history
+ * it is parked instead, whichever branch is open: another branch may still
+ * hold the record, and deleting the row would take its runs and secrets from
+ * that branch as well. Which branches hold it is git's to say, so the sync
+ * service deletes the row for good once none does, after the commit that
+ * records the deletion.
  */
 export function deleteRow(store: KVStore, table: BranchTable, id: string): boolean {
-  const offMain = store.get(
-    `SELECT 1 FROM ${table} r JOIN workspace_git g ON g.workspace_id = r.workspace_id WHERE r.id = ? AND g.branch <> g.base_branch`,
-    [id],
-  )
-  if (offMain !== undefined) return parkRow(store, table, id)
+  const tracked = store.get(`SELECT 1 FROM ${table} r JOIN workspace_git g ON g.workspace_id = r.workspace_id WHERE r.id = ?`, [id])
+  if (tracked !== undefined) return parkRow(store, table, id)
   return store.delete(`DELETE FROM ${table} WHERE id = ? AND parked = 0`, [id]).changes > 0
 }
 

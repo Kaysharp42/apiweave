@@ -242,6 +242,8 @@ const BRANCH_EDITED_MESSAGE = "The workspace kept changing, so nothing was merge
 const baseDivergedMessage = (base: string): string =>
   `${base} on this computer and on the remote have both changed. Open ${base} and sync it, then try again.`
 const OFFLINE_MESSAGE = "The remote could not be reached. Check the connection and try again."
+const MAIN_UNKNOWN_MESSAGE =
+  "APIWeave has not yet been able to ask the remote which branch is this workspace's main one. Check the connection and try again."
 const AUTHOR_NEEDED_MESSAGE = "Git needs a name and an email address to commit as. Add them, then try again."
 /** Hosts whose provider needs no account to be known. */
 const WELL_KNOWN_HOSTS: Readonly<Record<string, GitProvider>> = { "github.com": "github", "gitlab.com": "gitlab" }
@@ -842,8 +844,44 @@ export class GitSyncService {
     const branches = await this.git.branches(directory, ORIGIN)
     const local = branches.filter((branch) => branch.local).map(({ name }) => name)
     const openable = branches.filter((branch) => branch.local || caseTwin(branch.name, local) === undefined)
-    const base = this.repositories.workspaceGit.get(workspaceId)?.baseBranch
-    return base === undefined ? openable : this.branchReader.markMerged(directory, base, openable, compute)
+    const binding = this.repositories.workspaceGit.get(workspaceId)
+    // Merged into what is not known yet: saying so would offer a branch for deletion.
+    if (binding?.baseBranchKnown !== true) return openable
+    return this.branchReader.markMerged(directory, binding.baseBranch, openable, compute)
+  }
+
+  /**
+   * Settle which branch is the main one of a workspace tracked before it could
+   * have branches, as opening it from git would: the one its remote calls the
+   * default, when that holds this workspace, and otherwise the one that is
+   * open. Without a remote only the open one can be. Asked of the remote, so it
+   * throws when that cannot be reached, and the main branch stays unknown.
+   */
+  private async settleBaseBranch(workspaceId: string, directory: string): Promise<void> {
+    const binding = this.repositories.workspaceGit.get(workspaceId)
+    if (binding === undefined || binding.baseBranchKnown) return
+    let byDefault: string | undefined
+    if (binding.remoteUrl !== null) {
+      await this.prepareClone(workspaceId, directory, binding.branch, {})
+      await this.pointOriginAt(directory, binding.remoteUrl)
+      const credential = await this.boundCredential(workspaceId, directory, false)
+      byDefault = (await this.git.listRemoteHeads(binding.remoteUrl, { credential })).defaultBranch ?? undefined
+      // The default branch's tree is read below, so it has to be here.
+      if (byDefault !== undefined && byDefault !== binding.branch) await this.fetchOrigin(workspaceId, directory)
+    }
+    this.repositories.workspaceGit.setBaseBranch(workspaceId, await this.mainBranchOf(directory, workspaceId, binding.branch, byDefault))
+    await this.announce(workspaceId)
+  }
+
+  /** Why nothing can be reviewed, merged or deleted against the main branch yet, or null once it is known. */
+  private async mainUnknown(workspaceId: string, directory: string): Promise<GitBranchRefusal | null> {
+    try {
+      await this.settleBaseBranch(workspaceId, directory)
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error
+      log.warn(`could not ask the remote of workspace ${workspaceId} for its main branch`, error)
+    }
+    return this.repositories.workspaceGit.get(workspaceId)?.baseBranchKnown === false ? refuse("offline", MAIN_UNKNOWN_MESSAGE) : null
   }
 
   /** Fetch, and give every branch's tips as they are now. */
@@ -878,16 +916,20 @@ export class GitSyncService {
    * The open branch against the main branch. Read-only for git: nothing is
    * committed, and uncommitted edits count as the branch's. With `refresh` the
    * remote is asked first; one that cannot be reached leaves what was last
-   * fetched.
+   * fetched. Without `settle` nothing is written at all: an agent that only
+   * asks where it stands keeps the layout it still owes, and its `rev`.
    */
-  public async branchReview(workspaceId: string, refresh = false): Promise<BranchReviewResult> {
+  public async branchReview(workspaceId: string, refresh = false, settle = true): Promise<BranchReviewResult> {
     if (refresh) await this.listBranches(workspaceId, true)
     const directory = this.cloneDir(workspaceId)
     return this.exclusive(workspaceId, async (): Promise<BranchReviewResult> => {
+      this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
+      const unknown = await this.mainUnknown(workspaceId, directory)
+      if (unknown !== null) return unknown
       const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
       if (binding.branch === binding.baseBranch) return refuse("on_base", `${binding.baseBranch} is open. Open another branch first.`)
       // A layout an agent's write still owes is part of what gets merged, so it is made before the content is read.
-      this.options.settleEdits?.(workspaceId)
+      if (settle) this.options.settleEdits?.(workspaceId)
       const { tree, head } = await this.treeAgainstHead(workspaceId, directory, binding.branch)
       const review = await this.branchReader.review(directory, binding, tree, head)
       return review === undefined ? refuse("no_branch", noSuchBranchMessage(binding.baseBranch)) : { ok: true, review }
@@ -932,6 +974,8 @@ export class GitSyncService {
   ): Promise<T | GitBranchRefusal> {
     return this.onBranch(workspaceId, async (directory): Promise<T | GitBranchRefusal> => {
       assertOpen(this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE), agent)
+      const unknown = await this.mainUnknown(workspaceId, directory)
+      if (unknown !== null) return unknown
       for (let attempt = 0; attempt < MAX_SWITCH_ATTEMPTS; attempt++) {
         const done = this.branchRefusal(workspaceId) ?? (await once(directory))
         if (done !== undefined) return done
@@ -1112,6 +1156,8 @@ export class GitSyncService {
       if (bound?.aborted === true) return refuse("offline", pushUnknownMessage(baseBranch))
       return pushRefusal(error, baseBranch, " Open a pull request instead.")
     }
+    // The host took a push to the main branch: a refusal remembered from when it was last open is over.
+    this.repositories.workspaceGit.forgetBranch(workspaceId, baseBranch)
     return null
   }
 
@@ -1192,9 +1238,12 @@ export class GitSyncService {
   public async deleteBranch(workspaceId: string, name: string, { confirm }: { readonly confirm?: string | undefined } = {}): Promise<BranchStatusResult> {
     const directory = this.cloneDir(workspaceId)
     return this.exclusive(workspaceId, async (): Promise<BranchStatusResult> => {
-      const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
       assertRefName(name)
-      if (binding.state === "merging") return refuse("merging", "A merge is waiting. Resolve or cancel it first.")
+      if (this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE).state === "merging") return refuse("merging", "A merge is waiting. Resolve or cancel it first.")
+      // Before the main branch is known, the branch asked about may be it.
+      const unknown = await this.mainUnknown(workspaceId, directory)
+      if (unknown !== null) return unknown
+      const binding = this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE)
       if (name === binding.baseBranch) return refuse("is_base", `${name} is the main branch and cannot be deleted.`)
       if (name === binding.branch) return refuse("is_open", `${name} is open. Open another branch first.`)
       try {
@@ -1230,6 +1279,7 @@ export class GitSyncService {
     const { workspaceGit } = this.repositories
     if (held) workspaceGit.relabelRuns(workspaceId, name, baseBranch)
     else workspaceGit.deleteRuns(workspaceId, name)
+    workspaceGit.forgetBranch(workspaceId, name)
     if (local !== undefined) await this.git.deleteBranch(directory, name, local)
     await this.dropUnheld(workspaceId, directory)
     return null
@@ -1274,7 +1324,7 @@ export class GitSyncService {
     return this.onBranch(workspaceId, async (directory): Promise<PullRequestPageResult> => {
       assertOpen(this.trackedBinding(workspaceId, TRACK_BRANCH_MESSAGE), agent)
       agent?.signal?.throwIfAborted()
-      const refused = this.branchRefusal(workspaceId)
+      const refused = (await this.mainUnknown(workspaceId, directory)) ?? this.branchRefusal(workspaceId)
       if (refused !== null) return refused
       const { branch, baseBranch, remoteUrl, account } = this.trackedBinding(workspaceId)
       if (remoteUrl === null) return refuse("no_remote", "Connect this workspace to a remote to open a pull request.")
@@ -1544,7 +1594,12 @@ export class GitSyncService {
       this.options.settleEdits?.(workspaceId)
       if (!committed || this.uncommittedWrites(workspaceId)) await this.commitCycle(workspaceId, directory, {}, committed)
       if (await this.moveOnto(workspaceId, directory, branch, tip, alongside)) {
-        if ((await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`)) === tip) this.recordSynced(workspaceId, tip)
+        // The branch is open: git failing to say where the remote's copy stands does not undo that.
+        const remote = await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`).catch((error: unknown) => {
+          log.warn(`opened ${branch} of workspace ${workspaceId}, but could not read its remote copy`, error)
+          return undefined
+        })
+        if (remote === tip) this.recordSynced(workspaceId, tip)
         this.syncSoon(workspaceId)
         return
       }
@@ -1984,7 +2039,7 @@ export class GitSyncService {
     return this.announce(workspaceId)
   }
 
-  /** Prepare the clone, store the picks, commit the merge when they leave none, and push it. */
+  /** Prepare the clone, store the picks, commit the merge when they leave none, and push one made with the remote's copy. */
   private async finishMerge(
     workspaceId: string,
     directory: string,
@@ -2005,6 +2060,13 @@ export class GitSyncService {
       return this.settleMerge(workspaceId, directory, request, agent !== undefined)
     })
     if (waiting) return
+    // An update from the main branch ends as a clean one does: the branch is where it was
+    // with its remote, so nothing is pushed here. Auto mode's next cycle shares it, manual mode waits for Sync now.
+    if (merge.fromBase) {
+      this.settleIdle(workspaceId)
+      this.syncSoon(workspaceId)
+      return
+    }
     // The merge is in the database and the clone now, so nothing is left for
     // `merging` to guard: the push is the cycle's step 5, and a remote that
     // moved again may start another merge.
@@ -2220,6 +2282,8 @@ export class GitSyncService {
     if (this.disposed || this.locks.has(workspaceId)) return
     try {
       await this.queued(workspaceId, async () => {
+        // A workspace from before branches learns its main one here, at the first pass that reaches its remote.
+        await this.mainUnknown(workspaceId, this.cloneDir(workspaceId))
         // The mode, the remote or the row itself can change while this waits for the lock.
         const binding = this.repositories.workspaceGit.get(workspaceId)
         if (binding === undefined || binding.remoteUrl === null) return
@@ -2389,7 +2453,7 @@ export class GitSyncService {
     const checkedOut = (await this.git.status(scratch)).branch
     if (checkedOut === undefined) throw new ValidationError(NO_BRANCH_MESSAGE)
     const head = await this.git.revParse(scratch, "HEAD")
-    const baseBranch = await this.mainBranchOf(scratch, workspaceId, checkedOut)
+    const baseBranch = await this.mainBranchOf(scratch, workspaceId, checkedOut, await this.git.remoteDefaultBranch(scratch, ORIGIN))
 
     const directory = this.cloneDir(workspaceId)
     await this.prepareOpenDirectory(workspaceId, directory)
@@ -2437,12 +2501,11 @@ export class GitSyncService {
   }
 
   /**
-   * The workspace's main branch in a fresh clone: the one the repository calls
-   * its default, when that holds this workspace, and otherwise the one opened.
+   * The workspace's main branch: `byDefault`, the one the repository calls its
+   * default, when that holds this workspace, and otherwise the one opened.
    * A code repository can keep its tests on a branch of their own.
    */
-  private async mainBranchOf(directory: string, workspaceId: string, opened: string): Promise<string> {
-    const byDefault = await this.git.remoteDefaultBranch(directory, ORIGIN)
+  private async mainBranchOf(directory: string, workspaceId: string, opened: string, byDefault: string | undefined): Promise<string> {
     if (byDefault === undefined || byDefault === opened) return opened
     const held = await this.workspaceAt(directory, `${ORIGIN}/${byDefault}`).catch(() => undefined)
     return held?.workspaceId === workspaceId ? byDefault : opened
@@ -3421,18 +3484,20 @@ export class GitSyncService {
 
   /**
    * Delete for good the records set aside that no branch holds any more,
-   * neither one on this device nor one last seen on the remote. An import only
-   * sets a record aside, because whether another branch still has it is git's
-   * to say; with a single branch, a record a pull deleted goes here, right
-   * after. Runs, versions and secrets go with the record, so nothing is deleted
-   * on doubt: not when git cannot read every branch, and not when the main
-   * branch is not among them, as in a clone that was lost and recreated. Never
-   * the import's failure: what is left waits for the next one.
+   * neither one on this device nor one last seen on the remote. An import and
+   * the user's own delete only set a record aside, because whether another
+   * branch still has it is git's to say; with a single branch, a record a pull
+   * or a commit deleted goes here, right after. Runs, versions and secrets go
+   * with the record, so nothing is deleted on doubt: not when git cannot read
+   * every branch, not while the main branch is unknown, and not when it is not
+   * among them, as in a clone that was lost and recreated. Never the caller's
+   * failure: what is left waits for the next import or commit.
    */
   private async dropUnheld(workspaceId: string, directory: string): Promise<void> {
     const unheld = new Set(this.repositories.workspaceGit.listParked(workspaceId))
-    const base = this.repositories.workspaceGit.get(workspaceId)?.baseBranch
-    if (unheld.size === 0 || base === undefined) return
+    const binding = this.repositories.workspaceGit.get(workspaceId)
+    if (unheld.size === 0 || binding?.baseBranchKnown !== true) return
+    const base = binding.baseBranch
     try {
       const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
       if (damaged || !(tips.has(`refs/heads/${base}`) || tips.has(`refs/remotes/${ORIGIN}/${base}`))) {
@@ -3479,6 +3544,7 @@ export class GitSyncService {
     // `serialize` copies the rows before it yields: the commit holds one
     // consistent state of the database, and a later edit stays uncommitted.
     const seen = this.writes.get(workspaceId) ?? 0
+    const edited = seen !== this.committedCount(workspaceId)
     const files = await this.treeWork.serialize(this.records(workspaceId))
     await writeWorkspaceTree(directory, files)
     await this.git.add(directory, ["."])
@@ -3489,6 +3555,8 @@ export class GitSyncService {
     // Nobody asked for a commit of the app's own files alone: they are put back, and written again before the next one.
     if (changed.length === 0 && entries.length > 0) await this.git.resetHard(directory)
     this.committedWrites.set(workspaceId, seen)
+    // A deletion only sets its record aside. This branch no longer holds it now, so it goes unless another one does.
+    if (edited || sha !== undefined) await this.dropUnheld(workspaceId, directory)
     return sha
   }
 
