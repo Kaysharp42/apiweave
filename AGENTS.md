@@ -32,6 +32,7 @@ Each area's rules sit beside its code. Read the guide before changing the files 
 - **The web interface (`app/core/web/`) serves the renderer and the router over loopback HTTP.** A signed-in browser is trusted like the window and reaches only the router, never a privileged preload bridge. Every request passes the Host and session checks, and every call and event socket the Origin check. Renderer code tells the two apart with `isWebInterface()`.
 - **New operations go in `app/core/ipc/handlers/<domain>.ts`**, registered in `handlers/index.ts`. The renderer and the MCP bridge share that router, so a local agent can reach any handler that `app/core/mcp/tools.ts` publishes.
 - **Anything a local agent must never invoke stays off the router**: spawning a process, installing an update, editing another app's files. See `app/electron/AGENTS.md`.
+- **Development never touches the installed app.** `npm run dev` and `npm run build` keep the database, keyfile, settings and logs in this checkout's ignored `app/.dev-profile/`, whatever arguments they get (`app/electron/dev_profile.ts`). Start fresh by deleting that folder. Never open, copy, migrate or delete the installed app's data folder, and never run or install a `build:release` build outside a throwaway `--user-data-dir`. An `apiweave` MCP server already configured in your client is the installed app: to test this checkout, use the URL and token in the development app's own Settings.
 - **Secrets never leave through exports or reads.** `.aweproject` bundles and read APIs carry references only: no values, ciphertext, private keys or tokens.
 - **The CLI is plain Node.** `apiweave run` (`app/core/cli/`, built to `dist/cli/apiweave.cjs`) imports exported files into in-memory SQLite and runs them with the app's own import services, `RunScheduler`, `ProjectRunner` and reporters. Its build fails if anything it imports reaches `electron`, so repositories, services and the runner stay Electron-free. Secrets come from environment variables through the scheduler's `resolveSecret`. Exit codes are a contract: 0 passed, 1 a test failed, 2 usage or config error.
 - **One exported type per file**, named after the type, in `app/src/types/` or `app/shared/types/`, and re-exported from `index.ts`. A `Props` interface used by one component can stay beside it, unexported.
@@ -54,7 +55,7 @@ npm run audit:types
 - To cover commits too, name the branch this one is stacked on: `npm run test:changed -- <parent branch>`, or `origin/main`.
 - `test:changed` follows imports. A test that reaches your code through a file read from disk, a spawned process or a built bundle is not selected, so run it by path. A change to `package.json` or the Vitest/Vite config selects every test: run the relevant files by path instead.
 - Run each check once. Repeat it only if code it covers has changed since, or to confirm a timing-dependent fix.
-- Run `npm run build:app` only when bundling, entry points or dependencies changed, and `npm run build` only when packaging changed.
+- Run `npm run build:app` only when bundling, entry points or dependencies changed, and `npm run build` only when packaging changed. `npm run build` packages a development app into `app/release/`; `npm run build:release` makes the installers users get.
 
 `npm run dev` launches the app with no renderer HTTP server; restart it after source changes.
 

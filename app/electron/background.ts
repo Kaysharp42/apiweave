@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { HIDDEN_ARG } from "../core/mcp/launcher/contract"
+import { isDevBuild, refuseInDevBuild } from "./dev_profile"
 
 /** The argument a login launch — or the MCP launcher — carries, so the window stays in the tray. */
 export { HIDDEN_ARG }
@@ -38,11 +39,13 @@ export function autostartEntry(executable: string): string {
 }
 
 export function getOpenAtLogin(): boolean {
+  if (isDevBuild()) return false
   if (process.platform === "linux") return existsSync(autostartFile())
   return app.getLoginItemSettings({ args: [HIDDEN_ARG] }).openAtLogin
 }
 
 export function setOpenAtLogin(enabled: boolean): void {
+  refuseInDevBuild("open at login")
   if (process.platform !== "linux") {
     app.setLoginItemSettings({ openAtLogin: enabled, args: [HIDDEN_ARG] })
     return

@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, sessi
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
-import { existsSync, mkdirSync, renameSync } from "node:fs"
+import { existsSync, renameSync } from "node:fs"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
@@ -77,6 +77,7 @@ import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
 import { McpHost } from "../core/mcp"
+import { DEFAULT_MCP_PORT } from "../core/mcp/host"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
@@ -136,6 +137,7 @@ import {
 } from "./close_handshake"
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
+import { devProfile, enterDevProfile, isDevBuild } from "./dev_profile"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
@@ -157,12 +159,7 @@ import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
 import { isUpdatePolicy } from "@shared/types/UpdateStatus"
 import type { AppInfo } from "@shared/types/AppInfo"
 
-if (!app.isPackaged && !app.commandLine.hasSwitch("user-data-dir")) {
-  const devData = path.join(app.getPath("appData"), "APIWeave-dev")
-  mkdirSync(devData, { recursive: true })
-  app.setPath("userData", devData)
-  app.setPath("sessionData", devData)
-}
+enterDevProfile()
 
 const bootstrapLog = getLogger("bootstrap")
 const isSmokeTest = app.commandLine.hasSwitch(SMOKE_TEST_SWITCH)
@@ -174,6 +171,7 @@ const agentsLog = getLogger("agents")
 // single-instance and canonicalisation lines below are the first records of a
 // session, and the ones a crash report most needs to see.
 initLogging()
+if (isDevBuild()) bootstrapLog.info(`development build; everything it stores is in ${devProfile()}`)
 
 // Before anything resolves an executable: a GUI-launched app inherits the
 // desktop session's PATH, not the user's. See hydratePathFromLoginShell.
@@ -441,9 +439,9 @@ function screenReaderArgs(): string[] {
  * A development build adds Toggle Developer Tools (Ctrl+Shift+I, or Alt+Cmd+I on macOS).
  */
 function installApplicationMenu(): void {
-  const developer: MenuItemConstructorOptions[] = app.isPackaged
-    ? []
-    : [{ label: "Developer", submenu: [{ role: "toggleDevTools" }] }]
+  const developer: MenuItemConstructorOptions[] = isDevBuild()
+    ? [{ label: "Developer", submenu: [{ role: "toggleDevTools" }] }]
+    : []
   const template: MenuItemConstructorOptions[] = process.platform === "darwin"
     ? [{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }, ...developer]
     : developer
@@ -996,6 +994,8 @@ if (!hasSingleInstanceLock) {
     // tool surface is whatever handlers are registered on the router — no
     // separate tool stack. The per-install token is already persisted, so
     // re-enabling reuses it.
+    // A development build leaves the ports the installed app's clients use alone.
+    const mcpPort = isDevBuild() ? DEFAULT_MCP_PORT + 1 : DEFAULT_MCP_PORT
     const mcpTokenPath = path.join(app.getPath("userData"), MCP_TOKEN_FILE)
     const mcpCatalogPath = path.join(app.getPath("userData"), MCP_CATALOG_FILE)
     // The stdio launcher agents run, so they can start this app rather than
@@ -1060,6 +1060,7 @@ if (!hasSingleInstanceLock) {
             router: ipcRouter,
             tokenFilePath: mcpTokenPath,
             catalogFilePath: mcpCatalogPath,
+            preferredPort: mcpPort,
             version: app.getVersion(),
             broker: runEvents,
           })
@@ -1112,6 +1113,7 @@ if (!hasSingleInstanceLock) {
         router: ipcRouter,
         tokenFilePath: mcpTokenPath,
         catalogFilePath: mcpCatalogPath,
+        preferredPort: mcpPort,
         version: app.getVersion(),
         broker: runEvents,
       })

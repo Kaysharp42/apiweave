@@ -11,6 +11,7 @@ import type { AppUpdaterEvents } from "electron-updater/out/AppUpdater"
 import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
 import { compareVersions } from "@shared/utils/compareVersions"
 import { DEFAULT_UPDATE_POLICY } from "@shared/types/UpdateStatus"
+import { isDevBuild } from "./dev_profile"
 import { updaterLog } from "./logging"
 import { UPDATE_FILE_SIGNATURES_FIELD, UPDATE_SIGNATURE_FIELD, verifyUpdateFile } from "./update_signature"
 
@@ -495,8 +496,8 @@ export class UpdateManager {
   }
 
   private async runCheck(silent: boolean): Promise<UpdateStatus> {
-    if (!app.isPackaged && !devUpdatesEnabled()) {
-      // Dev runs have no app-update.yml and nothing published to compare
+    if (isDevBuild() && !devUpdatesEnabled()) {
+      // Development builds have no app-update.yml and nothing published to compare
       // against — unless the dev override is on, in which case the whole point
       // is to let the real path run.
       this.patch({ state: "not-available", error: null, lastCheckedAt: Date.now() })

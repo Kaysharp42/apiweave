@@ -23,6 +23,10 @@ Any other new operation goes through the handler registry, not a new `ipcMain.ha
 
 Events every interface needs go through `publishToClients` in `main.ts`, which reaches the window and signed-in browsers. `mainWindow.webContents.send` is for the privileged bridges' own events.
 
+## Development builds
+
+Every bundle is a development build unless esbuild got `--release` (`npm run build:app:release`, which CI uses), so forgetting the flag can never open the installed app's data. `dev_profile.ts` puts all of a development build's storage in `app/.dev-profile/`. Ask `isDevBuild()`, not `app.isPackaged`, before reading or writing anything the installed app shares: login items, other programs' configuration, default ports, updates. `scripts/smoke-packaged.mjs` fails on a development build, so one is never published.
+
 ## PTY host
 
 - `pty_host.ts` is a `utilityProcess` that owns every embedded agent's PTY and nothing else. `agent_process_manager.ts` forks it lazily. A native crash takes down only that process, and sessions survive a renderer reload.
