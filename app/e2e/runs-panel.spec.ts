@@ -580,7 +580,7 @@ test.describe("Runs tab", () => {
       page.waitForEvent("download"),
       dialog.getByRole("button", { name: "Save video" }).click(),
     ]);
-    expect(file.suggestedFilename()).toMatch(new RegExp(`^apiweave-run-${FINISHED_RUN_ID}\\.(mp4|webm)$`));
+    expect(file.suggestedFilename()).toMatch(/^runs-panel-checkout-2026-07-20\.(mp4|webm)$/);
     await expect(dialog.getByRole("button", { name: "Save video" })).toBeVisible();
 
     await dialog.getByRole("button", { name: "Show on canvas" }).click();

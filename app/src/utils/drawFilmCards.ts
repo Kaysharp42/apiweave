@@ -135,17 +135,20 @@ export function drawClosing(ctx: FilmContext, { film, style, leftOut, pages }: F
   // A run's passed steps were all just shown; a project's workflows are the scoreboard.
   if (film.project !== null) listRest("passed", of("passed"), "passed");
 
-  const slowest = film.project === null ? film.steps.reduce<RunFilm["steps"][number] | null>((best, step) => (step.outcome !== "not-run" && step.durationMs > (best?.durationMs ?? 0) ? step : best), null) : null;
-  const remark =
-    leftOut.length > 0
-      ? leftOutText(leftOut)
-      : film.project === null && !film.versionKept
-        ? "The version of the workflow that ran is no longer kept, so steps that did not run are not listed."
-        : slowest !== null && entries.filter((entry) => entry.outcome !== "not-run").length > 1
-          ? `Slowest step: ${slowest.name}, ${durationText(slowest.durationMs)}`
-          : null;
+  const remark = closingRemark(film, leftOut);
   if (remark !== null) text(ctx, remark, LEFT, FILM_HEIGHT - 44, { font: `400 16px ${style.sans}`, color: style.secondary, max: WIDTH - 140 });
   ctx.globalAlpha = 1;
+}
+
+function closingRemark(film: RunFilm, leftOut: readonly RunFilmPart[]): string | null {
+  if (leftOut.length > 0) return leftOutText(leftOut);
+  if (film.project !== null) return null;
+  if (!film.versionKept) return "The version of the workflow that ran is no longer kept, so steps that did not run are not listed.";
+
+  const ran = film.steps.filter((step) => step.outcome !== "not-run");
+  if (ran.length < 2) return null;
+  const slowest = ran.reduce((best, step) => step.durationMs > best.durationMs ? step : best);
+  return slowest.durationMs > 0 ? `Slowest step: ${slowest.name}, ${durationText(slowest.durationMs)}` : null;
 }
 
 const OUTCOME_WORDS = [
