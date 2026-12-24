@@ -8,6 +8,11 @@ import { middle, RUN_CLEAR } from "./edgeRouteLines";
 const TURN = 120;
 /** Extra for turning inside a frame the edge is on its way out of, or into. */
 const INSIDE = 200;
+/**
+ * Steps tried before giving up. Nearly every route is found within 150, while an
+ * edge with no way through a crowded row would try over 100,000.
+ */
+const MAX_STEPS = 2000;
 
 type Axis = 0 | 1;
 const LEVEL: Axis = 0;
@@ -204,7 +209,7 @@ export function searchRoute(
 ): EdgeRoute | undefined {
   const search: Search = { ends, lines, heap: [], best: new Map(), order: 0 };
   start(search);
-  while (search.heap.length > 0) {
+  for (let tried = 0; tried < MAX_STEPS && search.heap.length > 0; tried++) {
     const step = pop(search.heap);
     if (step.done) return routeOf(search, pathTo(step));
     if (step.cost <= search.best.get(stateKey(search, step))!) {

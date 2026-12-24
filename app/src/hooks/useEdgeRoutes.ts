@@ -25,15 +25,15 @@ function geometryOf(
 
 /**
  * The edge routes of the canvas. The map keeps its identity until a route
- * changes, so edges do not re-render, and a drag keeps the routes it started
- * with until the node is dropped.
+ * changes, so edges do not re-render, and a drag or resize keeps the routes
+ * it started with until it ends.
  */
 export default function useEdgeRoutes(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
 ): ReadonlyMap<string, EdgeRoute> {
   const settled = useRef("[[],[]]");
-  if (!nodes.some((node) => node.dragging)) {
+  if (!nodes.some((node) => node.dragging || node.resizing)) {
     settled.current = geometryOf(nodes, edges);
   }
   const geometry = settled.current;

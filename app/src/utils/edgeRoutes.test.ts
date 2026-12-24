@@ -53,6 +53,14 @@ function grid(parentId?: string, prefix = ""): CanvasNode[] {
 const edge = (source: string, target: string): CanvasEdge =>
   ({ id: `${source}-${target}`, source, target }) as CanvasEdge;
 
+/** Whole numbers below a limit, the same on every run. */
+function seeded(seed: number): (below: number) => number {
+  return (below) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+}
+
 /** Points along the `M`, `L`, `Q` and `C` commands of a path. */
 function sample(path: string): { x: number; y: number }[] {
   const points: { x: number; y: number }[] = [];
@@ -189,12 +197,24 @@ describe("routeEdges", () => {
     expect([...apart.values()].map((route) => route[1])).toEqual([133, 143]);
   });
 
+  it("gives up quickly on edges with no way through a crowded row", () => {
+    const random = seeded(11);
+    const count = 200;
+    const nodes = Array.from({ length: count }, (_, i) =>
+      step(`n${i}`, i * 320 + random(150), random(150), { width: 240, height: 110 }),
+    );
+    const edges = nodes.slice(1).map((_, i) => edge(`n${i}`, `n${i + 1}`));
+    for (let i = 0; i < count / 3; i++) {
+      edges.push(edge(`n${random(count)}`, `n${random(count)}`));
+    }
+    const started = performance.now();
+    routeEdges(nodes, edges);
+    // Under 100ms; seconds when a search may try every crossing.
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("keeps every line off every box in laid-out forks, joins, skips and loops", () => {
-    let seed = 1;
-    const random = (below: number) => {
-      seed = (seed * 48271) % 2147483647;
-      return seed % below;
-    };
+    const random = seeded(1);
     for (let graph = 0; graph < 24; graph++) {
       const nodes = Array.from({ length: 20 + random(70) }, (_, i) =>
         step(`n${i}`, 0, 0, { width: 180 + random(140), height: 48 + random(90) }),
