@@ -89,7 +89,10 @@ function drawStage(ctx: FilmContext, picture: FilmPicture, step: RunFilmStep, el
   const { film, style } = picture;
   if (step.type === "browser") {
     const page = step.screenshotId === null && step.footageId === null ? null : picture.pages.get(step.id);
-    drawWindow(ctx, style, step.page, told && step.outcome === "failed", () => {
+    // The address is the page's after the step: until the step acts, the window still shows the one before.
+    const before = film.steps.slice(0, film.steps.indexOf(step)).findLast((earlier) => earlier.part === step.part && earlier.page !== null)?.page;
+    const actsAt = page ? sceneTimeOf(page, step, lengthMs)(page.points.at(-1)?.atMs ?? 0) : 0;
+    drawWindow(ctx, style, elapsed >= actsAt ? step.page : (before ?? step.page), told && step.outcome === "failed", () => {
       if (page) drawPage(ctx, style, step, page, elapsed, lengthMs, picture.still);
       // Undefined is a picture still loading: say nothing rather than claim it is gone.
       else if (page === null) drawNoPage(ctx, style, "No picture of the page is kept for this step");
