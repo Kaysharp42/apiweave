@@ -60,6 +60,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Workflows of about 2,000 steps and more can be arranged.** Auto-layout failed on them.
 - **Canvas tips are readable again.** They were hidden behind the status bar.
 - **Agents no longer misplace steps inside a group**, and the group is resized to fit them.
+- **The e2e command keeps the whole task without quotes.** `/apiweave:e2e` in OpenCode and `/mcp__apiweave__e2e` in Claude Code kept only the first word of an unquoted task, so the agent asked for it again. They now keep up to 200 words; put a longer task in quotes. Restart the client after updating.
 - **HTML reports show warnings.** Contract-check warnings were in the console and JUnit reports only.
 - **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
 - **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.

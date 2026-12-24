@@ -1,7 +1,8 @@
 import { z } from "zod"
-import type { GetPromptResult } from "@modelcontextprotocol/sdk/types.js"
+import type { GetPromptResult, ListPromptsResult } from "@modelcontextprotocol/sdk/types.js"
 import { AssertionOperatorSchema } from "@shared/zod-schemas/AssertionOperatorSchema"
 import { AssertionSourceSchema } from "@shared/zod-schemas/AssertionSourceSchema"
+import { TASK_WORD_ARGS, TASK_WORD_LIMIT, typedTaskParts } from "./task_words"
 
 /**
  * MCP prompts — reusable instruction templates the connected agent runs. Unlike
@@ -95,35 +96,35 @@ export const AUTHOR_ASSERTIONS_PROMPT: McpPromptSpec = {
 }
 
 const E2E_DESCRIPTION =
-  "Test your API end to end in APIWeave: find or build the workflows from your code or description, run them, debug failures and report. Type what to test after the command, in quotes."
+  "Test your API end to end in APIWeave: find or build the workflows from your code or description, run them, debug failures and report. Type what to test after the command."
 
-const e2eArgs = {
-  task: z
-    .string()
-    .optional()
-    .describe('What to test, e.g. "invoice create and list". Quote it: most clients pass only the first word otherwise.'),
-} as const
+const e2eArgs: PromptArgsShape = {
+  task: z.string().optional().describe('What to test, e.g. "invoice create and list".'),
+  ...Object.fromEntries(TASK_WORD_ARGS.map((name) => [name, z.string().optional()])),
+}
 
 /**
- * The task block. Clients split what the user typed after the command on
- * whitespace and hand a one-argument prompt only the first token unless it was
- * quoted (OpenCode 2.x, Claude Code), so a single word may be a truncated
- * sentence. OpenCode 1.x instead sends `$1` and substitutes the whole text into
- * our output, which is why the value is woven in verbatim.
+ * The task block. A client that splits on spaces sends one word per argument
+ * (see task_words.ts), so the parts are joined; one it is not known to split
+ * for may still have sent only the first word. OpenCode 1.x instead sends
+ * `$1 $2 …` and substitutes what was typed into our output, which is why the
+ * value is woven in verbatim.
  */
-function e2eTaskBlock(rawTask: string | undefined): string {
-  const task = rawTask?.trim() ?? ""
+function e2eTaskBlock(args: PromptArgs): string {
+  const parts = typedTaskParts(args)
+  const task = parts.join(" ").trim()
   if (task === "") {
     return `No task was typed. If the conversation already says what to test, do that. Otherwise ask one question — what should be tested: a feature, some endpoints, a user journey, or "run the existing tests" — and offer a concrete suggestion drawn from the workspace and the repository.`
   }
-  const maybeCut = !/\s/.test(task) && !/^\$\d+$/.test(task)
+  const isPlaceholder = /^\$\d+(\s\$\d+)*$/.test(task)
+  const kept = !/\s/.test(task) ? "word" : parts.length === TASK_WORD_LIMIT ? `${TASK_WORD_LIMIT} words` : null
   return `The user asked:
 
 > ${task}${
-    maybeCut
+    kept !== null && !isPlaceholder
       ? `
 
-Clients split what is typed after a command on spaces, so this may be only its first word. If it reads as cut short, ask for the full request before building anything.`
+Clients split what is typed after a command on spaces, so this may be only its first ${kept}. If it reads as cut short, ask for the full request before building anything.`
       : ""
   }`
 }
@@ -133,7 +134,7 @@ function buildE2e(args: PromptArgs): GetPromptResult {
 
 ## Task
 
-${e2eTaskBlock(args["task"])}
+${e2eTaskBlock(args)}
 
 If the task is to run or check tests that already exist, find them and go straight to step 4 (\`projects_run\` runs a whole project in its saved order).
 
@@ -204,3 +205,14 @@ export const E2E_PROMPT: McpPromptSpec = {
 }
 
 export const MCP_PROMPTS: readonly McpPromptSpec[] = [E2E_PROMPT, AUTHOR_ASSERTIONS_PROMPT]
+
+/** `prompts/list` without the per-word slots, which `promptsForClient` adds for the clients that need them. */
+export const MCP_PROMPT_LIST: ListPromptsResult = {
+  prompts: MCP_PROMPTS.map(({ name, description, argsSchema }) => ({
+    name,
+    description,
+    arguments: Object.entries(argsSchema)
+      .filter(([argument]) => !TASK_WORD_ARGS.includes(argument))
+      .map(([argument, schema]) => ({ name: argument, description: schema.description, required: false })),
+  })),
+}
