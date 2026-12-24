@@ -22,6 +22,23 @@ describe("chapterProgress", () => {
     expect(chapterProgress(steps(...statuses), []).status).toBe(status);
   });
 
+  // s0 asserts: pass leads to s1, fail to s2 and then s3; s1 and s3 join at s4.
+  it.each([
+    ["success", 5, ["success", "success", undefined, undefined, "success"]],
+    ["idle", 4, ["success", "success", undefined, undefined, undefined]],
+    ["idle", 3, ["success", undefined, undefined, undefined, undefined]],
+    ["idle", 0, [undefined, undefined, undefined, undefined, undefined]],
+  ] as const)("does not wait for a branch the run did not take: %s, %i done", (status, done, statuses) => {
+    const edges = [
+      { source: "s0", target: "s1", sourceHandle: "pass" },
+      { source: "s0", target: "s2", sourceHandle: "fail" },
+      { source: "s2", target: "s3" },
+      { source: "s1", target: "s4" },
+      { source: "s3", target: "s4" },
+    ];
+    expect(chapterProgress(steps(...statuses), edges)).toMatchObject({ status, done, total: 5 });
+  });
+
   it("counts steps only and names the first failure", () => {
     const note: CanvasNode = { id: "n", type: "note", position: { x: 0, y: 0 }, data: {} };
     expect(chapterProgress([note, ...steps("skipped", "error", "error", undefined)], [])).toMatchObject({

@@ -5,7 +5,7 @@ import type { NodeStatus } from "./NodeStatus";
 /** What a folded chapter's card says about its steps. */
 export interface ChapterProgress {
   readonly total: number;
-  /** Steps that are finished with: passed, failed or skipped. */
+  /** Steps that are finished with: passed, failed, skipped, or on a branch the run did not take. */
   readonly done: number;
   readonly status: Extract<NodeStatus, "idle" | "running" | "success" | "error">;
   /** Every step, in the order they run. */
