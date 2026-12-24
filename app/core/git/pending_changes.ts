@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto"
+import type { BranchReviewFile } from "@shared/types/BranchReviewFile"
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange"
 import type { WorkspacePendingChangeKind } from "@shared/types/WorkspacePendingChangeKind"
+import { isAppWritten, WORKSPACE_FILE } from "@shared/workspace-repo/format"
 import { describeRecordFile, type RecordFileSummary } from "../services/workspace_repo_format"
-import type { GitTreeEntry } from "./git_types"
+import type { GitTreeEntry, GitTreeListing } from "./git_types"
 
 const KIND_ORDER: readonly WorkspacePendingChangeKind[] = ["workspace", "project", "workflow", "environment", "preset"]
 
@@ -44,6 +46,7 @@ export function diffTrees(tree: ReadonlyMap<string, string>, head: readonly GitT
   const algorithm = head[0]?.oid.length === 64 ? "sha256" : "sha1"
   const changes: PathChange[] = []
   for (const [path, text] of tree) {
+    if (isAppWritten(path)) continue
     const headOid = committed.get(path)
     if (headOid === undefined || blobId(text, algorithm) !== headOid) changes.push({ path, headOid, inTree: true })
   }
@@ -118,4 +121,51 @@ export async function describePendingChanges(
       path,
     }))
     .sort((left, right) => KIND_ORDER.indexOf(left.kind) - KIND_ORDER.indexOf(right.kind) || left.name.localeCompare(right.name) || left.path.localeCompare(right.path))
+}
+
+/** The id a record file is named after (`<folder>/<slug>--<id>.json`), or undefined for a file that is not one. */
+export function recordIdOfFile(relative: string): string | undefined {
+  const match = /--([A-Za-z0-9_][A-Za-z0-9_-]*)\.json$/.exec(relative)
+  return match?.[1]
+}
+
+/** A file that holds a record: what a commit takes from the database rather than from the checkout. */
+export function isRecordFile(relative: string): boolean {
+  return relative === WORKSPACE_FILE || DELETABLE_PATH.test(relative)
+}
+
+/** What tells one entry's content from another's. A record's mode is not part of it: the app writes records as plain files. */
+function entryId({ path, mode, oid }: GitTreeListing): string {
+  return isRecordFile(path) ? oid : `${mode} ${oid}`
+}
+
+/** A branch's content and the main branch it is set against as one value: every file but the app's two, by path and blob. */
+export function contentFingerprint(main: string, entries: readonly GitTreeListing[]): string {
+  const lines = entries
+    .filter(({ path }) => !isAppWritten(path))
+    .map((entry) => `${entry.path}\0${entryId(entry)}`)
+    .sort()
+  return createHash("sha256").update([main, ...lines].join("\n")).digest("hex")
+}
+
+/** {@link contentFingerprint} of what committing the serialized `tree` over `committed` would hold. */
+export function treeFingerprint(main: string, tree: ReadonlyMap<string, string>, committed: readonly GitTreeListing[]): string {
+  // The hash is the repository's: 64 hex digits is SHA-256.
+  const algorithm = main.length === 64 ? "sha256" : "sha1"
+  const records = [...tree]
+    .filter(([path]) => isRecordFile(path))
+    .map(([path, content]): GitTreeListing => ({ path, oid: blobId(content, algorithm), mode: "100644", type: "blob", size: 0 }))
+  return contentFingerprint(main, [...committed.filter(({ path }) => !isRecordFile(path)), ...records])
+}
+
+/** The files outside the format that differ from `before` to `after`, by path. */
+export function diffOtherFiles(before: readonly GitTreeListing[], after: readonly GitTreeListing[]): BranchReviewFile[] {
+  const others = (entries: readonly GitTreeListing[]): Map<string, string> =>
+    new Map(entries.filter(({ path }) => !isRecordFile(path) && !isAppWritten(path)).map((entry) => [entry.path, entryId(entry)]))
+  const was = others(before)
+  const is = others(after)
+  return [...new Set([...was.keys(), ...is.keys()])]
+    .filter((path) => was.get(path) !== is.get(path))
+    .sort()
+    .map((path) => ({ path, change: !was.has(path) ? "added" : is.has(path) ? "changed" : "deleted" }))
 }

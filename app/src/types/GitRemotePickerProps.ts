@@ -3,10 +3,7 @@ import type { GitAccountsFeed } from "./GitAccountsFeed";
 import type { GitRemoteSelection } from "./GitRemoteSelection";
 
 export interface GitRemotePickerProps {
-  /**
-   * `connect`: an account's `apiweave-workspace` repositories, with Create
-   * repository… above them. `open`: the same ones, with a switch to show all.
-   */
+  /** `connect` offers Create repository…; `open` does not. */
   readonly mode: "connect" | "open";
   /** What the picker starts on: a URL to fill in, and the account it goes with. */
   readonly initial: GitRemoteSelection | null;

@@ -16,13 +16,13 @@ function placeholder({
   if (list.failed)
     return "The repository list could not be read — Refresh tries again";
   if (list.repositories.length > 0) return "Choose a repository";
-  return showAll ? "No repository" : "No repository tagged apiweave-workspace";
+  return showAll ? "No repository" : "No workspace repository found";
 }
 
 /**
- * Repository, from one account's own list, with a Refresh; both modes list
- * the `apiweave-workspace` repositories, `open` also offers Show all
- * repositories; and Use a URL instead takes anything the list does not hold.
+ * Repository, from one account's own list, with a Refresh: the ones that hold
+ * a workspace, or every one with Show all repositories. Use a URL instead
+ * takes anything the list does not hold.
  */
 export function GitRepositoryField({
   mode,
@@ -91,16 +91,14 @@ export function GitRepositoryField({
           Create repository…
         </Button>
       )}
-      {mode === "open" && (
-        <SwitchRow
-          bare
-          title="Show all repositories"
-          description="Off: only repositories tagged apiweave-workspace, the topic APIWeave gives the ones it creates. Add the topic to one made elsewhere to list it here."
-          checked={showAll}
-          onChange={onToggleShowAll}
-          disabled={disabled}
-        />
-      )}
+      <SwitchRow
+        bare
+        title="Show all repositories"
+        description="Off: only repositories that hold an APIWeave workspace, or that APIWeave created for one."
+        checked={showAll}
+        onChange={onToggleShowAll}
+        disabled={disabled}
+      />
       {account.gitProtocol === "ssh" && (
         <p className="text-xs text-text-secondary">
           {account.login} uses SSH: the repository is reached by its SSH URL,

@@ -54,6 +54,12 @@ export interface HarnessOptions {
   readonly onImported?: (workspaceId: string) => void
   /** Told every workspace an open created. */
   readonly onOpened?: (workspaceId: string) => void
+  /** Why the workspace's records may not be replaced now, or null. */
+  readonly busyWith?: GitSyncServiceOptions["busyWith"]
+  /** Writes the workspace's delayed edits, before its records are replaced. */
+  readonly settleEdits?: GitSyncServiceOptions["settleEdits"]
+  /** Where trees are serialized; the calling thread unless a test holds it. */
+  readonly treeWork?: GitSyncServiceOptions["treeWork"]
 }
 
 /** A database whose repositories report their writes to a sync service over real git in a temporary root. */
@@ -68,7 +74,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
     collections: new CollectionRepository(db.kvStore, note),
     workflows: new WorkflowRepository(db.kvStore, (event) => sync?.workflowChanged(event)),
     environments: new EnvironmentRepository(db.kvStore, note),
-    presets: new NodePresetRepository(db.kvStore),
+    presets: new NodePresetRepository(db.kvStore, note),
     workspaceGit: new WorkspaceGitRepository(db.kvStore),
   }
   const workspaceId = repositories.workspaces.create({ name: "Acme QA", slug: "acme-qa" }).workspaceId
@@ -83,6 +89,9 @@ export function openHarness(options: HarnessOptions = {}): Harness {
       credentials: options.credentials,
       onImported: options.onImported,
       onOpened: options.onOpened,
+      busyWith: options.busyWith,
+      settleEdits: options.settleEdits,
+      treeWork: options.treeWork,
     })
   sync = start()
   const harness: Harness = {
@@ -115,6 +124,7 @@ export function passthrough(git: GitService): GitSyncGit {
     commit: git.commit.bind(git),
     log: git.log.bind(git),
     lsTree: git.lsTree.bind(git),
+    listTree: git.listTree.bind(git),
     readBlobs: git.readBlobs.bind(git),
     clean: git.clean.bind(git),
     fetch: git.fetch.bind(git),
@@ -133,11 +143,21 @@ export function passthrough(git: GitService): GitSyncGit {
     readTreeFiles: git.readTreeFiles.bind(git),
     resetHard: git.resetHard.bind(git),
     countAheadBehind: git.countAheadBehind.bind(git),
-    countCommits: git.countCommits.bind(git),
+    countUnpushed: git.countUnpushed.bind(git),
     firstRemoteRef: git.firstRemoteRef.bind(git),
     listRemoteHeads: git.listRemoteHeads.bind(git),
-    remoteBranches: git.remoteBranches.bind(git),
+    branches: git.branches.bind(git),
+    refTips: git.refTips.bind(git),
+    deleteBranch: git.deleteBranch.bind(git),
+    remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
+    commitTree: git.commitTree.bind(git),
+    pushRef: git.pushRef.bind(git),
+    countMissing: git.countMissing.bind(git),
+    firstParentLine: git.firstParentLine.bind(git),
     checkout: git.checkout.bind(git),
+    checkoutBlob: git.checkoutBlob.bind(git),
+    removeFromIndex: git.removeFromIndex.bind(git),
+    writeTree: git.writeTree.bind(git),
   }
 }
 

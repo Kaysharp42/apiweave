@@ -44,14 +44,7 @@ export default function useCanvasPendingEdits(
       return canvasDiffersFromWorkflow(nodes, edges, variables, browser, canvasLayout, saved);
     };
 
-    const unregister = registerPendingEdits(workflowId, {
-      flush: () => latest.current.flush(),
-      save: () => latest.current.save(),
-      isUnsaved,
-    });
-
-    return () => {
-      unregister();
+    const keepDraft = (): void => {
       // Not shown yet: whatever draft the tab already holds is still current.
       if (!latest.current.isHydrated) return;
       // No saved workflow: the tab is gone (closed) or never loaded.
@@ -78,6 +71,20 @@ export default function useCanvasPendingEdits(
         // nothing valid to keep.
         log.error("draft-not-kept", { workflowId, error });
       }
+    };
+
+    const unregister = registerPendingEdits(workflowId, {
+      keepDraft,
+      flush: () => latest.current.flush(),
+      save: () => latest.current.save(),
+      isUnsaved,
+      hold: () => latest.current.hold(),
+      show: (workflow) => latest.current.show(workflow),
+    });
+
+    return () => {
+      unregister();
+      keepDraft();
     };
   }, [workflowId]);
 }

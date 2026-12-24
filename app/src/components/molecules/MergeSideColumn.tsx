@@ -1,7 +1,14 @@
 import { Check } from "lucide-react";
 import { GitMergeValue } from "./GitMergeValue";
 import { Button } from "../atoms/Button";
-import type { MergeChoiceProps, MergeSideColumnProps } from "../../types";
+import { TruncatedText } from "../atoms/TruncatedText";
+import { MergeSideName } from "./MergeSideName";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
+import type {
+  MergeChoiceProps,
+  MergeSideColumnProps,
+  MergeSides,
+} from "../../types";
 
 /** What the arrow and the labelled button share: pressed state, name and handler. */
 function choiceButtonProps({
@@ -10,13 +17,14 @@ function choiceButtonProps({
   chosen,
   disabled,
   onChoose,
-}: MergeChoiceProps) {
+  sides,
+}: MergeChoiceProps & { readonly sides: MergeSides | null }) {
   return {
     variant: chosen ? ("secondary" as const) : ("ghost" as const),
     size: "xs" as const,
     disabled,
     "aria-pressed": chosen,
-    "aria-label": `Take ${side === "ours" ? "your" : "the remote"} copy of ${label}`,
+    "aria-label": `Take ${sides === null ? (side === "ours" ? "your" : "the remote") : `the ${sides[side]}`} copy of ${label}`,
     onClick: onChoose,
   };
 }
@@ -30,12 +38,23 @@ function choiceButtonProps({
  */
 export function MergeChoice(props: MergeChoiceProps) {
   const { side, chosen } = props;
+  const sides = useMergeSides();
   return (
     <Button
-      {...choiceButtonProps(props)}
+      {...choiceButtonProps({ ...props, sides })}
       icon={chosen ? <Check className="h-3 w-3" aria-hidden="true" /> : undefined}
     >
-      {side === "ours" ? "Use yours" : "Use remote"}
+      {sides === null ? (
+        side === "ours" ? (
+          "Use yours"
+        ) : (
+          "Use remote"
+        )
+      ) : (
+        <span>
+          Use <MergeSideName>{sides[side]}</MergeSideName>
+        </span>
+      )}
     </Button>
   );
 }
@@ -50,10 +69,19 @@ export function MergeSideColumn({
   disabled,
   onChoose,
 }: MergeSideColumnProps) {
+  const sides = useMergeSides();
   return (
     <section className="min-w-0">
-      <p className="text-2xs font-semibold text-text-secondary">
-        {side === "ours" ? "Yours" : "Remote"}
+      <p
+        className={`flex text-2xs font-semibold ${
+          sides !== null && side === "ours"
+            ? "text-(--aw-branch-edge)"
+            : "text-text-secondary"
+        }`}
+      >
+        <TruncatedText>
+          {sides === null ? (side === "ours" ? "Yours" : "Remote") : sides[side]}
+        </TruncatedText>
       </p>
       <div className="mt-1">
         <GitMergeValue value={value} />
@@ -76,9 +104,10 @@ export function MergeSideColumn({
 /** The arrow a side takes into the result when the columns sit side by side. */
 export function MergeArrow(props: MergeChoiceProps) {
   const { side } = props;
+  const sides = useMergeSides();
   return (
     <Button
-      {...choiceButtonProps(props)}
+      {...choiceButtonProps({ ...props, sides })}
     >
       <span aria-hidden="true">{side === "ours" ? "»" : "«"}</span>
     </Button>

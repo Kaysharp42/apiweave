@@ -72,14 +72,25 @@ platform can self-install.
 
 ## Git Sync
 
-- **One branch per workspace at a time.** A workspace tracks one branch of one
-  remote. Choose an existing branch when connecting or opening from git, and use
-  **Switch branch…** later. Creating branches, opening pull requests and
-  reviewing them happen in your git host, not in APIWeave.
-- **Switching branches refuses to lose work.** A switch is refused while the
-  branch being left has unpushed commits, while a merge is waiting, when the
-  target branch already exists locally with unpushed commits of its own, or when
-  the target holds another workspace.
+- **One branch open per workspace at a time.** Switching replaces what the
+  workspace shows, so two people or agents on one device cannot work on two
+  branches of the same workspace at once.
+- **Branches merge into the main one only.** APIWeave updates a branch from the
+  main branch and merges it back; merging between two side branches happens in
+  your git tool. A pull request is opened on the host's page and followed there.
+- **The review is a list, not a diff.** It names what changed; it does not show
+  the old and new values. Read those in the pull request or with git.
+- **Switching branches can be refused.** It is refused while a run or a browser
+  recording is in progress, while a merge is waiting, or when the target holds
+  another workspace. A branch that holds a record you have since moved to another
+  workspace cannot be opened until you move the record back.
+- **The limit on kept runs counts every branch.** A workflow keeps a set number
+  of runs across all its branches, so many runs on one branch can push out the
+  oldest ones of another.
+- **A typed-in credential can be lost between branches.** A password typed
+  straight into a request is never written to git. If the other branch has the
+  same workflow without that request, the request comes back with `<SECRET>` in
+  place of the password. Use `{{secrets.NAME}}` instead.
 - **Local version history is not git history.** A workflow's version history
   stays in the local database. The git repository holds the workspace's current
   records and their commits, not the app's revision snapshots.
@@ -105,6 +116,8 @@ platform can self-install.
   offered for a new repository are your account plus your first 100 GitHub
   organizations or GitLab groups. A list that reaches the cap says so. Use
   **Use a URL instead** for a repository that is not listed.
+- **The root `.gitattributes` is APIWeave's.** Every commit of APIWeave writes
+  the file as `* text=auto eol=lf`, so lines you add to it are overwritten.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
   is the app's working copy. Do not edit or commit in it by hand, and set its
   remote through **Connect to remote** / **Disconnect**.

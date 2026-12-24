@@ -72,6 +72,7 @@ import useVariableProvenanceStore from "../stores/VariableProvenanceStore";
 import { computeProvenance } from "../utils/variableProvenance";
 import useCanvasStore from "../stores/CanvasStore";
 import useCanvasPrefsStore from "../stores/CanvasPrefsStore";
+import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import useNodePresetStore from "../stores/NodePresetStore";
 import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
@@ -433,6 +434,9 @@ function WorkflowCanvas({
     ((silent: boolean, overwrite?: boolean) => Promise<boolean>) | null
   >(null);
   const hydrationVersionRef = useRef(0);
+  // Set while edits the user gave up wait for a branch switch to happen.
+  const savesHeldRef = useRef(false);
+  const onMissingRef = useRef<(workspaceId: string) => void>(() => undefined);
 
   // ── Canvas preferences ───────────────────────────────────────────────
 
@@ -845,6 +849,10 @@ function WorkflowCanvas({
         }
         showWorkflow(workflowToCanvas(reloadedWorkflow), reloadedWorkflow);
       } catch (err) {
+        if (err instanceof IpcError && err.code === "not_found") {
+          onMissingRef.current(scope.workspaceId);
+          return;
+        }
         canvasLog.error("Error reloading workflow:", err);
       }
     },
@@ -922,9 +930,24 @@ function WorkflowCanvas({
     // Closing before the toast is what makes a repeated notification a no-op.
     useTabStore.getState().closeTab(workflowId);
     toast.info(
-      "This workflow was deleted or moved by another process or agent",
+      "This workflow was deleted or moved, or is not on the branch that is open now",
     );
   }, [workflowId]);
+
+  // A reload found no such workflow: a tab left in the background missed the
+  // notice (a branch switch, a delete elsewhere). Unsaved work is never thrown
+  // away for it; switching back to its branch lets it be saved.
+  onMissingRef.current = (workspaceId: string) => {
+    const tab = useTabStore.getState().tabs.find((t) => t.id === workflowId);
+    if (tab?.workspaceId !== workspaceId) return;
+    if (tab.draft || tab.isDirty) {
+      toast.warning(
+        "This workflow is not on the branch that is open now. Your unsaved changes are still in this tab.",
+      );
+      return;
+    }
+    handleWorkflowDetached();
+  };
 
   useWorkflowLiveUpdates({
     workspaceId: scope.workspaceId,
@@ -1806,7 +1829,9 @@ function WorkflowCanvas({
   const saveWorkflow = useCallback(
     (silent = false, overwrite = false): Promise<boolean> => {
       const sent = saveQueueRef.current.then(() =>
-        trackSaveState(workflowId, () => sendSave(silent, overwrite)),
+        savesHeldRef.current
+          ? false
+          : trackSaveState(workflowId, () => sendSave(silent, overwrite)),
       );
       saveQueueRef.current = sent;
       return sent;
@@ -2136,6 +2161,17 @@ function WorkflowCanvas({
     save: async () => {
       await saveWorkflowRef.current?.(false);
     },
+    hold: async () => {
+      savesHeldRef.current = true;
+      await saveQueueRef.current;
+      return () => {
+        savesHeldRef.current = false;
+      };
+    },
+    show: (incoming) => {
+      noteSavedWorkflow(incoming);
+      showWorkflow(workflowToCanvas(incoming), incoming);
+    },
     readCanvas: () => ({
       nodes: nodesRef.current,
       edges: edgesRef.current,
@@ -2243,6 +2279,10 @@ function WorkflowCanvas({
     useCanvasStore.getState().requestRunsFocus();
   }, [onOpenRunsPanel]);
 
+  const canBranch = useWorkspaceSwitcherStore(
+    (state) => state.statuses.get(scope.workspaceId ?? "")?.tracked === true,
+  );
+
   const commands = useMemo(
     () =>
       createCanvasCommandRegistry({
@@ -2283,9 +2323,17 @@ function WorkflowCanvas({
             .setCanvasPrefs({ snapToGrid: !canvasPrefs.snapToGrid }),
         editSelectedNode,
         addNode: addCommandNode,
+        canBranch,
+        switchWorkspace: useWorkspaceSwitcherStore.getState().openMenu,
+        newBranch: () => {
+          if (scope.workspaceId)
+            useWorkspaceSwitcherStore.getState().openNewBranch(scope.workspaceId);
+        },
       }),
     [
       addCommandNode,
+      canBranch,
+      scope.workspaceId,
       requestLayout,
       isMap,
       closeAll,

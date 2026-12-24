@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { SYNC_INTERVAL_MS } from "../git_sync_service"
 import { passthrough } from "./git_sync_harness"
 import { makeBareRemote, makeSandbox, rawGit } from "./git_test_utils"
-import { openDevice, dirOf, subjectsOf, headOf, remoteHead, binding, snapshotOf, fakeTimers, deferredFetch, publish, openFromRemote, pushFromElsewhere, NOT_A_WORKSPACE, REMOTE_WORKFLOW_ID, REMOTE_WORKFLOW_FILE, remoteWorkflowFile } from "./git_sync_devices"
+import { openDevice, dirOf, subjectsOf, headOf, remoteHead, binding, snapshotOf, fakeTimers, deferredFetch, publish, openFromRemote, pushFromElsewhere, NOT_A_WORKSPACE, REMOTE_WORKFLOW_ID, REMOTE_WORKFLOW_FILE, remoteWorkflowFile, sharedPair } from "./git_sync_devices"
 
 describe("the sync cycle", () => {
   it("recovers from a restart that left a cycle mid-flight", async () => {
@@ -332,5 +332,45 @@ describe("the sync cycle", () => {
     expect(remoteHead(sandbox, remote.dir)).toBe(broken)
     expect(b.repositories.workspaceGit.getMerge(opened)).toBeUndefined()
     expect(binding(b, opened).integratingFrom).toBeNull()
+  })
+})
+
+describe("presets", () => {
+  it("count as edits, and one an import writes leaves nothing to commit", async () => {
+    const { a, b, workspaceId, opened } = await sharedPair()
+    const preset = a.repositories.presets.create({ workspaceId, name: "Login", nodeType: "http-request" })
+    expect(await a.sync.status(workspaceId)).toMatchObject({ uncommitted: true })
+    await a.sync.syncNow(workspaceId)
+
+    expect(await b.sync.syncNow(opened)).toMatchObject({ uncommitted: false })
+    expect(b.repositories.presets.getById(preset.presetId)?.name).toBe("Login")
+  })
+})
+
+describe("an edit made while local changes are being discarded", () => {
+  it("is kept, and the discard is refused with the clone put back", async () => {
+    const sandbox = makeSandbox()
+    const gate = deferredFetch()
+    const a = openDevice(sandbox, "a")
+    const remote = makeBareRemote(sandbox)
+    await publish(a, sandbox, remote)
+    const b = openDevice(sandbox, "b", gate.wrap)
+    const opened = await openFromRemote(b, remote.url)
+    const before = b.repositories.workflows.create({ workspaceId: opened, name: "To discard" })
+    await b.sync.commitLocal(opened)
+    const head = headOf(b, opened)
+
+    gate.hold()
+    const discard = b.sync.discardLocalChanges(opened)
+    await gate.fetching
+    const made = b.repositories.workflows.create({ workspaceId: opened, name: "Saved by an agent" })
+    gate.release()
+
+    await expect(discard).rejects.toThrow("changed while")
+    expect(b.repositories.workflows.getById(made.workflowId)).toBeDefined()
+    expect(b.repositories.workflows.getById(before.workflowId)).toBeDefined()
+    expect(headOf(b, opened)).toBe(head)
+    expect(binding(b, opened).integratingFrom).toBeNull()
+    expect(await b.sync.status(opened)).toMatchObject({ uncommitted: true })
   })
 })

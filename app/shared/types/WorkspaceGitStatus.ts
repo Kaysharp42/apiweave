@@ -13,6 +13,8 @@ export interface WorkspaceGitStatus {
   readonly remoteUrl: string | null
   /** The branch the workspace's history lives on, locally and on the remote. */
   readonly branch: string
+  /** The workspace's main branch, the one the others start from and merge into. Equal to `branch` while it is open. */
+  readonly baseBranch: string
   /** The `gh`/`glab` account the remote is reached as; null: the user's own credential helper or SSH key. */
   readonly account: GitAccountRef | null
   readonly state: WorkspaceGitState
@@ -40,4 +42,6 @@ export interface WorkspaceGitStatus {
    * conflicts. False when no merge waits, or when it has one.
    */
   readonly unrelatedHistory: boolean
+  /** The main branch, while the waiting merge came from updating from it; as `GitMergeState.fromBranch`. Absent otherwise. */
+  readonly fromBranch?: string
 }

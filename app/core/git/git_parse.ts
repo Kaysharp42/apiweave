@@ -1,4 +1,5 @@
 import type { GitBranchList } from "@shared/types/GitBranchList"
+import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch"
 import type {
   GitAheadBehind,
   GitLogEntry,
@@ -260,6 +261,40 @@ function parseLogRecord(fields: readonly string[], start: number): GitLogEntry {
     // Verbatim: git's own trailing newline stays, and so do a body's blank lines.
     body,
   }
+}
+
+/** A commit's time as ISO UTC. git stores whatever was written there, so one no date can hold reads as 1970. */
+function isoDate(seconds: number): string {
+  const date = new Date(seconds * 1000)
+  return (Number.isNaN(date.getTime()) ? new Date(0) : date).toISOString()
+}
+
+/** One `for-each-ref` line as a branch's tip; undefined for a line that is not one, and for the remote's HEAD. */
+function parseBranchTip(line: string, remotePrefix: string): WorkspaceBranch | undefined {
+  const [ref, lastAuthor, date] = line.split("\0")
+  if (ref === undefined || lastAuthor === undefined || date === undefined) return undefined
+  const local = ref.startsWith("refs/heads/")
+  const name = ref.slice(local ? "refs/heads/".length : remotePrefix.length)
+  if (!local && name === "HEAD") return undefined
+  return { name, local, lastAuthor, lastCommitAt: isoDate(Number(date)) }
+}
+
+/**
+ * Parse `for-each-ref` lines of full ref name, author and ISO commit date,
+ * NUL-separated (the date in seconds), over `refs/heads/` and `refs/remotes/<remote>/`. A branch in
+ * both is local, with the author and date of whichever commit is newer.
+ */
+export function parseBranches(output: string, remote: string): WorkspaceBranch[] {
+  const branches = new Map<string, WorkspaceBranch>()
+  const remotePrefix = `refs/remotes/${remote}/`
+  for (const line of output.split(/\r?\n/)) {
+    const tip = parseBranchTip(line, remotePrefix)
+    if (tip === undefined) continue
+    const seen = branches.get(tip.name)
+    if (seen === undefined) branches.set(tip.name, tip)
+    else branches.set(tip.name, { ...(tip.lastCommitAt > seen.lastCommitAt ? tip : seen), local: seen.local || tip.local })
+  }
+  return [...branches.values()].sort((a, b) => (a.name < b.name ? -1 : 1))
 }
 
 /** Parse `git log -z --format=<LOG_FORMAT>`. */

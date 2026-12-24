@@ -286,7 +286,8 @@ export class RunRepository {
     const nodeStatuses = input.nodeStatuses ?? {}
     this.store.transaction((tx) => {
       tx.set(
-        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev, branch) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT branch FROM workspace_git WHERE workspace_id = ?))",
         [
           id,
           input.workspaceId,
@@ -296,6 +297,7 @@ export class RunRepository {
           toJson(input.variables ?? {}),
           toJson(metadata),
           input.workflowRev ?? null,
+          input.workspaceId,
         ],
       )
       replaceNodeStatuses(tx, id, nodeStatuses)
@@ -406,23 +408,27 @@ export class RunRepository {
   // columns stops a caller from reading another workspace's runs via a foreign
   // workflowId (existence-hiding: a mismatch just returns empty/undefined).
   public listByWorkflow(workflowId: string, workspaceId: string): { items: readonly Run[]; total: number } {
-    const items = this.readRuns("WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC", [workflowId, workspaceId])
+    const items = this.readRuns(`WHERE workflow_id = ? AND workspace_id = ? AND ${ON_OPEN_BRANCH} ORDER BY createdAt DESC, id DESC`, [workflowId, workspaceId, workspaceId])
     return { items, total: items.length }
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly Run[]; total: number } {
-    const items = this.readRuns("WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC", [workspaceId])
+    const items = this.readRuns(`WHERE workspace_id = ? AND ${NOT_PARKED} AND ${ON_OPEN_BRANCH} ORDER BY createdAt DESC, id DESC`, [workspaceId, workspaceId])
     return { items, total: items.length }
   }
 
   public getLatestRun(workflowId: string, workspaceId: string): Run | undefined {
-    return this.readRuns("WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC LIMIT 1", [workflowId, workspaceId])[0]
+    return this.readRuns(`WHERE workflow_id = ? AND workspace_id = ? AND ${ON_OPEN_BRANCH} ORDER BY createdAt DESC, id DESC LIMIT 1`, [
+      workflowId,
+      workspaceId,
+      workspaceId,
+    ])[0]
   }
 
   public getLatestFailedRun(workflowId: string, workspaceId: string): Run | undefined {
     return this.readRuns(
-      "WHERE workflow_id = ? AND workspace_id = ? AND status = 'failed' ORDER BY createdAt DESC, id DESC LIMIT 1",
-      [workflowId, workspaceId],
+      `WHERE workflow_id = ? AND workspace_id = ? AND status = 'failed' AND ${ON_OPEN_BRANCH} ORDER BY createdAt DESC, id DESC LIMIT 1`,
+      [workflowId, workspaceId, workspaceId],
     )[0]
   }
 
@@ -469,7 +475,9 @@ export class RunRepository {
    * changed set is rejected so the caller re-reads from the start.
    */
   public runHistorySnapshot(workspaceId: string, filters: RunHistoryFilters): string {
-    return filteredSetSnapshot(this.store, "runs", runHistoryFilterClauses(workspaceId, filters))
+    const open = this.store.get<{ branch: string } & SqliteRow>("SELECT branch FROM workspace_git WHERE workspace_id = ?", [workspaceId])
+    // Two branches can hold as many runs with the same newest one, so the branch is part of the fingerprint.
+    return `${filteredSetSnapshot(this.store, "runs", runHistoryFilterClauses(workspaceId, filters))}:${open?.branch ?? ""}`
   }
 
   /**
@@ -482,7 +490,7 @@ export class RunRepository {
     workflowIds: readonly string[],
   ): ReadonlyMap<string, { readonly runId: string; readonly status: Run["status"] }> {
     if (workflowIds.length === 0) return new Map()
-    const rows = this.store.query<LatestRunRow>(latestRunsSql(workflowIds.length), [workspaceId, ...workflowIds])
+    const rows = this.store.query<LatestRunRow>(latestRunsSql(workflowIds.length), [workspaceId, workspaceId, ...workflowIds])
     return new Map(rows.map((row) => [row.workflow_id, { runId: row.id, status: row.status as Run["status"] }]))
   }
 
@@ -518,7 +526,7 @@ export class RunRepository {
         "sum(status IN ('pending', 'running')) AS live_count, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
         "max(createdAt) AS group_created, max(id) AS group_newest_id, " +
         "max((status = 'failed') || createdAt || char(1) || id) AS pick_key " +
-        `FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
+        `FROM runs WHERE workspace_id = ? AND ${ON_OPEN_BRANCH} ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
         "), positioned AS (" +
         "SELECT *, substr(pick_key, instr(pick_key, char(1)) + 1) AS pick_id, " +
         "row_number() OVER (PARTITION BY workflow_id ORDER BY group_created DESC, group_newest_id DESC) AS position FROM g" +
@@ -529,6 +537,7 @@ export class RunRepository {
         "p.run_count, p.failed_count, p.live_count, p.group_started, p.group_completed " +
         "FROM positioned p JOIN runs x ON x.id = p.pick_id WHERE p.position <= ? ORDER BY p.workflow_id, p.position",
       [
+        workspaceId,
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
         ...(workflowIds ?? []),
@@ -567,7 +576,7 @@ export class RunRepository {
         "SELECT workflow_id, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
         "min(coalesce(startedAt, createdAt)) AS at, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
         `max(createdAt) AS newest_created, max(id) AS newest_id, ${environmentColumn} AS environment_id ` +
-        `FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
+        `FROM runs WHERE workspace_id = ? AND ${ON_OPEN_BRANCH} ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
         "), p AS (" +
         "SELECT *, row_number() OVER (PARTITION BY workflow_id, environment_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
         "FROM g WHERE incomplete_count = 0" +
@@ -576,6 +585,7 @@ export class RunRepository {
         "FROM p JOIN runs x ON x.id = p.newest_id WHERE p.at >= ? OR p.recent_position <= ? ORDER BY p.workflow_id, p.at ASC",
       [
         ...(environmentId === undefined ? [] : [environmentId]), // the `? AS environment_id` in the select list comes first
+        workspaceId,
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
         ...(workflowIds ?? []),
@@ -612,9 +622,9 @@ export class RunRepository {
         "json_extract(n.result_json, '$.duration') AS duration_ms, " +
         "row_number() OVER (PARTITION BY n.run_id ORDER BY n.rowid) - 1 AS step_order " +
         "FROM run_node_results n JOIN runs r ON r.id = n.run_id " +
-        `WHERE r.workspace_id = ? AND r.workflow_id = ? AND r.id IN (${placeholders}) ` +
+        `WHERE r.workspace_id = ? AND r.workflow_id = ? AND ${ON_OPEN_BRANCH} AND r.id IN (${placeholders}) ` +
         "ORDER BY n.run_id, n.rowid",
-      [workspaceId, workflowId, ...ids],
+      [workspaceId, workflowId, workspaceId, ...ids],
     )
     return rows.flatMap((row) => {
       const timing = rowToNodeTiming(row)
@@ -637,12 +647,12 @@ export class RunRepository {
     environmentId?: string,
   ): readonly OperationNodeTimingRow[] {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
-    const params = environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow]
+    const params = environmentId === undefined ? [workspaceId, workspaceId, perWorkflow] : [workspaceId, workspaceId, environmentId, perWorkflow]
     const rows = this.store.query<OperationNodeTimingQueryRow>(
       "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, createdAt, coalesce(startedAt, createdAt) AS at, " +
         "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? AND ${ON_OPEN_BRANCH} ${environmentClause}` +
         "), g AS (" +
         "SELECT workflow_id, run_group, " +
         "row_number() OVER (PARTITION BY workflow_id ORDER BY max(createdAt) DESC, max(id) DESC) AS position " +
@@ -684,12 +694,12 @@ export class RunRepository {
         : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const params =
       environmentId === null
-        ? [workspaceId, workflowId, since, until]
-        : [workspaceId, workflowId, environmentId, since, until]
+        ? [workspaceId, workflowId, workspaceId, since, until]
+        : [workspaceId, workflowId, workspaceId, environmentId, since, until]
     const rows = this.store.query<PassingNodeQueryRow>(
       "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? AND workflow_id = ? ${environmentClause}` +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? AND workflow_id = ? AND ${ON_OPEN_BRANCH} ${environmentClause}` +
         "), g AS (" +
         "SELECT workflow_id, run_group, sum(status != 'completed') AS incomplete_count, " +
         "min(coalesce(startedAt, createdAt)) AS at FROM r GROUP BY workflow_id, run_group" +
@@ -721,9 +731,9 @@ export class RunRepository {
     return this.store
       .query<{ environment_id: string; run_count: number } & SqliteRow>(
         `SELECT ${environment} AS environment_id, count(DISTINCT ${RUN_GROUP_SQL}) AS run_count FROM runs ` +
-          `WHERE workspace_id = ? AND createdAt >= ? AND ${environment} IS NOT NULL ` +
+          `WHERE workspace_id = ? AND ${ON_OPEN_BRANCH} AND createdAt >= ? AND ${environment} IS NOT NULL ` +
           "GROUP BY environment_id ORDER BY run_count DESC, max(createdAt) DESC",
-        [workspaceId, since],
+        [workspaceId, workspaceId, since],
       )
       .map((row) => ({ environmentId: row.environment_id, count: row.run_count }))
   }
@@ -889,10 +899,11 @@ export class RunRepository {
       .changes > 0
   }
 
-  /** Clear a workflow's finished runs in a workspace; live runs are kept. Returns the count deleted. */
+  /** Clear the finished runs a workflow's list shows; live runs and other branches' runs are kept. Returns the count deleted. */
   public deleteByWorkflow(workflowId: string, workspaceId: string): number {
-    return this.store.delete(`DELETE FROM runs WHERE workflow_id = ? AND workspace_id = ? AND ${TERMINAL_SQL}`, [
+    return this.store.delete(`DELETE FROM runs WHERE workflow_id = ? AND workspace_id = ? AND ${TERMINAL_SQL} AND ${ON_OPEN_BRANCH}`, [
       workflowId,
+      workspaceId,
       workspaceId,
     ]).changes
   }
@@ -1480,17 +1491,29 @@ function latestRunsSql(workflowCount: number): string {
   return (
     "SELECT workflow_id, id, status FROM (" +
     "SELECT workflow_id, id, status, row_number() OVER (PARTITION BY workflow_id ORDER BY createdAt DESC, id DESC) AS position " +
-    `FROM runs WHERE workspace_id = ? AND workflow_id IN (${Array(workflowCount).fill("?").join(", ")})` +
+    `FROM runs WHERE workspace_id = ? AND ${ON_OPEN_BRANCH} AND workflow_id IN (${Array(workflowCount).fill("?").join(", ")})` +
     ") WHERE position = 1"
   )
 }
+
+/** Leaves out the runs of a workflow the open branch does not have. */
+const NOT_PARKED = "workflow_id NOT IN (SELECT id FROM workflows WHERE parked = 1)"
+
+/**
+ * Leaves out runs made on a branch other than the open one, so a failing feature
+ * does not show on main. A run with no branch, and every run of an untracked
+ * workspace, stays. Binds the workspace id; the subquery does not look at the
+ * run, so it runs once per statement. For lists, aggregates and clearing a list:
+ * a run asked for or deleted by id, and retention, see every branch.
+ */
+const ON_OPEN_BRANCH = "(branch IS NULL OR branch = coalesce((SELECT branch FROM workspace_git WHERE workspace_id = ?), branch))"
 
 function runHistoryFilterClauses(
   workspaceId: string,
   filters: RunHistoryFilters,
 ): { clauses: string[]; params: (string | number)[] } {
-  const clauses = ["workspace_id = ?"]
-  const params: (string | number)[] = [workspaceId]
+  const clauses = ["workspace_id = ?", NOT_PARKED, ON_OPEN_BRANCH]
+  const params: (string | number)[] = [workspaceId, workspaceId]
   if (filters.workflowId !== undefined) {
     clauses.push("workflow_id = ?")
     params.push(filters.workflowId)

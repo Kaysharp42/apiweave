@@ -27,4 +27,8 @@ export interface CanvasCommandActions {
   toggleSnapToGrid: () => void;
   editSelectedNode: () => void;
   addNode: (template: CanvasNodeTemplate) => void;
+  /** The workspace has version history, so it has branches. */
+  canBranch: boolean;
+  switchWorkspace: () => void;
+  newBranch: () => void;
 }

@@ -234,12 +234,14 @@ describe("GitSyncService.connectRemote", () => {
     expect(await harness.sync.syncNow(harness.workspaceId)).toMatchObject({ state: "merging", unrelatedHistory: true })
   })
 
-  it("refuses a repository that has history only on another branch, as someone else's project", async () => {
+  it("refuses a repository without the branch to track, saying to choose the one that holds the workspace", async () => {
     const harness = await trackedHarness()
     const remote = await unrelatedRemote(harness, "master")
     const before = binding(harness)
 
-    await expect(harness.sync.connectRemote(harness.workspaceId, remote.url)).rejects.toThrow(UNRELATED)
+    await expect(harness.sync.connectRemote(harness.workspaceId, remote.url)).rejects.toThrow(
+      "That repository has branches, but none called main. Choose the branch that holds this workspace, or connect an empty repository.",
+    )
 
     expect(binding(harness)).toEqual(before)
     expect(remotesOf(harness)).toEqual([])

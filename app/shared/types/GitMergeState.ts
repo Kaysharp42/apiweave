@@ -10,6 +10,8 @@ import type { GitMergePick } from "./GitMergePick"
  */
 export interface GitMergeState {
   readonly conflicts: readonly GitMergeConflict[]
+  /** Set when the other side is this branch being merged into the open one, not the remote's copy of the open one. */
+  readonly fromBranch?: string
   readonly picks: readonly GitMergePick[]
   readonly notes: readonly GitMergeNote[]
 }

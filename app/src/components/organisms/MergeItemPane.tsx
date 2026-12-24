@@ -3,8 +3,10 @@ import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { MergeFieldRow } from "../molecules/MergeFieldRow";
+import { MergeSideName } from "../molecules/MergeSideName";
 import { describeMergeCommit, mergeCommitSubject } from "../../utils/mergeCommits";
 import { pickKey, resolutionOf } from "../../utils/mergePicks";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
 import type { MergeItemPaneProps } from "../../types";
 
 const KIND_LABELS: Readonly<Record<GitMergeConflict["kind"], string>> = {
@@ -33,6 +35,7 @@ export function MergeItemPane({
   onInvalidChange,
   onFocus,
 }: MergeItemPaneProps) {
+  const sides = useMergeSides();
   return (
     <section
       className="min-h-0 overflow-y-auto px-4 py-3"
@@ -63,10 +66,20 @@ export function MergeItemPane({
               variant="secondary"
               size="xs"
               disabled={disabled}
-              aria-label={`Accept all ${side === "ours" ? "your" : "remote"} copies in ${group.name}`}
+              aria-label={
+                sides === null
+                  ? `Accept all ${side === "ours" ? "your" : "remote"} copies in ${group.name}`
+                  : `Accept everything from ${sides[side]} in ${group.name}`
+              }
               onClick={() => onAcceptItem(side)}
             >
-              Accept {side === "ours" ? "yours" : "remote"}
+              {sides === null ? (
+                `Accept ${side === "ours" ? "yours" : "remote"}`
+              ) : (
+                <span>
+                  Accept <MergeSideName>{sides[side]}</MergeSideName>
+                </span>
+              )}
             </Button>
           ))}
         </div>
@@ -101,6 +114,7 @@ function CommitLines({
   readonly commits: MergeRecordCommits | undefined;
   readonly detailsFailed: boolean;
 }) {
+  const sides = useMergeSides();
   if (detailsFailed) {
     return (
       <p className="text-2xs italic text-text-secondary">
@@ -111,8 +125,8 @@ function CommitLines({
   if (commits === undefined) return null;
   return (
     <div className="space-y-1">
-      <CommitLine heading="Your copy" commit={commits.ours} />
-      <CommitLine heading="Remote copy" commit={commits.theirs} />
+      <CommitLine heading={sides?.ours ?? "Your copy"} commit={commits.ours} />
+      <CommitLine heading={sides?.theirs ?? "Remote copy"} commit={commits.theirs} />
     </div>
   );
 }

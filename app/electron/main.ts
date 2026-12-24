@@ -704,7 +704,7 @@ if (!hasSingleInstanceLock) {
     const runArtifacts = new RunArtifactRepository(database.kvStore)
     const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
     const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
-    const nodePresets = new NodePresetRepository(database.kvStore)
+    const nodePresets = new NodePresetRepository(database.kvStore, noteWorkspaceWrite)
     const snapshots = new SnapshotRepository(database.kvStore)
     const agents = new AgentRepository(database.kvStore)
     const secretStore = new SecretRepository(database.kvStore)
@@ -1367,6 +1367,16 @@ if (!hasSingleInstanceLock) {
         }
       },
       publishDataRefresh,
+      (workspaceId) => {
+        const recording = recordingService.status()
+        if (recording?.active === true && recording.status.workspaceId === workspaceId) {
+          return "A browser recording is in progress. Stop it first."
+        }
+        const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
+        return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, first." : null
+      },
+      (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
+      secretStore,
     )
     gitSync = sync
     gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {
@@ -1382,7 +1392,6 @@ if (!hasSingleInstanceLock) {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
     })
-    sync.start().catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so
@@ -1522,6 +1531,12 @@ if (!hasSingleInstanceLock) {
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)
     startup.progress?.destroy()
+    // Only now, so reading the database and starting git do not compete with
+    // the first paint. A hidden start loads too, and a failed load still syncs.
+    void windowLoaded
+      .catch(() => false)
+      .then(() => sync.start())
+      .catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
     const hasUserDataDir =
       app.commandLine.hasSwitch("user-data-dir") ||
       process.argv.some((arg) => arg === "--user-data-dir" || arg.startsWith("--user-data-dir="))

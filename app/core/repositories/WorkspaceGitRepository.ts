@@ -7,14 +7,17 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import { isWorkspaceGitMode, type WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitError } from "@shared/types/WorkspaceGitError"
 import type { WorkspaceGitState } from "@shared/types/WorkspaceGitState"
-import { getMapped, mustExist, parseJson, queryMapped, toJson } from "./helpers"
+import { BRANCH_TABLES, getMapped, mustExist, parseJson, queryMapped, toJson } from "./helpers"
 
 /** A tracked workspace's binding to its git repository: one `workspace_git` row. */
 export interface WorkspaceGitBinding {
   readonly workspaceId: string
   /** Null while the history is local only. */
   readonly remoteUrl: string | null
+  /** The branch open now: the one the database holds and the remote is synced with. */
   readonly branch: string
+  /** The branch the others start from and merge into. */
+  readonly baseBranch: string
   readonly mode: WorkspaceGitMode
   readonly readOnly: boolean
   readonly state: WorkspaceGitState
@@ -38,8 +41,11 @@ export interface WorkspaceGitBinding {
 }
 
 const COLUMNS =
-  "workspace_id, remote_url, branch, mode, read_only, state, last_error, last_synced_commit, last_synced_at, integrating_from, " +
+  "workspace_id, remote_url, branch, base_branch, mode, read_only, state, last_error, last_synced_commit, last_synced_at, integrating_from, " +
   "account_provider, account_host, account_login, unrelated_merge"
+
+/** The codes of a failure that is the remote's, as a SQL list: one that is gone has none. */
+const REMOTE_FAILURES = "'auth_failed', 'account_unavailable', 'non_fast_forward', 'permission_denied', 'network_error', 'timeout'"
 
 /** The account columns, set to the three values that follow, or to NULL by {@link accountValues} of null. */
 const SET_ACCOUNT = "account_provider = ?, account_host = ?, account_login = ?"
@@ -47,6 +53,9 @@ const SET_ACCOUNT = "account_provider = ?, account_host = ?, account_login = ?"
 function accountValues(account: GitAccountRef | null): [string | null, string | null, string | null] {
   return account === null ? [null, null, null] : [account.provider, account.host, account.login]
 }
+
+/** The project runs of a workspace: they have no workspace of their own. Binds the workspace id. */
+const OF_WORKSPACE_PROJECT = "project_id IN (SELECT id FROM collections WHERE workspace_id = ?)"
 
 /**
  * A merge waiting for the user, as the row persists it: the commits and the
@@ -63,6 +72,17 @@ export interface WorkspaceMerge {
   readonly ourCommit: string
   readonly theirCommit: string
   readonly picks: readonly GitMergePick[]
+  /** `theirs` is the main branch being merged into the open one, not the remote's copy. */
+  readonly fromBase: boolean
+}
+
+/** The last run one branch made of a workflow. */
+export interface BranchRun {
+  readonly runId: string
+  readonly status: string
+  readonly startedAt: string
+  /** The workflow's revision the run executed; null when it was not recorded. */
+  readonly workflowRev: number | null
 }
 
 /** What a remote left on the row: where a sync got to, and whether it refused our pushes. None of it carries over to another remote. */
@@ -78,6 +98,7 @@ interface WorkspaceGitRow extends SqliteRow {
   readonly workspace_id: string
   readonly remote_url: string | null
   readonly branch: string
+  readonly base_branch: string
   readonly mode: string
   readonly read_only: number
   readonly state: string
@@ -96,6 +117,7 @@ interface MergeRow extends SqliteRow {
   readonly base_commit: string | null
   readonly our_commit: string
   readonly their_commit: string
+  readonly from_base: number
 }
 
 interface MergePickRow extends SqliteRow {
@@ -127,9 +149,88 @@ export class WorkspaceGitRepository {
     return this.store.set("UPDATE workspace_git SET mode = ? WHERE workspace_id = ?", [mode, workspaceId]).changes > 0
   }
 
-  /** The branch the clone and the remote are tracked on, after a switch that has already moved the clone. */
-  public setBranch(workspaceId: string, branch: string): boolean {
-    return this.store.set("UPDATE workspace_git SET branch = ? WHERE workspace_id = ?", [branch, workspaceId]).changes > 0
+  /**
+   * `branch` is open now, after a switch that has already moved the clone. How
+   * the branch being left stood, whether the host refused its pushes and what
+   * its last cycle ran into, says nothing about this one. A run still going
+   * moves along, or it would vanish from the lists while running: only a new
+   * branch can be opened during one, as a switch is refused.
+   */
+  public openBranch(workspaceId: string, branch: string): void {
+    this.store.transaction((store) => {
+      store.set(
+        `UPDATE runs SET branch = ? WHERE workspace_id = ? AND branch IS NOT NULL AND status IN ('pending', 'running')`,
+        [branch, workspaceId],
+      )
+      store.set(
+        `UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch IS NOT NULL AND status IN ('pending', 'running')`,
+        [branch, workspaceId],
+      )
+      store.set(
+        `UPDATE workspace_git SET branch = ?, state = 'idle', last_error = NULL, unrelated_merge = 0, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+        [branch, workspaceId],
+      )
+    })
+  }
+
+  public setBaseBranch(workspaceId: string, branch: string): void {
+    this.store.set("UPDATE workspace_git SET base_branch = ? WHERE workspace_id = ?", [branch, workspaceId])
+  }
+
+  /** The newest run of a workflow made on `branch`; an older run with no branch label is not one. */
+  public lastRunOnBranch(workspaceId: string, workflowId: string, branch: string): BranchRun | undefined {
+    const row = this.store.get<{ id: string; status: string; createdAt: string; workflow_rev: number | null } & SqliteRow>(
+      "SELECT id, status, createdAt, workflow_rev FROM runs WHERE workspace_id = ? AND workflow_id = ? AND branch = ? ORDER BY createdAt DESC, id DESC LIMIT 1",
+      [workspaceId, workflowId, branch],
+    )
+    return row === undefined ? undefined : { runId: row.id, status: row.status, startedAt: row.createdAt, workflowRev: row.workflow_rev }
+  }
+
+  /** The runs and project runs `from` made are `to`'s now: what they tested is what `to` holds. */
+  public relabelRuns(workspaceId: string, from: string, to: string): void {
+    this.store.transaction((store) => {
+      store.set("UPDATE runs SET branch = ? WHERE workspace_id = ? AND branch = ?", [to, workspaceId, from])
+      store.set(`UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch = ?`, [to, workspaceId, from])
+    })
+  }
+
+  /** The runs and project runs made on a branch that is gone for good, unmerged. */
+  public deleteRuns(workspaceId: string, branch: string): void {
+    this.store.transaction((store) => {
+      store.delete("DELETE FROM runs WHERE workspace_id = ? AND branch = ?", [workspaceId, branch])
+      store.delete(`DELETE FROM project_runs WHERE ${OF_WORKSPACE_PROJECT} AND branch = ?`, [workspaceId, branch])
+    })
+  }
+
+  /** Bring back the workspace's records with these ids that were set aside, as they were left. */
+  public restoreParked(workspaceId: string, ids: readonly string[]): void {
+    for (const table of BRANCH_TABLES) {
+      this.store.set(`UPDATE ${table} SET parked = 0 WHERE workspace_id = ? AND parked = 1 AND id IN (SELECT value FROM json_each(?))`, [
+        workspaceId,
+        toJson(ids),
+      ])
+    }
+  }
+
+  /** The ids of the workspace's records that are set aside: some other branch had them when they were. */
+  public listParked(workspaceId: string): readonly string[] {
+    return BRANCH_TABLES.flatMap((table) =>
+      this.store
+        .query<{ id: string } & SqliteRow>(`SELECT id FROM ${table} WHERE workspace_id = ? AND parked = 1`, [workspaceId])
+        .map((row) => row.id),
+    )
+  }
+
+  /** Delete these records for good, with their runs, versions and secrets, unless one has been brought back since. */
+  public deleteParked(workspaceId: string, ids: readonly string[]): void {
+    this.store.transaction((store) => {
+      for (const table of BRANCH_TABLES) {
+        store.delete(`DELETE FROM ${table} WHERE workspace_id = ? AND parked = 1 AND id IN (SELECT value FROM json_each(?))`, [
+          workspaceId,
+          toJson(ids),
+        ])
+      }
+    })
   }
 
   /** Whether the host refuses this user's pushes. Not part of {@link CLEAR_SYNC_RECORD}: a push sets and clears it, not a change of remote. */
@@ -173,13 +274,26 @@ export class WorkspaceGitRepository {
    * sync time and a read-only flag belong to the remote they came from, so
    * none survives a change of remote. `state` and `last_error` are about the
    * local repository's last cycle, which a remote does not undo: they are
-   * left as they are.
+   * left as they are. The main branch follows the one connected, unless another
+   * branch is open. Connecting can rename the open branch: its runs are
+   * relabelled with it, or the run lists would lose them.
    */
   public setRemote(workspaceId: string, remoteUrl: string, branch: string, account: GitAccountRef | null): boolean {
-    return this.store.set(
-      `UPDATE workspace_git SET remote_url = ?, branch = ?, ${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
-      [remoteUrl, branch, ...accountValues(account), workspaceId],
-    ).changes > 0
+    return this.store.transaction((store) => {
+      store.set(
+        "UPDATE runs SET branch = ? WHERE workspace_id = ? AND branch = (SELECT branch FROM workspace_git WHERE workspace_id = ?) AND branch <> ?",
+        [branch, workspaceId, workspaceId, branch],
+      )
+      store.set(
+        `UPDATE project_runs SET branch = ? WHERE ${OF_WORKSPACE_PROJECT} AND branch = (SELECT branch FROM workspace_git WHERE workspace_id = ?) AND branch <> ?`,
+        [branch, workspaceId, workspaceId, branch],
+      )
+      return store.set(
+        `UPDATE workspace_git SET remote_url = ?, branch = ?, base_branch = CASE WHEN branch = base_branch THEN ? ELSE base_branch END, ` +
+          `${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+        [remoteUrl, branch, branch, ...accountValues(account), workspaceId],
+      ).changes > 0
+    })
   }
 
   /**
@@ -199,13 +313,18 @@ export class WorkspaceGitRepository {
    * Back to local only. The branch stays: it is the local repository's own;
    * the account goes with the remote it reached. A merge waiting on the
    * remote's commit has nothing left to finish, so it goes in the same
-   * transaction, picks and all. A workspace that was `merging` or `diverged`
-   * is idle again: both are about a remote it no longer has.
+   * transaction, picks and all. The workspace is idle again after a merge, a
+   * divergence or a failure to reach the remote, all about one it no longer
+   * has. Any other failure, a commit that could not be made say, stays.
    */
   public clearRemote(workspaceId: string): boolean {
     return this.store.transaction((store) => {
       store.delete("DELETE FROM workspace_merge WHERE workspace_id = ?", [workspaceId])
-      store.set("UPDATE workspace_git SET state = 'idle', last_error = NULL WHERE workspace_id = ? AND state IN ('merging', 'diverged')", [workspaceId])
+      store.set(
+        "UPDATE workspace_git SET state = 'idle', last_error = NULL WHERE workspace_id = ? " +
+          `AND (state IN ('merging', 'diverged') OR (state = 'error' AND json_extract(last_error, '$.code') IN (${REMOTE_FAILURES})))`,
+        [workspaceId],
+      )
       return store.set(`UPDATE workspace_git SET remote_url = NULL, ${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD}, unrelated_merge = 0 WHERE workspace_id = ?`, [
         ...accountValues(null),
         workspaceId,
@@ -213,8 +332,18 @@ export class WorkspaceGitRepository {
     })
   }
 
+  /**
+   * Stop tracking. Its other branches go with its history, so nothing can bring
+   * back what they had set aside: that goes too. Runs lose their branch label, or
+   * tracking again would hide those of a branch that no longer exists.
+   */
   public delete(workspaceId: string): boolean {
-    return this.store.delete("DELETE FROM workspace_git WHERE workspace_id = ?", [workspaceId]).changes > 0
+    return this.store.transaction((store) => {
+      this.deleteParked(workspaceId, this.listParked(workspaceId))
+      store.set("UPDATE runs SET branch = NULL WHERE workspace_id = ?", [workspaceId])
+      store.set(`UPDATE project_runs SET branch = NULL WHERE ${OF_WORKSPACE_PROJECT}`, [workspaceId])
+      return store.delete("DELETE FROM workspace_git WHERE workspace_id = ?", [workspaceId]).changes > 0
+    })
   }
 
   /**
@@ -224,7 +353,7 @@ export class WorkspaceGitRepository {
    * a two-way merge's NULL base, which `= ?` never matches.
    */
   public getMerge(workspaceId: string): WorkspaceMerge | undefined {
-    const row = getMapped(this.store, "SELECT workspace_id, base_commit, our_commit, their_commit FROM workspace_merge WHERE workspace_id = ?", [workspaceId], rowToMerge)
+    const row = getMapped(this.store, "SELECT workspace_id, base_commit, our_commit, their_commit, from_base FROM workspace_merge WHERE workspace_id = ?", [workspaceId], rowToMerge)
     if (row === undefined) return undefined
     const picks = queryMapped(
       this.store,
@@ -242,16 +371,19 @@ export class WorkspaceGitRepository {
     ourCommit: string,
     theirCommit: string,
     picks: readonly GitMergePick[],
+    fromBase = false,
   ): void {
     this.store.transaction((store) => {
       store.delete("DELETE FROM workspace_merge WHERE workspace_id = ?", [workspaceId])
-      store.set("INSERT INTO workspace_merge (workspace_id, base_commit, our_commit, their_commit) VALUES (?, ?, ?, ?)", [
+      store.set("INSERT INTO workspace_merge (workspace_id, base_commit, our_commit, their_commit, from_base) VALUES (?, ?, ?, ?, ?)", [
         workspaceId,
         baseCommit,
         ourCommit,
         theirCommit,
+        fromBase ? 1 : 0,
       ])
-      store.set("UPDATE workspace_git SET unrelated_merge = ? WHERE workspace_id = ?", [baseCommit === null ? 1 : 0, workspaceId])
+      // Only a merge with the remote leaves a divergence behind that has to explain itself.
+      store.set("UPDATE workspace_git SET unrelated_merge = ? WHERE workspace_id = ?", [baseCommit === null && !fromBase ? 1 : 0, workspaceId])
       this.insertPicks(store, workspaceId, baseCommit, picks)
     })
   }
@@ -305,6 +437,7 @@ function rowToBinding(row: WorkspaceGitRow): WorkspaceGitBinding {
     workspaceId: row.workspace_id,
     remoteUrl: row.remote_url,
     branch: row.branch,
+    baseBranch: row.base_branch,
     mode: row.mode,
     readOnly: row.read_only === 1,
     state: row.state,
@@ -334,6 +467,7 @@ function rowToMerge(row: MergeRow): Omit<WorkspaceMerge, "picks"> {
     baseCommit: row.base_commit,
     ourCommit: row.our_commit,
     theirCommit: row.their_commit,
+    fromBase: row.from_base === 1,
   }
 }
 

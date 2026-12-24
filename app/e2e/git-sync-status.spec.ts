@@ -31,6 +31,7 @@ interface FakeStatus {
   readonly mode: "auto" | "manual";
   readonly remoteUrl: string | null;
   readonly branch: string;
+  readonly baseBranch: string;
   readonly account: { readonly provider: "github" | "gitlab"; readonly host: string; readonly login: string } | null;
   readonly state: "idle" | "syncing" | "merging" | "diverged" | "error";
   readonly lastError: { readonly code: string | null; readonly message: string } | null;
@@ -56,6 +57,7 @@ const SETTLED: FakeStatus = {
   mode: "auto",
   remoteUrl: "https://github.com/acme/api-tests.git",
   branch: "main",
+  baseBranch: "main",
   account: null,
   state: "idle",
   lastError: null,
@@ -162,6 +164,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
     window.__APIWEAVE_GIT__ = {
       status: async () => current,
       statusAll: async () => [current],
+      listBranches: async () => [{ name: "main", local: true, lastAuthor: "Ada", lastCommitAt: current.lastSyncedAt ?? "" }],
       track: async (workspaceId: string) => {
         window.__gitCalls__.push(["track", workspaceId]);
         return { ...current, workspaceId };
@@ -183,8 +186,8 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
       disconnectRemote: async () => current,
       discardLocalChanges: async () => current,
       openFromGit: async () => ({ kind: "opened", workspaceId: "x", slug: "x", name: "x", warnings: [] }),
-      listRepositories: async (account: { readonly login: string }, request: { readonly tagged: boolean; readonly emptyOnly: boolean }) => {
-        window.__gitCalls__.push(["listRepositories", account.login, request]);
+      listRepositories: async (account: { readonly login: string }) => {
+        window.__gitCalls__.push(["listRepositories", account.login]);
         const repository = (owner: string, name: string, empty: boolean) => ({
           owner,
           name,
@@ -193,7 +196,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
           sshUrl: `git@github.com:${owner}/${name}.git`,
           private: true,
           empty,
-          canPush: true,
+          workspace: true,
         });
         return {
           repositories: [repository("acme", "api-tests", false)],
@@ -219,7 +222,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
             sshUrl: `git@github.com:${fullName}.git`,
             private: request.private,
             empty: true,
-            canPush: true,
+            workspace: true,
           },
           problem: null,
         };
@@ -371,13 +374,13 @@ test.describe("git sync status", () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByText("https://github.com/acme/api-tests.git")).toBeVisible();
     expect(await page.evaluate(() => window.__gitCalls__)).toEqual([
-      ["listRepositories", "octo-work", { tagged: true, emptyOnly: false }],
+      ["listRepositories", "octo-work"],
       ["createRepository", { provider: "github", host: "github.com", login: "octo-work" }, { owner: "acme", name: "api-tests", private: true }],
       ["connectRemote", "https://github.com/acme/api-tests.git", { provider: "github", host: "github.com", login: "octo-work" }],
     ]);
   });
 
-  test("connects to one of the account's apiweave-workspace repositories, picked from its list", async ({ page }) => {
+  test("connects to one of the account's workspace repositories, picked from its list", async ({ page }) => {
     await installDesktopIpc(page);
     await installGitBridge(page, { ...SETTLED, remoteUrl: null, lastSyncedAt: null });
     await openVersionHistory(page);
@@ -394,7 +397,7 @@ test.describe("git sync status", () => {
     ]);
   });
 
-  test("opens a workspace from one of the account's apiweave-workspace repositories", async ({ page }) => {
+  test("opens a workspace from one of the account's workspace repositories", async ({ page }) => {
     await installDesktopIpc(page);
     await installGitBridge(page, SETTLED);
     await navigateDesktop(page, "/personal/personal/workflows");
@@ -405,7 +408,7 @@ test.describe("git sync status", () => {
     await dialog.getByRole("combobox", { name: "Repository" }).selectOption({ label: "acme/api-tests (private)" });
     await captureEvidence(page, "git-repository-picker-open.png");
 
-    expect(await page.evaluate(() => window.__gitCalls__)).toEqual([["listRepositories", "octo-work", { tagged: true, emptyOnly: false }]]);
+    expect(await page.evaluate(() => window.__gitCalls__)).toEqual([["listRepositories", "octo-work"]]);
     await expect(dialog.getByRole("button", { name: "Open workspace" })).toBeEnabled();
   });
 

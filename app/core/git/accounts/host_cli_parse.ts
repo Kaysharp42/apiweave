@@ -4,6 +4,9 @@ import type { GitProtocol } from "@shared/types/GitProtocol"
 import type { GitProvider } from "@shared/types/GitProvider"
 import type { GitRepository } from "@shared/types/GitRepository"
 
+/** The topic APIWeave tags the repositories it creates with, on GitHub and GitLab alike: what marks one as a workspace's before it holds a commit. */
+export const APIWEAVE_REPOSITORY_TOPIC = "apiweave-workspace"
+
 /**
  * One account of `gh auth status --json hosts`, as gh 2.97's `authEntry`
  * declares it (cli/cli `pkg/cmd/auth/status/status.go`). Not strict: a later
@@ -243,7 +246,6 @@ const GhOrganizationsSchema = z.array(z.object({ login: z.string() }))
 /**
  * A project as GitLab's REST API returns it (`POST /projects`, `GET
  * /projects/:id`; docs.gitlab.com/api/projects): only these fields are read.
- * `permissions` is present on a project the user is a member of.
  */
 const GitLabProjectSchema = z.object({
   id: z.number(),
@@ -254,37 +256,43 @@ const GitLabProjectSchema = z.object({
   http_url_to_repo: z.string(),
   ssh_url_to_repo: z.string(),
   empty_repo: z.boolean().default(false),
+  topics: z.array(z.string()).default([]),
 })
 
-/**
- * One repository of `gh repo list --json name,nameWithOwner,url,sshUrl,isEmpty,viewerPermission,visibility`,
- * as gh 2.97 prints it: `url` is the web page (no `.git`), `viewerPermission`
- * GitHub's `RepositoryPermission` (`ADMIN`, `MAINTAIN`, `WRITE`, `TRIAGE`,
- * `READ`), `visibility` `PUBLIC`, `PRIVATE` or `INTERNAL`.
- */
-const GhListedRepositorySchema = z.object({
-  name: z.string(),
-  nameWithOwner: z.string(),
-  url: z.string(),
-  sshUrl: z.string(),
-  isEmpty: z.boolean(),
-  viewerPermission: z.string().nullable(),
-  visibility: z.string(),
+/** One page of `viewer.repositories`, with each repository's topics and its format file when its default branch has one. A repository the token may not see is null. */
+const GhRepositoryPageSchema = z.object({
+  data: z.object({
+    viewer: z.object({
+      repositories: z.object({
+        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+        nodes: z.array(
+          z
+            .object({
+              name: z.string(),
+              nameWithOwner: z.string(),
+              /** The web page: no `.git`. */
+              url: z.string(),
+              sshUrl: z.string(),
+              isEmpty: z.boolean(),
+              visibility: z.string(),
+              repositoryTopics: z.object({ nodes: z.array(z.object({ topic: z.object({ name: z.string() }) })) }),
+              format: z.object({}).nullable(),
+            })
+            .nullable(),
+        ),
+      }),
+    }),
+  }),
 })
 
-/** The permissions that may push to a GitHub repository. */
-const GH_PUSH_PERMISSIONS: ReadonlySet<string> = new Set(["ADMIN", "MAINTAIN", "WRITE"])
-
-/** GitLab's Developer role, the least that may push (docs.gitlab.com/user/permissions). */
-const GITLAB_DEVELOPER = 30
-
-const GitLabAccessSchema = z.object({ access_level: z.number() }).nullable().optional()
-
-/** A project of `GET /projects?membership=true`, with the user's own access through the project or its group. */
-const GitLabListedProjectSchema = GitLabProjectSchema.extend({
-  permissions: z.object({ project_access: GitLabAccessSchema, group_access: GitLabAccessSchema }).optional(),
+/** GitLab GraphQL's projects, each with the format file when its default branch has one; `repository` is null for a project with the feature off. */
+const GitLabWorkspacesSchema = z.object({
+  data: z.object({
+    projects: z.object({
+      nodes: z.array(z.object({ id: z.string(), repository: z.object({ blobs: z.object({ nodes: z.array(z.unknown()) }).nullable() }).nullable() })),
+    }),
+  }),
 })
-
 /** One of `GET /groups` (docs.gitlab.com/api/groups): its id, which `POST /projects` takes as `namespace_id`, and its path. */
 const GitLabGroupSchema = z.object({ id: z.number(), full_path: z.string() })
 
@@ -310,7 +318,7 @@ export function parseGhRestRepository(stdout: string): GitRepository | undefined
     sshUrl: repository.ssh_url,
     private: repository.private,
     empty: true,
-    canPush: true,
+    workspace: true,
   }
 }
 
@@ -319,8 +327,8 @@ export function parseGhOrganizations(stdout: string): readonly string[] | undefi
   return parseAs(GhOrganizationsSchema, stdout)?.map((organization) => organization.login)
 }
 
-/** A project of GitLab's REST API as a repository; whether the account may push is the caller's to say. */
-function gitLabRepository(project: z.infer<typeof GitLabProjectSchema>, canPush: boolean): GitRepository {
+/** A project of GitLab's REST API as a repository. */
+function gitLabRepository(project: z.infer<typeof GitLabProjectSchema>): GitRepository {
   return {
     owner: project.namespace.full_path,
     name: project.path,
@@ -329,38 +337,49 @@ function gitLabRepository(project: z.infer<typeof GitLabProjectSchema>, canPush:
     sshUrl: project.ssh_url_to_repo,
     private: project.visibility !== "public",
     empty: project.empty_repo,
-    canPush,
+    workspace: project.topics.includes(APIWEAVE_REPOSITORY_TOPIC),
   }
 }
 
-/** A project GitLab's REST API returned for a create, which the account may push to, or undefined for anything else. */
+/** A project GitLab's REST API returned for a create, or undefined for anything else. */
 export function parseGitLabProject(stdout: string): GitRepository | undefined {
   const project = parseAs(GitLabProjectSchema, stdout)
-  return project && gitLabRepository(project, true)
+  return project && gitLabRepository(project)
 }
 
-/** The repositories `gh repo list --json …` printed, or undefined for anything else. */
-export function parseGhRepositoryList(stdout: string): readonly GitRepository[] | undefined {
-  return parseAs(z.array(GhListedRepositorySchema), stdout)?.map((repository) => ({
-    owner: repository.nameWithOwner.slice(0, repository.nameWithOwner.lastIndexOf("/")),
-    name: repository.name,
-    fullName: repository.nameWithOwner,
-    httpsUrl: `${repository.url}.git`,
-    sshUrl: repository.sshUrl,
-    private: repository.visibility !== "PUBLIC",
-    empty: repository.isEmpty,
-    canPush: repository.viewerPermission !== null && GH_PUSH_PERMISSIONS.has(repository.viewerPermission),
-  }))
+/** One page of the repositories GitHub's GraphQL API listed and where the next starts, or undefined for anything else. */
+export function parseGhRepositoryPage(stdout: string): { readonly repositories: readonly GitRepository[]; readonly next: string | null } | undefined {
+  const page = parseAs(GhRepositoryPageSchema, stdout)?.data.viewer.repositories
+  if (page === undefined) return undefined
+  return {
+    repositories: page.nodes.flatMap((repository) =>
+      repository === null
+        ? []
+        : {
+            owner: repository.nameWithOwner.slice(0, repository.nameWithOwner.lastIndexOf("/")),
+            name: repository.name,
+            fullName: repository.nameWithOwner,
+            httpsUrl: `${repository.url}.git`,
+            sshUrl: repository.sshUrl,
+            private: repository.visibility !== "PUBLIC",
+            empty: repository.isEmpty,
+            workspace: repository.format !== null || repository.repositoryTopics.nodes.some(({ topic }) => topic.name === APIWEAVE_REPOSITORY_TOPIC),
+          },
+    ),
+    next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
+  }
 }
 
-/** The projects `GET /projects?membership=true` listed, each pushable for a Developer or more, or undefined for anything else. */
-export function parseGitLabProjectList(stdout: string): readonly GitRepository[] | undefined {
-  return parseAs(z.array(GitLabListedProjectSchema), stdout)?.map((project) => {
-    const access = Math.max(project.permissions?.project_access?.access_level ?? 0, project.permissions?.group_access?.access_level ?? 0)
-    return gitLabRepository(project, access >= GITLAB_DEVELOPER)
-  })
+/** The projects `GET /projects` listed, each with the id GraphQL knows it by; `workspace` is what its topics say. Undefined for anything else. */
+export function parseGitLabProjectList(stdout: string): readonly { readonly id: string; readonly repository: GitRepository }[] | undefined {
+  return parseAs(z.array(GitLabProjectSchema), stdout)?.map((project) => ({ id: `gid://gitlab/Project/${project.id}`, repository: gitLabRepository(project) }))
 }
 
+/** The ids of the projects GitLab's GraphQL API found the format file in, or undefined for anything else. */
+export function parseGitLabWorkspaceIds(stdout: string): ReadonlySet<string> | undefined {
+  const projects = parseAs(GitLabWorkspacesSchema, stdout)?.data.projects.nodes
+  return projects && new Set(projects.filter((project) => (project.repository?.blobs?.nodes.length ?? 0) > 0).map((project) => project.id))
+}
 /** The groups `GET /groups` listed, or undefined for anything else. */
 export function parseGitLabGroups(stdout: string): readonly { readonly id: number; readonly path: string }[] | undefined {
   return parseAs(z.array(GitLabGroupSchema), stdout)?.map((group) => ({ id: group.id, path: group.full_path }))
@@ -403,7 +422,8 @@ export function parseApiError(stdout: string): string | undefined {
   if (body === undefined) return undefined
   const messages = typeof body.message === "string" ? [body.message] : fieldComplaints(body.message ?? {})
   const errors = (body.errors ?? []).flatMap((entry) => readAs(ApiErrorEntrySchema, entry) ?? [])
-  const parts = [...messages, ...errors]
+  // GraphQL repeats one error for every repository it is about.
+  const parts = [...new Set([...messages, ...errors])]
   if (parts.length === 0 && body.error !== undefined) parts.push(body.error)
   return parts.length === 0 ? undefined : parts.join("; ")
 }

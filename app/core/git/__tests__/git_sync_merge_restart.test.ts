@@ -35,6 +35,34 @@ describe("the sync cycle", () => {
       expect(a.repositories.workflows.getById(sharedId)?.name).toBe("On A")
     })
 
+    it("commits the edits made while it waited even when resolved before startup has counted them", async () => {
+      const pair = await sharedPair()
+      const { b, opened, sharedId } = pair
+      await renameConflict(pair)
+      b.repositories.workflows.update(sharedId, { description: "Edited while merging" })
+      const made = b.repositories.workflows.create({ workspaceId: opened, name: "Made while merging" })
+
+      // No start() or reconcile(): nothing has counted the edits above.
+      await b.restart()
+      expect(await b.sync.resolveMerge(opened, [{ recordId: sharedId, path: "name", side: "theirs" }])).toMatchObject({ state: "idle" })
+
+      expect(b.repositories.workflows.getById(sharedId)).toMatchObject({ name: "On A", description: "Edited while merging" })
+      expect(b.repositories.workflows.getById(made.workflowId)?.name).toBe("Made while merging")
+    })
+
+    it("announces a waiting merge once startup has repaired it, with the edits it found", async () => {
+      const pair = await sharedPair()
+      const { b, opened } = pair
+      await renameConflict(pair)
+      b.repositories.workflows.create({ workspaceId: opened, name: "Made while merging" })
+
+      await b.restart()
+      b.announced.length = 0
+      await b.sync.reconcile()
+
+      expect(b.announced.at(-1)).toMatchObject({ workspaceId: opened, state: "merging", uncommitted: true })
+    })
+
     it("recomputes a merge over a restart with its persisted picks, and finishes it without losing a local commit", async () => {
       const pair = await sharedPair()
       const { a, b, sandbox, remote, workspaceId, opened, sharedId } = pair

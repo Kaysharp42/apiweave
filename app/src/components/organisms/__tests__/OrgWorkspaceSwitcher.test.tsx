@@ -4,9 +4,16 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { OrgWorkspaceSwitcher } from "../OrgWorkspaceSwitcher";
+import { WorkspaceSwitcherHost } from "../WorkspaceSwitcherHost";
+import useTabStore from "../../../stores/TabStore";
+import { registerPendingEdits } from "../../../stores/PendingEditsStore";
+import { useWorkspaceSwitcherShortcut } from "../../../hooks/useWorkspaceSwitcherShortcut";
+import { UnsavedChangesDialog } from "../UnsavedChangesDialog";
 import { installGitBridge, trackedStatus } from "../../../__tests__/gitFixtures";
 import type { WorkspaceContextValue } from "../../../types";
 import type { Workspace } from "../../../types/Workspace";
+import type { GitBridge } from "@shared/types/GitBridge";
+import type { Workflow } from "@shared/types/Workflow";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -37,6 +44,7 @@ function renderSwitcher() {
   return render(
     <MemoryRouter>
       <OrgWorkspaceSwitcher />
+      <WorkspaceSwitcherHost />
     </MemoryRouter>,
   );
 }
@@ -110,7 +118,7 @@ describe("OrgWorkspaceSwitcher", () => {
     await user.click(screen.getByLabelText(/Switch workspace/));
 
     await waitFor(() => {
-      expect(screen.getByRole("listbox")).toBeInTheDocument();
+      expect(screen.getByRole("listbox", { name: "Workspaces" })).toBeInTheDocument();
     });
 
     expect(screen.getAllByText("Personal").length).toBeGreaterThanOrEqual(1);
@@ -135,7 +143,7 @@ describe("OrgWorkspaceSwitcher", () => {
     await user.click(screen.getByLabelText(/Switch workspace/));
 
     await waitFor(() => {
-      expect(screen.getByRole("listbox")).toBeInTheDocument();
+      expect(screen.getByRole("listbox", { name: "Workspaces" })).toBeInTheDocument();
     });
 
     const mainOption = screen.getByText("Main");
@@ -176,13 +184,13 @@ describe("OrgWorkspaceSwitcher", () => {
     await user.click(screen.getByLabelText(/Switch workspace/));
 
     await waitFor(() => {
-      expect(screen.getByRole("listbox")).toBeInTheDocument();
+      expect(screen.getByRole("listbox", { name: "Workspaces" })).toBeInTheDocument();
     });
 
     await user.keyboard("{Escape}");
 
     await waitFor(() => {
-      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("listbox", { name: "Workspaces" })).not.toBeInTheDocument();
     });
   });
 
@@ -216,7 +224,7 @@ describe("OrgWorkspaceSwitcher", () => {
     });
   });
 
-  it("offers workspace creation and opening from git, and nothing else", async () => {
+  it("offers only workspace creation without git, as in the web interface", async () => {
     const user = userEvent.setup();
     const personalWs = makeWorkspace({ isPersonal: true });
     setContext({
@@ -231,10 +239,7 @@ describe("OrgWorkspaceSwitcher", () => {
       screen.getByRole("button", { name: "New workspace" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Open from git…" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Manage workspaces" }),
+      screen.queryByRole("button", { name: "Open from git…" }),
     ).not.toBeInTheDocument();
   });
 
@@ -311,6 +316,7 @@ describe("OrgWorkspaceSwitcher", () => {
       availableWorkspaces: [personalWs],
       currentWorkspace: personalWs,
     });
+    installGitBridge(trackedStatus());
 
     renderSwitcher();
     expect(
@@ -323,5 +329,248 @@ describe("OrgWorkspaceSwitcher", () => {
       await screen.findByRole("dialog", { name: "Open workspace from git" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Repository URL")).toBeInTheDocument();
+  });
+});
+
+describe("OrgWorkspaceSwitcher's branches", () => {
+  const shop = makeWorkspace({ workspaceId: "ws-1", slug: "shop", name: "Shop" });
+  const billing = makeWorkspace({
+    workspaceId: "ws-2",
+    slug: "billing",
+    name: "Billing",
+    isPersonal: false,
+  });
+  const branch = (name: string) => ({
+    name,
+    local: true,
+    lastAuthor: "Ada",
+    lastCommitAt: "2026-10-19T09:00:00.000Z",
+  });
+
+  function install(
+    shopStatus = trackedStatus(),
+    overrides: Partial<GitBridge> = {},
+  ) {
+    return installGitBridge(shopStatus, {
+      statusAll: vi.fn(async () => [
+        shopStatus,
+        trackedStatus({ workspaceId: "ws-2" }),
+      ]),
+      listBranches: vi.fn(async () => [branch("main"), branch("fix/vat")]),
+      ...overrides,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    useTabStore.setState({ tabs: [] });
+    setContext({
+      availableWorkspaces: [shop, billing],
+      currentWorkspace: shop,
+      isLoading: false,
+    });
+  });
+
+  const button = () => screen.getByRole("button", { name: /^Switch workspace/ });
+
+  async function openMenu() {
+    const user = userEvent.setup();
+    renderSwitcher();
+    await waitFor(() => expect(button()).toHaveAccessibleName(/branch/));
+    await user.click(button());
+    return user;
+  }
+
+  it("is plain on the main branch and violet, naming the branch, off it", async () => {
+    const { push } = install();
+    renderSwitcher();
+
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleName("Switch workspace: Shop, main branch"),
+    );
+    expect(button().outerHTML).not.toContain("--aw-branch-edge");
+
+    act(() => push(trackedStatus({ branch: "fix/vat" })));
+
+    expect(button()).toHaveAccessibleName("Switch workspace: Shop, fix/vat branch");
+    expect(button().className).toContain("--aw-branch-edge");
+    expect(button()).toHaveTextContent("fix/vat");
+  });
+
+  it("switches another workspace's branch and moves to it with one click", async () => {
+    const { bridge } = install();
+    const user = await openMenu();
+
+    await user.hover(screen.getByRole("option", { name: /Billing/ }));
+    const list = await screen.findByRole("listbox", { name: "Branches of Billing" });
+    await user.click(await within(list).findByRole("option", { name: /fix\/vat/ }));
+
+    await waitFor(() => expect(mockSwitchTo).toHaveBeenCalledWith("billing"));
+    expect(bridge.switchBranch).toHaveBeenCalledWith("ws-2", "fix/vat");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps a refusal in the menu and stays where it was", async () => {
+    install(trackedStatus(), {
+      switchBranch: vi.fn(async () => {
+        throw new Error("A run is in progress in this workspace.");
+      }),
+    });
+    const user = await openMenu();
+
+    await user.hover(screen.getByRole("option", { name: /Billing/ }));
+    const list = await screen.findByRole("listbox", { name: "Branches of Billing" });
+    await user.click(await within(list).findByRole("option", { name: /fix\/vat/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A run is in progress in this workspace.",
+    );
+    expect(mockSwitchTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox", { name: "Workspaces" })).toBeInTheDocument();
+  });
+
+  it("creates a branch from the name typed, starting at the open branch", async () => {
+    const { bridge } = install();
+    const user = await openMenu();
+
+    await screen.findByRole("option", { name: /fix\/vat/ });
+    await user.keyboard("feat/new{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "New branch in Shop" });
+    expect(within(dialog).getByRole("textbox", { name: "Branch name" })).toHaveValue("feat/new");
+    await user.click(within(dialog).getByRole("button", { name: "Create branch" }));
+
+    await waitFor(() =>
+      expect(bridge.createBranch).toHaveBeenCalledWith("ws-1", "feat/new", "main"),
+    );
+  });
+
+  it("answers an Enter pressed before the branches were read", async () => {
+    let read: (branches: ReturnType<typeof branch>[]) => void = () => undefined;
+    install(trackedStatus(), {
+      listBranches: vi.fn(
+        () => new Promise<ReturnType<typeof branch>[]>((resolve) => (read = resolve)),
+      ),
+    });
+    const user = await openMenu();
+
+    await screen.findByRole("combobox", { name: "Find or create a branch" });
+    await user.keyboard("feat/new{Enter}");
+    await act(async () => read([branch("main")]));
+
+    const dialog = await screen.findByRole("dialog", { name: "New branch in Shop" });
+    expect(within(dialog).getByRole("textbox", { name: "Branch name" })).toHaveValue("feat/new");
+  });
+
+  it("opens the highlighted branch after a refresh adds rows above it", async () => {
+    let refreshed: (list: ReturnType<typeof branch>[]) => void = () => {};
+    const { bridge } = install(trackedStatus(), {
+      listBranches: vi.fn((_id: string, refresh?: boolean) =>
+        refresh
+          ? new Promise<ReturnType<typeof branch>[]>((resolve) => {
+              refreshed = resolve;
+            })
+          : Promise.resolve([branch("main"), branch("fix/vat")]),
+      ),
+    });
+    const user = await openMenu();
+    await screen.findByRole("option", { name: /fix\/vat/ });
+    await user.keyboard("{ArrowDown}");
+
+    await act(async () =>
+      refreshed([branch("main"), branch("docs"), branch("fix/vat")]),
+    );
+    await screen.findByRole("option", { name: /docs/ });
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(bridge.switchBranch).toHaveBeenCalledWith("ws-1", "fix/vat"),
+    );
+  });
+
+  it("puts the branch named exactly what was typed under Enter", async () => {
+    const { bridge } = install(trackedStatus({ branch: "fix/vat-2" }), {
+      listBranches: vi.fn(async () => [branch("main"), branch("fix/vat-2"), branch("fix/vat")]),
+    });
+    const user = await openMenu();
+    await screen.findByRole("option", { name: /^main/ });
+    await user.keyboard("fix/vat{Enter}");
+
+    await waitFor(() =>
+      expect(bridge.switchBranch).toHaveBeenCalledWith("ws-1", "fix/vat"),
+    );
+  });
+
+  it("answers the shortcut only with no other dialog open and no switch running", async () => {
+    install(trackedStatus(), { switchBranch: vi.fn(() => new Promise<never>(() => {})) });
+    function Shortcut() {
+      useWorkspaceSwitcherShortcut();
+      return null;
+    }
+    render(<Shortcut />);
+    const user = userEvent.setup();
+    renderSwitcher();
+    await waitFor(() => expect(button()).toHaveAccessibleName(/branch/));
+    const press = () => user.keyboard("{Control>}{Shift>}B{/Shift}{/Control}");
+    const menu = () => screen.queryByRole("listbox", { name: "Workspaces" });
+
+    const other = document.body.appendChild(document.createElement("div"));
+    other.setAttribute("role", "dialog");
+    await press();
+    expect(menu()).not.toBeInTheDocument();
+    other.remove();
+
+    await press();
+    expect(menu()).toBeInTheDocument();
+    // From the search field too.
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
+    await press();
+    await waitFor(() => expect(menu()).not.toBeInTheDocument());
+
+    await press();
+    await user.click(await screen.findByRole("option", { name: /fix\/vat/ }));
+    await press();
+    expect(menu()).toBeInTheDocument();
+  });
+
+  it("names each workspace's repository from its remote", async () => {
+    install(trackedStatus(), {
+      statusAll: vi.fn(async () => [
+        trackedStatus({ remoteUrl: "git@github.com:acme/shop-api-tests.git" }),
+        trackedStatus({ workspaceId: "ws-2", remoteUrl: "ssh://git@gitlab.com/acme/partner.git" }),
+      ]),
+    });
+    await openMenu();
+
+    expect(screen.getByRole("option", { name: /Shop/ })).toHaveTextContent("acme/shop-api-tests");
+    expect(screen.getByRole("option", { name: /Billing/ })).toHaveTextContent("gitlab.com/acme/partner");
+  });
+
+  it("does not switch when the unsaved edits prompt is cancelled", async () => {
+    const { bridge } = install();
+    useTabStore.getState().openTab({
+      workflowId: "wf-1",
+      workspaceId: "ws-1",
+      name: "Checkout",
+      nodes: [],
+      edges: [],
+      variables: {},
+    } as unknown as Workflow);
+    const unregister = registerPendingEdits("wf-1", {
+      flush: async () => undefined,
+      save: async () => undefined,
+      isUnsaved: () => true,
+    });
+    render(<UnsavedChangesDialog />);
+    const user = await openMenu();
+
+    await user.click(await screen.findByRole("option", { name: /fix\/vat/ }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /fix\/vat/ })).toBeEnabled(),
+    );
+    expect(bridge.switchBranch).not.toHaveBeenCalled();
+    unregister();
   });
 });

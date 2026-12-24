@@ -65,6 +65,8 @@ function mountEditedCanvas(
       isHydrated: true,
       flush: () => Promise.resolve(),
       save: () => Promise.resolve(),
+      hold: () => Promise.resolve(() => undefined),
+      show: () => undefined,
       readCanvas: () => ({
         nodes,
         edges: canvas.edges,

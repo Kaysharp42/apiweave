@@ -2,7 +2,8 @@ import type { KVStore, SqliteRow } from "../db"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodePreset } from "@shared/types/NodePreset"
 import { generateId } from "../id"
-import { canonicalizeNodeConfig, mustExist, parseJson, toJson } from "./helpers"
+import { canonicalizeNodeConfig, deleteRow, mustExist, parkRow, parseJson, removeFromWorkspace, toJson } from "./helpers"
+import { notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
 export type NodePresetCreate = Pick<NodePreset, "workspaceId" | "name" | "nodeType"> &
   Partial<Pick<NodePreset, "presetId" | "config">>
@@ -23,7 +24,11 @@ interface NodePresetRow extends SqliteRow {
 }
 
 export class NodePresetRepository {
-  public constructor(private readonly store: KVStore) {}
+  /** `onChanged` hears the workspace of every committed write, as `WorkflowRepository`'s observer does. */
+  public constructor(
+    private readonly store: KVStore,
+    private readonly onChanged?: WorkspaceWriteObserver,
+  ) {}
 
   public create(input: NodePresetCreate): NodePreset {
     const id = input.presetId ?? generateId()
@@ -31,17 +36,18 @@ export class NodePresetRepository {
       "INSERT INTO node_presets (id, workspace_id, name, node_type, config_json) VALUES (?, ?, ?, ?, ?)",
       [id, input.workspaceId, input.name, input.nodeType, toJson(canonicalConfig(input.nodeType, input.config ?? {}))],
     )
+    this.notifyChanged(input.workspaceId)
     return mustExist(this.getById(id), `node preset ${id} missing after insert`)
   }
 
   public getById(presetId: string): NodePreset | undefined {
-    const row = this.store.get<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE id = ?`, [presetId])
+    const row = this.store.get<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE id = ? AND parked = 0`, [presetId])
     return row === undefined ? undefined : rowToNodePreset(row)
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly NodePreset[]; total: number } {
     const items = this.store
-      .query<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE workspace_id = ? ORDER BY name ASC, id ASC`, [
+      .query<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE workspace_id = ? AND parked = 0 ORDER BY name ASC, id ASC`, [
         workspaceId,
       ])
       .map(rowToNodePreset)
@@ -58,11 +64,21 @@ export class NodePresetRepository {
       "UPDATE node_presets SET name = ?, node_type = ?, config_json = ? WHERE id = ?",
       [merged.name, merged.nodeType, toJson(canonicalConfig(merged.nodeType, merged.config)), presetId],
     )
+    this.notifyChanged(existing.workspaceId)
     return this.getById(presetId)
   }
 
   public delete(presetId: string): boolean {
-    return this.store.delete("DELETE FROM node_presets WHERE id = ?", [presetId]).changes > 0
+    return removeFromWorkspace(this.store, "node_presets", presetId, deleteRow, this.notifyChanged)
+  }
+
+  /** Set it aside: the open branch does not have it, and another one may. */
+  public park(presetId: string): boolean {
+    return removeFromWorkspace(this.store, "node_presets", presetId, parkRow, this.notifyChanged)
+  }
+
+  private readonly notifyChanged = (workspaceId: string): void => {
+    notifyWorkspaceWrite(this.store, this.onChanged, workspaceId, "node-preset-notify")
   }
 }
 

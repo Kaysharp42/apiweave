@@ -248,6 +248,11 @@ used at rest (the method is a word); status hues appear only for run state,
 outcome chips, the assertion sockets and a warning for a problem a run will
 hit (a missing-secret chip, a drifted-schema glyph).
 
+**The Off-Main Violet Rule.** Violet (`--aw-branch-edge`) means "not on the
+main branch". Off main, the workspace button (and its rail form) takes a violet
+outline and branch name, and the switcher menu marks branches the same way.
+Nothing else in the window changes: no bar, frame, marks or status label.
+
 ## 3. Typography
 
 **Proportional:** DM Sans (variable, `@fontsource-variable/dm-sans`, OFL-1.1),

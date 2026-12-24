@@ -1,3 +1,4 @@
+import type { Workflow } from "@shared/types/Workflow";
 import type { CanvasWorkflowState } from "./CanvasWorkflowState";
 
 /** What `useCanvasPendingEdits` needs from the mounted canvas. */
@@ -8,6 +9,10 @@ export interface CanvasPendingEditsParams {
   flush: () => Promise<void>;
   /** The explicit save, as the Save button and Ctrl+S make. */
   save: () => Promise<void>;
+  /** Stops saving until the returned function is called. */
+  hold: () => Promise<() => void>;
+  /** Replaces the canvas with a server copy. */
+  show: (workflow: Workflow) => void;
   /** The live graph and variables, read when they are needed. */
   readCanvas: () => Omit<CanvasWorkflowState, "selectedEnvironmentId">;
 }

@@ -27,8 +27,17 @@ export type GitCommand =
   | "clean"
   | "config"
   | "lsRemote"
+  | "updateRef"
 
 export type { GitIdentity }
+
+/** What `for-each-ref` said of a clone's branches. */
+export interface GitRefTips {
+  /** Full ref name to commit id. */
+  readonly tips: ReadonlyMap<string, string>
+  /** git complained while listing, so a branch may be missing. */
+  readonly damaged: boolean
+}
 
 export interface GitVersion {
   /** The text after `git version `, e.g. `2.55.0.windows.4` or `2.39.5 (Apple Git-154)`. */
@@ -86,13 +95,18 @@ export interface GitTreeListing extends GitTreeEntry {
 
 /** A commit's tree as a merge reads it: every plain file's text, and what is not a plain file as the entry git lists, never read. */
 export interface GitTreeContents {
+  /** Each file's text; its mode and blob id instead where {@link GitTreeLimits.readsText} declined it. */
   readonly files: ReadonlyMap<string, string>
+  /** The entries behind those references. */
+  readonly unread: ReadonlyMap<string, GitTreeListing>
   /** Symbolic links and submodules, by path. */
   readonly otherEntries: ReadonlyMap<string, GitTreeListing>
 }
 
 /** The most a committed tree may hold before it is refused unread: the same caps the checkout walk enforces. */
 export interface GitTreeLimits {
+  /** Which files to read; the others are listed only, and the byte caps do not count them. All of them when unset. */
+  readonly readsText?: (path: string) => boolean
   /** At most this many files. */
   readonly maxFiles: number
   /** At most this many bytes in total. */

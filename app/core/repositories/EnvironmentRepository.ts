@@ -4,7 +4,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import { MAX_BASE_ENVIRONMENT_CHAIN_DEPTH } from "@shared/environments/environment_chain"
 import { slugify } from "@shared/text/slugify"
 import { generateId } from "../id"
-import { deleteFromWorkspace, moveToWorkspace, mustExist, parseJson, toJson } from "./helpers"
+import { deleteRow, moveToWorkspace, mustExist, parkRow, parseJson, removeFromWorkspace, toJson } from "./helpers"
 import { holdNotificationsUntilCommit, notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
 export type EnvironmentCreate = Pick<Environment, "workspaceId" | "name"> &
@@ -71,14 +71,14 @@ export class EnvironmentRepository {
   }
 
   public getById(environmentId: string): Environment | undefined {
-    const row = this.store.get<EnvironmentRow>(`SELECT ${COLUMNS} FROM environments WHERE id = ?`, [environmentId])
+    const row = this.store.get<EnvironmentRow>(`SELECT ${COLUMNS} FROM environments WHERE id = ? AND parked = 0`, [environmentId])
     return row === undefined ? undefined : rowToEnvironment(row)
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly Environment[]; total: number } {
     const items = this.store
       .query<EnvironmentRow>(
-        `SELECT ${COLUMNS} FROM environments WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
+        `SELECT ${COLUMNS} FROM environments WHERE workspace_id = ? AND parked = 0 ORDER BY createdAt DESC, id DESC`,
         [workspaceId],
       )
       .map(rowToEnvironment)
@@ -144,7 +144,12 @@ export class EnvironmentRepository {
   }
 
   public delete(environmentId: string): boolean {
-    return deleteFromWorkspace(this.store, "environments", environmentId, this.notifyChanged)
+    return removeFromWorkspace(this.store, "environments", environmentId, deleteRow, this.notifyChanged)
+  }
+
+  /** Set it aside: the open branch does not have it, and another one may. */
+  public park(environmentId: string): boolean {
+    return removeFromWorkspace(this.store, "environments", environmentId, parkRow, this.notifyChanged)
   }
 
   /**

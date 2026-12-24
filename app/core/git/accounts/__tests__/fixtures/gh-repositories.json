@@ -1,0 +1,65 @@
+{
+  "data": {
+    "viewer": {
+      "repositories": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpHOAAAAAQ=="
+        },
+        "nodes": [
+          {
+            "name": "api-tests",
+            "nameWithOwner": "octo-work/api-tests",
+            "url": "https://github.com/octo-work/api-tests",
+            "sshUrl": "git@github.com:octo-work/api-tests.git",
+            "isEmpty": false,
+            "visibility": "PUBLIC",
+            "repositoryTopics": {
+              "nodes": []
+            },
+            "format": {
+              "__typename": "Blob"
+            }
+          },
+          {
+            "name": "shop-api",
+            "nameWithOwner": "acme/shop-api",
+            "url": "https://github.com/acme/shop-api",
+            "sshUrl": "git@github.com:acme/shop-api.git",
+            "isEmpty": true,
+            "visibility": "PRIVATE",
+            "repositoryTopics": {
+              "nodes": [
+                {
+                  "topic": {
+                    "name": "apiweave-workspace"
+                  }
+                }
+              ]
+            },
+            "format": null
+          },
+          null,
+          {
+            "name": "website",
+            "nameWithOwner": "acme/website",
+            "url": "https://github.com/acme/website",
+            "sshUrl": "git@github.com:acme/website.git",
+            "isEmpty": false,
+            "visibility": "INTERNAL",
+            "repositoryTopics": {
+              "nodes": [
+                {
+                  "topic": {
+                    "name": "docs"
+                  }
+                }
+              ]
+            },
+            "format": null
+          }
+        ]
+      }
+    }
+  }
+}

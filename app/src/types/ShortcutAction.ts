@@ -6,6 +6,7 @@ export type ShortcutAction =
   | "run"
   | "openCommandPalette"
   | "showShortcutsHelp"
+  | "switchBranch"
   | "closeTab"
   | "nextTab"
   | "prevTab"

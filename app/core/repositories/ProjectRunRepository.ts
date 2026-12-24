@@ -20,6 +20,8 @@ const COLUMNS = "id, project_id, workspace_id, environment_id, status, items_jso
 const QUALIFIED_COLUMNS =
   "p.id, p.project_id, c.workspace_id, p.environment_id, p.status, p.items_json, p.startedAt, p.finishedAt"
 const FROM_PROJECT = "project_runs p JOIN collections c ON c.id = p.project_id"
+/** Leaves out project runs made on a branch other than the open one of the project's workspace, as run lists do. */
+const ON_OPEN_BRANCH = "(p.branch IS NULL OR p.branch = coalesce((SELECT branch FROM workspace_git WHERE workspace_id = c.workspace_id), p.branch))"
 const TERMINAL: ReadonlySet<ProjectRun["status"]> = new Set(["completed", "failed", "cancelled", "interrupted"])
 
 interface ProjectRunRow extends SqliteRow {
@@ -41,8 +43,9 @@ export class ProjectRunRepository {
     const id = generateId()
     return insertAndRead(
       this.store,
-      "INSERT INTO project_runs (id, project_id, environment_id, status, items_json, startedAt) VALUES (?, ?, ?, 'running', ?, ?)",
-      [id, input.projectId, input.environmentId, toJson(input.items), new Date().toISOString()],
+      "INSERT INTO project_runs (id, project_id, environment_id, status, items_json, startedAt, branch) VALUES (?, ?, ?, 'running', ?, ?, " +
+        "(SELECT g.branch FROM collections c JOIN workspace_git g ON g.workspace_id = c.workspace_id WHERE c.id = ?))",
+      [id, input.projectId, input.environmentId, toJson(input.items), new Date().toISOString(), input.projectId],
       () => this.getById(id),
       `project run ${id} missing after insert`,
     )
@@ -56,7 +59,7 @@ export class ProjectRunRepository {
   public listByProject(projectId: string): readonly ProjectRun[] {
     return queryMapped(
       this.store,
-      `SELECT ${QUALIFIED_COLUMNS} FROM ${FROM_PROJECT} WHERE p.project_id = ? ORDER BY p.startedAt DESC, p.id DESC`,
+      `SELECT ${QUALIFIED_COLUMNS} FROM ${FROM_PROJECT} WHERE p.project_id = ? AND ${ON_OPEN_BRANCH} ORDER BY p.startedAt DESC, p.id DESC`,
       [projectId],
       rowToProjectRun,
     )
@@ -73,7 +76,7 @@ export class ProjectRunRepository {
     return queryMapped(
       this.store,
       `SELECT ${COLUMNS} FROM (SELECT ${QUALIFIED_COLUMNS}, row_number() OVER (PARTITION BY p.project_id ORDER BY p.startedAt DESC, p.id DESC) AS position ` +
-        `FROM ${FROM_PROJECT} WHERE p.project_id IN (${projectIds.map(() => "?").join(", ")})${environmentClause}) WHERE position <= ? ` +
+        `FROM ${FROM_PROJECT} WHERE ${ON_OPEN_BRANCH} AND p.project_id IN (${projectIds.map(() => "?").join(", ")})${environmentClause}) WHERE position <= ? ` +
         "ORDER BY project_id, position",
       [...projectIds, ...(environmentId === undefined ? [] : [environmentId]), perProject],
       rowToProjectRun,

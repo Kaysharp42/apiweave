@@ -1,6 +1,8 @@
 import { GitMergeValue } from "./GitMergeValue";
 import { MergeResultEditor } from "./MergeResultEditor";
+import { MergeSideName } from "./MergeSideName";
 import { fieldEditorKind } from "../../utils/mergeValues";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
 import type { MergeResultCellProps } from "../../types";
 
 /**
@@ -20,6 +22,7 @@ export function MergeResultCell({
   onInvalidChange,
 }: MergeResultCellProps) {
   const kind = fieldEditorKind(conflict, current);
+  const sides = useMergeSides();
   return (
     <section className="min-w-0">
       <p className="text-2xs font-semibold text-text-secondary">
@@ -29,7 +32,15 @@ export function MergeResultCell({
         {sidesOnly ? (
           resolution === undefined && current === undefined ? (
             <p className="text-xs italic text-text-secondary">
-              Unresolved. The remote copy stands in until you choose one.
+              Unresolved.{" "}
+              {sides === null ? (
+                "The remote copy"
+              ) : (
+                <>
+                  The <MergeSideName>{sides.theirs}</MergeSideName> copy
+                </>
+              )}{" "}
+              stands in until you choose one.
             </p>
           ) : (
             <GitMergeValue value={current} />

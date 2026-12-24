@@ -4,7 +4,7 @@ import type { GitRepository } from "@shared/types/GitRepository";
 import { useGitRepositoryList } from "./useGitRepositoryList";
 import { gitAccountKey, gitAccountRef } from "../utils/gitAccounts";
 import { remoteForRepository } from "../utils/gitRepositories";
-import { HTTPS_REMOTE } from "../utils/gitRemote";
+import { httpsHost } from "../utils/gitRemote";
 import type {
   GitRemotePickerProps,
   GitRemotePickerState,
@@ -14,7 +14,7 @@ import type {
 /** The account option that stands for none: a URL on any host, with the user's own git sign-in. */
 const NO_ACCOUNT = "";
 
-/** A typed URL, reached as the account when it is an `https://` one and the account signs in over HTTPS; the server checks the host. */
+/** A typed URL, reached as the account when it is an `https://` one on the account's host and the account signs in over HTTPS. */
 function typedRemote(
   url: string,
   account: GitAccount | null,
@@ -26,7 +26,7 @@ function typedRemote(
     account:
       account !== null &&
       account.gitProtocol === "https" &&
-      HTTPS_REMOTE.test(trimmed)
+      httpsHost(trimmed) === account.host.toLowerCase()
         ? gitAccountRef(account)
         : null,
   };
@@ -60,13 +60,12 @@ function selectionKey(selection: GitRemoteSelection | null): string {
  * remote opens on the URL field, filled in, with its account.
  */
 export function useGitRemotePicker({
-  mode,
   initial,
   onChange,
   accounts: feed,
 }: Pick<
   GitRemotePickerProps,
-  "mode" | "initial" | "onChange" | "accounts"
+  "initial" | "onChange" | "accounts"
 >): GitRemotePickerState {
   const { accounts, clis, problems: accountProblems, loaded, reload } = feed;
   const [chosenKey, setChosenKey] = useState<string | null>(
@@ -83,15 +82,13 @@ export function useGitRemotePicker({
     null;
   // Listing needs an account; without one, or asked for a URL, the URL field stands in.
   const listedAccount = urlMode ? null : account;
-  // Both forms list the repositories APIWeave can find again by the topic; only
-  // Open from git's Show all widens that to every repository.
-  const loadedList = useGitRepositoryList(listedAccount, {
-    tagged: mode === "connect" || !showAll,
-    emptyOnly: false,
-  });
+  const loadedList = useGitRepositoryList(listedAccount);
   // Asking again starts the choice over: what was picked belongs to the list being replaced.
   const list = {
     ...loadedList,
+    repositories: loadedList.repositories.filter(
+      (repository) => showAll || repository.workspace,
+    ),
     refresh: () => {
       setPicked(null);
       loadedList.refresh();

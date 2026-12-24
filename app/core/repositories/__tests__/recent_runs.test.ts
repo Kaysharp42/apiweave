@@ -4,7 +4,7 @@ import type { InitializedDatabase } from "../../db"
 import type { Run } from "@shared/types/Run"
 import type { RunIteration } from "@shared/types/RunIteration"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
-import { CollectionRepository, EnvironmentRepository, ProjectRunRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../index"
+import { CollectionRepository, EnvironmentRepository, ProjectRunRepository, RunRepository, WorkflowRepository, WorkspaceGitRepository, WorkspaceRepository } from "../index"
 
 let db: InitializedDatabase
 let runs: RunRepository
@@ -581,5 +581,46 @@ describe("ProjectRunRepository.listRecentByProjects", () => {
     expect(projectRuns.listRecentByProjects([project], 30, envA).map((run) => run.projectRunId)).toEqual([ids[2], ids[0]])
     expect(projectRuns.listRecentByProjects([project, other], 30)).toHaveLength(4)
     expect(projectRuns.listRecentByProjects([], 30)).toEqual([])
+  })
+})
+
+describe("RunRepository — runs of another branch", () => {
+  it("leaves them out of every list and aggregate, keeping unlabelled runs, but not out of a read by id", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    const unlabelled = seedRun(workflowId, { at: minute(1), environmentId: "env" })
+    const projectId = new CollectionRepository(db.kvStore).create({ workspaceId, name: "project" }).collectionId
+    const projectRuns = new ProjectRunRepository(db.kvStore)
+    const unlabelledProjectRun = projectRuns.create({ projectId, environmentId: null, items: [] }).projectRunId
+    const workspaceGit = new WorkspaceGitRepository(db.kvStore)
+    workspaceGit.insert(workspaceId, "auto")
+    workspaceGit.openBranch(workspaceId, "feature")
+    const feature = seedRun(workflowId, { at: minute(2), status: "failed", environmentId: "env" })
+    const featureSnapshot = runs.runHistorySnapshot(workspaceId, {})
+    const featureProjectRun = projectRuns.create({ projectId, environmentId: null, items: [] }).projectRunId
+    projectRuns.update(featureProjectRun, "completed", []) // a live one would move with the branch opened next
+    workspaceGit.openBranch(workspaceId, "main")
+
+    for (const rows of [projectRuns.listByProject(projectId), projectRuns.listRecentByProjects([projectId], 5)]) {
+      expect(rows.map((row) => row.projectRunId)).toEqual([unlabelledProjectRun])
+    }
+    expect(projectRuns.getById(featureProjectRun)?.projectRunId).toBe(featureProjectRun)
+    const listed = [
+      runs.listByWorkflow(workflowId, workspaceId).items.map((run) => run.runId),
+      runs.listByWorkspace(workspaceId).items.map((run) => run.runId),
+      [runs.getLatestRun(workflowId, workspaceId)?.runId],
+      runs.listRunSummaries(workspaceId, {}, undefined, 10).items.map((row) => row.runId),
+      [runs.latestRunsByWorkflow(workspaceId, [workflowId]).get(workflowId)?.runId],
+      runs.listRecentRunsByWorkflow(workspaceId, 5).map((row) => row.runId),
+    ]
+    expect(listed).toEqual(listed.map(() => [unlabelled]))
+    expect(runs.getLatestFailedRun(workflowId, workspaceId)).toBeUndefined()
+    expect(runs.listPassingDurations(workspaceId, minute(0), 5)).toHaveLength(1)
+    expect(runs.countRunsByEnvironment(workspaceId, minute(0))).toEqual([{ environmentId: "env", count: 1 }])
+    expect(runs.listNodeTimings(workspaceId, workflowId, [feature])).toEqual([])
+    expect(runs.runHistorySnapshot(workspaceId, {})).not.toBe(featureSnapshot)
+    expect(runs.getById(feature)?.runId).toBe(feature)
+    // Clearing the list deletes what it shows, not the other branch's history.
+    expect(runs.deleteByWorkflow(workflowId, workspaceId)).toBe(1)
+    expect(runs.getById(feature)?.runId).toBe(feature)
   })
 })

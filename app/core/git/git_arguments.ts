@@ -8,10 +8,10 @@ const REF_NAME_FORBIDDEN = /[\s:~^?*[\\]/
 /**
  * Git's own ref-name structure rules (`check-ref-format`): no `..`, no `@{`, no
  * leading, trailing or doubled `/`, no name ending `.`, and no slash-separated
- * component ending `.lock`. A revision is not a ref and may carry `..` or
+ * component starting with `.` or ending `.lock`. A revision is not a ref and may carry `..` or
  * `@{1}`; only this check refuses them.
  */
-const REF_NAME_STRUCTURE = /\.\.|@\{|^\/|\/$|\/\/|\.$|(?:^|\/)[^/]*\.lock(?:\/|$)/
+const REF_NAME_STRUCTURE = /\.\.|@\{|^\/|\/$|\/\/|\.$|(?:^|\/)\.|(?:^|\/)[^/]*\.lock(?:\/|$)/
 
 function assertPlainText(label: string, value: string): void {
   if (value.length === 0) {
@@ -120,4 +120,45 @@ export function assertRefName(name: string): void {
   if (name.startsWith("-") || REF_NAME_FORBIDDEN.test(name) || REF_NAME_STRUCTURE.test(name)) {
     throw new GitInvalidArgumentError(`'${name}' is not a plain branch or remote name`)
   }
+}
+
+/**
+ * The branch in `others` that rules out making one called `name`, if any. git
+ * keeps a branch as a file under folders of its name, so `fix` and `fix/vat`
+ * cannot both be there, and on Windows and macOS two names that differ only in
+ * letter case, in any part, share a file or folder: one then reads as, or
+ * overwrites, the other.
+ */
+export function clashingRefName(name: string, others: readonly string[]): string | undefined {
+  const parts = name.split("/")
+  return others.find((other) => {
+    if (other === name) return false
+    const theirs = other.split("/")
+    for (let index = 0; index < parts.length && index < theirs.length; index++) {
+      const [mine, its] = [parts[index] ?? "", theirs[index] ?? ""]
+      if (mine !== its) return mine.toLowerCase() === its.toLowerCase()
+    }
+    // Every part they share is the same: one is a folder of the other.
+    return true
+  })
+}
+
+/** The name in `others` that differs from `name` in letter case and nothing else, if any. */
+export function caseTwin(name: string, others: readonly string[]): string | undefined {
+  const lower = name.toLowerCase()
+  return others.find((other) => other !== name && other.toLowerCase() === lower)
+}
+
+/**
+ * {@link clashingRefName} for a branch only the remote has, which holds no file
+ * under this clone's `refs/heads`: a folder spelled in another case does no
+ * harm there, so only a {@link caseTwin} or a name that is a folder of the
+ * other rules `name` out.
+ */
+export function clashingRemoteName(name: string, others: readonly string[]): string | undefined {
+  const lower = name.toLowerCase()
+  return (
+    caseTwin(name, others) ??
+    others.find((other) => other.toLowerCase().startsWith(`${lower}/`) || lower.startsWith(`${other.toLowerCase()}/`))
+  )
 }

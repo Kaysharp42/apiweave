@@ -13,7 +13,11 @@ import {
   withheldPlaceholderWarning,
 } from "./withheld_credentials"
 
-/** Applies a validated workspace-repository snapshot as one atomic local import. */
+/**
+ * Applies a validated workspace-repository snapshot as one atomic local import.
+ * A record the snapshot does not hold is set aside, never deleted: another
+ * branch may hold it, and only the caller, who knows the branches, can tell.
+ */
 export class WorkspaceRepoImporter {
   public constructor(
     private readonly workspaces: WorkspaceRepository,
@@ -54,7 +58,7 @@ export class WorkspaceRepoImporter {
     for (const incoming of snapshot.workflows) this.upsertWorkflow(workspaceId, incoming, warnings)
     for (const incoming of snapshot.presets) this.upsertPreset(workspaceId, incoming)
     this.updateWorkflowCounts(snapshot)
-    this.deleteMissing(snapshot, previousProjects, previousWorkflows, previousEnvironments, previousPresets)
+    this.parkMissing(snapshot, previousProjects, previousWorkflows, previousEnvironments, previousPresets)
     this.repairWorkspaceDefault(workspaceId, warnings)
   }
 
@@ -168,33 +172,33 @@ export class WorkspaceRepoImporter {
     }
   }
 
-  private deleteMissing(
+  private parkMissing(
     snapshot: WorkspaceSnapshot,
     previousProjects: ReturnType<CollectionRepository["listByWorkspace"]>["items"],
     previousWorkflows: ReturnType<WorkflowRepository["listByWorkspace"]>["items"],
     previousEnvironments: ReturnType<EnvironmentRepository["listByWorkspace"]>["items"],
     previousPresets: ReturnType<NodePresetRepository["listByWorkspace"]>["items"],
   ): void {
-    this.deleteAbsent(snapshot.workflows.map((workflow) => workflow.workflowId), previousWorkflows, (workflow) => workflow.workflowId, (id) => this.workflows.delete(id))
-    this.deleteAbsent(snapshot.projects.map((project) => project.projectId), previousProjects, (project) => project.collectionId, (id) => this.collections.delete(id))
-    this.deleteAbsent(
+    this.parkAbsent(snapshot.workflows.map((workflow) => workflow.workflowId), previousWorkflows, (workflow) => workflow.workflowId, (id) => this.workflows.park(id))
+    this.parkAbsent(snapshot.projects.map((project) => project.projectId), previousProjects, (project) => project.collectionId, (id) => this.collections.park(id))
+    this.parkAbsent(
       snapshot.environments.map((environment) => environment.environmentId),
       previousEnvironments.filter((environment) => environment.scopeType === "workspace"),
       (environment) => environment.environmentId,
       (id) => {
         this.detachEnvironmentReferences(snapshot.workspace.workspaceId, id)
-        this.environments.delete(id)
+        this.environments.park(id)
       },
     )
-    this.deleteAbsent(snapshot.presets.map((preset) => preset.presetId), previousPresets, (preset) => preset.presetId, (id) => this.presets.delete(id))
+    this.parkAbsent(snapshot.presets.map((preset) => preset.presetId), previousPresets, (preset) => preset.presetId, (id) => this.presets.park(id))
   }
 
-  /** Deletes every stored record whose id the snapshot no longer holds, through `remove`. */
-  private deleteAbsent<T>(keptIds: readonly string[], stored: readonly T[], idOf: (item: T) => string, remove: (id: string) => void): void {
+  /** Sets aside, through `park`, every stored record whose id the snapshot does not hold. */
+  private parkAbsent<T>(keptIds: readonly string[], stored: readonly T[], idOf: (item: T) => string, park: (id: string) => void): void {
     const kept = new Set(keptIds)
     for (const item of stored) {
       const id = idOf(item)
-      if (!kept.has(id)) remove(id)
+      if (!kept.has(id)) park(id)
     }
   }
 

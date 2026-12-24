@@ -192,6 +192,23 @@ export function createCanvasCommandRegistry(
       run: actions.editSelectedNode,
     },
     {
+      id: "workspace.switch",
+      title: "Switch workspace or branch",
+      group: "Workspace",
+      keywords: ["workspace", "branch", "repository", "git"],
+      shortcut: shortcutLabel("switchBranch"),
+      when: () => true,
+      run: actions.switchWorkspace,
+    },
+    {
+      id: "workspace.new-branch",
+      title: "New branch",
+      group: "Workspace",
+      keywords: ["branch", "create", "git"],
+      when: () => actions.canBranch,
+      run: actions.newBranch,
+    },
+    {
       id: "help.tutorials",
       title: "Open tutorials",
       group: "Help",

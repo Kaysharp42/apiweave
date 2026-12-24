@@ -1,6 +1,7 @@
 // fallow-ignore-file code-duplication -- this is a registration table of parallel one-line `handleWorkspace(...)` calls; each channel's handler has its own signature, so a loop would lose the per-channel typing, and `handleWorkspace` already owns the sender guard.
 import { mkdirSync } from "node:fs"
 import path from "node:path"
+import { Worker } from "node:worker_threads"
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron"
 import { z } from "zod"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
@@ -8,19 +9,22 @@ import type { GitAccountRef } from "@shared/types/GitAccountRef"
 import type { GitCreateRepositoryRequest } from "@shared/types/GitCreateRepositoryRequest"
 import type { GitMergePick } from "@shared/types/GitMergePick"
 import type { GitProvider } from "@shared/types/GitProvider"
-import type { GitRepositoryListRequest } from "@shared/types/GitRepositoryListRequest"
 import type { GitSignInPrompt } from "@shared/types/GitSignInPrompt"
 import { GitAccountRefSchema, GitHostSchema } from "@shared/zod-schemas/GitAccountRefSchema"
-import { GitCreateRepositoryRequestSchema, GitRepositoryListRequestSchema } from "@shared/zod-schemas/GitCreateRepositoryRequestSchema"
+import { GitCreateRepositoryRequestSchema } from "@shared/zod-schemas/GitCreateRepositoryRequestSchema"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { isWorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
+import type { SecretRepository } from "../core/repositories"
+import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
 import type { HostCliService } from "../core/git/accounts/host_cli_service"
+import { secretNamesWithValue } from "../core/git/branch_secrets"
 import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
 import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
+import { TreeWorkerClient } from "../core/git/tree_worker_client"
 import { GIT_CHANNELS } from "../core/ipc/channels"
 import { getLogger } from "../core/logging/logger"
 
@@ -46,7 +50,8 @@ const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments",
  * its lists for.
  *
  * A workspace bound to an account gets that account's token from `hostCli`,
- * one git call at a time.
+ * one git call at a time. `busyWith` is why a switch may not replace a
+ * workspace's records now, or null; `settleEdits` makes its delayed writes first.
  */
 export function createGitSync(
   userDataPath: string,
@@ -54,6 +59,9 @@ export function createGitSync(
   hostCli: HostCliService,
   onStatusChanged: (status: WorkspaceGitStatus) => void,
   publishRefresh: (event: AgentWriteEvent) => void,
+  busyWith: (workspaceId: string) => string | null,
+  settleEdits: (workspaceId: string) => void,
+  secrets: SecretRepository,
 ): GitSyncService {
   const hooksDir = path.join(userDataPath, "git-hooks")
   mkdirSync(hooksDir, { recursive: true })
@@ -61,6 +69,10 @@ export function createGitSync(
     cloneRoot: path.join(userDataPath, "git"),
     git: new GitService({ hooksDir }),
     repositories,
+    // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
+    treeWork: new TreeWorkerClient(
+      () => new Worker(path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)),
+    ),
     onStatusChanged,
     onImported: (workspaceId) => {
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId })
@@ -68,6 +80,10 @@ export function createGitSync(
     // A new workspace exists, so the switcher's list must refetch; nothing else in the app held its records yet.
     onOpened: (workspaceId) => publishRefresh({ domain: "workspaces", action: "gitImport", workspaceId }),
     credentials: (account) => hostCli.token(account),
+    busyWith,
+    settleEdits,
+    secretsWithValue: (workspaceId) => secretNamesWithValue(secrets, repositories.environments, workspaceId),
+    providerOf: async (host) => (await hostCli.listAccounts()).accounts.find((account) => account.host === host)?.provider,
   })
 }
 
@@ -93,6 +109,30 @@ const RemoteUrlSchema = z.string().min(1, "a remote URL is required").max(2048, 
 /** A branch name; git's own ref rules are checked by the service, and this bounds the string before it gets there. */
 const BranchSchema = z.string().min(1, "a branch name is required").max(255, "a branch name is at most 255 characters")
 
+const RefreshSchema = z.boolean().optional()
+
+const MergeIntoBaseSchema = z
+  .object({
+    deleteBranch: z.boolean(),
+    fingerprint: z.string().max(128),
+    identity: z.object({ name: z.string(), email: z.string() }).strict().optional(),
+  })
+  .strict()
+
+const DeleteBranchSchema = z.object({ confirm: z.string().max(256).optional() }).strict()
+
+/** The host's "new pull request" page, opened by main so no URL from the renderer reaches the browser. */
+async function openPullRequestPage(
+  gitSync: GitSyncService,
+  openExternal: GitSignInPorts["openExternal"],
+  workspaceId: string,
+  request: WorkspaceGitCommitRequest,
+): Promise<PullRequestPageResult> {
+  const result = await gitSync.pullRequestPage(workspaceId, request)
+  if (result.ok && result.url.startsWith("https://")) await openExternal(result.url)
+  return result
+}
+
 /** The account a remote is reached as, or null (or nothing) for the user's own credentials. */
 const AccountSchema = GitAccountRefSchema.nullable()
 
@@ -104,13 +144,6 @@ function accountOf(value: unknown): GitAccountRef | null {
 function requiredAccountOf(value: unknown): GitAccountRef {
   const checked = GitAccountRefSchema.safeParse(value)
   if (!checked.success) throw new Error("That is not an account APIWeave can sign in as.")
-  return checked.data
-}
-
-/** Which repositories to list, checked: two true-or-false values, said plainly when they are not. */
-function listRequestOf(value: unknown): GitRepositoryListRequest {
-  const checked = GitRepositoryListRequestSchema.safeParse(value)
-  if (!checked.success) throw new Error("That is not a repository list APIWeave can read: `tagged` and `emptyOnly` are two true-or-false values.")
   return checked.data
 }
 
@@ -254,10 +287,47 @@ export function registerGitHandlers(
       gitSync.listRemoteBranches(RemoteUrlSchema.parse(url), accountOf(account)),
     ),
   )
-  handleWorkspace(GIT_CHANNELS.listBranches, (workspaceId) => gitSync.listBranches(workspaceId))
+  ipcMain.handle(
+    GIT_CHANNELS.listBranches,
+    guard((workspaceId: unknown, refresh: unknown) => gitSync.listBranches(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+  )
   ipcMain.handle(
     GIT_CHANNELS.switchBranch,
     guard((workspaceId: unknown, branch: unknown) => gitSync.switchBranch(workspaceIdOf(workspaceId), BranchSchema.parse(branch))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.createBranch,
+    guard((workspaceId: unknown, branch: unknown, from: unknown) =>
+      gitSync.createBranch(
+        workspaceIdOf(workspaceId),
+        BranchSchema.parse(branch),
+        from === undefined || from === null ? undefined : BranchSchema.parse(from),
+      ),
+    ),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.branchReview,
+    guard((workspaceId: unknown, refresh: unknown) => gitSync.branchReview(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.updateFromBase,
+    guard((workspaceId: unknown, request: unknown) => gitSync.updateFromBase(workspaceIdOf(workspaceId), commitRequestOf(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.mergeIntoBase,
+    guard((workspaceId: unknown, request: unknown) => gitSync.mergeIntoBase(workspaceIdOf(workspaceId), MergeIntoBaseSchema.parse(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.deleteBranch,
+    guard((workspaceId: unknown, name: unknown, options: unknown) => {
+      return gitSync.deleteBranch(workspaceIdOf(workspaceId), BranchSchema.parse(name), DeleteBranchSchema.parse(options ?? {}))
+    }),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.pullRequestPage,
+    guard((workspaceId: unknown, request: unknown) =>
+      openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
+    ),
   )
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
   const signIns = new GitSignIns(hostCli, signInPorts)
@@ -280,10 +350,7 @@ export function registerGitHandlers(
       hostCli.createRepository(requiredAccountOf(account), createRepositoryRequestOf(request)),
     ),
   )
-  ipcMain.handle(
-    GIT_CHANNELS.listRepositories,
-    guard((account: unknown, request: unknown) => hostCli.listRepositories(requiredAccountOf(account), listRequestOf(request))),
-  )
+  ipcMain.handle(GIT_CHANNELS.listRepositories, guard((account: unknown) => hostCli.listRepositories(requiredAccountOf(account))))
   ipcMain.handle(
     GIT_CHANNELS.listTaggedWorkspaces,
     guard((account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync })),

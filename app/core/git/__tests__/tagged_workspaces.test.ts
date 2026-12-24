@@ -18,7 +18,7 @@ function repository(name: string, overrides: Partial<GitRepository> = {}): GitRe
     sshUrl: `git@github.com:acme/${name}.git`,
     private: true,
     empty: false,
-    canPush: true,
+    workspace: true,
     ...overrides,
   }
 }
@@ -36,22 +36,23 @@ function options(list: GitRepositoryList, connected: readonly string[] = []) {
 }
 
 describe("listTaggedWorkspaces", () => {
-  it("lists the account's tagged repositories that hold a workspace not already here, and clones nothing", async () => {
+  it("lists the account's repositories that hold a workspace not already here, and clones nothing", async () => {
     const fresh = repository("fresh")
     const known = repository("known")
     const empty = repository("empty", { empty: true })
+    const website = repository("website", { workspace: false })
     const { listRepositories, options: listOptions } = options(
-      { repositories: [fresh, empty, known], problems: ["acme-org: 403 Forbidden"] },
+      { repositories: [fresh, empty, website, known], problems: ["acme-org: 403 Forbidden"] },
       [known.httpsUrl],
     )
 
     const result = await listTaggedWorkspaces(ACCOUNT, listOptions)
 
-    expect(listRepositories).toHaveBeenCalledWith(ACCOUNT, { tagged: true, emptyOnly: false })
+    expect(listRepositories).toHaveBeenCalledWith(ACCOUNT)
     expect(result).toEqual({ repositories: [fresh], problems: ["acme-org: 403 Forbidden"] })
   })
 
-  it("lists nothing when the account has no tagged repositories", async () => {
+  it("lists nothing when the account has no repositories", async () => {
     const { options: listOptions } = options({ repositories: [], problems: [] })
 
     await expect(listTaggedWorkspaces(ACCOUNT, listOptions)).resolves.toEqual({ repositories: [], problems: [] })

@@ -6,8 +6,6 @@ import { FormField } from "./FormField";
 /** The option a choice of no account stands for: whatever git would do on its own. */
 const OWN_CREDENTIALS = "";
 
-const hostname = (host: string): string => host.replace(/:\d+$/, "").toLowerCase();
-
 /**
  * Which `gh`/`glab` account a workspace's remote is reached as, or none — the
  * user's own credential helper or SSH key, as before accounts existed. Only
@@ -25,7 +23,7 @@ export function GitAccountPicker({
   // The chosen account stays an option even when the URL now names another host: the server says why it does not fit.
   const offered = accounts.filter(
     (account) =>
-      host === null || hostname(account.host) === host.toLowerCase() || account === listed,
+      host === null || account.host.toLowerCase() === host.toLowerCase() || account === listed,
   );
   const signedOut = value !== null && listed === undefined;
   return (

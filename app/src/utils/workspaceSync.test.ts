@@ -30,7 +30,7 @@ const REPOSITORY: GitRepository = {
   sshUrl: "git@github.com:octo/shop-api.git",
   private: true,
   empty: true,
-  canPush: true,
+  workspace: true,
 };
 
 /** A bridge whose workspace tracks and whose repository is created; only the connect answers differ. */

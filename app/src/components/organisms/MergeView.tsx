@@ -13,6 +13,8 @@ import { MergeViewBody } from "./MergeViewBody";
 import { MergeViewFooter } from "./MergeViewFooter";
 import { MergeViewHeader } from "./MergeViewHeader";
 import { git } from "../../utils/apiweaveClient";
+import { MergeSideName } from "../molecules/MergeSideName";
+import { MergeSidesContext } from "../../contexts/MergeSidesContext";
 import {
   acceptAllPicks,
   allConflictsResolved,
@@ -32,6 +34,7 @@ import { splitMergeCommitIds } from "../../utils/mergeCommits";
 import type {
   GitMergeViewProps,
   MergeConflictGroup,
+  MergeSides,
 } from "../../types";
 
 const errorText = (error: unknown): string =>
@@ -81,6 +84,7 @@ interface MergeRead {
   readonly commits: ReadonlyMap<string, MergeRecordCommits>;
   readonly commitsUnread: ReadonlySet<string>;
   readonly commitDetailsFailed: boolean;
+  readonly fromBranch: string | undefined;
 }
 
 /** Read the merge with `picks` deciding what the notes describe (the stored set when none are given). */
@@ -97,6 +101,7 @@ async function readMerge(
     commits: commits.commits,
     commitsUnread: commits.unread,
     commitDetailsFailed: commits.failed,
+    fromBranch: state.fromBranch,
   };
 }
 
@@ -154,6 +159,7 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
   const [invalidKeys, setInvalidKeys] = useState<ReadonlySet<string>>(new Set());
   const [authorNeeded, setAuthorNeeded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fromBranch, setFromBranch] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [confirmAll, setConfirmAll] = useState<GitMergeSide | null>(null);
@@ -177,7 +183,12 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
     setCommits(read.commits);
     setCommitsUnread(read.commitsUnread);
     setCommitDetailsFailed(read.commitDetailsFailed);
+    setFromBranch(read.fromBranch);
   };
+  // The status knows before the merge is read, and when the read fails.
+  const theirs = fromBranch ?? status.fromBranch;
+  const sides: MergeSides | null =
+    theirs === undefined ? null : { ours: status.branch, theirs };
 
   useEffect(() => {
     let live = true;
@@ -368,11 +379,20 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
   };
 
   return (
-    <>
+    <MergeSidesContext.Provider value={sides}>
       <Modal
         isOpen
         onClose={requestClose}
-        title="Resolve merge"
+        title={
+          sides === null ? (
+            "Resolve merge"
+          ) : (
+            <span>
+              Update <MergeSideName>{sides.ours}</MergeSideName> from{" "}
+              <MergeSideName>{sides.theirs}</MergeSideName>
+            </span>
+          )
+        }
         size="fullscreen"
         scrollable={false}
         footer={
@@ -453,9 +473,14 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
         open={confirmAbandon}
         onClose={() => setConfirmAbandon(false)}
         onConfirm={() => void abandon()}
-        title="Abandon this merge?"
-        message="Every local commit and change stays on this device. Nothing is pushed. You can merge again with Sync now."
-        confirmLabel="Abandon merge"
+        title={sides === null ? "Abandon this merge?" : "Cancel this update?"}
+        message={
+          sides === null
+            ? "Every local commit and change stays on this device. Nothing is pushed. You can merge again with Sync now."
+            : `${sides.ours} goes back to how it was before the update. Nothing from ${sides.theirs} is kept.`
+        }
+        confirmLabel={sides === null ? "Abandon merge" : "Cancel update"}
+        cancelLabel={sides === null ? "Cancel" : "Keep resolving"}
         intent="warning"
       />
       <ConfirmDialog
@@ -467,7 +492,11 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
             setConfirmAll(null);
           }
         }}
-        title={`Accept all ${confirmAll === "ours" ? "your" : "remote"} copies?`}
+        title={
+          sides === null || confirmAll === null
+            ? `Accept all ${confirmAll === "ours" ? "your" : "remote"} copies?`
+            : `Accept everything from ${sides[confirmAll]}?`
+        }
         message="Every conflict in every record and file is settled by that copy. You can still change any field afterwards."
         confirmLabel="Accept all"
         intent="warning"
@@ -495,6 +524,6 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
         confirmLabel="Close"
         intent="warning"
       />
-    </>
+    </MergeSidesContext.Provider>
   );
 }

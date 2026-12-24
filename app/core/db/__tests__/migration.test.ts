@@ -343,12 +343,18 @@ describe("database migrations", () => {
 
     it("keeps every content row and leaves no foreign key dangling", () => {
       const { upgraded, before } = upgradeCloudFixture()
+      // Added after the fixture's version: every record it holds is on the branch that is open.
+      const onOpenBranch = (table: string) => (before[table] ?? []).map((row) => ({ ...row, parked: 0 }))
       try {
         expect(upgraded.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
         expect(upgraded.database.pragma("foreign_keys", { simple: true })).toBe(1)
         expect(upgraded.database.pragma("foreign_key_check")).toEqual([])
         expect(contentRows(upgraded)).toEqual({
           ...before,
+          workflows: onOpenBranch("workflows"),
+          collections: onOpenBranch("collections"),
+          environments: onOpenBranch("environments"),
+          node_presets: onOpenBranch("node_presets"),
           workspaces: (before["workspaces"] ?? []).map(({ origin: _origin, syncMode: _syncMode, ...row }) => row),
           app_settings: (before["app_settings"] ?? []).filter((row) => !String(row["key"]).startsWith("cloud.")),
           // Added after the fixture's version: an existing run's revision is unknown.
@@ -356,7 +362,9 @@ describe("database migrations", () => {
           runs: (before["runs"] ?? []).map((row) => ({
             ...Object.fromEntries(Object.entries(row).filter(([key]) => key !== "node_statuses_json")),
             workflow_rev: null,
+            branch: null,
           })),
+          project_runs: (before["project_runs"] ?? []).map((row) => ({ ...row, branch: null })),
           // Created after the fixture's version, so they start empty.
           run_node_statuses: [],
           run_node_blobs: [],
@@ -402,6 +410,7 @@ describe("database migrations", () => {
             "idx_run_artifacts_run",
             "idx_run_node_blobs_hash",
             "idx_runs_workflow_rev",
+            "idx_workflows_parked",
           ].sort(),
         )
         expect(schemaObjects(upgraded, "trigger")).toEqual(

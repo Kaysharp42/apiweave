@@ -75,7 +75,7 @@ test("confirm dialog reopened during its leave transition still has content", as
     page.getByRole("heading", { name: "Clear run history" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Delete every finished run of this workflow"),
+    page.getByText("Delete the finished runs in this list"),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Delete", exact: true }),

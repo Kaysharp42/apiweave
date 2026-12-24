@@ -80,24 +80,52 @@ export function insertAndRead<Mapped>(
 }
 
 /** The tables whose rows belong to one workspace through `workspace_id`, and are scoped by a `scopeId` that mirrors it. */
-type WorkspaceScopedTable = "collections" | "environments"
+type WorkspaceScopedTable = "collections" | "environments" | "node_presets"
+
+/**
+ * The tables whose rows a branch may lack. A row the open branch does not have
+ * is parked: kept with everything that hangs off it, and skipped by every read.
+ */
+export const BRANCH_TABLES = ["workflows", "collections", "environments", "node_presets"] as const
+
+type BranchTable = (typeof BRANCH_TABLES)[number]
 
 function owningWorkspace(store: KVStore, table: WorkspaceScopedTable, id: string): string | undefined {
-  return store.get<{ workspace_id: string } & SqliteRow>(`SELECT workspace_id FROM ${table} WHERE id = ?`, [id])?.workspace_id
+  return store.get<{ workspace_id: string } & SqliteRow>(`SELECT workspace_id FROM ${table} WHERE id = ? AND parked = 0`, [id])?.workspace_id
 }
 
-/** Delete one workspace-scoped row, then tell `changed` the workspace it left. False, and no call, when there was no row. */
-export function deleteFromWorkspace(
+/** Park one row: the open branch does not have it, and another one may. False when there was no such row. */
+export function parkRow(store: KVStore, table: BranchTable, id: string): boolean {
+  return store.set(`UPDATE ${table} SET parked = 1 WHERE id = ? AND parked = 0`, [id]).changes > 0
+}
+
+/**
+ * Delete one row the user asked to delete. On a branch other than the
+ * workspace's main one it is parked instead: main may still have the record,
+ * and deleting the row would take its runs and secrets from main as well.
+ */
+export function deleteRow(store: KVStore, table: BranchTable, id: string): boolean {
+  const offMain = store.get(
+    `SELECT 1 FROM ${table} r JOIN workspace_git g ON g.workspace_id = r.workspace_id WHERE r.id = ? AND g.branch <> g.base_branch`,
+    [id],
+  )
+  if (offMain !== undefined) return parkRow(store, table, id)
+  return store.delete(`DELETE FROM ${table} WHERE id = ? AND parked = 0`, [id]).changes > 0
+}
+
+/** Take one workspace-scoped row out with `remove`, then tell `changed` the workspace it left. False, and no call, when there was no row. */
+export function removeFromWorkspace(
   store: KVStore,
   table: WorkspaceScopedTable,
   id: string,
+  remove: typeof deleteRow | typeof parkRow,
   changed: (workspaceId: string) => void,
 ): boolean {
   const workspaceId = owningWorkspace(store, table, id)
   if (workspaceId === undefined) return false
-  const deleted = store.delete(`DELETE FROM ${table} WHERE id = ?`, [id]).changes > 0
-  if (deleted) changed(workspaceId)
-  return deleted
+  const removed = remove(store, table, id)
+  if (removed) changed(workspaceId)
+  return removed
 }
 
 /**

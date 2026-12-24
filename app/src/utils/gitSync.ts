@@ -93,6 +93,12 @@ function syncingView(status: WorkspaceGitStatus): GitSyncView {
     : view("syncing", "Syncing", "info", RefreshCw, `Syncing with ${whereOf(status)}…`);
 }
 
+function mergingExplanation(status: WorkspaceGitStatus): string {
+  if (status.fromBranch !== undefined)
+    return `Updating ${status.branch} from ${status.fromBranch} found fields changed differently in each. Those need your decision before the update can finish; until then nothing is pushed.`;
+  return status.unrelatedHistory ? UNRELATED_MERGING_EXPLANATION : MERGING_EXPLANATION;
+}
+
 /**
  * A merge waiting for the user to settle its conflicts: not "syncing", because
  * no pass will finish it. A merge that is simply waiting carries no error; any
@@ -109,7 +115,7 @@ function mergingView(status: WorkspaceGitStatus): GitSyncView {
     "Merge needed",
     "warning",
     CloudAlert,
-    status.unrelatedHistory ? UNRELATED_MERGING_EXPLANATION : MERGING_EXPLANATION,
+    mergingExplanation(status),
     { needsAuthor, detail: lastError !== null && !needsAuthor ? lastError.message : null },
   );
 }

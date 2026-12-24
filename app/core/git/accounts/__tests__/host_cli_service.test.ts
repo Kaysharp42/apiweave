@@ -94,7 +94,7 @@ describe("listAccounts", () => {
     expect(list.clis.find((cli) => cli.provider === "gitlab")?.problem).toBeNull()
   })
 
-  it("reports a status that timed out or printed something else as the tool's problem, and still lists the other tool", async () => {
+  it("reports a status that timed out, or a tool too old to be asked, as the tool's problem, and still lists the other tool", async () => {
     const { service } = fakeCli({
       ...GH_VERSION,
       ...GLAB_VERSION,
@@ -105,7 +105,7 @@ describe("listAccounts", () => {
     const list = await service.listAccounts()
 
     expect(list.accounts).toEqual([])
-    expect(list.clis.map((cli) => cli.problem)).toEqual(["gh did not answer in time", "Error: unknown flag: --output"])
+    expect(list.clis.map((cli) => cli.problem)).toEqual(["gh did not answer in time", "glab 1.46.1 is too old for APIWeave. Update it, then refresh."])
   })
 })
 

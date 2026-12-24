@@ -1059,6 +1059,17 @@ describe("EnvironmentRepository", () => {
 })
 
 describe("NodePresetRepository", () => {
+  it("tells its observer the workspace of every create, update and delete", () => {
+    const heard: string[] = []
+    const observed = new NodePresetRepository(db.kvStore, (workspaceId) => heard.push(workspaceId))
+    const { workspaceId } = workspaces.create({ name: "Observed", slug: "observed" })
+
+    const { presetId } = observed.create({ workspaceId, name: "Login", nodeType: "http-request" })
+    observed.update(presetId, { name: "Sign in" })
+    observed.delete(presetId)
+
+    expect(heard).toEqual([workspaceId, workspaceId, workspaceId])
+  })
   it("round-trips a preset by id and lists a workspace's presets by name", () => {
     const workspaceId = seedWorkspace()
     const auth = presets.create({

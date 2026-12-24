@@ -1,18 +1,23 @@
 // fallow-ignore-file code-duplication -- a bridge interface is a list of parallel one-line method signatures; the run is the interface's shape, not shared behaviour to extract.
+import type { BranchReviewResult } from "./BranchReviewResult"
+import type { BranchStatusResult } from "./BranchStatusResult"
 import type { GitAccountList } from "./GitAccountList"
+import type { MergeIntoBaseRequest } from "./MergeIntoBaseRequest"
+import type { MergeIntoBaseResult } from "./MergeIntoBaseResult"
+import type { PullRequestPageResult } from "./PullRequestPageResult"
 import type { GitAccountRef } from "./GitAccountRef"
 import type { GitBranchList } from "./GitBranchList"
 import type { GitCreatedRepository } from "./GitCreatedRepository"
 import type { GitCreateRepositoryRequest } from "./GitCreateRepositoryRequest"
 import type { GitProvider } from "./GitProvider"
 import type { GitRepositoryList } from "./GitRepositoryList"
-import type { GitRepositoryListRequest } from "./GitRepositoryListRequest"
 import type { GitRepositoryOwnerList } from "./GitRepositoryOwnerList"
 import type { GitSignInPrompt } from "./GitSignInPrompt"
 import type { OpenWorkspaceFromGitResult } from "./OpenWorkspaceFromGitResult"
 import type { GitMergePick } from "./GitMergePick"
 import type { GitMergeState } from "./GitMergeState"
 import type { MergeRecordCommits } from "./MergeRecordCommits"
+import type { WorkspaceBranch } from "./WorkspaceBranch"
 import type { WorkspaceGitCommitRequest } from "./WorkspaceGitCommitRequest"
 import type { WorkspaceGitMode } from "./WorkspaceGitMode"
 import type { WorkspaceGitStatus } from "./WorkspaceGitStatus"
@@ -148,19 +153,53 @@ export interface GitBridge {
    */
   readonly listRemoteBranches: (url: string, account?: GitAccountRef | null) => Promise<GitBranchList>
   /**
-   * The branches this tracked, connected workspace can switch to, refreshed
-   * from the remote. Rejects for an untracked workspace or one with no remote.
-   * Read-only: nothing is committed or switched.
+   * The branches this tracked workspace can switch to, the open one included:
+   * its own, and the remote's as last seen. With `refresh` the remote is asked
+   * first; one that cannot be reached leaves the list as last seen, and is not
+   * an error. Read-only: nothing is committed or switched.
    */
-  readonly listBranches: (workspaceId: string) => Promise<GitBranchList>
+  readonly listBranches: (workspaceId: string, refresh?: boolean) => Promise<readonly WorkspaceBranch[]>
   /**
-   * Move the workspace onto another branch of its remote, importing that
-   * branch's tree. Refuses rather than losing anything: when the current
-   * branch has commits the remote does not, when a merge waits, or when the
-   * target branch holds another workspace. A failed import puts the clone back
-   * on the branch it was on. Resolves to the status after the switch.
+   * Open another branch of the workspace. Edits are committed to the branch
+   * being left and its unpushed commits stay there; what the other branch
+   * lacks is set aside until it is opened again. Refused while a merge waits,
+   * while a run or a recording is in progress, and for a branch that holds
+   * another workspace. A switch that fails leaves the workspace where it was.
+   * Resolves to the status after the switch.
    */
   readonly switchBranch: (workspaceId: string, branch: string) => Promise<WorkspaceGitStatus>
+  /**
+   * Start a branch and open it. From the open branch, the default, every
+   * record stays as it is and uncommitted edits move to the new branch. From
+   * another one it is a `switchBranch` to where that one is now, with the same
+   * refusals. Rejects for a name that is taken or that git does not accept.
+   */
+  readonly createBranch: (workspaceId: string, branch: string, from?: string) => Promise<WorkspaceGitStatus>
+  /**
+   * The open branch against the main branch: what it changes, each changed
+   * workflow's last run on this branch, secrets it needs, and whether it can
+   * be merged. With `refresh` the remote is asked first. Read-only.
+   */
+  readonly branchReview: (workspaceId: string, refresh?: boolean) => Promise<BranchReviewResult>
+  /**
+   * Merge the main branch into the open one. With conflicts the status is
+   * `merging`, settled through `mergeState` (whose `fromBranch` names the other
+   * side), `resolveMerge` and `abandonMerge`, which leaves the branch as it was.
+   */
+  readonly updateFromBase: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<BranchStatusResult>
+  /**
+   * Merge the open branch into the main branch, push, and open the main branch,
+   * if it still holds what was reviewed. A refused push leaves everything as it
+   * was; asking again finishes a merge that reached the main branch.
+   */
+  readonly mergeIntoBase: (workspaceId: string, request: MergeIntoBaseRequest) => Promise<MergeIntoBaseResult>
+  /**
+   * Delete a branch here and on the remote. One holding work the main branch
+   * lacks is refused with `confirm`, which the confirming call sends back.
+   */
+  readonly deleteBranch: (workspaceId: string, name: string, options?: { readonly confirm?: string }) => Promise<BranchStatusResult>
+  /** Push the open branch and open the host's new pull request page for it in the browser. */
+  readonly pullRequestPage: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<PullRequestPageResult>
   /**
    * Every account `gh` and `glab` are signed in to, and whether each tool is
    * installed. A missing tool lists no accounts rather than rejecting. No
@@ -196,15 +235,14 @@ export interface GitBridge {
    */
   readonly createRepository: (account: GitAccountRef, request: GitCreateRepositoryRequest) => Promise<GitCreatedRepository>
   /**
-   * The repositories `account` can see, none archived, capped per owner:
-   * `tagged` keeps only `apiweave-workspace` ones, `emptyOnly` only empty
-   * ones it can push to. An owner that could not be listed, and a list cut
-   * at its cap, are each a line in `problems`. Rejects when the account's
-   * tool cannot hand it over.
+   * The repositories `account` can reach, none archived, most recently active
+   * first; `workspace` marks the ones that hold a workspace or were created
+   * for one. What could not be listed, and a list cut at its cap, are each a
+   * line in `problems`. Rejects when the account's tool cannot hand it over.
    */
-  readonly listRepositories: (account: GitAccountRef, request: GitRepositoryListRequest) => Promise<GitRepositoryList>
+  readonly listRepositories: (account: GitAccountRef) => Promise<GitRepositoryList>
   /**
-   * The repositories `account` has tagged `apiweave-workspace` that hold a
+   * The repositories of `account` that hold a
    * workspace not already here: non-empty, and not the remote of a workspace
    * in this app. Nothing is cloned; each is opened with `openFromGit`.
    * `problems` is `listRepositories`'.

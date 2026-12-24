@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import useTabStore from "./TabStore";
+import useWorkspaceSwitcherStore from "./WorkspaceSwitcherStore";
 import { discardFor } from "./BrowserRecordingStore";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { describeThrownSaveError } from "../utils/workflowSaveFailure";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
 import type { Workflow } from "@shared/types/Workflow";
 import type { PendingEdits } from "../types/PendingEdits";
+import type { SettledEdits } from "../types/SettledEdits";
+import type { WorkspaceTab } from "../types/WorkspaceTab";
 import type { UnsavedChangesChoice } from "../types/UnsavedChangesChoice";
 
 /**
@@ -20,6 +23,8 @@ import type { UnsavedChangesChoice } from "../types/UnsavedChangesChoice";
 interface PendingEditsState {
   /** Name of the workflow the unsaved-changes dialog is asking about. */
   promptFor: string | null;
+  /** What the answer is needed for, as the question words it. */
+  purpose: "closing" | "switching" | "reviewing";
   answer: (choice: UnsavedChangesChoice) => void;
 }
 
@@ -28,6 +33,7 @@ let resolvePrompt: ((choice: UnsavedChangesChoice) => void) | null = null;
 
 const usePendingEditsStore = create<PendingEditsState>()((set) => ({
   promptFor: null,
+  purpose: "closing",
   answer: (choice) => {
     const resolve = resolvePrompt;
     resolvePrompt = null;
@@ -36,12 +42,15 @@ const usePendingEditsStore = create<PendingEditsState>()((set) => ({
   },
 }));
 
-function ask(name: string): Promise<UnsavedChangesChoice> {
+function ask(
+  name: string,
+  purpose: PendingEditsState["purpose"],
+): Promise<UnsavedChangesChoice> {
   // One dialog at a time: a second close request supersedes the first.
   resolvePrompt?.("cancel");
   return new Promise((resolve) => {
     resolvePrompt = resolve;
-    usePendingEditsStore.setState({ promptFor: name });
+    usePendingEditsStore.setState({ promptFor: name, purpose });
   });
 }
 
@@ -150,35 +159,97 @@ function pendingEditsFor(id: string): PendingEdits | undefined {
 }
 
 interface DiscardTarget {
+  readonly id: string;
   readonly workspaceId: string;
   readonly workflowId: string;
 }
 
-/** Whether the given tabs may close; prompts for each one with unsaved work. */
-export async function confirmCloseTabs(
-  tabIds: readonly string[],
+/** Whether the open branch has no such workflow, so nothing can save it. */
+async function isMissing(tab: WorkspaceTab): Promise<boolean> {
+  try {
+    await apiweave.workflows.get(tab.workspaceId, tab.workflowId);
+    return false;
+  } catch (error) {
+    return error instanceof IpcError && error.code === "not_found";
+  }
+}
+
+/** Unsaved work on a workflow the open branch lacks. */
+async function cannotBeSaved(
+  edits: PendingEdits,
+  tab: WorkspaceTab | undefined,
 ): Promise<boolean> {
+  return tab !== undefined && edits.isUnsaved() && (await isMissing(tab));
+}
+
+/** `settlePendingEdits` for a tab; `givenUp` is that tab when its work was given up. */
+async function settleTab(
+  edits: PendingEdits,
+  tab: WorkspaceTab | undefined,
+  purpose: PendingEditsState["purpose"],
+): Promise<{ settled: boolean; givenUp: WorkspaceTab | undefined }> {
+  let givenUp: WorkspaceTab | undefined;
+  const settled = await settlePendingEdits(edits, async () => {
+    const choice = await ask(tab?.name ?? "Untitled", purpose);
+    givenUp = choice === "discard" ? tab : undefined;
+    return choice;
+  });
+  return { settled, givenUp };
+}
+
+/**
+ * Puts every tab's unsaved work to the user. Resolves to the tabs whose work
+ * they gave up, or null when they kept a tab open.
+ *
+ * Before a switch, unsaved work on a workflow the open branch lacks is not
+ * asked about: it cannot be saved here, and switching is how it gets saved.
+ * It stays on its tab as a draft.
+ */
+async function settleTabs(
+  tabIds: readonly string[],
+  purpose: PendingEditsState["purpose"],
+): Promise<{ discards: DiscardTarget[]; release: () => void } | null> {
+  const beforeSwitch = purpose !== "closing";
   const discards: DiscardTarget[] = [];
-  const seen = new Set<string>();
+  const holds: Array<() => void> = [];
+  const release = (): void => {
+    for (const hold of holds) hold();
+  };
+  // A canvas that stays open for a switch must not save meanwhile.
+  const hold = async (edits: PendingEdits): Promise<void> => {
+    const held = await edits.hold?.();
+    if (held) holds.push(held);
+  };
   for (const id of tabIds) {
     const edits = pendingEditsFor(id);
     if (!edits) continue;
     const tab = findTab(id);
-    const name = tab?.name ?? "Untitled";
-    const settled = await settlePendingEdits(edits, async () => {
-      const choice = await ask(name);
-      if (choice === "discard" && tab !== undefined) {
-        const key = `${tab.workspaceId}\0${tab.workflowId}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          discards.push({ workspaceId: tab.workspaceId, workflowId: tab.workflowId });
-        }
-      }
-      return choice;
-    });
-    if (!settled) return false;
+    if (beforeSwitch && (await cannotBeSaved(edits, tab))) {
+      await hold(edits);
+      edits.keepDraft?.();
+      continue;
+    }
+    const { settled, givenUp } = await settleTab(edits, tab, purpose);
+    if (!settled) {
+      release();
+      return null;
+    }
+    if (givenUp !== undefined) {
+      if (beforeSwitch) await hold(edits);
+      discards.push({
+        id,
+        workspaceId: givenUp.workspaceId,
+        workflowId: givenUp.workflowId,
+      });
+    }
   }
-  for (const target of discards) {
+  return { discards, release };
+}
+
+async function discardRecordings(
+  targets: readonly DiscardTarget[],
+): Promise<void> {
+  for (const target of targets) {
     try {
       await discardFor(target.workspaceId, target.workflowId);
     } catch {
@@ -187,7 +258,61 @@ export async function confirmCloseTabs(
       console.warn("Recording discard could not be confirmed");
     }
   }
+}
+
+/** Whether the given tabs may close; prompts for each one with unsaved work. */
+export async function confirmCloseTabs(
+  tabIds: readonly string[],
+): Promise<boolean> {
+  const settled = await settleTabs(tabIds, "closing");
+  if (settled === null) return false;
+  await discardRecordings(settled.discards);
   return true;
+}
+
+/** Puts a tab that stays open back on the server's copy of its workflow. */
+async function revertTab(target: DiscardTarget): Promise<void> {
+  try {
+    const saved = WorkflowSchema.parse(
+      await apiweave.workflows.get(target.workspaceId, target.workflowId),
+    );
+    const mounted = registered.get(target.id);
+    if (mounted?.show) {
+      mounted.show(saved);
+    } else {
+      useTabStore.getState().replaceTabWorkflow(target.id, saved);
+      useTabStore.getState().markClean(target.id);
+    }
+  } catch (error) {
+    // Not on this branch, or unreadable: either way nothing of the given-up
+    // edits may stay behind to be saved, so the tab goes.
+    useTabStore.getState().closeTab(target.id);
+    if (!(error instanceof IpcError && error.code === "not_found")) {
+      toast.error("A tab was closed because its workflow could not be read");
+    }
+  }
+}
+
+/**
+ * The same questions before a workspace changes branch. The tabs stay open, so
+ * nothing is thrown away yet: call `discard` once the switch has happened, or
+ * `keep` when it was refused. Null when the user cancelled.
+ */
+export async function settleTabsForSwitch(
+  tabIds: readonly string[],
+  purpose: "switching" | "reviewing" = "switching",
+): Promise<SettledEdits | null> {
+  const settled = await settleTabs(tabIds, purpose);
+  if (settled === null) return null;
+  const { discards, release } = settled;
+  return {
+    keep: release,
+    discard: async () => {
+      for (const target of discards) await revertTab(target);
+      release();
+      await discardRecordings(discards);
+    },
+  };
 }
 
 /** Whether any open tab holds work that closing the page would lose. */
@@ -204,5 +329,19 @@ export function hasUnsavedEdits(): boolean {
 export function confirmCloseAll(): Promise<boolean> {
   return confirmCloseTabs(useTabStore.getState().tabs.map((t) => t.id));
 }
+
+// A save's toast acts for the canvas that raised it: after a branch change, by
+// any route, its "Overwrite" would write that canvas's edits onto the other
+// branch. A tab still unsaved raises it again on its next save.
+useWorkspaceSwitcherStore.subscribe(({ statuses }, previous) => {
+  const changed = [...statuses].some(([workspaceId, status]) => {
+    const before = previous.statuses.get(workspaceId)?.branch;
+    return before !== undefined && before !== status.branch;
+  });
+  if (!changed) return;
+  for (const { id } of toast.getToasts()) {
+    if (String(id).startsWith("workflow-save-error-")) toast.dismiss(id);
+  }
+});
 
 export default usePendingEditsStore;

@@ -112,7 +112,27 @@ const onlyBetterSqlite = {
   },
 }
 
+// The git worker is also loaded from app.asar.unpacked, with no node_modules
+// beside it, so it bundles everything it imports. It does pure work on trees:
+// reaching Electron, SQLite or a repository would make it a second owner of the
+// data, so the plugin fails the build on any of them.
+const pureWorker = {
+  name: "pure-worker",
+  setup(build) {
+    build.onResolve({ filter: /^(electron|better-sqlite3)$|(^|\/)(repositories|db)(\/|$)/ }, (args) => ({
+      errors: [{ text: `the git worker must not import ${args.path} (imported by ${args.importer})` }],
+    }))
+  },
+}
+
 const buildDesktop = () => Promise.all([
+  esbuild.build({
+    ...common,
+    external: [],
+    plugins: [pureWorker],
+    entryPoints: ["core/git/tree_worker.ts"],
+    outfile: "dist/desktop/git-worker.cjs",
+  }),
   esbuild.build({
     ...common,
     entryPoints: ["core/db/startup_worker.ts"],

@@ -411,7 +411,7 @@ it("WorkspaceRepoImporter rolls back a deletion-stage failure and discards queue
     store.collections.create({ collectionId: "proj-extra", workspaceId: store.workspaceId, name: "Extra" })
     store.workflows.create({ workflowId: "wf-extra", workspaceId: store.workspaceId, name: "Extra" })
     store.changes.length = 0
-    vi.spyOn(store.collections, "delete").mockImplementation(() => { throw new Error("late delete failure") })
+    vi.spyOn(store.collections, "park").mockImplementation(() => { throw new Error("late delete failure") })
 
     expect(() => store.importer.apply(store.workspaceId, snapshot)).toThrow("late delete failure")
     expect(store.workflows.getById("wf-extra")).toBeDefined()

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   parseAheadBehind,
   parseBlobBatch,
+  parseBranches,
   parseCommitCount,
   parseLog,
   parseRemoteHeads,
@@ -19,6 +20,17 @@ const HASHES = `${SHA_A} ${SHA_B}`
 function record(...parts: string[]): string {
   return parts.map((part) => `${part}\0`).join("")
 }
+
+describe("parseBranches", () => {
+  it("lists a branch whose commit date no date can hold", () => {
+    const output = "refs/heads/main\0Ada\x001700000000\nrefs/heads/odd\0Ada\x009999999999999\n"
+
+    expect(parseBranches(output, "origin")).toEqual([
+      { name: "main", local: true, lastAuthor: "Ada", lastCommitAt: "2023-11-14T22:13:20.000Z" },
+      { name: "odd", local: true, lastAuthor: "Ada", lastCommitAt: "1970-01-01T00:00:00.000Z" },
+    ])
+  })
+})
 
 describe("parseStatus", () => {
   it("reads the branch header", () => {

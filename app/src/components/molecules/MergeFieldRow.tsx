@@ -44,7 +44,11 @@ export function MergeFieldRow({
   const heading = placeLabel(conflict.path, conflict.kind);
   const label = `${heading} in ${recordName}`;
   const current = resolvedValue(conflict, resolution);
-  const sidesOnly = conflict.path === "" || conflict.invalid !== undefined;
+  // An opaque copy is a description of the file, not text to edit.
+  const sidesOnly =
+    conflict.path === "" ||
+    conflict.invalid !== undefined ||
+    conflict.opaque === true;
   const long =
     !sidesOnly &&
     (fieldEditorKind(conflict, current).long ||

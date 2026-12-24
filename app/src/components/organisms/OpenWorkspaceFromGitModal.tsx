@@ -186,6 +186,7 @@ export function OpenWorkspaceFromGitModal({
             />
             {form.selection !== null && (
               <RemoteBranchChooser
+                key={form.selection.url}
                 selection={form.selection}
                 branch={form.branch}
                 hint="The workspace is cloned from this branch, and syncs with it from then on."

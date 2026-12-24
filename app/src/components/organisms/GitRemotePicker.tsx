@@ -8,9 +8,9 @@ import type { GitRemotePickerProps } from "../../types";
 
 /**
  * Account first, then Repository from the account's own list, with Use a
- * URL instead for other hosts and anything not listed. In `connect` mode the
- * list holds the account's `apiweave-workspace` repositories, with Create
- * repository… first; in `open` mode the same ones, with Show all repositories.
+ * URL instead for other hosts and anything not listed. The list holds the
+ * account's workspace repositories, and with Show all repositories the rest;
+ * `connect` mode adds Create repository….
  * An HTTPS account's choice is its HTTPS URL, bound to it; an SSH account's
  * is its SSH URL, bound to none. Each list is kept for as long as the picker
  * is open, with Refresh.
@@ -23,7 +23,7 @@ export function GitRemotePicker({
   onCreateRepository,
   disabled = false,
 }: GitRemotePickerProps) {
-  const picker = useGitRemotePicker({ mode, initial, onChange, accounts });
+  const picker = useGitRemotePicker({ initial, onChange, accounts });
   return (
     <div className="space-y-3">
       {picker.accounts.length > 0 && (

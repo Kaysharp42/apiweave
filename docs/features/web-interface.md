@@ -47,7 +47,7 @@ Building, editing and running workflows, projects, environments, secrets, run hi
 These need the desktop app:
 
 - Embedded agents and their terminals
-- Version history and git accounts
+- Version history, branches and git accounts
 - Recording browser steps, and re-picking an element. Browser steps still run.
 - Signing in with OAuth 2.0. A stored token is still used by runs.
 - Settings for the background, browser, MCP server, network, storage, updates and the web interface itself

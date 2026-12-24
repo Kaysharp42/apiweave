@@ -10,6 +10,6 @@ export interface GitRepository {
   readonly private: boolean
   /** No commit on any branch: a workspace can be pushed to it. */
   readonly empty: boolean
-  /** The account may push to it. */
-  readonly canPush: boolean
+  /** It holds an APIWeave workspace, or was created for one. */
+  readonly workspace: boolean
 }

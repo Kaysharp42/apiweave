@@ -105,7 +105,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         {
           title: "Delete runs",
           instruction:
-            "A finished run's ⋯ menu has Delete run for that run. Clear history above the list deletes every finished run of the workflow. Both ask first and cannot be undone.",
+            "A finished run's ⋯ menu has Delete run for that run. Clear history above the list deletes every finished run in it. Both ask first and cannot be undone.",
           detail:
             "Runs still pending or running are kept, and a project keeps its own project runs separately.",
         },

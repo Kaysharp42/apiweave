@@ -3,6 +3,11 @@ import type { GitMergeNote } from "../../types/GitMergeNote"
 import { describeMergeNote } from "../notes"
 
 describe("describeMergeNote", () => {
+  it("names the two sides it is given, literally", () => {
+    const text = describeMergeNote({ type: "order", recordId: "prj1", name: "Smoke" }, { ours: "release$&", theirs: "main$" })
+    expect(text).toBe(`project "Smoke": kept main$'s workflow order, with release$&'s new workflows after it`)
+  })
+
   it("names the workflows whose position both copies moved, singular and plural", () => {
     expect(describeMergeNote(note({ type: "positions", nodeIds: ["n1"] }))).toBe(
       'workflow "Login": kept the remote copy\'s position for 1 node both copies moved (n1)',

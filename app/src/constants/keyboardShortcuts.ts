@@ -20,6 +20,7 @@ save | General | Save workflow | mod+s
 run | General | Run workflow | mod+r, f5
 openCommandPalette | General | Open command palette | mod+k
 showShortcutsHelp | General | Show keyboard shortcuts | ?
+switchBranch | General | Switch workspace or branch | mod+shift+b
 closeTab | Tabs | Close active tab | mod+w
 nextTab | Tabs | Next tab | ctrl+tab
 prevTab | Tabs | Previous tab | ctrl+shift+tab

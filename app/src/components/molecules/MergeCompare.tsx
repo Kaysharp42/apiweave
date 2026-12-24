@@ -4,6 +4,7 @@ import { MonacoDiffEditor } from "../node-modal/lazyMonaco";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { MONACO_THEME } from "../../utils/monacoTheme";
 import type { MergeCompareProps } from "../../types";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
 
 /** What one side's value reads as in the diff: text as itself, everything else as indented JSON. */
 function compareText(value: JsonValue | undefined): string {
@@ -14,6 +15,7 @@ function compareText(value: JsonValue | undefined): string {
 /** Both copies of one value side by side when the pane is wide enough, else inline, read-only: the way to see what differs in a long body or script before deciding. */
 export function MergeCompare({ label, ours, theirs }: MergeCompareProps) {
   const sideBySide = useMediaQuery("(min-width: 1024px)");
+  const sides = useMergeSides();
   const text = typeof ours === "string" && typeof theirs === "string";
   return (
     <div
@@ -50,7 +52,10 @@ export function MergeCompare({ label, ours, theirs }: MergeCompareProps) {
             fontFamily: "JetBrains Mono",
             fixedOverflowWidgets: true,
             editContext: false,
-            ariaLabel: `Compare your copy with the remote copy of ${label}`,
+            ariaLabel:
+              sides === null
+                ? `Compare your copy with the remote copy of ${label}`
+                : `Compare the ${sides.ours} copy with the ${sides.theirs} copy of ${label}`,
           }}
         />
       </Suspense>

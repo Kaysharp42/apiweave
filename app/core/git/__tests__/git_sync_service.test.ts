@@ -1,3 +1,4 @@
+import { FORMAT_FILE, WORKSPACE_FORMAT_VERSION } from "@shared/workspace-repo/format"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -5,6 +6,8 @@ import { RecordingOutboxRepository, type PersistedRecordingOutbox } from "../../
 import { parseWorkspace, serializeWorkspace } from "../../services/workspace_repo_format"
 import { WorkspaceRepoImporter } from "../../services/workspace_repo_import"
 import { AUTO_COMMIT_DELAY_MS, GitSyncService, SYNC_INTERVAL_MS, type GitSyncGit } from "../git_sync_service"
+import { inProcessTreeWork } from "../git_tree_work"
+import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import { GitIdentityMissingError } from "../git_errors"
 import type { GitService } from "../git_service"
 import { writeWorkspaceTree } from "../workspace_tree"
@@ -76,6 +79,7 @@ describe("GitSyncService", () => {
       mode: "auto",
       remoteUrl: null,
       branch: "main",
+      baseBranch: "main",
       account: null,
       state: "idle",
       lastError: null,
@@ -457,6 +461,20 @@ describe("GitSyncService", () => {
     expect(await subjects(harness)).toEqual(["Start tracking this workspace in APIWeave"])
   })
 
+  it("startup reconcile announces the edits a manual workspace is still waiting to commit", async () => {
+    const announced: WorkspaceGitStatus[] = []
+    const harness = openHarness({ onStatusChanged: (status) => announced.push(status) })
+    await harness.sync.track(harness.workspaceId)
+    await harness.sync.setMode(harness.workspaceId, "manual")
+    harness.repositories.workspaces.update(harness.workspaceId, { description: "Edited before the quit" })
+
+    await harness.restart()
+    announced.length = 0
+    await harness.sync.reconcile()
+
+    expect(announced.at(-1)).toMatchObject({ workspaceId: harness.workspaceId, uncommitted: true })
+  })
+
   it("start runs a pass and then polls at the sync interval", async () => {
     const harness = openHarness()
     await harness.sync.track(harness.workspaceId)
@@ -558,9 +576,9 @@ describe("GitSyncService", () => {
     const harness = openHarness({
       wrap: (git) => ({
         ...passthrough(git),
-        countCommits: async (dir, rev) => {
+        countUnpushed: async (dir, rev, remote) => {
           counts += 1
-          return git.countCommits(dir, rev)
+          return git.countUnpushed(dir, rev, remote)
         },
       }),
     })
@@ -673,5 +691,86 @@ describe("GitSyncService", () => {
 
     await expect(harness.sync.track("../escape")).rejects.toThrow("is not a workspace id")
     await expect(harness.sync.setMode(harness.workspaceId, "manual")).rejects.toThrow("track it first")
+  })
+})
+
+describe("GitSyncService in a repository a newer APIWeave wrote", () => {
+  it("commits nothing over it, and says why", async () => {
+    const { sync, git, dir, workspaceId, repositories } = openHarness()
+    await sync.track(workspaceId)
+    fs.writeFileSync(path.join(dir, FORMAT_FILE), JSON.stringify({ format: "apiweave-workspace", version: WORKSPACE_FORMAT_VERSION + 1 }))
+    await git.add(dir, ["."])
+    const newer = await git.commit(dir, "Written by a newer APIWeave")
+    repositories.workspaces.update(workspaceId, { description: "Edited in this version" })
+
+    const status = await sync.syncNow(workspaceId)
+
+    expect(status).toMatchObject({ state: "error", lastError: { message: expect.stringContaining("written by a newer APIWeave") } })
+    expect(await git.revParse(dir, "HEAD")).toBe(newer)
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Edited in this version")
+  })
+})
+
+describe("an edit made while the tree is being serialized", () => {
+  it("stays uncommitted, and is in the next commit", async () => {
+    let held: Promise<void> | undefined
+    let release = (): void => undefined
+    let asked = 0
+    const harness = openHarness({
+      treeWork: {
+        ...inProcessTreeWork,
+        // The rows are copied on the call, as posting them to the worker does; only the answer is late.
+        serialize: async (records) => {
+          const files = inProcessTreeWork.serialize(records)
+          asked++
+          await held
+          return files
+        },
+      },
+    })
+    const { workspaceId, repositories, sync } = harness
+    await sync.track(workspaceId)
+    repositories.workspaces.update(workspaceId, { description: "first" })
+    held = new Promise((resolve) => (release = resolve))
+    const before = asked
+    const commit = sync.commitLocal(workspaceId)
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(before))
+
+    repositories.workspaces.update(workspaceId, { description: "second" })
+    release()
+    await commit
+
+    expect(await sync.status(workspaceId)).toMatchObject({ uncommitted: true })
+    expect(await sync.commitLocal(workspaceId)).toBeDefined()
+    expect(await sync.status(workspaceId)).toMatchObject({ uncommitted: false })
+  })
+})
+
+describe("quitting while a diverged workspace is committing", () => {
+  it("leaves it diverged, so the next start does not merge by itself", async () => {
+    let stopped: (() => void) | undefined
+    let hold = false
+    const harness = openHarness({
+      disposeWaitMs: 20,
+      treeWork: {
+        ...inProcessTreeWork,
+        serialize: (records) =>
+          hold
+            ? new Promise((_resolve, reject) => (stopped = () => reject(new Error("the worker was stopped"))))
+            : Promise.resolve(inProcessTreeWork.serialize(records)),
+      },
+    })
+    const { workspaceId, repositories, sync } = harness
+    await sync.track(workspaceId)
+    repositories.workspaceGit.setState(workspaceId, "diverged", null)
+    hold = true
+    const commit = sync.commitLocal(workspaceId).catch(() => undefined)
+    await vi.waitFor(() => expect(stopped).toBeDefined())
+
+    await sync.dispose()
+    stopped?.()
+    await commit
+
+    expect(repositories.workspaceGit.get(workspaceId)?.state).toBe("diverged")
   })
 })

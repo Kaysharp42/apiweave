@@ -92,7 +92,7 @@ describe("GitSignInDialog", () => {
       sshUrl: `git@github.com:acme/${name}.git`,
       private: true,
       empty: false,
-      canPush: true,
+      workspace: true,
     });
     const openFromGit = vi.fn(async (url: string) => {
       if (url.endsWith("broken.git")) throw new Error("This is not an APIWeave workspace repository.");

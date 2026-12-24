@@ -25,6 +25,8 @@ import { AboutDialog } from "../organisms/AboutDialog";
 import { ErrorBoundary } from "../molecules/ErrorBoundary";
 import { useOwnWindowChrome } from "../../stores/WindowChromeStore";
 import { useSidebarShortcut } from "../../hooks/useSidebarShortcut";
+import { useWorkspaceSwitcherShortcut } from "../../hooks/useWorkspaceSwitcherShortcut";
+import { WorkspaceSwitcherHost } from "../organisms/WorkspaceSwitcherHost";
 import type { MainLayoutProps } from "../../types/MainLayoutProps";
 
 // The tutorial companion carries the whole lesson curriculum. It is mounted for
@@ -61,6 +63,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   // Ctrl+B belongs to the shell, not the canvas: it keeps working while a page
   // route covers the canvas and stands its own shortcuts down.
   useSidebarShortcut();
+  useWorkspaceSwitcherShortcut();
   useShellNavSync();
 
   // Which shell to build. Exactly one of the two is mounted, so nothing inside
@@ -105,6 +108,10 @@ export function MainLayout({ children }: MainLayoutProps) {
       {/* App-wide, opened from the sidebar footer's version entry or the
           command palette; renders nothing while closed. */}
       <AboutDialog />
+
+      {/* The workspace and branch switcher: its buttons are in the sidebar,
+          but it also opens with the sidebar collapsed, from the keyboard. */}
+      <WorkspaceSwitcherHost />
     </AgentSessionsProvider>
   );
 }

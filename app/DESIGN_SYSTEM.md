@@ -353,6 +353,8 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `SidebarHead`    | `layout/SidebarHead.tsx`    | Sidebar top row (`--aw-top-row`): window drag region and brand; the brand hides in the macOS rail under the traffic lights. |
 | `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
+| `OrgWorkspaceSwitcher` / `WorkspaceRailButton` | `organisms/` | The workspace button, expanded and rail; violet off the main branch. Both only open the switcher. |
+| `WorkspaceSwitcherHost`  | `organisms/WorkspaceSwitcherHost.tsx`  | The workspace and branch menu and its dialogs, mounted once by the shell. |
 | `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: version entry → About, Tutorials, theme menu, git account, git sync; one icon column in the rail. |
 | `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state ("Saving…" / "Save failed" / "Unsaved changes" / "Saved"). |
 | `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll: the column adds no padding, and each scroller that reaches the window floor opts into the 64px status-bar clearance with the `aw-page-scroll` class). |

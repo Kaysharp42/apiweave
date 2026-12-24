@@ -17,6 +17,7 @@ interface UseKeyboardShortcutsParams {
   onPrevTab?: () => void;
   onToggleSidebar?: () => void;
   onShowShortcutsHelp?: () => void;
+  onSwitchBranch?: () => void;
 }
 
 interface ShortcutCallbacks {
@@ -27,6 +28,7 @@ interface ShortcutCallbacks {
   onPrevTab?: (() => void) | undefined;
   onToggleSidebar?: (() => void) | undefined;
   onShowShortcutsHelp?: (() => void) | undefined;
+  onSwitchBranch?: (() => void) | undefined;
 }
 
 const WORKSPACE_ACTIONS: Partial<
@@ -39,6 +41,7 @@ const WORKSPACE_ACTIONS: Partial<
   prevTab: "onPrevTab",
   toggleSidebar: "onToggleSidebar",
   showShortcutsHelp: "onShowShortcutsHelp",
+  switchBranch: "onSwitchBranch",
 };
 
 export default function useKeyboardShortcuts({
@@ -50,6 +53,7 @@ export default function useKeyboardShortcuts({
   onPrevTab,
   onToggleSidebar,
   onShowShortcutsHelp,
+  onSwitchBranch,
 }: UseKeyboardShortcutsParams = {}) {
   const callbacks = useRef<ShortcutCallbacks>({});
 
@@ -62,6 +66,7 @@ export default function useKeyboardShortcuts({
       onPrevTab,
       onToggleSidebar,
       onShowShortcutsHelp,
+      onSwitchBranch,
     };
   });
 

@@ -17,8 +17,8 @@ export function GitCliState({ cli }: GitCliStateProps) {
           The {tool.cliName} is not installed.
         </strong>{" "}
         APIWeave signs in to {tool.name} with it. Install it from{" "}
-        <GitCliInstallLink provider={cli.provider} />, then refresh. Until then,
-        connect a remote by its URL, signed in with your own git credentials.
+        <GitCliInstallLink provider={cli.provider} />, then restart APIWeave.
+        Until then, connect a remote by its URL, signed in with your own git credentials.
       </>
     );
   }

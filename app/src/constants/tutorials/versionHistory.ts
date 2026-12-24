@@ -174,7 +174,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Install the command-line tool",
           instruction:
-            "Install the GitHub CLI (gh) from cli.github.com or the GitLab CLI (glab) from gitlab.com/gitlab-org/cli, then click Refresh. The tool keeps the token; APIWeave stores none.",
+            "Install the GitHub CLI (gh) from cli.github.com or the GitLab CLI (glab) from gitlab.com/gitlab-org/cli, then restart APIWeave. The tool keeps the token; APIWeave stores none.",
           detail:
             "Until a tool is installed its sign-in is disabled; the menu says the tool is missing and points to Settings > Git accounts, which says where to get it. A remote can still be connected by its URL, signed in with your own git credentials. GitLab sign-in needs GitLab 17.9 or later for its device flow, and a glab whose auth status --output json APIWeave can read.",
         },
@@ -209,7 +209,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Pick a repository, or use a URL",
           instruction:
-            "With an account signed in, every remote form asks for the Account first, then lists its Repository: both Connect to remote and Open from git… list the repositories tagged apiweave-workspace, with Show all repositories in Open from git… for the rest. Use a URL instead takes anything the list does not hold.",
+            "With an account signed in, every remote form asks for the Account first, then lists its Repository: both Connect to remote and Open from git… list the repositories that hold a workspace or that APIWeave created, with Show all repositories for the rest. Use a URL instead takes anything the list does not hold.",
           detail:
             "The refresh button beside Repository reads the list again, and a line under it says when an owner could not be listed or a list stopped at 100. An https:// URL on the host of an account that signs in over HTTPS is reached as that account; any other URL, and the last Account option, Your own git sign-in (credential manager or SSH key) — another host, sign in with your own git credentials. With no account signed in, the form is the URL field alone.",
         },
@@ -232,7 +232,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Add GitHub account is disabled",
           instruction:
-            "The GitHub CLI (gh) is not installed. Install it from cli.github.com, click Refresh, then sign in. Until then, connect a remote by its URL.",
+            "The GitHub CLI (gh) is not installed. Install it from cli.github.com, restart APIWeave, then sign in. Until then, connect a remote by its URL.",
         },
         {
           title: "Signing in failed",
@@ -300,7 +300,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "In Version history (git), choose the Account to connect as, then the Repository from its list, choose a Branch with Choose branch… if the workspace lives on another one, and click Connect to remote.",
           detail:
-            "The list holds the account's repositories tagged apiweave-workspace, including ones with commits: connecting one follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and Default branch keeps the branch the workspace's history is on. Create repository… under the list makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.",
+            "The list holds the account's repositories that have a workspace in them or that APIWeave created, and Show all repositories adds the rest. Connecting one with commits follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and This workspace's branch keeps the one its history is on. Create repository… makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.",
         },
         {
           title: "Know what the connect does",
@@ -341,9 +341,9 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Switch to another branch",
           instruction:
-            "With a remote connected, click Switch branch… under Remote in Version history (git). The dialog lists the remote's other branches; choose one and click Switch branch to load its files into the workspace.",
+            "Click Switch branch… under Remote in Version history (git), or the workspace button above the sidebar list (Ctrl+Shift+B). Choose a branch to load its files into the workspace, or type a new name to create one.",
           detail:
-            "The list is read from the remote when the dialog opens, so a branch made on another machine is there without reconnecting. Local edits are committed on the branch being left first, and the switch is refused while that branch has commits the remote does not — push or discard them, then switch — while a merge is waiting, or when the target branch holds commits of its own or another workspace. Nothing unpushed is lost either way.",
+            "The list is refreshed from the remote when it opens, so a branch made on another machine is there without reconnecting. Edits are committed on the branch being left, and its unpushed commits stay there. The switch is refused during a run or a recording, while a merge is waiting, and for a branch that holds another workspace.",
         },
         {
           title: "Disconnect or discard",
@@ -395,7 +395,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Switch branch is refused",
           instruction:
-            "The branch being left has commits the remote does not: Sync now pushes them, or Discard local changes drops them. The same refusal names a target branch that already exists here with commits of its own, and a switch also waits while a merge is open.",
+            "A run or a recording is in progress, or a merge is waiting: let it finish or resolve the merge, then switch. A branch that holds another workspace cannot be opened in this one.",
         },
       ],
       relatedLessonIds: ["git-track", "git-accounts", "git-merge", "git-open"],
@@ -437,7 +437,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "Choose the Account to open it as, then the Repository from its list, choose a Branch with Choose branch… if the workspace is on another one, and click Open workspace.",
           detail:
-            "The list holds the account's repositories tagged apiweave-workspace — the topic APIWeave gives the repositories it creates; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on.",
+            "The list holds the account's repositories that have a workspace on their default branch, or that APIWeave created; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on.",
         },
         {
           title: "Know what is checked first",

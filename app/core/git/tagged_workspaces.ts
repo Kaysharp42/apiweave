@@ -9,8 +9,7 @@ export interface TaggedWorkspaceListOptions {
 }
 
 /**
- * The repositories `account` has tagged `apiweave-workspace` that could be
- * opened here: what a sign-in offers to open, so a new machine gets the
+ * The workspace repositories of `account` that could be opened here: what a sign-in offers to open, so a new machine gets the
  * account's workspaces without the user naming each repository.
  *
  * Nothing is cloned. An empty repository holds no `workspace.json`, so there
@@ -21,10 +20,10 @@ export interface TaggedWorkspaceListOptions {
  * through unchanged.
  */
 export async function listTaggedWorkspaces(account: GitAccountRef, options: TaggedWorkspaceListOptions): Promise<GitRepositoryList> {
-  const listed = await options.hostCli.listRepositories(account, { tagged: true, emptyOnly: false })
+  const listed = await options.hostCli.listRepositories(account)
   return {
     repositories: listed.repositories.filter(
-      (repository) => !repository.empty && options.gitSync.workspaceOnRemote(repository.httpsUrl) === undefined,
+      (repository) => repository.workspace && !repository.empty && options.gitSync.workspaceOnRemote(repository.httpsUrl) === undefined,
     ),
     problems: listed.problems,
   }

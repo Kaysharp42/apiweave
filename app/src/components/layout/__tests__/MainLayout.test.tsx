@@ -50,6 +50,9 @@ vi.mock("../WorkspaceDialogs", () => ({
   WorkspaceDialogs: () => null,
 }));
 vi.mock("../StatusBar", () => ({ StatusBar: () => null }));
+vi.mock("../../organisms/WorkspaceSwitcherHost", () => ({
+  WorkspaceSwitcherHost: () => null,
+}));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,
 }));
