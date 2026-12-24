@@ -457,6 +457,12 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     }
   })
 
+  it("gives an agent four branch tools, and none that discards, connects or picks an account", () => {
+    const branchTools = ["branches.status", "branches.use", "branches.merge", "branches.delete"]
+    expect(router.keys().filter((key) => key.startsWith("branches."))).toEqual(branchTools)
+    for (const spec of MCP_TOOLS) expect(`${spec.domain}.${spec.action}`).not.toMatch(/discard|connect|account/i)
+  })
+
   it("keeps connecting, disconnecting and cloning from a git remote off the router", () => {
     const published = new Set(MCP_TOOLS.map((spec) => `${spec.domain}:${spec.action}`))
     for (const channel of [GIT_CHANNELS.connectRemote, GIT_CHANNELS.disconnectRemote, GIT_CHANNELS.openFromGit]) {

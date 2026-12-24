@@ -78,6 +78,9 @@ const CUSTOM_AGENT: AgentDefinition = {
   installUrl: null,
 }
 
+/** The bridge URL a launched agent is given: the session is its id to the branch guard. */
+const SESSION_URL = expect.stringMatching(/^http:\/\/127\.0\.0\.1:47271\/mcp\?client=[0-9A-Z]{26}$/)
+
 beforeEach(() => {
   db = initDatabase({ databasePath: ":memory:" })
   workspaces = new WorkspaceRepository(db.kvStore)
@@ -510,7 +513,7 @@ describe("AgentService — embedded sessions", () => {
       mcpConfigArgs: ["--mcp-config={path}", "--project-local"],
     })
 
-    await wired.launchEmbedded({
+    const session = await wired.launchEmbedded({
       workspaceId: seeded.workspaceId,
       agentKey: "wired-runner",
       scope: { kind: "project", id: seeded.projectId },
@@ -526,7 +529,8 @@ describe("AgentService — embedded sessions", () => {
     const config = JSON.parse(fs.readFileSync(String(flag).slice("--mcp-config=".length), "utf8")) as {
       mcpServers: { apiweave: { url: string; headers: { Authorization: string } } }
     }
-    expect(config.mcpServers.apiweave.url).toBe("http://127.0.0.1:47271")
+    // The session is the agent's id to the branch guard.
+    expect(config.mcpServers.apiweave.url).toBe(`http://127.0.0.1:47271?client=${session.sessionId}`)
     expect(config.mcpServers.apiweave.headers.Authorization).toBe("Bearer secret-token")
   })
 
@@ -1350,7 +1354,7 @@ describe("AgentService — session briefings", () => {
     briefingArgs: ["--brief-file", "{path}"],
   }
 
-  function briefedService(mcpOn: boolean): AgentService {
+  function briefedService(mcpOn: boolean, more: Partial<AgentEnvironment> = {}): AgentService {
     return new AgentService(
       agentRepository,
       workflows,
@@ -1365,13 +1369,14 @@ describe("AgentService — session briefings", () => {
           mcpOn ? { url: "http://127.0.0.1:47271", token: "secret-token", port: 47271 } : null,
         agentFilesDir,
         pty,
+        ...more,
       },
     )
   }
 
-  async function seedBriefed(definition: AgentDefinition = BRIEFED_AGENT, mcpOn = true) {
+  async function seedBriefed(definition: AgentDefinition = BRIEFED_AGENT, mcpOn = true, more: Partial<AgentEnvironment> = {}) {
     const seeded = seed()
-    const briefed = briefedService(mcpOn)
+    const briefed = briefedService(mcpOn, more)
     await briefed.saveCustomAgent(seeded.workspaceId, definition)
     pickDirectory.mockResolvedValue(tempDir)
     await briefed.chooseLocalPath(seeded.workspaceId, { kind: "project", id: seeded.projectId })
@@ -1422,6 +1427,24 @@ describe("AgentService — session briefings", () => {
    * two launches at once would otherwise share a path, and the second would
    * rewrite the first's briefing under an agent already told to trust it.
    */
+  it("ties the agent to the branch its briefing names", async () => {
+    const bindAgentBranch = vi.fn()
+    const { seeded, briefed } = await seedBriefed(BRIEFED_AGENT, true, {
+      openBranches: () => ({ open: "feat", main: "main" }),
+      bindAgentBranch,
+    })
+
+    const session = await briefed.launchEmbedded({
+      workspaceId: seeded.workspaceId,
+      agentKey: "briefed-runner",
+      scope: { kind: "workflow", id: seeded.workflowId },
+      cols: 100,
+      rows: 30,
+    })
+
+    expect(bindAgentBranch).toHaveBeenCalledWith(session.sessionId, seeded.workspaceId, "feat")
+  })
+
   it("writes one briefing per session", async () => {
     const { seeded, briefed } = await seedBriefed()
     const request = {
@@ -1707,7 +1730,7 @@ describe("AgentService — launcher config carrier", () => {
       apiweave: {
         enabled: true,
         type: "remote",
-        url: "http://127.0.0.1:47271/mcp",
+        url: SESSION_URL,
         headers: { Authorization: "Bearer secret-token" },
       },
     })
@@ -1877,7 +1900,7 @@ describe("AgentService — MCP wiring carriers", () => {
     expect(spawned?.args).toEqual([
       "--version",
       "-c",
-      "mcp_servers.apiweave.url=http://127.0.0.1:47271/mcp",
+      expect.stringMatching(/^mcp_servers\.apiweave\.url=http:\/\/127\.0\.0\.1:47271\/mcp\?client=[0-9A-Z]{26}$/),
       "-c",
       "mcp_servers.apiweave.bearer_token_env_var=APIWEAVE_MCP_TOKEN",
     ])
@@ -1928,7 +1951,7 @@ describe("AgentService — MCP wiring carriers", () => {
       mcpServers: {
         apiweave: {
           type: "http",
-          url: "http://127.0.0.1:47271/mcp",
+          url: SESSION_URL,
           headers: { Authorization: "Bearer secret-token" },
         },
       },
@@ -1951,7 +1974,7 @@ describe("AgentService — MCP wiring carriers", () => {
     expect(JSON.parse(fs.readFileSync(named, "utf8"))).toEqual({
       mcpServers: {
         apiweave: {
-          httpUrl: "http://127.0.0.1:47271/mcp",
+          httpUrl: SESSION_URL,
           headers: { Authorization: "Bearer secret-token" },
         },
       },

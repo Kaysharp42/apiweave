@@ -128,6 +128,7 @@ export function NodePalette({
               section={section}
               onDragStart={handleDragStart}
               onSelect={onSelect}
+              workspaceId={workspaceId}
               onRenamePreset={renamePreset}
               onDeletePreset={deletePreset}
               defaultOpen={!searchQuery}

@@ -122,6 +122,10 @@ export function installGitBridge(
         promptListeners.delete(callback);
       };
     },
+    agentAtWork: vi.fn(async () => null),
+    onAgentBranch: () => () => undefined,
+    onEditsSettleRequested: () => () => undefined,
+    onEditsSettleEnded: () => () => undefined,
     onStatusChanged: (callback) => {
       listeners.add(callback);
       return () => {

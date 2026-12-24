@@ -4,7 +4,7 @@ Test a feature on its own branch in APIWeave, under the same name as the code br
 
 The design is in [git-branches/mockup.html](git-branches/mockup.html): open it in a browser and click through the 11 screens. Screen numbers below refer to it.
 
-**Status:** design approved. Phases 1 to 3 are done; phase 4 is next.
+**Status:** design approved. Phases 1 to 4 are done; phase 5 is next.
 
 ## The flow
 
@@ -36,7 +36,7 @@ Earlier versions of the workflow went the same way. A feature branch always hold
 
 The workspace shows one branch at a time, and switching replaces its contents. A workflow keeps its id on every branch, so its runs, secrets and earlier versions stay with it, including after the merge.
 
-The limit: two agents cannot work on two branches of the same workspace at once. The second one is refused with a clear message. Opening branches side by side, like `git worktree`, needs a separate copy of each record with its own id, and is a much larger change. It can be added later without undoing this plan (see Later).
+The limit: two agents cannot work on two branches of the same workspace at once. When one opens another branch, the other's next change is refused with a clear message. Opening branches side by side, like `git worktree`, needs a separate copy of each record with its own id, and is a much larger change. It can be added later without undoing this plan (see Later).
 
 ### 2. `main` never holds a half-finished merge
 
@@ -47,20 +47,22 @@ Merging is two steps:
 
 If the host refuses because `main` is protected, there is nothing to undo, and the screen offers a pull request (screen 10). If someone pushed to `main` in between, step 1 runs again.
 
-### 3. An agent can start or use a branch, and nothing else
+### 3. An agent can open, create and merge branches
 
-Today no git operation is reachable over MCP, so that an agent cannot push a workspace somewhere you did not choose. That stays true. Two tools are added:
+Before phase 4 no git operation was reachable over MCP, so that an agent could not push a workspace somewhere you did not choose. That stays true. Four tools are added:
 
 | Tool | Does |
 | --- | --- |
 | `branches_status` | Current branch, `main`'s name, the other branches, what changed |
 | `branches_use` | Switches to a branch by name, creating it when it does not exist |
+| `branches_merge` | Updates the open branch from `main`, settles conflicts, and merges it into `main` |
+| `branches_delete` | Deletes a branch whose work is already on `main` |
 
-Merging, deleting, discarding, connecting a repository and choosing an account stay with you. In automatic mode a branch's commits are pushed to the repository you already connected, as edits to `main` are today.
+Deleting an unmerged branch, discarding changes, connecting a repository and choosing an account stay with you, and a protected `main` still needs a pull request. An agent merges when you ask it to. In automatic mode a branch's commits are pushed to the repository you already connected, as edits to `main` are today.
 
 ### 4. An agent's edits cannot land on the wrong branch
 
-If you switch to `main` while an agent is still working on the feature, its next edit would silently land on `main`. So APIWeave remembers which branch each agent connection is working on, and refuses a write or a run when the workspace has moved. The error names both branches and tells the agent to ask you. Before you switch away from a working agent, a dialog says so (screen 6).
+If you switch to `main` while an agent is still working on the feature, its next edit would silently land on `main`. So APIWeave remembers which branch each agent connection is working on, and refuses a write or a run when the workspace has moved. The error names both branches, and the agent goes on by calling `branches_use` with the one its task belongs on. Before you switch away from a working agent, a dialog says so (screen 6).
 
 A client that sends single requests without a session has no memory to check, so this guard does not cover it.
 
@@ -122,10 +124,10 @@ The checks on the review page inform and never block. That includes a secret the
 
 ### Phase 4: agents
 
-- `branches_status`, `branches_use` and the wrong-branch guard.
+- `branches_status`, `branches_use`, `branches_merge`, `branches_delete` and the wrong-branch guard.
 - The agent guide says to use the code branch's name when asked to test a feature. An agent launched from APIWeave is told both branch names when it starts.
 - A notice with **Switch back** when an agent changes branch (screen 5).
-- `branches_use` is refused while a run is in progress or another agent worked on this workspace in the last 10 minutes.
+- Switching, creating and merging are refused only where data is at stake: a run or recording in progress, another agent in the middle of a change, a waiting merge, or edits the window cannot save.
 
 ### Phase 5: follow the code branch
 
@@ -136,7 +138,7 @@ The checks on the review page inform and never block. That includes a secret the
 
 ## Later
 
-**Branches side by side**, each in its own window or tab, so two agents can work on one workspace at once. Worth doing if the refusal in phase 4 turns up often.
+**Branches side by side**, each in its own window or tab, so two agents can work on one workspace at once. Worth doing if agents often move each other's workspace.
 
 ## Known limits
 
@@ -153,11 +155,11 @@ One test per behaviour, against real git as the current branch tests do:
 - Phase 1: switch away and back keeps runs, secrets and versions; a set-aside workflow is invisible to lists, search and agent tools; switching offline with unpushed commits; a failed switch leaves everything as it was.
 - Phase 2: a violet button on a branch, a plain one on `main`; one click changes workspace and branch.
 - Phase 3: a conflict is settled on the branch and `main` stays untouched; a refused push leaves `main` unmoved; `main` moving during the merge; a squash merge is recognised.
-- Phase 4: an agent's write is refused after the user switches; no merge, delete or remote tool is published.
+- Phase 4: an agent's write is refused after the user switches; a merge settles conflicts and never bypasses a protected `main`; an unmerged branch is not deleted; no discard, remote or account tool is published.
 - Phase 5: the offer appears when the code branch changes, and nothing in the code folder is written.
 
 ## Decided
 
 1. One branch open at a time per workspace.
-2. An agent may switch the branch without asking. You get a notice with **Switch back**.
+2. An agent may switch the branch without asking. You get a notice with **Switch back**. It may also create and merge branches.
 3. The violet workspace button is the only sign of the branch: no bar, frame, marks or status bar label.

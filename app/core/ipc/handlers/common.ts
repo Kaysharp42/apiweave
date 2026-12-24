@@ -19,6 +19,7 @@ import type { SnapshotRepository } from "../../repositories/SnapshotRepository"
 import type { RunArtifactRepository } from "../../repositories/RunArtifactRepository"
 import { NotFoundError } from "../errors"
 import type { AppHandlerDeps } from "./app"
+import type { BranchHandlerDeps } from "./branches"
 import type { OnboardingService } from "../../services/onboarding_service"
 
 /**
@@ -59,6 +60,8 @@ export interface HandlerDeps {
    * test router, the MCP tool catalogue.
    */
   readonly app?: AppHandlerDeps
+  /** Git for the agent branch tools. Absent where version history never starts: they say it is not ready. */
+  readonly branches?: BranchHandlerDeps
   /** First-run and what's-new state. Absent for the same callers as `app`. */
   readonly onboarding?: OnboardingService
 }

@@ -166,8 +166,9 @@ The workspace button at the top of the sidebar names the open branch under the w
 
 - The menu shows the branches this device knows at once and asks the remote for new ones in the background, so a branch created on another machine appears without reconnecting. Offline, any branch already on this device still opens.
 - Your edits are committed on the branch being left first, and commits not pushed yet stay on it. They are pushed the next time that branch is open and syncs.
+- Unsaved canvas edits are saved or asked about. An open editor or form with changes that are not applied or saved can only be given up: APIWeave asks **Discard** or **Cancel** first.
 - A workflow, project, environment or preset the other branch does not have is set aside, not deleted. It is hidden until you open a branch that has it, and comes back with its run history, earlier versions and secrets. Deleting a record on a branch other than the main one sets it aside in the same way, because main may still have it. Records that no branch on this device has are deleted for good after a later switch or pull.
-- The switch is refused, and everything stays as it was, while a run or a browser recording is in progress, while a merge is waiting, when the target holds another workspace, or when no branch has that name.
+- Switching and creating a branch are refused, and everything stays as it was, while a run or a browser recording is in progress or while an agent is in the middle of a change. A switch is also refused while a merge is waiting, when the target holds another workspace, or when no branch has that name.
 - Home, run lists and averages show the runs made on the open branch. Runs from before APIWeave recorded the branch show on every one.
 - Secret values are shared by every branch on this device. Environment variables belong to the branch, like the rest of the environment.
 - A checkout that cannot be imported puts the clone back on the branch and commit it was on, so the next sync cannot push one branch's tree onto another.
@@ -194,6 +195,17 @@ None of these stops a merge, except that a branch behind the main one has to be 
 A branch whose work already reached the main one, through a pull request for instance, says so and offers to delete it. That opens the main branch, and the branch's runs are kept.
 
 **Delete a branch** with the bin button on its highlighted row in the menu: arrow to it, then press **Tab** until the button is focused (on a branch, that branch's own buttons come first). The main branch cannot be deleted, and nor can the open one unless its work is already merged, in which case the main branch is opened first. A branch holding work that is not on the main branch is asked about a second time: deleting it loses that work and the runs made on that branch.
+
+## Test a feature with an agent
+
+Your code is on a branch, say `feat/checkout-v2`, and an agent is [connected over MCP](../features/mcp-integration.md#branches) to a tracked workspace.
+
+1. Tell the agent *"test this in APIWeave on the same branch"*. It opens a branch of that name in the workspace, creating it if needed. A new branch starts from the one that is open unless the agent names another, so ask for one from the main branch if it should not include another branch's work. The new workflows, edits and runs land there; the main branch does not change.
+2. APIWeave shows a notice, **Claude Code started a branch** (or **switched branch**), with **Switch back**. It stays until you dismiss it or the workspace changes branch again. If the agent created the branch, the edits you had not committed yet are committed to the branch it left, and are on the new one too. (When you create a branch yourself, they come along with it instead.)
+3. Keep working in your terminal. If you try to leave the branch while the agent has changed or run something there in the last 10 minutes, APIWeave asks first: **Stay on this branch**, or switch. If you switch, the agent's next change is refused instead of landing on the branch you moved to, and it may switch back.
+4. When your code is merged, ask the agent to merge the tests, or [review them first](#review-and-merge-a-branch) on the review page and merge there.
+
+An agent merges when you ask it to. It can open, create and merge branches, settle conflicts and delete merged ones. It cannot delete an unmerged branch, discard changes, connect a repository, choose an account or get past a protected main branch; there it gives you the pull request address, where APIWeave has one for the host.
 
 ## Git accounts
 

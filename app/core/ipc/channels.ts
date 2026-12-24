@@ -175,6 +175,7 @@ export const GIT_CHANNELS = {
   createRepository: "git:createRepository",
   listRepositories: "git:listRepositories",
   listTaggedWorkspaces: "git:listTaggedWorkspaces",
+  agentAtWork: "git:agentAtWork",
 } as const
 
 /** The one-time code a sign-in in progress printed, pushed to the renderer for its dialog. */
@@ -182,6 +183,18 @@ export const GIT_SIGN_IN_PROMPT_CHANNEL = "apiweave:git-sign-in-prompt"
 
 /** Every status `GIT_CHANNELS` calls and auto commits leave behind, pushed to the renderer. */
 export const GIT_STATUS_CHANGED_CHANNEL = "apiweave:git-status-changed"
+
+/** An agent opened another branch over MCP (`AgentBranchChange`), pushed to the window only. */
+export const GIT_AGENT_BRANCH_CHANNEL = "apiweave:git-agent-branch"
+
+/**
+ * Main asks the window to save its unsaved canvas edits of a workspace before an
+ * agent switches its branch: `(requestId, workspaceId)` out, `(requestId, saved)` back.
+ */
+export const GIT_EDITS_SETTLE_REQUEST_CHANNEL = "apiweave:git-edits-settle-request"
+export const GIT_EDITS_SETTLE_REPLY_CHANNEL = "apiweave:git-edits-settle-reply"
+/** Sent once after every request, when the switch it was for is over. */
+export const GIT_EDITS_SETTLE_ENDED_CHANNEL = "apiweave:git-edits-settle-ended"
 
 /**
  * A run began — broadcast for EVERY run, whoever started it (the canvas's own

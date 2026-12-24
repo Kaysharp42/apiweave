@@ -16,6 +16,8 @@ import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { EnvironmentForm } from "../components/organisms/EnvironmentForm";
 import { apiweave } from "../utils/apiweaveClient";
+import { assertUnchanged } from "../utils/assertUnchanged";
+import { environmentFields } from "../utils/recordFields";
 import { environmentMoveWarnings } from "../utils/workspaceMoveWarnings";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import useEnvironmentStore from "../stores/EnvironmentStore";
@@ -200,6 +202,15 @@ export default function WorkspaceEnvironmentsPage() {
     if (!selectedEnv || !workspaceId) return;
     setSaving(true);
     try {
+      const { items } = await apiweave.environments.list(workspaceId);
+      const current = items.find(
+        (env) => env.environmentId === selectedEnv.environmentId,
+      );
+      assertUnchanged(
+        "environment",
+        environmentFields(selectedEnv),
+        current && environmentFields(current),
+      );
       await apiweave.environments.update(
         workspaceId,
         selectedEnv.environmentId,
@@ -349,7 +360,11 @@ export default function WorkspaceEnvironmentsPage() {
     />
   );
 
-  if (isWorkspaceLoading || loading || storeIsLoading) {
+  // An open form stays up through a reload: replacing it would lose its draft.
+  if (
+    isWorkspaceLoading ||
+    ((loading || storeIsLoading) && viewMode === "list")
+  ) {
     return <WorkspacePageFallback header={header} state="loading" />;
   }
 
@@ -357,25 +372,31 @@ export default function WorkspaceEnvironmentsPage() {
     return <WorkspacePageFallback header={header} state="unavailable" />;
   }
 
+  // By id: the record kept at the click is the old one after a branch switch.
+  const shownEnv =
+    groups
+      .flatMap((group) => group.environments)
+      .find((env) => env.environmentId === selectedEnv?.environmentId) ?? null;
+
   const detailItems: KeyValueItem[] =
-    selectedEnv === null
+    shownEnv === null
       ? []
       : [
           {
             label: "Workspace",
             value:
               orgWorkspaces.find(
-                (w) => w.workspaceId === selectedEnv.scopeId,
+                (w) => w.workspaceId === shownEnv.scopeId,
               )?.name ?? "Unknown workspace",
           },
-          ...(selectedEnv.description
-            ? [{ label: "Description", value: selectedEnv.description }]
+          ...(shownEnv.description
+            ? [{ label: "Description", value: shownEnv.description }]
             : []),
           {
             label: "Variables",
-            value: <EnvironmentVariables variables={selectedEnv.variables} />,
+            value: <EnvironmentVariables variables={shownEnv.variables} />,
           },
-          ...(selectedEnv.baseEnvironmentId
+          ...(shownEnv.baseEnvironmentId
             ? [
                 {
                   label: "Base environment",
@@ -384,12 +405,12 @@ export default function WorkspaceEnvironmentsPage() {
                   value:
                     (
                       groups.find(
-                        (group) => group.workspaceId === selectedEnv.scopeId,
+                        (group) => group.workspaceId === shownEnv.scopeId,
                       )?.environments ?? []
                     ).find(
                       (env) =>
-                        env.environmentId === selectedEnv.baseEnvironmentId,
-                    )?.name ?? selectedEnv.baseEnvironmentId,
+                        env.environmentId === shownEnv.baseEnvironmentId,
+                    )?.name ?? shownEnv.baseEnvironmentId,
                 },
               ]
             : []),
@@ -410,6 +431,7 @@ export default function WorkspaceEnvironmentsPage() {
       {/* Create mode */}
       {viewMode === "create" && (
         <EnvironmentForm
+          workspaceId={workspaceId}
           onSubmit={handleCreateEnv}
           onCancel={() => setViewMode("list")}
           submitting={saving}
@@ -420,6 +442,7 @@ export default function WorkspaceEnvironmentsPage() {
       {/* Edit mode */}
       {viewMode === "edit" && selectedEnv && (
         <EnvironmentForm
+          workspaceId={workspaceId}
           environment={selectedEnv}
           onSubmit={handleUpdateEnv}
           onCancel={() => setViewMode("list")}
@@ -457,7 +480,7 @@ export default function WorkspaceEnvironmentsPage() {
 
           {/* Right: the selected environment's details */}
           <div className="lg:sticky lg:top-6 lg:self-start">
-            {selectedEnv === null ? (
+            {shownEnv === null ? (
               <Card>
                 <EmptyState
                   icon={
@@ -471,7 +494,7 @@ export default function WorkspaceEnvironmentsPage() {
                 />
               </Card>
             ) : (
-              <Card title={selectedEnv.name} flush>
+              <Card title={shownEnv.name} flush>
                 <KeyValueList layout="stacked" items={detailItems} />
               </Card>
             )}

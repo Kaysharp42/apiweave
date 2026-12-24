@@ -279,14 +279,14 @@ export class GitService {
     remote: string,
     branch: string,
     oid: string | null,
-    options: GitRemoteOptions & { readonly expected?: string } = {},
+    options: GitRemoteOptions & { readonly expected?: string; readonly signal?: AbortSignal | undefined } = {},
   ): Promise<void> {
     assertRefName(remote)
     assertRefName(branch)
     if (oid !== null) assertObjectId(oid)
     const ref = `refs/heads/${branch}`
     const lease = options.expected === undefined ? [] : [`--force-with-lease=${ref}:${options.expected}`]
-    await this.run("push", ["push", ...lease, "--", remote, `${oid ?? ""}:${ref}`], repoDir, undefined, options.credential)
+    await this.run("push", ["push", ...lease, "--", remote, `${oid ?? ""}:${ref}`], repoDir, undefined, options.credential, options.signal)
   }
 
   /** How many commits the `revs` reach that `from` does not. */

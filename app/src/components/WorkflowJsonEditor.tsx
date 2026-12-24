@@ -1,3 +1,5 @@
+import { copyText } from "../utils/copyText";
+import { useUnappliedChanges } from "../hooks/useUnappliedChanges";
 import {
   useEffect,
   useReducer,
@@ -694,6 +696,8 @@ function workflowJsonEditorReducer(
 export function WorkflowJsonEditor({
   open,
   workflowJson,
+  workspaceId,
+  workflowId,
   onApply,
   onClose,
 }: WorkflowJsonEditorProps) {
@@ -718,6 +722,11 @@ export function WorkflowJsonEditor({
     textareaRef.current?.focus();
   }, []);
 
+  useUnappliedChanges(workspaceId, () => isDirty && value !== initialValue, {
+    workflowId,
+    discard: onClose,
+  });
+
   const handleWorkflowJsonChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       dispatch({ type: "set-value", value: e.target.value });
@@ -731,25 +740,12 @@ export function WorkflowJsonEditor({
         ? value
         : buildAIPrompt(workflowJson, includeWorkflow);
 
-    try {
-      await navigator.clipboard.writeText(textToCopy);
-      dispatch({ type: "set-copied", value: true });
-      setTimeout(() => dispatch({ type: "set-copied", value: false }), 1500);
-    } catch {
-      if (viewMode === "json") {
-        textareaRef.current?.select();
-        document.execCommand("copy");
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = textToCopy;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
-      }
-      dispatch({ type: "set-copied", value: true });
-      setTimeout(() => dispatch({ type: "set-copied", value: false }), 1500);
-    }
+    await copyText(
+      textToCopy,
+      viewMode === "json" ? textareaRef.current : null,
+    );
+    dispatch({ type: "set-copied", value: true });
+    setTimeout(() => dispatch({ type: "set-copied", value: false }), 1500);
   }, [value, viewMode, workflowJson, includeWorkflow]);
 
   const handleApply = useCallback(() => {

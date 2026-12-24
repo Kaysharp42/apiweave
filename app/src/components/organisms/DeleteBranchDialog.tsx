@@ -8,7 +8,7 @@ import useBranchActionStore, {
 } from "../../stores/BranchActionStore";
 import { git } from "../../utils/apiweaveClient";
 import { errorText } from "../../utils/gitRemote";
-import { settleWorkspaceTabs } from "../../utils/confirmCloseWorkspaceTabs";
+import { openWorkspaceBranch } from "../../utils/openWorkspaceBranch";
 import { restoreSwitcherFocus } from "../../utils/focusWorkspaceSwitcherTrigger";
 import type { BranchDeletion } from "../../types";
 
@@ -35,15 +35,10 @@ export function DeleteBranchDialog({ deletion }: { readonly deletion: BranchDele
     setError(null);
     try {
       if (open) {
-        const edits = await settleWorkspaceTabs(workspaceId);
-        if (edits === null) return;
-        try {
-          await git.switchBranch(workspaceId, baseBranch);
-        } catch (reason) {
-          edits.keep();
-          throw reason;
-        }
-        await edits.discard();
+        const left = await openWorkspaceBranch(workspaceId, branch, baseBranch, {
+          deleting: true,
+        });
+        if (!left) return;
         setOpen(false);
       }
       const result = await git.deleteBranch(

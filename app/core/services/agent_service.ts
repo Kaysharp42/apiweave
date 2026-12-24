@@ -22,11 +22,13 @@ import {
   launchInExternalTerminal,
   NoTerminalFoundError,
 } from "../agents/external_terminal"
+import { codeBranch } from "../agents/code_branch"
 import { MCP_CONFIG_SCRATCH, renderMcpConfigArgs, renderMcpConfigEnv, writeAgentMcpConfig } from "../agents/mcp_config"
 import {
   BRIEFING_SCRATCH,
   briefingPathFor,
   buildSessionBriefing,
+  type AgentBriefingContext,
   renderBriefingArgs,
   writeSessionBriefing,
 } from "../agents/session_briefing"
@@ -62,6 +64,10 @@ export interface AgentEnvironment {
    * same name, and a stdio entry overlaid with HTTP fields is neither.
    */
   readonly hasGlobalMcpEntry?: (agentKey: string) => boolean
+  /** The workspace's open and main branch, or null when it has no version history. */
+  readonly openBranches?: (workspaceId: string) => { readonly open: string; readonly main: string } | null
+  /** Told the branch a launched session's briefing names, so that the branch guard holds the agent to it. */
+  readonly bindAgentBranch?: (sessionId: string, workspaceId: string, branch: string) => void
   /** APIWeave's own userData subdirectory for generated agent files. */
   readonly agentFilesDir: string
   /**
@@ -688,6 +694,7 @@ export class AgentService {
       stdinPrompt: stdinPromptFor(definition, request.prompt),
       env: this.launchEnvFor(request, definition),
       briefing: this.briefingFor(request, definition, cwd),
+      briefedBranch: this.briefedBranch(request.workspaceId),
     }
   }
 
@@ -709,6 +716,7 @@ export class AgentService {
       return null
     }
     return buildSessionBriefing({
+      ...this.branchContext(request.workspaceId, cwd),
       workspaceId: request.workspaceId,
       scopeKind: request.scope.kind,
       scopeId: request.scope.id,
@@ -727,6 +735,17 @@ export class AgentService {
           this.environment.hasGlobalMcpEntry?.(definition.agentKey) === true) &&
         this.environment.getMcpConfig() !== null,
     })
+  }
+
+  private briefedBranch(workspaceId: string): PreparedLaunch["briefedBranch"] {
+    const open = this.environment.openBranches?.(workspaceId)?.open
+    return open === undefined ? null : { workspaceId, open }
+  }
+
+  /** What the briefing says of branches: nothing for a workspace with no version history. */
+  private branchContext(workspaceId: string, cwd: string): Pick<AgentBriefingContext, "branches" | "codeBranch"> {
+    const branches = this.environment.openBranches?.(workspaceId) ?? null
+    return branches === null ? {} : { branches, codeBranch: codeBranch(cwd) }
   }
 
   /** The workflow's or project's own name, or null when the row has none. */
@@ -750,6 +769,8 @@ export class AgentService {
     sessionId: string,
     sessionArgs: readonly string[] = [],
   ): readonly string[] {
+    const briefed = prepared.briefedBranch
+    if (briefed !== null) this.environment.bindAgentBranch?.(sessionId, briefed.workspaceId, briefed.open)
     return [
       ...prepared.definition.argv,
       // Immediately after the base argv, ahead of everything else, because for
@@ -806,7 +827,9 @@ export class AgentService {
       ...this.mcpEnvFor(prepared.definition, sessionId),
       ...this.agentConfigEnvFor(prepared, sessionId),
     }
-    return { ...launchers, ...prepared.env }
+    // Also read by the stdio launcher, so that an agent connected through its own
+    // config is the same client to the branch guard as the one bound at launch.
+    return { ...launchers, ...prepared.env, APIWEAVE_SESSION_ID: sessionId }
   }
 
   /**
@@ -822,7 +845,7 @@ export class AgentService {
       this.environment.agentFilesDir,
       sessionId,
       prepared.briefing === null ? null : briefingPathFor(this.environment.agentFilesDir, sessionId),
-      this.sessionMcpConfig(prepared.definition),
+      this.sessionMcpConfig(prepared.definition, sessionId),
     )
     return renderConfigEnv(configEnv, configPath)
   }
@@ -1136,16 +1159,18 @@ export class AgentService {
    * or when the agent's own user config already runs the launcher and so
    * already reaches the bridge (see `hasGlobalMcpEntry`).
    */
-  private sessionMcpConfig(definition: AgentDefinition): McpClientConfig | null {
+  private sessionMcpConfig(definition: AgentDefinition, sessionId: string): McpClientConfig | null {
     if (this.environment.hasGlobalMcpEntry?.(definition.agentKey) === true) return null
-    return this.environment.getMcpConfig()
+    const config = this.environment.getMcpConfig()
+    // Who the agent is to the branch guard, across the MCP sessions the app drops.
+    return config === null ? null : { ...config, url: `${config.url}?client=${sessionId}` }
   }
 
   private mcpArgsFor(definition: AgentDefinition, sessionId: string): readonly string[] {
     if (definition.mcpConfigArgs.length === 0) {
       return []
     }
-    const config = this.sessionMcpConfig(definition)
+    const config = this.sessionMcpConfig(definition, sessionId)
     if (config === null) {
       return []
     }
@@ -1172,7 +1197,7 @@ export class AgentService {
     if (Object.keys(definition.mcpConfigEnv).length === 0) {
       return {}
     }
-    const config = this.sessionMcpConfig(definition)
+    const config = this.sessionMcpConfig(definition, sessionId)
     if (config === null) {
       return {}
     }
@@ -1237,6 +1262,8 @@ interface PreparedLaunch {
    * this type is everything that is known before there is one.
    */
   readonly briefing: string | null
+  /** The branch that briefing names; null when it names none. */
+  readonly briefedBranch: { readonly workspaceId: string; readonly open: string } | null
 }
 
 function clampDimension(value: number, minimum: number): number {

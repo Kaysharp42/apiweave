@@ -11,6 +11,7 @@ export interface CanvasPendingEditsParams {
   save: () => Promise<void>;
   /** Stops saving until the returned function is called. */
   hold: () => Promise<() => void>;
+  settled: () => Promise<unknown>;
   /** Replaces the canvas with a server copy. */
   show: (workflow: Workflow) => void;
   /** The live graph and variables, read when they are needed. */

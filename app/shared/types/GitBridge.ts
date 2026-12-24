@@ -1,4 +1,6 @@
 // fallow-ignore-file code-duplication -- a bridge interface is a list of parallel one-line method signatures; the run is the interface's shape, not shared behaviour to extract.
+import type { AgentAtWork } from "./AgentAtWork"
+import type { AgentBranchChange } from "./AgentBranchChange"
 import type { BranchReviewResult } from "./BranchReviewResult"
 import type { BranchStatusResult } from "./BranchStatusResult"
 import type { GitAccountList } from "./GitAccountList"
@@ -200,6 +202,23 @@ export interface GitBridge {
   readonly deleteBranch: (workspaceId: string, name: string, options?: { readonly confirm?: string }) => Promise<BranchStatusResult>
   /** Push the open branch and open the host's new pull request page for it in the browser. */
   readonly pullRequestPage: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<PullRequestPageResult>
+  /** The agent that lately changed or ran something on the open branch and is still connected, or null. */
+  readonly agentAtWork: (workspaceId: string) => Promise<AgentAtWork | null>
+  /** An agent opened another branch. Pushed to the window only. */
+  readonly onAgentBranch: (callback: (change: AgentBranchChange) => void) => () => void
+  /**
+   * Main asks the window to save its unsaved canvas edits of a workspace before
+   * an agent switches or merges its branch; the handler answers true when
+   * nothing is left unsaved, and holds its saves until {@link onEditsSettleEnded}.
+   * One merge asks several times, one after another.
+   */
+  readonly onEditsSettleRequested: (handler: (workspaceId: string) => Promise<boolean>) => () => void
+  /**
+   * Sent exactly once after every request, when the switch has succeeded, failed
+   * or been refused, or the answer was false or too late. The window's data
+   * refresh events for a successful switch come before it.
+   */
+  readonly onEditsSettleEnded: (callback: (workspaceId: string) => void) => () => void
   /**
    * Every account `gh` and `glab` are signed in to, and whether each tool is
    * installed. A missing tool lists no accounts rather than rejecting. No

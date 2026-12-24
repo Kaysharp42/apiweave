@@ -696,3 +696,5 @@ export type { LoadedBranchReview } from "./LoadedBranchReview";
 export type { BranchReviewFeed } from "./BranchReviewFeed";
 export type { BranchReviewView } from "./BranchReviewView";
 export type { MergeSides } from "./MergeSides";
+export type { LeaveBranchQuestion } from "./LeaveBranchQuestion";
+export type { AgentSwitchHold } from "./AgentSwitchHold";

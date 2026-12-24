@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
+import { useEnvironmentDraft } from "../../hooks/useEnvironmentDraft";
 import { Check, Download, Lock, Pencil, Plus, Upload, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
@@ -18,129 +18,47 @@ import {
 } from "../../utils/environmentInheritance";
 import type {
   EnvironmentFormProps,
-  EnvironmentFormData,
   SelectOption,
 } from "../../types";
 
-const EMPTY_FORM: EnvironmentFormData = {
-  name: "",
-  description: "",
-  swaggerDocUrl: "",
-  baseEnvironmentId: null,
-  variables: {},
-};
-
 export function EnvironmentForm({
   environment,
+  workspaceId,
   onSubmit,
   onCancel,
   submitting = false,
   availableEnvironments = [],
   className = "",
 }: EnvironmentFormProps) {
-  const [form, setForm] = useState<EnvironmentFormData>(EMPTY_FORM);
-  const [newVarKey, setNewVarKey] = useState<string>("");
-  const [newVarValue, setNewVarValue] = useState<string>("");
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editKey, setEditKey] = useState<string>("");
-  const [editValue, setEditValue] = useState<string>("");
+  const draft = useEnvironmentDraft(environment, workspaceId, onCancel);
+  const {
+    form,
+    newVarKey,
+    newVarValue,
+    editingKey,
+    editKey,
+    editValue,
+    nameError,
+    setNewVarKey,
+    setNewVarValue,
+    setEditKey,
+    setEditValue,
+    setNameError,
+    updateField,
+    handleAddVariable,
+    handleRemoveVariable,
+    startEditVariable,
+    cancelEditVariable,
+    saveEditVariable,
+    handleEditVariableKeyDown,
+  } = draft;
   const [showSecretsPanel, setShowSecretsPanel] = useState<boolean>(false);
   const [showImport, setShowImport] = useState<boolean>(false);
-  const [nameError, setNameError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (environment) {
-      setForm({
-        name: environment.name,
-        description: environment.description ?? "",
-        swaggerDocUrl: environment.swaggerDocUrl ?? "",
-        baseEnvironmentId: environment.baseEnvironmentId ?? null,
-        variables: { ...environment.variables },
-      });
-    } else {
-      setForm(EMPTY_FORM);
-    }
-    setNewVarKey("");
-    setNewVarValue("");
     setShowSecretsPanel(false);
     setShowImport(false);
   }, [environment]);
-
-  function updateField<K extends keyof EnvironmentFormData>(
-    key: K,
-    value: EnvironmentFormData[K],
-  ) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-    if (key === "name") setNameError(null);
-  }
-
-  function handleAddVariable() {
-    const trimmedKey = newVarKey.trim();
-    if (!trimmedKey || !newVarValue) return;
-
-    if (Object.prototype.hasOwnProperty.call(form.variables, trimmedKey)) {
-      toast.error("Variable already exists");
-      return;
-    }
-
-    updateField("variables", {
-      ...form.variables,
-      [trimmedKey]: newVarValue,
-    });
-    setNewVarKey("");
-    setNewVarValue("");
-  }
-
-  function handleRemoveVariable(key: string) {
-    setForm((prev) => {
-      const updatedVariables = { ...prev.variables };
-      delete updatedVariables[key];
-      return { ...prev, variables: updatedVariables };
-    });
-    if (editingKey === key) setEditingKey(null);
-  }
-
-  function startEditVariable(key: string, value: string) {
-    setEditingKey(key);
-    setEditKey(key);
-    setEditValue(value);
-  }
-
-  function cancelEditVariable() {
-    setEditingKey(null);
-  }
-
-  /** Enter saves, Escape cancels — shared by the edit-key and edit-value inputs. */
-  function handleEditVariableKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      saveEditVariable();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      cancelEditVariable();
-    }
-  }
-
-  function saveEditVariable() {
-    const trimmedKey = editKey.trim();
-    if (!trimmedKey || !editValue || editingKey === null) return;
-
-    if (
-      trimmedKey !== editingKey &&
-      Object.prototype.hasOwnProperty.call(form.variables, trimmedKey)
-    ) {
-      toast.error("Variable already exists");
-      return;
-    }
-
-    setForm((prev) => {
-      const updatedVariables = { ...prev.variables };
-      delete updatedVariables[editingKey];
-      updatedVariables[trimmedKey] = editValue;
-      return { ...prev, variables: updatedVariables };
-    });
-    setEditingKey(null);
-  }
 
   const baseOptions = getValidBaseEnvironmentOptions(
     environment?.environmentId,

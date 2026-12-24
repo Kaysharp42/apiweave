@@ -1,5 +1,7 @@
 // fallow-ignore-file code-duplication -- `apiweave` is the renderer half of the IPC registry that `core/ipc/handlers/**` (already ignored for the same reason) is the main-process half of. Every namespace on it is the same three lines by construction — name the channel, name the method, forward the arguments to `invoke` — so any namespace gained clones every other one. There is no behaviour to share: the repetition *is* the typed surface.
 import { createApiweaveClient } from "@shared/contract/client";
+import type { AgentAtWork } from "@shared/types/AgentAtWork";
+import type { AgentBranchChange } from "@shared/types/AgentBranchChange";
 import type {
   ContractErrorCode,
   ContractResult,
@@ -1767,6 +1769,19 @@ export const git = {
   listTaggedWorkspaces: (account: GitAccountRef): Promise<GitRepositoryList> =>
     getGitBridge()?.listTaggedWorkspaces(account).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
+  // Never holds up a switch: no bridge, a refusal or silence all read as nobody.
+  agentAtWork: (workspaceId: string): Promise<AgentAtWork | null> =>
+    getGitBridge()?.agentAtWork(workspaceId) ?? Promise.resolve(null),
+  onAgentBranch: (
+    callback: (change: AgentBranchChange) => void,
+  ): (() => void) =>
+    getGitBridge()?.onAgentBranch(callback) ?? (() => undefined),
+  onEditsSettleRequested: (
+    handler: (workspaceId: string) => Promise<boolean>,
+  ): (() => void) =>
+    getGitBridge()?.onEditsSettleRequested(handler) ?? (() => undefined),
+  onEditsSettleEnded: (callback: (workspaceId: string) => void): (() => void) =>
+    getGitBridge()?.onEditsSettleEnded(callback) ?? (() => undefined),
   onStatusChanged: (
     callback: (status: WorkspaceGitStatus) => void,
   ): (() => void) =>

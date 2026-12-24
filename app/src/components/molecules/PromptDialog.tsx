@@ -3,6 +3,8 @@ import { Dialog, Transition } from "@headlessui/react";
 import { FileText } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import { Button } from "../atoms/Button";
+import { useUnappliedChanges } from "../../hooks/useUnappliedChanges";
+import { recordChanged } from "../../utils/recordFields";
 import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
 import type { PromptDialogProps } from "../../types";
 
@@ -17,6 +19,8 @@ export function PromptDialog({
   submitLabel = "Create",
   cancelLabel = "Cancel",
   icon: Icon = FileText,
+  workspaceId,
+  readCurrent,
 }: PromptDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue);
@@ -29,6 +33,14 @@ export function PromptDialog({
   }, [open, defaultValue]);
 
   useFocusOnOpen(open, inputRef);
+  useUnappliedChanges(workspaceId, () => open && value !== defaultValue, {
+    name: () => defaultValue,
+    changed: async () =>
+      open && readCurrent ? recordChanged(defaultValue, readCurrent) : false,
+    discard: () => {
+      if (open) onClose();
+    },
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e?.preventDefault();

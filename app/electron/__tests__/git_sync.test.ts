@@ -22,7 +22,7 @@ const NO_PORTS: GitSignInPorts = {
 function handlersOf(gitSync: GitSyncService, hostCli = {} as HostCliService, ports = NO_PORTS): Map<string, Handler> {
   const handlers = new Map<string, Handler>()
   const ipcMain = { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain
-  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports)
+  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null)
   return handlers
 }
 
@@ -50,7 +50,7 @@ describe("the git bridge's registration", () => {
     const refuse = (): never => {
       throw new Error("untrusted sender")
     }
-    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS)
+    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null)
 
     expect([...handlers.keys()].sort()).toEqual(Object.values(GIT_CHANNELS).sort())
     for (const [channel, handler] of handlers) {

@@ -206,6 +206,10 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
         createRepository: async () => {
           throw new Error("not used by this spec");
         },
+        agentAtWork: async () => null,
+        onAgentBranch: () => () => undefined,
+        onEditsSettleRequested: () => () => undefined,
+        onEditsSettleEnded: () => () => undefined,
         onStatusChanged: (callback: (status: unknown) => void) => {
           listeners.add(callback);
           return () => listeners.delete(callback);

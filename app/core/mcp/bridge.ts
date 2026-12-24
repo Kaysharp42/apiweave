@@ -12,6 +12,7 @@ import {
 import type { IpcRouter } from "../ipc/router"
 import { MCP_OVERVIEW_RUNS_PER_WORKFLOW, RUN_WAIT_DEFAULT_MS } from "../services/read_budgets"
 import { RunArtifactSchema } from "@shared/zod-schemas/RunArtifactSchema"
+import { guardedCall, type McpAgentSession } from "./guarded_call"
 import { projectRunToolResult, type RunToolReadOptions } from "./run-projection"
 import { MCP_TOOLS, toolAnnotations, toolName, type McpToolSpec } from "./tools"
 import { encodeMcpResult } from "./result-encoding"
@@ -130,7 +131,7 @@ const ADVERTISED_OUTPUT: ReadonlyMap<string, z.ZodTypeAny> = new Map<string, z.Z
  * registry, not a parallel hand-ported stack. Parity and no-secret-leak hold by
  * construction (identical code path), not by a fixture-matched test.
  */
-export function registerBridgeTools(server: McpServer, router: IpcRouter): void {
+export function registerBridgeTools(server: McpServer, router: IpcRouter, session?: McpAgentSession): void {
   for (const spec of MCP_TOOLS) {
     const reg = router.getRegistration(spec.domain, spec.action)
     if (reg === undefined) {
@@ -163,7 +164,7 @@ export function registerBridgeTools(server: McpServer, router: IpcRouter): void 
       },
       (args: Record<string, unknown>, extra?: { readonly signal?: AbortSignal }) =>
         // The client's name from `initialize`; a sessionless one-shot never sent one.
-        dispatchAsTool(router, spec, args, server.server.getClientVersion()?.name ?? "An unnamed MCP client", extra?.signal),
+        dispatchAsTool(router, spec, args, server.server.getClientVersion()?.name ?? "An unnamed MCP client", session, extra?.signal),
     )
   }
 }
@@ -199,6 +200,7 @@ async function dispatchAsTool(
   spec: McpToolSpec,
   args: Record<string, unknown>,
   agent: string,
+  session?: McpAgentSession,
   signal?: AbortSignal,
 ): Promise<CallToolResult> {
   // Copy: the SDK owns `args`, and the defaults below must not write into it.
@@ -229,16 +231,19 @@ async function dispatchAsTool(
   let layoutPending = false
   let result
   try {
-    result = await router.dispatch(
-      { domain: spec.domain, action: spec.action, payload },
-      {
-        redactSecrets: true,
-        agent,
-        layoutPending: () => {
-          layoutPending = true
+    result = await guardedCall(session, router, spec, payload, agent, () =>
+      router.dispatch(
+        { domain: spec.domain, action: spec.action, payload },
+        {
+          redactSecrets: true,
+          agent,
+          layoutPending: () => {
+            layoutPending = true
+          },
+          ...(signal !== undefined ? { signal } : {}),
         },
-        ...(signal !== undefined ? { signal } : {}),
-      },
+      ),
+      signal,
     )
   } catch (error) {
     // A cancelled wait is client-side cancellation (disconnect, explicit cancel,

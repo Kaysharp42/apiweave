@@ -73,6 +73,7 @@ import { computeProvenance } from "../utils/variableProvenance";
 import useCanvasStore from "../stores/CanvasStore";
 import useCanvasPrefsStore from "../stores/CanvasPrefsStore";
 import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
+import { closeDetachedTab } from "../utils/closeDetachedTab";
 import useNodePresetStore from "../stores/NodePresetStore";
 import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
@@ -92,6 +93,11 @@ import useWorkflowLiveUpdates, {
   workflowContentEquals,
 } from "../hooks/useWorkflowLiveUpdates";
 import useCanvasPendingEdits from "../hooks/useCanvasPendingEdits";
+import {
+  isHeldForAgent,
+  keptWhileHeld,
+  noteSkippedSave,
+} from "../stores/AgentSwitchHold";
 import useRunCamera from "../hooks/useRunCamera";
 import useEdgeRoutes from "../hooks/useEdgeRoutes";
 import { useMapView } from "../hooks/useMapView";
@@ -927,12 +933,9 @@ function WorkflowCanvas({
     ) {
       return;
     }
-    // Closing before the toast is what makes a repeated notification a no-op.
-    useTabStore.getState().closeTab(workflowId);
-    toast.info(
-      "This workflow was deleted or moved, or is not on the branch that is open now",
-    );
-  }, [workflowId]);
+    if (keptWhileHeld(scope.workspaceId ?? "", workflowId)) return;
+    closeDetachedTab(workflowId);
+  }, [scope.workspaceId, workflowId]);
 
   // A reload found no such workflow: a tab left in the background missed the
   // notice (a branch switch, a delete elsewhere). Unsaved work is never thrown
@@ -1828,15 +1831,18 @@ function WorkflowCanvas({
   /** `overwrite` drops the revision check: the user chose to replace a newer server copy. */
   const saveWorkflow = useCallback(
     (silent = false, overwrite = false): Promise<boolean> => {
-      const sent = saveQueueRef.current.then(() =>
-        savesHeldRef.current
-          ? false
-          : trackSaveState(workflowId, () => sendSave(silent, overwrite)),
-      );
+      const sent = saveQueueRef.current.then(() => {
+        if (savesHeldRef.current || isHeldForAgent(scope.workspaceId)) {
+          if (scope.workspaceId && workflowId)
+            noteSkippedSave(scope.workspaceId, workflowId);
+          return false;
+        }
+        return trackSaveState(workflowId, () => sendSave(silent, overwrite));
+      });
       saveQueueRef.current = sent;
       return sent;
     },
-    [sendSave, workflowId],
+    [sendSave, workflowId, scope.workspaceId],
   );
 
   // Keep the run hook's flush pointer at the latest saveWorkflow closure.
@@ -2168,6 +2174,7 @@ function WorkflowCanvas({
         savesHeldRef.current = false;
       };
     },
+    settled: () => saveQueueRef.current,
     show: (incoming) => {
       noteSavedWorkflow(incoming);
       showWorkflow(workflowToCanvas(incoming), incoming);
@@ -2864,6 +2871,8 @@ function WorkflowCanvas({
         <Suspense fallback={null}>
           <WorkflowJsonEditor
             open={true}
+            workspaceId={scope.workspaceId}
+            workflowId={workflowId}
             workflowJson={workflowJsonMemo as unknown as Record<string, unknown>}
             onApply={handleJsonApply}
             onClose={() => {

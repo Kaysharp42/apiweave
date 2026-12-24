@@ -37,7 +37,8 @@ import {
 } from "../core/repositories"
 import type { GitSyncService } from "../core/git/git_sync_service"
 import { HostCliService } from "../core/git/accounts/host_cli_service"
-import { cancelSignInWhenDocumentGoes, createGitSync, registerGitHandlers, type GitSignIns } from "./git_sync"
+import { cancelSignInWhenDocumentGoes, createGitSync, IMPORTED_DOMAINS, registerGitHandlers, type GitSignIns } from "./git_sync"
+import { withEditsSettled, type EditsSettleTarget } from "./edits_settle"
 import { KeyfileLocked, KeyfileMissing, openKeyfile, type Keyfile } from "../core/secrets/keyfile"
 import { osKeyProtector } from "./key_protector"
 import {
@@ -77,7 +78,7 @@ import { detectInstalledBrowsers } from "../core/runner/browser/detect"
 import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
-import { McpHost } from "../core/mcp"
+import { AgentBranchGuard, McpHost } from "../core/mcp"
 import { DEFAULT_MCP_PORT } from "../core/mcp/host"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
@@ -101,6 +102,10 @@ import {
   BROWSER_INSTALL_STATUS_CHANNEL,
   BROWSER_RECORDING_CHANNEL,
   GIT_SIGN_IN_PROMPT_CHANNEL,
+  GIT_AGENT_BRANCH_CHANNEL,
+  GIT_EDITS_SETTLE_ENDED_CHANNEL,
+  GIT_EDITS_SETTLE_REPLY_CHANNEL,
+  GIT_EDITS_SETTLE_REQUEST_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
   NETWORK_CHANNELS,
   OAUTH_CHANNELS,
@@ -319,6 +324,23 @@ let mainWindow: BrowserWindow | null = null
  * apart from an explicit dark choice.
  */
 let savedWindowPreference: ThemePreference | null = null
+
+/** The window's side of the question whether its canvas edits are saved; see `withEditsSettled`. */
+function editsSettleTarget(win: BrowserWindow | null): EditsSettleTarget {
+  return {
+    alive: () => win !== null && !win.isDestroyed() && !win.webContents.isCrashed(),
+    request: (requestId, workspaceId) => win?.webContents.send(GIT_EDITS_SETTLE_REQUEST_CHANNEL, requestId, workspaceId),
+    listen: (reply) => {
+      const contents = win!.webContents
+      const onReply = (event: Electron.IpcMainEvent, requestId: unknown, saved: unknown): void => {
+        if (isTrustedSender(event) && typeof requestId === "number") reply(requestId, saved === true)
+      }
+      contents.ipc.on(GIT_EDITS_SETTLE_REPLY_CHANNEL, onReply)
+      return () => contents.ipc.removeListener(GIT_EDITS_SETTLE_REPLY_CHANNEL, onReply)
+    },
+    ended: (workspaceId) => win?.webContents.send(GIT_EDITS_SETTLE_ENDED_CHANNEL, workspaceId),
+  }
+}
 
 /**
  * The window's side of the quit handshake. A direct `webContents` channel, not
@@ -707,6 +729,12 @@ if (!hasSingleInstanceLock) {
     const nodePresets = new NodePresetRepository(database.kvStore, noteWorkspaceWrite)
     const snapshots = new SnapshotRepository(database.kvStore)
     const agents = new AgentRepository(database.kvStore)
+    const workspaceGit = new WorkspaceGitRepository(database.kvStore)
+    // Keeps agents' writes on the branch they work on; see `AgentBranchGuard`.
+    const agentGuard = new AgentBranchGuard({
+      openBranch: (workspaceId) => workspaceGit.get(workspaceId)?.branch ?? null,
+      workflowName: (workflowId) => workflows.getById(workflowId)?.name ?? null,
+    })
     const secretStore = new SecretRepository(database.kvStore)
     const appSettings = new AppSettingsRepository(database.kvStore)
     // The appearance the window painted last run. Read here, before
@@ -962,6 +990,18 @@ if (!hasSingleInstanceLock) {
           void shell.openPath(app.getPath("userData"))
         },
       },
+      branches: {
+        // Started further down, after the window.
+        git: () => gitSync,
+        withWindowEdits: (workspaceId, work) => withEditsSettled(editsSettleTarget(mainWindow), workspaceId, work),
+        onAgentBranch: (change) => {
+          if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(GIT_AGENT_BRANCH_CHANNEL, change)
+          // A switch announces its import itself; a new branch imports nothing, but lists by branch changed.
+          if (change.created || change.merged) {
+            for (const domain of IMPORTED_DOMAINS) publishDataRefresh({ domain, action: "gitImport", workspaceId: change.workspaceId })
+          }
+        },
+      },
       workspaces: new WorkspaceService(workspaces, workflows, scopeResolver),
       collections: new CollectionService(collections, workflows, scopeResolver),
       workflows: workflowService,
@@ -1067,6 +1107,7 @@ if (!hasSingleInstanceLock) {
             preferredPort: mcpPort,
             version: app.getVersion(),
             broker: runEvents,
+            guard: agentGuard,
           })
         }
         await mcpHost.start()
@@ -1120,6 +1161,7 @@ if (!hasSingleInstanceLock) {
         preferredPort: mcpPort,
         version: app.getVersion(),
         broker: runEvents,
+        guard: agentGuard,
       })
       void mcpHost
         .start()
@@ -1358,7 +1400,7 @@ if (!hasSingleInstanceLock) {
         workflows,
         environments,
         presets: nodePresets,
-        workspaceGit: new WorkspaceGitRepository(database.kvStore),
+        workspaceGit,
       },
       hostCli,
       (status) => {
@@ -1373,7 +1415,8 @@ if (!hasSingleInstanceLock) {
           return "A browser recording is in progress. Stop it first."
         }
         const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
-        return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, first." : null
+        if (running) return "A run is in progress in this workspace. Wait for it to finish, or cancel it, first."
+        return agentGuard.busyWith(workspaceId)
       },
       (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
       secretStore,
@@ -1391,7 +1434,7 @@ if (!hasSingleInstanceLock) {
       focus: () => {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
-    })
+    }, (workspaceId) => agentGuard.atWork(workspaceId))
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so
@@ -1426,6 +1469,11 @@ if (!hasSingleInstanceLock) {
       },
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
       hasGlobalMcpEntry,
+      openBranches: (workspaceId) => {
+        const binding = workspaceGit.get(workspaceId)
+        return binding === undefined ? null : { open: binding.branch, main: binding.baseBranch }
+      },
+      bindAgentBranch: (sessionId, workspaceId, branch) => agentGuard.bind(sessionId, workspaceId, branch),
       agentFilesDir: path.join(app.getPath("userData"), "agent-files"),
       pty: agentPtyHost,
     })

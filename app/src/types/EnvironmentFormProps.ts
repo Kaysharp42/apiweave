@@ -13,6 +13,8 @@ export interface EnvironmentFormProps {
   /** Sibling environments in the same workspace, for the base-environment picker. */
   availableEnvironments?: ScopedEnvironment[];
   className?: string;
+  /** The workspace the environment is saved to. */
+  readonly workspaceId?: string | null;
 }
 
 export type { EnvironmentFormData };

@@ -78,6 +78,14 @@ follows edges; nothing runs unless an edge leads to it.
 With a \`graphify-out/\` folder, use \`graphify query "<route or handler>"\` for
 the code under test instead of grepping; the tools above are for workflows.
 
+## Branches
+
+Asked to test a feature that is on a code branch, call
+\`branches_use\` with that branch's name first; it creates a missing branch from
+the open one: pass main as \`from\` when another feature branch is open and
+building on it was not asked for. Merge with \`branches_merge\` only when the
+user asks. On the code's main branch, or if none was asked for, you need none.
+
 ## Minimal working graph
 
 \`\`\`json
@@ -1041,6 +1049,9 @@ Rules for every edit: change a workflow with \`workflows_patch\` (by id); send
 the \`rev\` you last read as \`expectedRevision\` and re-read on a conflict;
 read the one \`diagnosis\` graph writes return (\`unavailable\` means
 saved-but-unchecked, never clean).
+Feature on a code branch? \`branches_use\` with its name first. \`branches_merge\`
+only when the user asks. Refused because the workspace moved? \`branches_use\` your
+task's branch, retry. No branch needed on the code's main branch or unasked.
 If you added, removed, rewired or regrouped steps, call \`workflows_layout\` once
 after all your edits: required. Never between edits, nor for config or name edits.
 \`runs_create\` sends real HTTP; everything else is free. Reads withhold secret

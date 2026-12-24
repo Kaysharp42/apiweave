@@ -535,7 +535,8 @@ describe("Phase 5 — concise task-specific onboarding", () => {
     expect(instructions).toContain("apiweave://guide/start-here")
     expect(instructions).toContain("guides_get")
     expect(instructions).not.toContain("workflows_update")
-    expect(Buffer.byteLength(instructions, "utf8")).toBeLessThan(1600)
+    // 1600 before the three lines on branches.
+    expect(Buffer.byteLength(instructions, "utf8")).toBeLessThan(1800)
     await client.close()
   })
 
@@ -570,8 +571,9 @@ describe("Phase 5 — concise task-specific onboarding", () => {
     const startHere = MCP_GUIDES.find((guide) => guide.slug === "start-here")?.text ?? ""
     // One orientation read, priced as a budget: the load-run hand-off, the
     // project filing, run polling, shared-login and arrange-once lines are the
-    // only additions past 3600, so the ceiling moves with them, tightly.
-    expect(startHere.length).toBeLessThanOrEqual(4170)
+    // and the branches section are the only additions past 3600, so the ceiling
+    // moves with them, tightly.
+    expect(startHere.length).toBeLessThanOrEqual(4550)
     for (const step of ["workflows_debugContext", "expectedRevision", "assertion_suggest", "workflows_nodeSchema", "graphify"]) {
       expect(startHere).toContain(step)
     }

@@ -1,11 +1,9 @@
 import { useRef, useState } from "react";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
-import { git } from "../utils/apiweaveClient";
 import { errorText } from "../utils/gitRemote";
-import { settleWorkspaceTabs } from "../utils/confirmCloseWorkspaceTabs";
+import { openWorkspaceBranch } from "../utils/openWorkspaceBranch";
 import { restoreSwitcherFocus } from "../utils/focusWorkspaceSwitcherTrigger";
-import type { SettledEdits } from "../types";
 import type { Workspace } from "../types/Workspace";
 
 /**
@@ -42,20 +40,15 @@ export function useSwitcherOpener(currentId: string | null) {
     setBusy(branch);
     setError(null);
     let switched = false;
-    let edits: SettledEdits | null = null;
     try {
-      if (branch === openBranchName) {
-        switched = true;
-      } else {
-        edits = await settleWorkspaceTabs(workspace.workspaceId);
-        if (edits !== null) {
-          await git.switchBranch(workspace.workspaceId, branch);
-          switched = true;
-          await edits.discard();
-        }
-      }
+      switched =
+        branch === openBranchName ||
+        (await openWorkspaceBranch(
+          workspace.workspaceId,
+          openBranchName,
+          branch,
+        ));
     } catch (reason) {
-      edits?.keep();
       setError(errorText(reason));
     } finally {
       switching.current = false;

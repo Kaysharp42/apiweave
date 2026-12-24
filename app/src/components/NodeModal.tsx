@@ -7,6 +7,7 @@ import { NodeResponsePane } from "./node-modal/NodeResponsePane";
 import { useNodeEditorTabs } from "./node-modal/nodeEditorTabs";
 import { renderTypeBar, useWorkflowTargetLabel } from "./node-modal/NodeTypeBar";
 import { useNodeDraft } from "./node-modal/useNodeDraft";
+import { useUnappliedChanges } from "../hooks/useUnappliedChanges";
 import { matchShortcut } from "../constants/keyboardShortcuts";
 import type {
   NodeModalProps,
@@ -71,6 +72,10 @@ function NodeEditor({
     onClose();
   };
 
+  useUnappliedChanges(workspaceId, draft.isUnapplied, {
+    workflowId: currentWorkflowId,
+    discard: onClose,
+  });
   useImperativeHandle(ref, () => ({ close: handleClose }));
   useSaveShortcut(applyDraft, onSaveWorkflow);
 
