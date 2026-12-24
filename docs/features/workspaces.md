@@ -1,6 +1,6 @@
 # Workspaces
 
-*A workspace is the container every other resource belongs to. This page covers what it holds, the switcher at the top of the sidebar, creating one and opening one from git, switching, and moving or copying workflows, projects, environments and secrets between workspaces.*
+*A workspace is the container every other resource belongs to. This page covers what it holds, the switcher at the top of the sidebar and its branches, creating one and opening one from git, switching, and moving or copying workflows, projects, environments and secrets between workspaces.*
 
 ## Prerequisites
 
@@ -42,21 +42,25 @@ Workspaces are local structures. No account is required to create one, and nothi
 
 ## The workspace switcher
 
-The switcher sits at the top of the sidebar, above the section list, and reads as that list's heading. It names the current workspace and, under it, where the workspace lives:
+The switcher sits at the top of the sidebar, above the section list, and reads as that list's heading. It names the current workspace and, under it, the open branch of a git-tracked workspace, or else where the workspace lives:
 
 | Second line | Meaning |
 | --- | --- |
+| A branch name | The open branch of a git-tracked workspace. It turns violet when it is not the main branch |
 | **Personal workspace** | The workspace created for you on first launch |
 | **On this device** | Any other local workspace |
 
-Opening it shows a **Switch workspace** list. Each row shows the workspace's name, its source, a sync indicator when its history is tracked in git, and a dot on the current one. Choosing a row switches to it.
+Click it, or press **Ctrl+Shift+B** (**⌘⇧B** on macOS), to open it. **Workspaces** are listed on the left. Each row shows the workspace's name, its source (the repository when it has a remote), its branch when that is not the main one, a sync indicator when its history is tracked in git, and a dot on the current one. Choosing a row switches to it.
 
-![The workspace switcher with Switch workspace and New workspace](https://apiweave.app/media/screens/organize-workspace-switcher.webp)
+On the right are the branches of the selected workspace, with a **Find or create a branch…** field. A workspace without version history says so there instead. See [Choose and switch branches](../guides/git-workflows.md#choose-and-switch-branches) and [Review and merge a branch](../guides/git-workflows.md#review-and-merge-a-branch). The browser version of APIWeave lists workspaces only.
 
-At the bottom of the panel are two actions:
+![The workspace switcher with its workspaces, branches and New workspace](https://apiweave.app/media/screens/organize-workspace-switcher.webp)
+
+At the bottom of the panel are these actions:
 
 - **New workspace**
-- **Open from git…**
+- **Open from git…**, in the desktop app
+- **New branch**, when the selected workspace has version history
 
 ## Create a workspace
 

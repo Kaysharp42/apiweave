@@ -53,10 +53,11 @@ sudo pacman -U APIWeave-<version>-linux-x64.pacman          # Arch, Manjaro
 chmod +x APIWeave-<version>-linux-x86_64.AppImage && ./APIWeave-<version>-linux-x86_64.AppImage
 ```
 
-1. Open the app. It lands on **Welcome to APIWeave**, with **New workflow**, **Start tutorial** and **Open from git…**; no login is asked for.
+1. Open the app. It lands on **Welcome to APIWeave**, with **New workflow**, **Start tutorial**, **Open from git…** and an **Optional setup** list you can skip. No login is asked for.
 2. For Linux, install FUSE 2 if the AppImage asks for it, or run with `--appimage-extract-and-run`.
 3. If the build you downloaded has no signature, Windows SmartScreen warns once (**More info → Run anyway**) and macOS needs right-click **Open**.
 4. The sidebar footer shows the version; **Settings › About** shows the **Data folder**, and **Reveal** opens it.
+5. The app tells you about new versions. An AppImage can also be updated with AppImageUpdate or [AppManager](https://github.com/kem-a/AppManager), which skip the app's update signature check.
 
 The full guide, first-launch details and troubleshooting are in [Installation](docs/getting-started/installation.md#download-the-installer).
 
@@ -85,6 +86,7 @@ The canvas is the editor: a toolbar that never wraps, an Add nodes palette, the 
 3. Select two nodes and press `Ctrl+G` (**Frame selection**) to move them as one; **Note** and **Frame** live under **Annotations** and **Layout**.
 4. Double-click a node to open its editor. **Previous** and **Next** walk the workflow, and a fork asks which branch to follow.
 5. Open **Version history** (the clock-with-arrow button) to preview and **Restore** a version taken before an import, an agent edit or a restore.
+6. Click the wand at the bottom-left to arrange the workflow, or point at it to pick **Rows**, **Map** or **Line**. **Map** folds a long workflow into chapters. See [Arranging a Workflow](docs/features/canvas.md#arranging-a-workflow).
 
 ![Right-clicking empty canvas, typing assert, highlighting Assertion and pressing Enter](https://apiweave.app/media/docs/canvas-quick-add.webp)
 
@@ -312,6 +314,14 @@ Runs are kept on this machine with per-node results, a waterfall and reports.
 
 [The Run View](docs/features/runs.md#the-run-view) covers the figures, the waterfall and the detail card.
 
+### Watch a run
+
+1. On a finished run, click **Watch**.
+2. The run plays as a short video, slow enough to follow: what was sent, what came back, what was checked and what failed. Browser steps show the page moving.
+3. Click **Save video** to share it in a ticket or a review. Watch it first: screenshots, paths and checked values can show private data.
+
+[Watch a Run](docs/features/runs.md#watch-a-run) covers the controls and what a video never shows. A project run plays as one video too.
+
 ### Rerun only what failed
 
 1. Fix the failing step.
@@ -480,9 +490,10 @@ A project is an ordered list of workflows run against one environment.
 
 1. Select **Projects**, click **New project**, fill **Project name** and pick a **Project color**, then **Create**.
 2. On the project's row, click the numbered-list icon (**Manage workflow order**), drag rows under **Execution order (drag to reorder)**, set each row's eye toggle and **Continue**/**Stop**, then **Save order**.
-3. Choose **Open project**, pick the **Environment** and click **Run project**; the **Latest run** card links each workflow's run and **Report**.
+3. Choose **Open project**, pick the **Environment** and click **Run project**; the **Latest run** card links each workflow's run and **Report**, and **Watch** plays the whole run as one video.
 4. Move an existing workflow in with **Move to project…** from its ⋯ menu or sidebar row menu, and **No project** to detach it.
 5. Export the project as an `.aweproject` bundle from the row's **Export project** (or **Export…**), and import one with **Import → Project (.aweproject)** and **Validate**.
+6. Drag projects and workflows in the sidebar, or use **Move up** and **Move down**, to keep them in your own order.
 
 ![The project page with its Environment, Run project, Latest run and Workflows cards](https://apiweave.app/media/screens/projects-page.webp)
 
@@ -490,7 +501,7 @@ A project is an ordered list of workflows run against one environment.
 
 ![Choosing Move to project on a workflow and picking its destination project](https://apiweave.app/media/docs/projects-move.webp)
 
-![The workspace switcher with Switch workspace and New workspace](https://apiweave.app/media/screens/organize-workspace-switcher.webp)
+![The workspace switcher with its workspaces, branches and New workspace](https://apiweave.app/media/screens/organize-workspace-switcher.webp)
 
 A workspace holds every project, workflow, environment and secret. Create one from the switcher with **New workspace**, open an existing one with **Open from git…**, and relocate work with **Move to workspace…** on a row. See [Projects](docs/features/projects.md#running-a-project) and [Workspaces](docs/features/workspaces.md#move-a-workflow-or-a-project).
 
@@ -533,6 +544,15 @@ A tracked workspace is written as a tree of JSON files, one per project, workflo
 
 ![The sidebar sync status reading Merge needed after both sides changed](https://apiweave.app/media/screens/git-sync-status.webp)
 
+### Work on branches
+
+1. Click the workspace button above the sidebar list, or press `Ctrl+Shift+B`, to switch workspace or branch, or to start a **New branch**.
+2. On a branch, **Review and merge** lists what it changes and how its workflows last ran, then merges it into the main branch. A merged or unwanted branch can be deleted.
+3. Under **Version history (git) → Code folder**, choose your code's folder. APIWeave then says when your code and your tests are on different branches, and offers to follow.
+4. An agent connected over MCP can open and merge branches, and delete merged ones, when you ask it to.
+
+[Choose and switch branches](docs/guides/git-workflows.md#choose-and-switch-branches), [Review and merge a branch](docs/guides/git-workflows.md#review-and-merge-a-branch) and [Follow your code](docs/guides/git-workflows.md#follow-your-code) have the details.
+
 A new workspace can create and connect its repository in the same step: turn on **Sync with GitHub or GitLab** while creating it. Secret values never enter a repository, only `{{secrets.NAME}}` references. See [Keep Tests in a Git Repository](docs/guides/git-workflows.md#track-a-workspace).
 
 The git images show a simulation: a placeholder remote rewritten to a local repository, a two-way merge with one conflicting field, and a device code shown as `DEMO-CODE`. No account is signed in.
@@ -565,15 +585,19 @@ apiweave run ./tests --env Dev --browser chrome --evidence-dir reports/evidence
 
 [![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
+Browser steps run on Chrome, Edge or Playwright's Chromium by default, and on Playwright's Firefox with `--browser firefox`. A pull request in your code repository can [run the tests from the branch of the same name](docs/guides/ci.md#test-a-code-pull-request-with-the-matching-tests-branch).
+
 The example run has eight tests, all of which pass, and exits `0`; the JUnit and HTML reports show 8 passed. Exit code `1` means a test failed or a load threshold was breached, and `2` means a usage or configuration error. See [Run Tests in CI](docs/guides/ci.md#install-the-cli), with a GitHub Actions job and a GitLab CI job.
 
 ## The app around the canvas
 
 1. Open **Settings › Appearance** and pick one of eight tiles; **Follow system** follows your OS and repaints before the first frame.
 2. Open **Settings › Network** to set **Proxy URL** and **Bypass the proxy for**, add a CA with **Add CA certificate (PEM)…**, or add one with **Add client certificate**, then **Save**.
-3. Leave **Settings › Updates** on **Notify me**, or use **Check for updates** and the banner's **Download update** / **Restart now**.
+3. Leave **Settings › Updates** on **Notify me**, or use **Check for updates** and the banner's **Download update** / **Restart now**. After an update, **What's new** lists what changed.
 4. Turn on **Keep running in the tray** and **Open at login** under **Settings › Background**, so agents reach the MCP server while the window is closed.
 5. The version button in the sidebar footer opens **About APIWeave**, with **Copy diagnostics** and **Reveal** for the data folder.
+6. **Settings › Storage** sets how long runs, screenshots, backups and logs are kept, and shows the space they take. By default each workflow keeps its newest 100 runs.
+7. Under **Settings › Web interface**, turn on **Enable the web interface** and click **Open in browser** to build and run workflows in your own browser, on this computer only. After that, type `apiweave.localhost` there.
 
 ![Settings Appearance with its eight theme tiles and Dark selected](https://apiweave.app/media/screens/app-theme-gallery.webp)
 
@@ -594,7 +618,7 @@ The example run has eight tests, all of which pass, and exits `0`; the JUnit and
 
 ![Searching the Tutorials library, opening a lesson and using its follow-along companion beside the canvas](https://apiweave.app/media/docs/tutorials-read-lesson.webp)
 
-Shortcuts and Settings pages are mapped in [Tour of the App](docs/features/app-tour.md#the-command-palette); themes in [Appearance](docs/features/appearance.md#the-theme-gallery); tutorials in [In-App Tutorials](docs/features/tutorials.md#open-the-tutorials); network in [Network](docs/features/network.md#proxy); updates in [Releases and the Update Channel](docs/reference/release-and-updates.md#how-an-installed-client-learns-about-a-release).
+Shortcuts and Settings pages are mapped in [Tour of the App](docs/features/app-tour.md#the-command-palette); themes in [Appearance](docs/features/appearance.md#the-theme-gallery); storage in [Storage settings](docs/features/app-tour.md#storage-settings); the browser in [Web Interface](docs/features/web-interface.md#turn-it-on); tutorials in [In-App Tutorials](docs/features/tutorials.md#open-the-tutorials); network in [Network](docs/features/network.md#proxy); updates in [Releases and the Update Channel](docs/reference/release-and-updates.md#how-an-installed-client-learns-about-a-release).
 
 <a name="everything-else-in-the-box"></a>
 

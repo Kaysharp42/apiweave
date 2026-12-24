@@ -17,6 +17,7 @@
 - [Busy and Idle](#busy-and-idle)
 - [Resume a Session](#resume-a-session)
 - [What the Agent Is Told](#what-the-agent-is-told)
+- [Test on a Branch](#test-on-a-branch)
 - [Open in Your Own Terminal](#open-in-your-own-terminal)
 - [Scratch Files](#scratch-files)
 - [Keep Running in the Background](#keep-running-in-the-background)
@@ -114,7 +115,7 @@ You can also launch from a project: its agent button in **Projects**, or the age
 
 ## The Agent Dock
 
-An agent launched from the canvas toolbar opens in the dock, a column between the sidebar and the canvas, so you can watch the canvas change as the agent edits the workflow. The dock's header shows the agent, its status badge, the title the agent gave the conversation (when it sets one) and the folder it runs in.
+An agent launched from the canvas toolbar opens in the dock, a column between the sidebar and the canvas, so you can watch the canvas change as the agent edits the workflow. An agent can also [reorder your projects and workflows](mcp-integration.md#current-tool-inventory). The dock's header shows the agent, its status badge, the title the agent gave the conversation (when it sets one) and the folder it runs in.
 
 - **Stop this session** ends the agent's process.
 - **Close the terminal** hides the dock. A live session keeps running.
@@ -176,6 +177,10 @@ connected to this session, and it is the only way to read or change one.
 ```
 
 When the MCP server is off, the briefing says the workflow tools are absent instead, so the agent tells you rather than editing files.
+
+## Test on a Branch
+
+In a [git-tracked workspace](../guides/git-workflows.md), an agent can work on its own branch, so the main branch does not change. Tell it, for example, *"test this in APIWeave on the same branch"*. It opens or creates the branch, and APIWeave shows a notice with **Switch back**. Ask it to merge the tests when your code is merged. See [Test a feature with an agent](../guides/git-workflows.md#test-a-feature-with-an-agent) and the [branch tools](mcp-integration.md#branches).
 
 ## Open in Your Own Terminal
 

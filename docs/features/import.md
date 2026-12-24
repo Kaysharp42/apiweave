@@ -161,7 +161,7 @@ The group is named after the title with the request count, or `@<file name witho
 4. Click **Preview** to see the workflow name, node count and edge count.
 5. Click **Import as workflow**.
 
-A new workflow is named `Imported from curl - <date time>`. An append chains the new requests after the workflow's last node, and before its End node when it has one. Empty input reports `Please enter a cURL command`.
+A new workflow is named `Imported from curl - <date time>`. An append chains the new requests after the workflow's last node, and before its End node when it has one. A new workflow is arranged with your default layout, set in **Settings › Canvas**; a workflow that already has a layout is arranged again with it. Empty input reports `Please enter a cURL command`.
 
 ## Environment-Linked OpenAPI Sync
 

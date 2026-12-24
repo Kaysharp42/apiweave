@@ -2,7 +2,7 @@
 
 This roadmap is subject to change. The current product is the local-first
 Electron desktop app, with git sync of a workspace — tracking, a remote, sync
-status in the header, and a merge view for settling clashes. Priorities shift
+status in the sidebar, and a merge view for settling clashes. Priorities shift
 based on user feedback.
 
 ## Shipped
@@ -72,6 +72,12 @@ and a nine-chapter, 35-lesson tutorial set.
 themes with a self-painting gallery under Settings › Appearance, the **Runs
 tab** beside the canvas replacing both run modals, **Move to project…** on the
 canvas, a rebuilt node layer, and accessible names on form fields throughout.
+
+**1.7 (v1.7.0):** **branches** to switch, review, merge and delete in the app and
+for agents, **following the branch** of your code folder, **run videos** for a run
+or a project run, **Settings › Storage** with limits on history, your own
+**sidebar order**, a **setup checklist** and **What's new**, and the **web
+interface** in your own browser.
 
 ## Next
 

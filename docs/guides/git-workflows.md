@@ -34,6 +34,18 @@ presets/<slug>--<id>.json          node presets: name, nodeType, sanitized confi
 - A file is named `<slug>--<id>.json`. The slug is the name in lowercase (`Orders / list` → `orders-list`) and is only cosmetic: the id inside the file is the identity, and the name must end in it. Renaming a workflow renames its file; git's rename detection and the id keep that a clean change.
 - Only the files above belong to APIWeave. A `README.md`, CI configuration or any other file you keep in the repository is left alone.
 
+## Format version 3 and older APIWeave versions
+
+APIWeave 1.7.0 and later write format version 3. APIWeave 1.6 and earlier, the app and its CLI in CI alike, cannot open a repository once it is committed with version 3. They say it was written by a newer APIWeave.
+
+If you share a repository, update everyone before anyone starts 1.7.0:
+
+1. **Teammates** install APIWeave 1.7.0 or later. A workspace with **Commit automatically** on commits when the app starts, so a connected one pushes version 3 as soon as the first person updates.
+2. **CI** uses the CLI from 1.7.0 or later. A job that downloads `releases/latest` picks it up by itself; change the version in a job that [pins a release](ci.md#install-the-cli).
+3. **Expect one large diff.** The first commit after upgrading a format 1 or 2 repository adds a `canvasLayout` line to every workflow file, so all of them show as changed.
+
+Each branch moves to version 3 when APIWeave first commits on it. [Review and merge](#review-and-merge-a-branch) says so before a merge moves the main branch to the newer format.
+
 ## Determinism
 
 Every file is written the same way on every machine, so a change reviews as a small diff and two people's edits rarely touch the same lines:

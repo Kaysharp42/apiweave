@@ -75,6 +75,7 @@ When you launch a coding agent from APIWeave (see [Coding Agents](../features/co
 
 | Variable | Set for | Value |
 | --- | --- | --- |
+| `APIWEAVE_SESSION_ID` | Every agent | The id of the agent session. The stdio MCP launcher passes it on, so the agent's connection starts on the branch that launch started on. |
 | `APIWEAVE_WORKSPACE_ID` | Every agent | The id of the workspace the agent was launched from. |
 | `APIWEAVE_WORKFLOW_ID` | An agent launched on a workflow | The workflow's id. |
 | `APIWEAVE_PROJECT_ID` | An agent launched on a project | The project's id. |

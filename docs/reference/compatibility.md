@@ -33,7 +33,7 @@ A workspace tracked in git is a directory whose `.apiweave/format.json` declares
 ```
 
 - **Version 2 is the 1.0 contract.** Version 3 adds each workflow's `canvasLayout` and, in `workspace.json`, the order of the sidebar's lists. This build writes version 3 and reads versions 1, 2 and 3; an older 1.x build refuses a version 3 repository with a message to update. Version 1 is the pre-1.0 layout: it lacks `baseEnvironmentId` and node presets, and every environment extends none. Opening an older repository and committing upgrades it to version 3. The first commit after upgrading a format 1 or 2 repository adds a `canvasLayout` line to every workflow file, so all of them show as changed.
-- **Version 3 is an exception to the 1.x promise.** Up to 1.6, every 1.x release could open a repository committed by any other. Once a repository is committed with version 3, everyone who uses it, CI included, needs the release that added version 3 or a later one.
+- **Version 3 is an exception to the 1.x promise.** Up to 1.6, every 1.x release could open a repository committed by any other. Once a repository is committed with version 3, everyone who uses it, CI included, needs APIWeave 1.7.0 or later. See [what to update first](../guides/git-workflows.md#format-version-3-and-older-apiweave-versions).
 - **The layout is stable.** `workspace.json`, `projects/`, `workflows/`, `environments/` and `presets/` keep their documented shape for the life of 1.x. The layout is described in [Keep Tests in a Git Repository](../guides/git-workflows.md).
 - **A newer version is refused, not guessed at.** If a future release changes the format, it will use a new `version` number. A 1.x app that meets a higher version stops with a message telling the user to update, rather than reading or rewriting a tree it does not understand.
 - **Running a repository is read-only.** `apiweave run` parses the files and leaves the checkout exactly as it found it; it never migrates a repository in place.
@@ -42,7 +42,7 @@ A workspace tracked in git is a directory whose `.apiweave/format.json` declares
 
 A project bundle is a JSON file with `"type": "aweproject"` and `"schemaVersion": "2.0"`.
 
-- **1.x exports `2.0` and imports `2.0`.** A bundle imports into the release that exported it and every later 1.x release. Workflows in a bundle also carry `canvasLayout`, which releases up to 1.6 refuse; those releases can still exchange bundles with each other.
+- **1.x exports `2.0` and imports `2.0`.** A bundle imports into the release that exported it and every later 1.x release. Workflows in a bundle also carry `canvasLayout`, which releases up to 1.6 refuse to import; those releases can still exchange bundles with each other.
 - **Secret references only.** A bundle carries the names and scopes of secrets, never values, ciphertext or private keys. That is a security property, not a version-specific detail, and it does not change in 1.x.
 - **`2.0` files remain readable throughout 1.x.** If the bundle shape needs a breaking change, it gets a new schema version in a major release. The importer warns when it sees a version it does not expect; do not rely on a newer bundle importing cleanly into an older app.
 - **The import result may gain fields.** Reported warnings, counts and missing-secret information are additive.

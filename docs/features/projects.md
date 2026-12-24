@@ -175,7 +175,7 @@ An agent connected over MCP can start a project run with `projects_run` and foll
 
 **Watch** plays every workflow of a finished project run in one short video, for a release review or a ticket.
 
-[![A project run's video: a failed payment request, 503 where 200 was expected](../media/run-videos/release-project.jpg)](../media/run-videos/release-project.mp4)
+[![A project run's video: a failed payment request, 503 where 200 was expected](https://apiweave.app/media/posters/run-video-release-project.webp)](https://apiweave.app/media/video/run-video-release-project.mp4)
 
 This example was made on a made-up shop. Click the picture to play it.
 

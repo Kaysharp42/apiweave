@@ -75,7 +75,7 @@ A run against staging is two controls: pick **Staging** in the environment picke
 | **Version history** | Opens the local version history. The icon is a clock with an arrow. See [Version History](#version-history). |
 | **JSON** | Opens the workflow JSON editor (`Ctrl+J`). See [The JSON Editor](#the-json-editor). |
 | **Import** | Opens **Import to add nodes** for the current workflow. See [Import OpenAPI, HAR, cURL and WSDL](import.md#import-to-add-nodes). |
-| **More actions** (⋯) | Holds whichever controls did not fit. **Move to project…** is always here. At the widest density it is the menu's only row. |
+| **More actions** (⋯) | Holds whichever controls did not fit. **Move to project…** and **Browser for this workflow…** are always here. At the widest density they are the menu's only rows. **Browser for this workflow…** sets the [language and time zone](browser-steps.md#language-and-time-zone) browser steps use. |
 | Environment picker | Chooses the environment for this workflow. Its first option is **No environment**. |
 | **Refresh from OpenAPI spec** | Re-fetches the OpenAPI document pinned on the selected environment. It appears only when that environment has a **Swagger doc URL**. See [Refresh from OpenAPI Spec](import.md#refresh-from-openapi-spec). |
 | **Record** | Records browser steps by clicking through a page. See [Browser Steps](browser-steps.md). |
@@ -87,10 +87,10 @@ A run against staging is two controls: pick **Staging** in the environment picke
 
 Two more controls sit at the right end of the bar:
 
-- The camera lock (**Lock camera** / **Unlock camera**) freezes the viewport during a run. A manual zoom or pan also pauses following; a **Resume follow** pill hands control back to the run camera.
+- The camera lock (**Lock camera** / **Unlock camera**) freezes the viewport during a run. A manual zoom or pan also pauses following; a **Resume follow** pill hands control back to the run camera. During a run the view stays still when the whole workflow fits with readable names, and follows a larger one. See [Camera-follow during runs](visualization-and-debugging.md#4-camera-follow-during-runs).
 - The agent launch button reads **Set folder** until the workflow or project has a folder, then shows the preferred agent's name with **Agent options** beside it. See [Coding Agents](coding-agents.md).
 
-A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, and **Move to project…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
+A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, **Move to project…** and **Browser for this workflow…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
 
 ## Arranging a Workflow
 
@@ -334,7 +334,7 @@ Two canvas-specific notes:
 - **If a run fails with "Workflow contains a cycle: A → B → A"**, the graph loops back on itself, usually from an edit in the JSON editor or by an agent. Remove one of the edges it names.
 - **If a run stops before anything is sent with the Missing environment variables and secrets dialog**, a `{{secrets.X}}` key has no value in the selected environment or the workspace, or an `{{env.X}}` key is not defined there. Click **Add secret** or **Set value** to save the secret, or use **Edit “<name>”** to add the environment variable, and run again. See [Before a run: missing variables and secrets](environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 - **If paste drops a node on top of the source**, copy and paste are canvas-only; click on the canvas first so the focus is not in a text field.
-- **If a toolbar control is missing**, the bar has folded it into **More actions** (⋯). At the widest density that menu holds only **Move to project…**.
+- **If a toolbar control is missing**, the bar has folded it into **More actions** (⋯). At the widest density that menu holds only **Move to project…** and **Browser for this workflow…**.
 - **If a recent canvas edit is not in Version history**, versions are taken at most once every 10 minutes while you edit, and a save that changes nothing creates none. Use undo for the last edits.
 - **If the canvas pans when you meant to box-select**, change **Left-drag on empty canvas** in **Settings › Canvas**. Holding `Space` always pans, whichever mode is chosen.
 - **If Next in the node editor offers a branch you did not expect**, the previous run's branch is highlighted. Open the numbered picker and choose the row you want.

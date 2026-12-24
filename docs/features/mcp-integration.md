@@ -310,7 +310,11 @@ the branch it moved to when it reconnects. Reading is not refused. It does not c
 replace matching entries by id and append the rest, `removeNodeIds` and
 `removeEdgeIds` delete by id (edges attached to a removed node go with it),
 `setVariables`/`unsetVariables` merge into the stored map, and `name`,
-`description` and `tags` replace their stored values. Merging is recursive, so
+`description` and `tags` replace their stored values. `repositionNodes` moves
+the named steps. A node's `parentId` puts it in a frame, and `null` takes it
+out. `browser` sets the [language and time zone](browser-steps.md#language-and-time-zone)
+browser steps use (`locale`, `timezoneId`). It replaces what is stored, and
+`{}` clears it. `workflows_create` takes it too. Merging is recursive, so
 it cannot remove config keys: to replace a node's config outright — a browser
 step's locator kind, or a step turned into an `extract` — put its nodeId in
 `removeNodeIds` and upsert its complete definition in the same call, and its

@@ -26,21 +26,24 @@ For the local MCP bridge, the per-tool schema is in the running server's `tools/
 
 ## Surface Shape
 
-The surface is grouped by domain. A handler is registered as `router.register("<domain>", "<action>", …)`, so its channel is `<domain>.<action>`. There are 101 handlers in 12 domains. In the table, `*` marks a handler that `MCP_TOOLS` publishes as an MCP tool; the rest are renderer-only.
+The surface is grouped by domain. A handler is registered as `router.register("<domain>", "<action>", …)`, so its channel is `<domain>.<action>`. There are 122 handlers in 15 domains. In the table, `*` marks a handler that `MCP_TOOLS` publishes as an MCP tool; the rest are renderer-only.
 
 | Domain | Handlers |
 |--------|----------|
 | `app` | `info`, `revealDataFolder` |
 | `assertions` | `suggest`\*, `validate`\*, `apply`\* |
+| `branches` | `status`\*, `use`\*, `merge`\*, `delete`\* |
 | `browser` | `inspect`\* |
+| `canvasSettings` | `get`, `set` |
 | `environments` | `create`\*, `get`\*, `list`\*, `update`\*, `setDefault`\*, `delete`\*, `duplicate`\*, `moveToWorkspace`\*, `setVariable`\*, `deleteVariable`\* |
 | `grpc` | `discover`\* |
 | `guides` | `get`\* |
 | `nodePresets` | `create`\*, `list`\*, `update`\*, `delete`\* |
-| `projects` | `create`\*, `get`\*, `list`\*, `update`\*, `delete`\*, `moveToWorkspace`\*, `addWorkflow`, `listWorkflows`, `run`\*, `getRun`\*, `listRuns`\*, `runReport`, `cancelRun`\*, `export`\*, `import`\*, `dryRun`\*, `previewPostman`, `importPostman` |
-| `runs` | `create`\*, `checkInputs`\*, `createIterations`, `createLoad`, `loadResult`, `loadReport`, `wait`\*, `get`\*, `getArtifact`, `getNodeResult`\*, `acceptSnapshot`, `history`\*, `listByWorkflow`, `listByWorkspace`, `getLatest`, `getLatestFailed`, `cancel`\*, `delete`, `clearHistory`, `report` |
+| `onboarding` | `state`, `finishSetup`, `dismissReleaseNotice`, `saveSettingForLater`, `clearSavedSetting` |
+| `projects` | `create`\*, `get`\*, `list`\*, `update`\*, `reorder`\*, `reorderWorkflows`\*, `delete`\*, `moveToWorkspace`\*, `addWorkflow`, `listWorkflows`, `run`\*, `getRun`\*, `listRuns`\*, `runReport`, `runFilm`, `cancelRun`\*, `export`\*, `import`\*, `dryRun`\*, `previewPostman`, `importPostman` |
+| `runs` | `create`\*, `checkInputs`\*, `createIterations`, `createLoad`, `loadResult`, `loadReport`, `wait`\*, `get`\*, `getSnapshot`, `getArtifact`, `film`, `getNodeResult`\*, `acceptSnapshot`, `history`\*, `overview`\*, `workflowDetail`, `operations`\*, `listByWorkflow`, `listByWorkspace`, `getLatest`, `getLatestFailed`, `cancel`\*, `delete`, `clearHistory`, `report` |
 | `secrets` | `set`, `publicKey`, `list`\*, `delete`, `duplicate`, `moveToScope`, `resolve`\* |
-| `workflows` | `create`\*, `get`\*, `nodeSchema`\*, `diagnose`\*, `debugContext`\*, `list`, `listItems`, `search`\*, `searchNodes`\*, `update`, `patch`\*, `duplicate`\*, `layout`\*, `listRevisions`\*, `getRevision`, `restoreRevision`, `delete`\*, `attachToCollection`\*, `moveToWorkspace`\*, `setEnvironment`\*, `export`, `import`, `dryRun`, `importOpenapi`\*, `importOpenapiUrl`, `importHar`, `importCurl`, `importWsdl`\*, `saveTemplates` |
+| `workflows` | `create`\*, `get`\*, `nodeSchema`\*, `diagnose`\*, `debugContext`\*, `list`, `listItems`, `search`\*, `searchNodes`\*, `update`, `patch`\*, `duplicate`\*, `layout`\*, `listRevisions`\*, `getRevision`, `restoreRevision`, `delete`\*, `reorder`\*, `attachToCollection`\*, `moveToWorkspace`\*, `setEnvironment`\*, `export`, `import`, `dryRun`, `importOpenapi`\*, `importOpenapiUrl`, `importHar`, `importCurl`, `importWsdl`\*, `saveTemplates` |
 | `workspaces` | `list`\*, `create`\*, `get`\*, `map`\*, `update`\*, `delete`\* |
 
 The renderer never calls services directly. Every renderer call routes through a handler in `app/core/ipc/handlers/`, and the handler delegates to a service. The MCP bridge follows the same rule: every tool call maps to a handler, and the handler delegates to the same service.
@@ -58,7 +61,9 @@ A tool is named `<domain>_<action>` by default, keeping camelCase in the action:
 
 `server_info` is not a handler: the bridge answers it itself, with the server's name, version, transport and guide list.
 
-The exclusions are deliberate and listed with their reasons in the header of `app/core/mcp/tools.ts`. In short:
+The `branches.*` handlers are the reverse case: they refuse any call that is not an agent's over MCP, because the router also serves the web interface, which must not reach git.
+
+The exclusions are deliberate. Most are listed with their reasons in the header of `app/core/mcp/tools.ts`. In short:
 
 - **Keystore writes** — `secrets.set`, `secrets.delete`, `secrets.duplicate` and `secrets.moveToScope` never reach an agent. Its secret surface is the metadata reads `secrets_list` and `secrets_resolve`, and duplicate/move would carry sealed bytes between scopes.
 - **Reports and artifacts** — `runs.report`, `projects.runReport` and `runs.getArtifact` return a whole report or a base64 image. An agent reads the same facts through `runs_get`, `runs_getNodeResult` and `projects_getRun`, with images as MCP image content.
@@ -66,25 +71,30 @@ The exclusions are deliberate and listed with their reasons in the header of `ap
 - **Snapshot acceptance** — `runs.acceptSnapshot` overwrites a baseline with a value only the user has seen.
 - **History deletion** — `runs.delete` and `runs.clearHistory` are irreversible and stay in the **Runs** tab.
 - **Superseded reads** — `runs.listByWorkflow`, `runs.listByWorkspace`, `runs.getLatest`, `runs.getLatestFailed`, `projects.listWorkflows` and `workflows.list` return what `runs_history` or `workflows_search` now pages.
+- **Run videos and page reads** — `runs.film`, `projects.runFilm`, `runs.getSnapshot` and `runs.workflowDetail` feed the window's video player and run pages.
+- **App settings** — `app.*`, `canvasSettings.*` and `onboarding.*` are the window's own settings and setup state.
 - **Version restore** — `workflows.getRevision` and `workflows.restoreRevision` would hand an agent an unredacted earlier graph and let it replace the current one. An agent may list versions with `workflows_listRevisions`.
 - **Whole-graph and project-centric writes** — `workflows.update` replaces the whole graph, and `projects.addWorkflow` attaches from the project side. Agents use `workflows_patch` and `workflows_attachToCollection`.
 - **Import dialogs** — the parse-only `workflows.importOpenapi` and `workflows.importWsdl` are read tools. The rest of the import surface (`workflows.importOpenapiUrl`, `importHar`, `importCurl`, `import`, `export`, `dryRun`, `saveTemplates`, `projects.previewPostman`, `projects.importPostman`) writes rows, fetches remote URLs or returns a file artifact, so it stays in the renderer.
 
-Everything a local agent must never invoke at all is off the router and lives in a privileged preload world: `mcp:*` (enable, token, approvals), `updates:*`, `agents:*`, `oauth:*`, `network:*`, the browser recorder and browser settings (only `browser.inspect` is a router handler), `git:*`, `window:*` and the desktop controls. Each is a direct `ipcMain.handle` behind `requireTrustedSender`, exposed through `__APIWEAVE_MCP__`, `__APIWEAVE_UPDATES__`, `__APIWEAVE_AGENTS__`, `__APIWEAVE_OAUTH__`, `__APIWEAVE_NETWORK__`, `__APIWEAVE_BROWSER__`, `__APIWEAVE_GIT__` or `__APIWEAVE_DESKTOP__`, so the bridge cannot reach them.
+Everything a local agent must never invoke at all is off the router and lives in a privileged preload world: `mcp:*` (enable, token, approvals), `updates:*`, `agents:*`, `oauth:*`, `network:*`, the browser recorder and browser settings (only `browser.inspect` is a router handler), `storage:*`, `web:*`, `git:*`, `window:*` and the desktop controls. Each is a direct `ipcMain.handle` behind `requireTrustedSender`, exposed through `__APIWEAVE_MCP__`, `__APIWEAVE_UPDATES__`, `__APIWEAVE_AGENTS__`, `__APIWEAVE_OAUTH__`, `__APIWEAVE_NETWORK__`, `__APIWEAVE_BROWSER__`, `__APIWEAVE_GIT__`, `__APIWEAVE_STORAGE__`, `__APIWEAVE_WEB__` or `__APIWEAVE_DESKTOP__`, so the bridge cannot reach them.
 
 ## Handler Files
 
 | Domain | Path | What it covers |
 |-------|------|----------------|
-| Workflows | `app/core/ipc/handlers/workflows.ts` | CRUD, search, node schema, diagnose, debug context, patch, duplicate, layout, revisions, project attachment, workspace move, selected environment |
+| Workflows | `app/core/ipc/handlers/workflows.ts` | CRUD, search, node schema, diagnose, debug context, patch, duplicate, layout, sidebar order, revisions, project attachment, workspace move, selected environment |
 | Imports | `app/core/ipc/handlers/imports.ts` | OpenAPI/Swagger/HAR/cURL/WSDL import, `.aweproject` and workflow export/import/dry-run, template saving |
-| Runs | `app/core/ipc/handlers/runs.ts` | Create, input check, iterations, load, wait, get, node results, artifact, accept snapshot, history, latest, cancel, delete, clear history, report |
-| Projects | `app/core/ipc/handlers/projects.ts` | CRUD, membership, project runs, run report, `.aweproject` export/import/dry run, Postman preview/import |
+| Runs | `app/core/ipc/handlers/runs.ts` | Create, input check, iterations, load, wait, get, node results, artifact, run video, accept snapshot, history, overview, operations, latest, cancel, delete, clear history, report |
+| Projects | `app/core/ipc/handlers/projects.ts` | CRUD, sidebar and run order, membership, project runs, run report, run video, `.aweproject` export/import/dry run, Postman preview/import |
 | Environments | `app/core/ipc/handlers/environments.ts` | CRUD, default, duplicate, workspace move, variable set/delete |
 | Node presets | `app/core/ipc/handlers/node-presets.ts` | Create, list, update, delete; config canonicalised and validated per node type |
 | Secrets | `app/core/ipc/handlers/secrets.ts` | Metadata list/resolve, sealed-box set, delete, duplicate, scope move, public key |
 | Assertions | `app/core/ipc/handlers/assertions.ts` | Suggest, validate, and apply assertion rules |
 | Workspaces | `app/core/ipc/handlers/workspaces.ts` | List, get, create, update, delete, workspace map |
+| Branches | `app/core/ipc/handlers/branches.ts` | The branch tools for agents: status, open or start, merge into main, delete a merged branch |
+| Canvas settings | `app/core/ipc/handlers/canvas_settings.ts` | Read and save the canvas preferences |
+| Onboarding | `app/core/ipc/handlers/onboarding.ts` | Setup checklist state, the What's new notice and settings saved for later |
 | Browser | `app/core/ipc/handlers/browser.ts` | `browser.inspect`: replay a workflow headless and return the page it left open |
 | gRPC | `app/core/ipc/handlers/grpc.ts` | `grpc.discover`: reflection or inline `.proto` files in, services and methods out |
 | Guides | `app/core/ipc/handlers/guides.ts` | `guides.get`: one authoring guide by slug, for clients that cannot read MCP resources |

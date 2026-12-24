@@ -162,9 +162,9 @@ A live run with no results yet shows **Waiting for the first node to finish…**
 
 **Watch** plays a finished run as a short video, slowed to a speed you can follow: what was sent, what came back, what was checked and what failed. Use it to review a test, or to show someone what it covers. It is in the run view's header and in a row's `⋯` menu.
 
-[![A passed checkout run: the pointer clicking Add to basket in the shop's page](../media/run-videos/checkout-passed.jpg)](../media/run-videos/checkout-passed.mp4)
+[![A passed checkout run: the pointer clicking Add to basket in the shop's page](https://apiweave.app/media/posters/run-video-checkout-passed.webp)](https://apiweave.app/media/video/run-video-checkout-passed.mp4)
 
-[![A failed refund run: the last card with the counts and the page the step failed on](../media/run-videos/refund-failed.jpg)](../media/run-videos/refund-failed.mp4)
+[![A failed refund run: the last card with the counts and the page the step failed on](https://apiweave.app/media/posters/run-video-refund-failed.webp)](https://apiweave.app/media/video/run-video-refund-failed.mp4)
 
 Both examples were made on a made-up shop. Click a picture to play its video.
 

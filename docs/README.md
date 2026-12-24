@@ -78,7 +78,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 ## Run and Debug
 
-- [Runs and Run History](features/runs.md): run and cancel a workflow, read the **Runs** tab, rerun failed branches, export a report, and manage the history kept on this machine.
+- [Runs and Run History](features/runs.md): run and cancel a workflow, read the **Runs** tab, [watch a run as a video](features/runs.md#watch-a-run), rerun failed branches, export a report, and manage the history kept on this machine.
 - [Visualization and Debugging](features/visualization-and-debugging.md): the run waterfall, variable provenance, secret resolution confidence and the run camera.
 - [Data-Driven Runs](features/data-driven-runs.md): run a workflow once per row of a CSV or JSON file.
 - [Load Runs](features/load-runs.md): many parallel iterations with latency percentiles, throughput and thresholds.
@@ -90,11 +90,15 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 ## Organize
 
-- [Workspaces](features/workspaces.md): the container for everything, the switcher, and moving work between workspaces.
-- [Projects](features/projects.md): ordered groups of workflows, project runs, and `.aweproject` bundles.
+- [Workspaces](features/workspaces.md): the container for everything, the switcher and its branches, and moving work between workspaces.
+- [Projects](features/projects.md): ordered groups of workflows, project runs, [the run video](features/projects.md#watch-a-project-run), and `.aweproject` bundles.
 - [Import OpenAPI, HAR, cURL and WSDL](features/import.md): turn a spec, a capture or a command into request templates.
 - [Migrate from Postman](guides/migrating-from-postman.md): import a Collection v2.1 and its environment into a new or an existing project.
-- [Keep Tests in a Git Repository](guides/git-workflows.md): the workspace repository, branches, remotes, merges, and CI.
+- [Keep Tests in a Git Repository](guides/git-workflows.md): the workspace repository, remotes, merges and CI.
+  - [Choose and switch branches](guides/git-workflows.md#choose-and-switch-branches)
+  - [Review and merge a branch](guides/git-workflows.md#review-and-merge-a-branch)
+  - [Follow your code](guides/git-workflows.md#follow-your-code)
+  - [Format version 3 and older versions](guides/git-workflows.md#format-version-3-and-older-apiweave-versions)
 
 ## CI
 
@@ -102,6 +106,8 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 ## App
 
+- [First-launch setup](features/app-tour.md#first-launch-setup): the optional setup checklist, and What's new after an update.
+- [Storage](features/app-tour.md#storage-settings): how long history is kept, and the space it takes.
 - [Appearance and Themes](features/appearance.md): the eight themes, the gallery and the footer menu, and Follow system.
 - [Network](features/network.md): configure a proxy and certificates, and check which protocols use them.
 - [Web Interface](features/web-interface.md): use APIWeave in your browser at `apiweave.localhost`.

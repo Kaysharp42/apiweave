@@ -103,7 +103,7 @@ When APIWeave opens for the first time:
   - **Windows**: `%APPDATA%\APIWeave`
   - **macOS**: `~/Library/Application Support/APIWeave`
   - **Linux**: `~/.config/APIWeave`
-- APIWeave checks `apiweave.db` on every launch. Before an update changes the database schema, APIWeave saves a copy to `backups/` in the same directory. It keeps only the newest copy, and deletes it once it is 14 days old. Leave the progress window open while the upgrade runs. Space freed by deleted runs is returned to the disk when APIWeave starts and quits, up to about 256 MB at a time. **Settings › Storage** sets how long backups, logs, runs and screenshots are kept (by default 100 runs per workflow, screenshots of passed steps for the newest 10 runs, and 14 days for backups and logs). The first launch of this version also compacts an existing database once, which needs free disk space of about twice its used size.
+- APIWeave checks `apiweave.db` on every launch. Before an update changes the database schema, APIWeave saves a copy to `backups/` in the same directory. It keeps only the newest copy, and deletes it once it is 14 days old. Leave the progress window open while the upgrade runs. Space freed by deleted runs is returned to the disk when APIWeave starts and quits, up to about 256 MB at a time. **Settings › Storage** sets how long backups, logs, runs and screenshots are kept (by default 100 runs per workflow, screenshots of passed steps for the newest 10 runs, and 14 days for backups and logs). Coming from 1.6 or earlier, read [Upgrading to 1.7.0](#upgrading-to-170) first.
 - The keyfile for the encrypted secret store is generated and written to the data directory as `keyfile.json`. Its key is sealed by the operating system keychain (Keychain on macOS, DPAPI on Windows, GNOME Keyring or KWallet on Linux), so the file opens only for the same user on the same machine. On Linux without a running keyring it is stored unsealed, and the log says so; it is sealed in place the first time a keyring is available. If you delete it, the secret store is gone for good. If it is missing but the database holds secrets, APIWeave does not silently make a new one: it asks whether to quit (so you can restore `keyfile.json` from the same backup as the database) or to delete the secrets it can no longer open and continue.
 - The app opens on the workspace's **Home** page, not on a workflow: Home offers **New workflow**, **Start tutorial** (or **Continue tutorial** once any tutorial progress exists) and **Open from git…**, with the workflow list in the sidebar. Open a workflow from the sidebar or from a run on Home to reach the canvas. No login is required. See [Home with no workflow open](../features/app-tour.md#home-with-no-workflow-open). A workspace can instead be tracked in git and synced with a remote you own — see [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
@@ -145,7 +145,7 @@ Which of those the app can actually carry out depends on the platform and, on ma
 - **macOS (signed and notarized)**: can download and stage an update themselves, applied on restart. The app checks its own Developer ID signature at startup; Squirrel.Mac cannot install an update into an unsigned bundle.
 - **macOS (unsigned), and the `.deb`/`.rpm`/`.pacman` Linux packages**: the app cannot self-update (Squirrel.Mac requires a signed bundle, and the package formats are owned by the OS package manager, not the app). These platforms only ever show a **new version available** notice with a link to the release page, so **Automatic** is not offered.
 
-AppImage managers that read embedded update information, such as AppImageUpdate and [AppManager](https://github.com/kem-a/AppManager), can also find and install new AppImage releases, downloading only the parts that changed. They replace the file without the app's signature check and do not follow the setting above.
+AppImage managers that read embedded update information, such as AppImageUpdate and [AppManager](https://github.com/kem-a/AppManager), can also find and install new AppImage releases, downloading only the parts that changed. They replace the file without the app's signature check and do not follow the setting above. AppImages up to 1.6.2 hold no update information: update those once from the app or by hand first.
 
 When there is something to act on, a dot appears on the **Settings** row in the sidebar and on the **Updates** row in the Settings list. A banner across the top of the window says what it is and offers the next step:
 
@@ -165,6 +165,17 @@ When there is something to act on, a dot appears on the **Settings** row in the 
 After an update is installed, Home shows one quiet notice, and **Settings → Updates → What's new** lists what changed, offline. The first update to the version that adds this page cannot know which version you had, so it shows only that version's changes, with **All releases** for older ones; later updates include every version you skipped. A new setting you put off with **Later** waits under **Saved for later** on the same Updates page.
 
 If an update does not behave, **Settings → Updates → Show update log** opens the file manager with today's log file (`apiweave-main-YYYY-MM-DD.log`) selected — every check, download and error the updater recorded. Attach it to a bug report.
+
+### Upgrading to 1.7.0
+
+The first start of 1.7.0 upgrades and compacts an existing database once. On a large database this can take a minute or more.
+
+- **You cannot go back.** 1.6 and earlier cannot open the upgraded database.
+- **Some old data is deleted.** Screenshots of passed steps older than the newest 10 runs of each workflow are deleted shortly after the first start. Failed steps keep theirs as long as the run. Older database backups are deleted once the backup for this upgrade is complete.
+- **Keep disk space free** for a full copy of the database, plus about twice its used size while it compacts. Without room for the copy, the upgrade does not run. Without room to compact, APIWeave starts and tries again next time.
+- **Shared repositories move to a new format.** Update teammates and CI first; see [Format version 3](../guides/git-workflows.md#format-version-3-and-older-apiweave-versions).
+
+**Screenshots of passed steps** in **Settings › Storage** changes how many runs keep them from then on. It does not bring deleted screenshots back.
 
 ## Build from Source (Contributors)
 
