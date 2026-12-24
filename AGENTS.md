@@ -2,6 +2,26 @@
 
 APIWeave is a local-first Electron desktop app for building, running and testing API workflows visually. Electron's main process runs the workflow executor, the IPC handler registry, the SQLite store and the local MCP bridge; the renderer is a ReactFlow canvas. There is no backend, worker or database server. [docs/reference/architecture.md](docs/reference/architecture.md) covers the moving parts.
 
+## Never touch the installed app
+
+The user runs a released APIWeave on this same computer, with real data. Development happens only in this checkout's own profile, `app/.dev-profile/`: database, keyfile, settings, logs and MCP files. Git ignores it, and it is deleted with the worktree.
+
+| To | Do |
+| --- | --- |
+| Run the app | `npm run dev` from `app/`, or `scripts/start` |
+| Test a packaged app | `npm run build`, then run it from `app/release/` |
+| Start with an empty database, or fix "user_version is newer" after changing branch | Quit the development app and delete this checkout's `app/.dev-profile/` |
+| Test MCP tools | Turn on the MCP server in the development app's Settings and use the URL and token shown there |
+
+Never:
+
+- **Open, copy, migrate, edit or delete the installed app's data folder**: `%APPDATA%\APIWeave`, `~/Library/Application Support/APIWeave` or `~/.config/APIWeave`. Copying its database into a development profile is not safe either: the copy keeps its Git remotes and syncs to them.
+- **Use the `apiweave` MCP server already configured in your client to test a change.** It is the installed app, and its tools edit the user's real workflows.
+- **Connect a development build to a Git remote the user really uses.** It can push a format the released app cannot read. Use a throwaway repository.
+- **Run or install the output of `npm run build:release`**, except through `node scripts/smoke-packaged.mjs`, which uses a throwaway profile. It is the real app and opens the real data.
+- **Stop, update or uninstall the installed app**, or kill processes by the name `APIWeave`. Stop only the process you started.
+- **Bypass `app/electron/dev_profile.ts`**, or share one profile between checkouts: a branch with a newer schema stops the others from starting.
+
 ## Engineering preferences
 
 - Do not preserve backward compatibility. Remove obsolete paths instead of adding compatibility layers, fallbacks, or migrations.
@@ -32,7 +52,6 @@ Each area's rules sit beside its code. Read the guide before changing the files 
 - **The web interface (`app/core/web/`) serves the renderer and the router over loopback HTTP.** A signed-in browser is trusted like the window and reaches only the router, never a privileged preload bridge. Every request passes the Host and session checks, and every call and event socket the Origin check. Renderer code tells the two apart with `isWebInterface()`.
 - **New operations go in `app/core/ipc/handlers/<domain>.ts`**, registered in `handlers/index.ts`. The renderer and the MCP bridge share that router, so a local agent can reach any handler that `app/core/mcp/tools.ts` publishes.
 - **Anything a local agent must never invoke stays off the router**: spawning a process, installing an update, editing another app's files. See `app/electron/AGENTS.md`.
-- **Development never touches the installed app.** `npm run dev` and `npm run build` keep the database, keyfile, settings and logs in this checkout's ignored `app/.dev-profile/`, whatever arguments they get (`app/electron/dev_profile.ts`). Start fresh by deleting that folder. Never open, copy, migrate or delete the installed app's data folder, and never run or install a `build:release` build outside a throwaway `--user-data-dir`. An `apiweave` MCP server already configured in your client is the installed app: to test this checkout, use the URL and token in the development app's own Settings.
 - **Secrets never leave through exports or reads.** `.aweproject` bundles and read APIs carry references only: no values, ciphertext, private keys or tokens.
 - **The CLI is plain Node.** `apiweave run` (`app/core/cli/`, built to `dist/cli/apiweave.cjs`) imports exported files into in-memory SQLite and runs them with the app's own import services, `RunScheduler`, `ProjectRunner` and reporters. Its build fails if anything it imports reaches `electron`, so repositories, services and the runner stay Electron-free. Secrets come from environment variables through the scheduler's `resolveSecret`. Exit codes are a contract: 0 passed, 1 a test failed, 2 usage or config error.
 - **One exported type per file**, named after the type, in `app/src/types/` or `app/shared/types/`, and re-exported from `index.ts`. A `Props` interface used by one component can stay beside it, unexported.

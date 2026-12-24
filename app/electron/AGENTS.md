@@ -25,6 +25,8 @@ Events every interface needs go through `publishToClients` in `main.ts`, which r
 
 ## Development builds
 
+What to run and what never to touch: the root [AGENTS.md](../../AGENTS.md#never-touch-the-installed-app).
+
 Every bundle is a development build unless esbuild got `--release` (`npm run build:app:release`, which CI uses), so forgetting the flag can never open the installed app's data. `dev_profile.ts` puts all of a development build's storage in `app/.dev-profile/`. Ask `isDevBuild()`, not `app.isPackaged`, before reading or writing anything the installed app shares: login items, other programs' configuration, default ports, updates. `scripts/smoke-packaged.mjs` fails on a development build, so one is never published.
 
 ## PTY host

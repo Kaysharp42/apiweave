@@ -30,6 +30,8 @@ Open a GitHub Issue with the `enhancement` label. Describe the problem you are t
 
 Open a pull request against the `main` branch. For development setup, scripts, lint, test, and build commands, see `AGENTS.md` at the repo root and the area guides it links to. They are the source of truth for the development workflow and are updated as the project evolves; this page does not duplicate them.
 
+Development builds keep their data in `app/.dev-profile/`, apart from an APIWeave you have installed. Read [Never touch the installed app](AGENTS.md#never-touch-the-installed-app) before running or packaging the app, and make sure any coding agent you use has read it too.
+
 Before opening a PR:
 
 - One focused change per PR. Stack larger work as a series of smaller PRs.
