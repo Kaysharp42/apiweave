@@ -6,6 +6,8 @@ export const RunFilmStepSchema = z
   .object({
     /** Unique in the film; a called workflow's steps carry their own run's id. */
     id: z.string().min(1),
+    /** Index of its workflow in the film's parts. */
+    part: z.number().int().nonnegative(),
     /** The node on the watched workflow's canvas: for a called workflow's step, the node that called it. */
     nodeId: z.string().min(1),
     name: z.string().min(1),

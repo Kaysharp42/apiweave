@@ -16,6 +16,11 @@ export function useFilmPlayer(totalMs: number): UseFilmPlayerResult {
     [totalMs],
   );
 
+  // A film that got shorter leaves no time past its end.
+  useEffect(() => {
+    if (timeRef.current > totalMs) seek(totalMs);
+  }, [totalMs, seek]);
+
   useEffect(() => {
     if (!playing) return;
     let frame = 0;

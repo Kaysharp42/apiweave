@@ -1,6 +1,6 @@
 # Run videos: watch a run and review what was tested
 
-Status: design agreed, 2026-12-24. Nothing is built. Section 8 has the answers and one open question.
+Status, 2026-12-24: phases 1, 2, 3 and 5 are built. Phase 4 is not started.
 
 ## 1. Goal
 
@@ -213,13 +213,18 @@ footage failure never fails a step.
 2. Draw it travelling between steps. Show its name, and its value only if a check shows it.
 3. Limit it to the few most reused values, or the picture becomes noise.
 
-### Phase 5: Release video for a project
+### Phase 5: Release video for a project (built)
 
 1. **Watch** on the project's **Latest run** card.
 2. Opening card with a title you can type, such as "Release 2.4".
 3. One short part per workflow; failed ones get more time.
 4. Closing scoreboard: worked, failed with the reason, not reached.
-5. Pick which workflows to include.
+5. Pick which workflows to include. The closing card names those left out with their results, so a failure is never hidden.
+
+A project's film has the same shape as a run's (`RunFilm`), with its workflows as `parts`, so the player, the drawing and the
+export are shared. `projects.runFilm` builds it, off the MCP whitelist like `runs.film`. The title and the picked workflows are not stored.
+
+Tests: a passed, a failed, a skipped and a deleted run in one project; a left-out failure is named; **Watch** only on a finished run.
 
 ### Later
 
@@ -237,4 +242,4 @@ Comparison with the previous release, narration, a logo on the cards, a video fr
 | Moving footage or the release video first? | Moving footage |
 | Silent video with captions? | Yes, and the captions use no AI |
 
-Phases 1 to 3 are built. What comes next is not decided.
+Phases 1 to 3 and 5 are built. What comes next is not decided.

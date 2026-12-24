@@ -12,7 +12,7 @@ import { downloadBlob } from "../utils/downloadFile";
 import { exportFilm } from "../utils/exportFilm";
 import { useFilmExport } from "./useFilmExport";
 
-const picture = { film: { runId: "run-1" } } as FilmPicture;
+const picture = { film: { id: "run-1", project: null } } as FilmPicture;
 const file: FilmFile = { blob: new Blob(["video"]), extension: ".mp4" };
 
 beforeEach(() => vi.clearAllMocks());

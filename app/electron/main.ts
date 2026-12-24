@@ -945,6 +945,7 @@ if (!hasSingleInstanceLock) {
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
     const onboarding = new OnboardingService(appSettings)
     onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
+    const projectRunService = new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate)
     const deps: HandlerDeps = {
       onboarding,
       // About describes this process; none of it is configurable from there.
@@ -985,8 +986,8 @@ if (!hasSingleInstanceLock) {
       ),
       imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
       grpcDiscovery: new GrpcDiscoveryService(http),
-      projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
-      runFilm: new RunFilmService({ runs: runService, workflows, environments }),
+      projectRuns: projectRunService,
+      runFilm: new RunFilmService({ runs: runService, workflows, environments, projectRuns: projectRunService, collections }),
       runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
     }
     registerAllHandlers(ipcRouter, deps)

@@ -3,7 +3,14 @@ import type { RunFilmStep } from "@shared/types/RunFilmStep"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import { initDatabase, type InitializedDatabase } from "../../db"
-import { EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import {
+  CollectionRepository,
+  EnvironmentRepository,
+  ProjectRunRepository,
+  RunRepository,
+  WorkflowRepository,
+  WorkspaceRepository,
+} from "../../repositories"
 import { RunFilmService } from "../run_film_service"
 import { RunService } from "../run_service"
 import { ScopeResolver } from "../scope_resolver"
@@ -11,6 +18,8 @@ import { ScopeResolver } from "../scope_resolver"
 let db: InitializedDatabase
 let workflows: WorkflowRepository
 let runs: RunRepository
+let collections: CollectionRepository
+let projectRuns: ProjectRunRepository
 let service: RunFilmService
 let workspaceId: string
 let environmentId: string
@@ -25,7 +34,16 @@ beforeEach(() => {
     workspaceExists: (id) => workspaces.getById(id) !== undefined,
     environmentExists: (id) => environments.getById(id) !== undefined,
   })
-  service = new RunFilmService({ runs: new RunService(runs, scopeResolver), workflows, environments })
+  collections = new CollectionRepository(db.kvStore)
+  projectRuns = new ProjectRunRepository(db.kvStore)
+  service = new RunFilmService({
+    runs: new RunService(runs, scopeResolver),
+    workflows,
+    environments,
+    collections,
+    // `ProjectRunService` owns the workspace check.
+    projectRuns: { get: async (_workspaceId, projectRunId) => projectRuns.getById(projectRunId)! },
+  })
   workspaceId = workspaces.create({ name: "Shop", slug: "shop" }).workspaceId
   environmentId = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
 })
@@ -115,7 +133,7 @@ describe("RunFilmService", () => {
 
     const film = await service.get(workspaceId, runId)
 
-    expect([film.workflowName, film.environmentName, film.status]).toEqual(["Checkout", "staging", "failed"])
+    expect([film.title, film.environmentName, film.status]).toEqual(["Checkout", "staging", "failed"])
     expect(film.steps.map((step) => [step.name, step.outcome])).toEqual([
       ["Create order", "passed"],
       ["Check order", "failed"],
@@ -124,6 +142,7 @@ describe("RunFilmService", () => {
     expect(film.steps[0]!.caption).toBe("Create order · POST /orders · 201 in 240 ms")
     expect(named(film.steps, "Check order").checks[0]).toEqual({ text: "total equals 42", outcome: "failed", expected: "42", received: "41" })
     expect(named(film.steps, "Pay order").note).toBe("Check order failed")
+    expect(film.parts[0]!.note).toBe("Check order: total equals 42, received 41")
     // A film leaves the app: no body, header, query, login or token reaches it.
     expect(JSON.stringify(film)).not.toMatch(/BODYTEXT|HEADERTEXT|TOKENTEXT|QUERYSECRET|user:pw/)
   })
@@ -154,6 +173,32 @@ describe("RunFilmService", () => {
     const [first] = (await service.get(workspaceId, runId)).steps
 
     expect([first!.name, first!.chapter, first!.nodeId]).toEqual(["Create order", "Order flow", "call"])
+  })
+
+  it("tells a project run by workflow: what passed, what failed and why, and what never started", async () => {
+    const projectId = collections.create({ workspaceId, name: "Shop" }).collectionId
+    const checkout = seedCheckout()
+    const passed = finish(checkout, "completed", [created])
+    const failed = finish(checkout, "failed", [{ ...created, status: "failed", error: "Connection refused" }])
+    const item = { workflowId: checkout.workflowId, continueOnFail: false, durationMs: null }
+    const { projectRunId } = projectRuns.create({ projectId, environmentId, items: [] })
+    projectRuns.update(projectRunId, "failed", [
+      { ...item, workflowName: "Browse", runId: passed, status: "completed" },
+      { ...item, workflowName: "Deleted", runId: "gone", status: "completed" },
+      { ...item, workflowName: "Pay", runId: failed, status: "failed" },
+      { ...item, workflowName: "Refund", runId: null, status: "skipped" },
+    ])
+
+    const film = await service.getProject(workspaceId, projectRunId)
+
+    expect([film.project, film.environmentName, film.status]).toEqual(["Shop", "staging", "failed"])
+    expect(film.parts.map((part) => [part.name, part.outcome, part.note])).toEqual([
+      ["Browse", "passed", "1 step passed"],
+      ["Deleted", "passed", "Its run is no longer in the history"],
+      ["Pay", "failed", "Create order: Connection refused"],
+      ["Refund", "not-run", "An earlier workflow stopped the project run"],
+    ])
+    expect(film.steps.map((step) => step.part)).toEqual([0, 0, 0, 2, 2, 2])
   })
 
   it("refuses a run that is still going and a run of another workspace", async () => {

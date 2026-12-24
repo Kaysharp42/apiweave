@@ -6,7 +6,8 @@ import { buildFilmTimeline, sceneIndexAt } from "./filmTimeline";
 
 function film(steps: readonly Partial<RunFilmStep>[]): RunFilm {
   return {
-    steps: steps.map((step) => ({ outcome: "passed", chapter: "Orders", checks: [], footageId: null, ...step })),
+    project: null,
+    steps: steps.map((step) => ({ outcome: "passed", part: 0, chapter: "Orders", checks: [], footageId: null, ...step })),
   } as unknown as RunFilm;
 }
 
@@ -30,6 +31,21 @@ describe("buildFilmTimeline", () => {
 
     expect(buildFilmTimeline(long, true).scenes).toHaveLength(52);
     expect(buildFilmTimeline(film(steps.slice(0, 10)), false).scenes).toHaveLength(12);
+  });
+
+  it("tells a project's passed workflow in one scene, and a failed one's last steps by themselves", () => {
+    const steps = [
+      { part: 0, chapter: "Cart" },
+      { part: 0, chapter: null },
+      { part: 1 },
+      { part: 1 },
+      { part: 1, outcome: "failed" as const },
+      { part: 1, outcome: "not-run" as const },
+    ];
+    const project = { ...film(steps), project: "Shop" };
+
+    expect(buildFilmTimeline(project, false).scenes.map((scene) => scene.steps)).toEqual([[], [0, 1], [2, 3], [4], []]);
+    expect(buildFilmTimeline(project, true).scenes.map((scene) => scene.steps)).toEqual([[], [0], [1], [2], [3], [4], []]);
   });
 
   it("gives a step's moving pictures room to play, sped up when it took long, and stops them before the scene ends", () => {

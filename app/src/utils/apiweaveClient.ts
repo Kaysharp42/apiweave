@@ -955,6 +955,8 @@ export const apiweave = {
         projectRunId,
         format,
       }),
+    runFilm: (workspaceId: string, projectRunId: string) =>
+      invoke<RunFilm>("projects", "runFilm", { workspaceId, projectRunId }),
     cancelRun: (workspaceId: string, projectRunId: string) =>
       invoke<ProjectRun>("projects", "cancelRun", {
         workspaceId,

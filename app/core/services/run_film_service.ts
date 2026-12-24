@@ -1,13 +1,17 @@
 import { isCanvasOnlyNode, isFrameNode } from "@shared/graph/frames"
 import { findChapters } from "@shared/layout/findChapters"
 import type { Run } from "@shared/types/Run"
+import type { ProjectRun } from "@shared/types/ProjectRun"
+import type { ProjectRunItem } from "@shared/types/ProjectRunItem"
 import type { RunFilm } from "@shared/types/RunFilm"
+import type { RunFilmPart } from "@shared/types/RunFilmPart"
 import type { RunFilmStep } from "@shared/types/RunFilmStep"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { NotFoundError, ValidationError } from "../ipc/errors"
-import type { EnvironmentRepository, WorkflowRepository } from "../repositories"
+import type { CollectionRepository, EnvironmentRepository, WorkflowRepository } from "../repositories"
+import type { ProjectRunService } from "./project_run_service"
 import { executedStep, stepName } from "./run_film_steps"
 import type { RunService } from "./run_service"
 
@@ -15,6 +19,8 @@ export interface RunFilmDeps {
   readonly runs: Pick<RunService, "get">
   readonly workflows: WorkflowRepository
   readonly environments: EnvironmentRepository
+  readonly projectRuns: Pick<ProjectRunService, "get">
+  readonly collections: CollectionRepository
 }
 
 type Graph = Pick<Workflow, "name" | "nodes" | "edges">
@@ -30,8 +36,9 @@ interface Placement {
 const NOT_STEPS: ReadonlySet<string> = new Set(["start", "end"])
 
 /**
- * A finished run as the list of steps the Watch dialog plays, built from the
- * stored, masked run each time it is asked for. Nothing is recorded or kept.
+ * A finished run, or every workflow of a finished project run, as the list of
+ * steps the Watch dialog plays. Built from the stored, masked runs each time it
+ * is asked for; nothing is kept.
  */
 export class RunFilmService {
   public constructor(private readonly deps: RunFilmDeps) {}
@@ -43,20 +50,65 @@ export class RunFilmService {
     const current = this.deps.workflows.getByIdInWorkspace(run.workflowId, workspaceId)
     const ran = this.graphThatRan(run, current)
     const steps = await this.stepsOf(workspaceId, run, ran, current, {})
-    const failed = steps.some((step) => step.outcome === "failed")
-    const environmentId = run.selectedEnvironmentId
+    const failed = steps.find((step) => step.outcome === "failed")
+    const title = ran?.name ?? current?.name ?? run.workflowId
+    const note = run.status === "completed" || failed !== undefined ? null : (run.failureMessage ?? run.error ?? null)
     return {
-      runId,
-      workflowId: run.workflowId,
-      workflowName: ran?.name ?? current?.name ?? run.workflowId,
-      environmentName: environmentId ? (this.deps.environments.getById(environmentId)?.name ?? null) : null,
+      id: runId,
+      title,
+      project: null,
+      parts: [
+        {
+          workflowId: run.workflowId,
+          name: title,
+          runId,
+          outcome: OUTCOMES[run.status],
+          note: failed === undefined ? note : failureLine(failed),
+        },
+      ],
+      environmentName: this.environmentName(run.selectedEnvironmentId),
       status: run.status,
       startedAt: run.startedAt ?? null,
       durationMs: run.duration ?? null,
       steps,
-      note: run.status === "completed" || failed ? null : (run.failureMessage ?? run.error ?? null),
+      note,
       versionKept: ran !== undefined,
     }
+  }
+
+  public async getProject(workspaceId: string, projectRunId: string): Promise<RunFilm> {
+    const projectRun = await this.deps.projectRuns.get(workspaceId, projectRunId)
+    if (projectRun.status === "pending" || projectRun.status === "running") throw new ValidationError("This project run has not finished yet.")
+    const project = this.deps.collections.getById(projectRun.projectId)?.name ?? projectRun.projectId
+    const films = await Promise.all(projectRun.items.map((item) => this.itemFilm(workspaceId, item)))
+    return {
+      id: projectRunId,
+      title: project,
+      project,
+      parts: projectRun.items.map((item, index) => partOf(projectRun, item, films[index])),
+      environmentName: this.environmentName(projectRun.environmentId),
+      status: projectRun.status,
+      startedAt: projectRun.startedAt,
+      durationMs: projectRun.finishedAt === null ? null : Math.max(0, Date.parse(projectRun.finishedAt) - Date.parse(projectRun.startedAt)),
+      steps: films.flatMap((film, part) => (film?.steps ?? []).map((step) => ({ ...step, part }))),
+      note: null,
+      versionKept: films.every((film) => film?.versionKept !== false),
+    }
+  }
+
+  /** One workflow's film; undefined when it never ran or its run is no longer in the history. */
+  private async itemFilm(workspaceId: string, item: ProjectRunItem): Promise<RunFilm | undefined> {
+    if (item.runId === null) return undefined
+    try {
+      return await this.get(workspaceId, item.runId)
+    } catch (error) {
+      if (error instanceof NotFoundError) return undefined
+      throw error
+    }
+  }
+
+  private environmentName(environmentId: string | null | undefined): string | null {
+    return environmentId ? (this.deps.environments.getById(environmentId)?.name ?? null) : null
   }
 
   /**
@@ -100,6 +152,7 @@ export class RunFilmService {
       if (called.length > 0 && (result.status === "passed" || called.some((step) => step.outcome === "failed"))) continue
       steps.push({
         id: `${run.runId}:${result.nodeId}`,
+        part: 0,
         nodeId,
         chapter: placement.chapter ?? chapters?.get(result.nodeId) ?? null,
         ...executedStep(run, result, node),
@@ -122,6 +175,40 @@ export class RunFilmService {
       throw error
     }
   }
+}
+
+const OUTCOMES: Readonly<Record<RunFilm["status"], RunFilmPart["outcome"]>> = {
+  completed: "passed",
+  failed: "failed",
+  cancelled: "not-run",
+  interrupted: "not-run",
+}
+
+/** `Check order: total equals 42, received 41`; without a value to show, the step's own note. */
+function failureLine(step: RunFilmStep): string {
+  const check = step.checks.find((candidate) => candidate.outcome === "failed" && candidate.received !== undefined)
+  const reason = check === undefined ? step.note : `${check.text}, received ${check.received}`
+  return [step.name, reason].filter(Boolean).join(": ")
+}
+
+/** A project's workflow by the name and result the project run recorded; its own film says why it failed. */
+function partOf(projectRun: ProjectRun, item: ProjectRunItem, film: RunFilm | undefined): RunFilmPart {
+  const outcome = item.status === "completed" || item.status === "failed" ? OUTCOMES[item.status] : "not-run"
+  return { workflowId: item.workflowId, name: item.workflowName || item.workflowId, runId: film === undefined ? null : item.runId, outcome, note: partNote(projectRun, item, film) }
+}
+
+function partNote(projectRun: ProjectRun, item: ProjectRunItem, film: RunFilm | undefined): string | null {
+  if (item.status === "cancelled") return "Cancelled before the end"
+  if (item.status === "interrupted") return "Interrupted before the end"
+  if (item.runId === null) {
+    if (item.status === "failed") return "It could not be started"
+    if (projectRun.status === "cancelled") return "The project run was cancelled"
+    return projectRun.status === "interrupted" ? "The project run was interrupted" : "An earlier workflow stopped the project run"
+  }
+  if (film === undefined) return "Its run is no longer in the history"
+  if (item.status === "failed") return film.parts[0]!.note
+  const passed = film.steps.filter((step) => step.outcome === "passed").length
+  return `${passed} step${passed === 1 ? "" : "s"} passed`
 }
 
 function hasRun(result: RunResult): boolean {
@@ -193,6 +280,7 @@ function notRunSteps(
       const note = reasonFor(node.nodeId)
       return {
         id: `${run.runId}:${node.nodeId}`,
+        part: 0,
         nodeId: placement.nodeId ?? node.nodeId,
         name,
         type: node.type,

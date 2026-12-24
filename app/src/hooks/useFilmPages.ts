@@ -1,30 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import type { RunFilm } from "@shared/types/RunFilm";
+import type { RunFilmStep } from "@shared/types/RunFilmStep";
 import type { FilmPage } from "../types/FilmPage";
 import { closeFilmPage, loadFilmPage } from "../utils/filmPages";
 
-/** How many pages are held: the step before, the current one, and those after it, loaded ahead. */
-const HELD = 4;
 /** Wide enough for the player; a saved video loads its own. */
 const FOOTAGE_WIDTH = 960;
 
 type Pages = ReadonlyMap<string, FilmPage | null>;
 
 /**
- * The pages of the browser steps around step `stepIndex`, by step id. Only a
- * few are held at a time: each decoded picture takes megabytes, and a run can
- * have hundreds.
+ * The pages of `steps`, by step id. Ask for only a few at a time: each decoded
+ * picture takes megabytes, and a run can have hundreds. A page no longer asked
+ * for is freed.
  */
-export function useFilmPages(film: RunFilm, workspaceId: string, stepIndex: number): Pages {
+export function useFilmPages(steps: readonly RunFilmStep[], workspaceId: string): Pages {
   const [pages, setPages] = useState<Pages>(new Map());
   const wantedRef = useRef<ReadonlySet<string>>(new Set());
   const loadingRef = useRef(new Set<string>());
 
   useEffect(() => {
-    const steps = film.steps
-      .slice(Math.max(0, stepIndex - 1))
-      .filter((step) => step.screenshotId !== null || step.footageId !== null)
-      .slice(0, HELD);
     const wanted = new Set(steps.map((step) => step.id));
     wantedRef.current = wanted;
     setPages((held) =>
@@ -39,7 +33,7 @@ export function useFilmPages(film: RunFilm, workspaceId: string, stepIndex: numb
         else closeFilmPage(page);
       });
     }
-  }, [film, workspaceId, stepIndex]);
+  }, [steps, workspaceId]);
 
   // Once a page has left the picture on screen, nothing draws it again.
   const shownRef = useRef<Pages>(pages);

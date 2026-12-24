@@ -179,7 +179,7 @@ The video never shows bodies, headers or query strings. It does show request pat
 
 Secrets are painted over in screenshots, but moving pictures cannot be painted over. So a step keeps none when it types a secret, or when a secret is on the page before or after it. **A secret that appears and disappears within one step can still be in the video.**
 
-A load run's iterations have no video.
+A load run's iterations have no video. To watch every workflow of a project run in one video, see [Watch a Project Run](projects.md#watch-a-project-run).
 
 ## Rerun Part of a Workflow
 

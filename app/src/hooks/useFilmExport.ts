@@ -35,7 +35,7 @@ export function useFilmExport(picture: Omit<FilmPicture, "pages">, workspaceId: 
         if (runningRef.current === running) setProgress(share);
       },
     })
-      .then(({ blob, extension }) => downloadBlob(`apiweave-run-${picture.film.runId}${extension}`, blob))
+      .then(({ blob, extension }) => downloadBlob(`apiweave-${picture.film.project === null ? "run" : "project-run"}-${picture.film.id}${extension}`, blob))
       .catch((cause: unknown) => {
         if (running.signal.aborted) return;
         setError(cause instanceof NoVideoEncoderError ? "This computer cannot make a video file." : "The video could not be saved.");

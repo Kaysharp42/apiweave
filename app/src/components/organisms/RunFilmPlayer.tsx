@@ -10,6 +10,7 @@ import type { FilmScene } from "../../types/FilmScene";
 import type { RunFilmPlayerProps } from "../../types/RunFilmPlayerProps";
 import type { SegmentedOption } from "../../types";
 import { loadFilmFonts, readFilmStyle } from "../../utils/filmStyle";
+import { chapterName, pictureStep } from "../../utils/filmScene";
 import { buildFilmTimeline, isGroupable, sceneIndexAt } from "../../utils/filmTimeline";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
@@ -32,10 +33,11 @@ function clock(ms: number): string {
 }
 
 function sceneLabel(film: RunFilm, scene: FilmScene): string {
-  if (scene.kind === "opening") return `${film.workflowName}, opening`;
-  if (scene.kind === "closing") return `${film.workflowName}, result: ${film.status}`;
+  if (scene.kind === "opening") return `${film.title}, opening`;
+  if (scene.kind === "closing") return `${film.title}, result: ${film.status}`;
   const step = film.steps[scene.steps.at(-1)!]!;
-  if (scene.kind === "chapter") return `${step.chapter}: ${scene.steps.length} steps passed`;
+  if (scene.kind === "chapter") return `${chapterName(film, step)}: ${scene.steps.length} steps passed`;
+  if (film.project !== null) return `${film.parts[step.part]!.name}: ${step.note === null ? step.caption : `${step.caption}. ${step.note}`}`;
   return step.note === null ? step.caption : `${step.caption}. ${step.note}`;
 }
 
@@ -44,8 +46,12 @@ function sceneStep(film: RunFilm, scene: FilmScene): number {
   return scene.kind === "closing" ? film.steps.findIndex((step) => step.outcome === "failed") : (scene.steps[0] ?? -1);
 }
 
+const NOTHING: NonNullable<RunFilmPlayerProps["leftOut"]> = [];
+/** How many browser pages are held: the one before, the current one, and those after it, loaded ahead. */
+const HELD_PAGES = 4;
+
 /** Plays a run film: the picture, where it is, and what moves it. Starts as it opens. */
-export function RunFilmPlayer({ film, workspaceId, onShowStep }: RunFilmPlayerProps) {
+export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep }: RunFilmPlayerProps) {
   const [everyStep, setEveryStep] = useState(false);
   const [fontsLoaded, setFontsLoaded] = useState(false);
   const still = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -58,9 +64,13 @@ export function RunFilmPlayer({ film, workspaceId, onShowStep }: RunFilmPlayerPr
   const label = sceneLabel(film, scene);
   const step = film.steps[sceneStep(film, scene)];
 
-  const pages = useFilmPages(film, workspaceId, scene.steps[0] ?? (scene.kind === "opening" ? 0 : film.steps.length));
+  const pictured = useMemo(() => {
+    const near = timeline.scenes.slice(Math.max(0, sceneIndex - 1));
+    return near.flatMap((candidate) => pictureStep(film, candidate) ?? []).slice(0, HELD_PAGES);
+  }, [film, timeline, sceneIndex]);
+  const pages = useFilmPages(pictured, workspaceId);
   // `fontsLoaded` redraws the frame: a canvas does not when a font arrives.
-  const scenery = useMemo(() => ({ film, timeline, style: readFilmStyle(), still }), [film, timeline, still, fontsLoaded]);
+  const scenery = useMemo(() => ({ film, leftOut, timeline, style: readFilmStyle(), still }), [film, leftOut, timeline, still, fontsLoaded]);
   const picture = useMemo(() => ({ ...scenery, pages }), [scenery, pages]);
   const saving = useFilmExport(scenery, workspaceId);
 
@@ -134,7 +144,7 @@ export function RunFilmPlayer({ film, workspaceId, onShowStep }: RunFilmPlayerPr
             size="sm"
             icon={<Crosshair className="h-3.5 w-3.5" />}
             disabled={step === undefined}
-            onClick={() => step !== undefined && onShowStep(step.nodeId)}
+            onClick={() => step !== undefined && onShowStep(film.parts[step.part]!, step.nodeId)}
           >
             Show on canvas
           </Button>

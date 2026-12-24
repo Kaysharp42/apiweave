@@ -95,14 +95,13 @@ export default function RunsPanel() {
         />
       )}
       <RunFilmDialog
-        runId={watchedRunId}
+        source={watchedRunId === null ? null : { kind: "run", id: watchedRunId }}
         onClose={() => setWatchedRunId(null)}
-        onShowStep={(runId, nodeId) => {
+        onShowStep={(watchedWorkflowId, runId, nodeId) => {
           setWatchedRunId(null);
-          if (!workflowId) return;
           const canvas = useCanvasStore.getState();
-          if (shownRunId !== runId) canvas.openWorkflowRun(workflowId, runId);
-          canvas.focusNode(workflowId, nodeId);
+          if (shownRunId !== runId) canvas.openWorkflowRun(watchedWorkflowId, runId);
+          canvas.focusNode(watchedWorkflowId, nodeId);
         }}
       />
     </section>

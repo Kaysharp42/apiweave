@@ -56,7 +56,7 @@ export function executedStep(
   run: Run,
   result: RunResult,
   node: WorkflowNode | undefined,
-): Omit<RunFilmStep, "id" | "nodeId" | "chapter"> {
+): Omit<RunFilmStep, "id" | "part" | "nodeId" | "chapter"> {
   const outcome = result.status === "passed" ? "passed" : "failed"
   const request = requestOf(result)
   const statusCode = statusCodeOf(result) ?? null

@@ -416,9 +416,18 @@ async function emitRun(page: Page, events: RunEvent[]): Promise<void> {
 
 /** What `runs.film` answers for the finished run. */
 const FILM = {
-  runId: FINISHED_RUN_ID,
-  workflowId: WORKFLOW_ID,
-  workflowName: WORKFLOW.name,
+  id: FINISHED_RUN_ID,
+  title: WORKFLOW.name,
+  project: null,
+  parts: [
+    {
+      workflowId: WORKFLOW_ID,
+      name: WORKFLOW.name,
+      runId: FINISHED_RUN_ID,
+      outcome: "failed",
+      note: "Token issued: 1 check failed",
+    },
+  ],
   environmentName: "staging",
   status: "failed",
   startedAt: "2026-07-20T00:00:00.000Z",
@@ -426,6 +435,7 @@ const FILM = {
   steps: [
     {
       id: "1",
+      part: 0,
       nodeId: "login",
       name: "Login",
       type: "http-request",
@@ -443,6 +453,7 @@ const FILM = {
     },
     {
       id: "2",
+      part: 0,
       nodeId: "assert-token",
       name: "Token issued",
       type: "assertion",

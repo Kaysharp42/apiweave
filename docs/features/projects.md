@@ -17,6 +17,7 @@
 - [Enabled and Continue/Stop](#enabled-and-continuestop)
 - [Running a Project](#running-a-project)
 - [Reading a Project Run](#reading-a-project-run)
+- [Watch a Project Run](#watch-a-project-run)
 - [Export and Import (.aweproject)](#export-and-import-aweproject)
 - [Dry-Run Validation](#dry-run-validation)
 - [References Only (No Secrets in Bundles)](#references-only-no-secrets-in-bundles)
@@ -156,6 +157,7 @@ The first card shows **Latest run** once the project has a run, and **Earlier ru
 - The header carries the run's status badge and its start time with the environment name.
 - **Cancel** stops the workflow that is running and skips the rest; the project run ends **Cancelled**. Cancelling that workflow's own run from its canvas has the same effect.
 - **Report** is available once the run is finished. It exports **JUnit XML** or an **HTML report**, with one test suite per workflow in run order. A workflow that never ran appears as a skipped test case. See [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html).
+- **Watch**, on a finished run, plays the whole project run as one video. See [Watch a Project Run](#watch-a-project-run).
 - The figure strip counts **Workflows**, **Passed**, **Failed**, and the run's **Duration**.
 - Each workflow row shows its position, name, duration, and status: Pending, Running, Passed, Failed, Cancelled, Interrupted or Skipped. **Open run** opens that workflow's canvas with its **Runs** tab on that run. Rows that never started have no run to open.
 
@@ -166,6 +168,20 @@ APIWeave keeps the newest 50 finished project runs per project. Each workflow's 
 A CI pipeline can run an exported `.aweproject` the same way, without the app: `apiweave run project.aweproject --env Staging`. See [Run Tests in CI](../guides/ci.md).
 
 An agent connected over MCP can start a project run with `projects_run` and follow it with `projects_getRun`. A workflow in an agent's project run that would send stored secrets waits for your approval first, as any agent-started run does. See [MCP Integration](mcp-integration.md).
+
+## Watch a Project Run
+
+**Watch** plays every workflow of a finished project run in one short video, for a release review or a ticket.
+
+- **A workflow that passed** is one scene: the list of its steps and, when it used a browser, the page it ended on.
+- **A workflow that failed** shows its passed steps together, then the failed step by itself, with the expected and the received value.
+- **The last card** lists the workflows that failed and why, those that did not run, and those that passed.
+
+Type a **Video title**, such as `Release 2.4`, to replace the project's name on the first card. **Workflows** chooses which ones to show. The last card names the ones you left out with their results, failures first, and the overall result stays the project run's own.
+
+Turn on **Every step** to play each step by itself. **Show on canvas** opens the workflow's run at the current step, and **Save video** makes a file. The controls, what a video can show, and what to check before you share it are the same as for one run. See [Watch a Run](runs.md#watch-a-run).
+
+The title and the choice of workflows are not kept when you close the video. A workflow whose own run is no longer in its history appears only on the last card.
 
 ## Export and Import (.aweproject)
 

@@ -1,4 +1,5 @@
 import type { RunFilm } from "@shared/types/RunFilm";
+import type { RunFilmPart } from "@shared/types/RunFilmPart";
 import type { RunFilmCheck } from "@shared/types/RunFilmCheck";
 import type { RunFilmStep } from "@shared/types/RunFilmStep";
 import type { FilmPage } from "../types/FilmPage";
@@ -6,6 +7,7 @@ import type { FilmPicture } from "../types/FilmPicture";
 import type { FilmScene } from "../types/FilmScene";
 import type { FilmStyle } from "../types/FilmStyle";
 import { sceneTimeOf } from "./filmFootage";
+import { chapterName, pictureStep } from "./filmScene";
 import { sceneIndexAt } from "./filmTimeline";
 
 /**
@@ -47,7 +49,7 @@ export function drawFilm(ctx: Ctx, picture: FilmPicture, timeMs: number): void {
   ctx.fillStyle = style.ground;
   ctx.fillRect(0, 0, FILM_WIDTH, FILM_HEIGHT);
   if (scene.kind === "opening") drawOpening(ctx, film, style, elapsed);
-  else if (scene.kind === "closing") drawClosing(ctx, film, style, elapsed);
+  else if (scene.kind === "closing") drawClosing(ctx, picture, elapsed);
   else drawSteps(ctx, picture, scene, elapsed);
   ctx.restore();
 }
@@ -56,11 +58,19 @@ export function drawFilm(ctx: Ctx, picture: FilmPicture, timeMs: number): void {
 
 function drawOpening(ctx: Ctx, film: RunFilm, style: FilmStyle, elapsed: number): void {
   ctx.globalAlpha = ease(elapsed / 600);
-  const ran = film.steps.filter((step) => step.outcome !== "not-run").length;
-  text(ctx, film.workflowName, MARGIN * 3, 340, { font: `600 52px ${style.sans}`, color: style.text, max: FILM_WIDTH - MARGIN * 6 });
-  const facts = [film.environmentName, dateText(film.startedAt), `${ran} step${ran === 1 ? "" : "s"} ran`].filter(Boolean).join("  ·  ");
+  const noun = film.project === null ? "step" : "workflow";
+  const count = film.project === null ? film.steps.filter((step) => step.outcome !== "not-run").length : film.parts.length;
+  text(ctx, film.title, MARGIN * 3, 340, { font: `600 52px ${style.sans}`, color: style.text, max: FILM_WIDTH - MARGIN * 6 });
+  const facts = [projectFact(film), film.environmentName, dateText(film.startedAt), `${count} ${noun}${count === 1 ? "" : "s"}${film.project === null ? " ran" : ""}`]
+    .filter(Boolean)
+    .join("  ·  ");
   text(ctx, facts, MARGIN * 3, 388, { font: `400 24px ${style.sans}`, color: style.secondary, max: FILM_WIDTH - MARGIN * 6 });
   ctx.globalAlpha = 1;
+}
+
+/** The project's name, once the film was given a title of its own. */
+function projectFact(film: RunFilm): string | null {
+  return film.title === film.project ? null : film.project;
 }
 
 const HEADLINES: Readonly<Record<RunFilm["status"], string>> = {
@@ -70,10 +80,12 @@ const HEADLINES: Readonly<Record<RunFilm["status"], string>> = {
   interrupted: "Interrupted before the end",
 };
 
-function drawClosing(ctx: Ctx, film: RunFilm, style: FilmStyle, elapsed: number): void {
+/** What worked, what failed and why, and what was not reached: a run's steps, or a project's workflows. */
+function drawClosing(ctx: Ctx, { film, style, leftOut }: FilmPicture, elapsed: number): void {
   const left = MARGIN * 3;
   const width = FILM_WIDTH - left * 2;
-  const of = (outcome: RunFilmStep["outcome"]): RunFilmStep[] => film.steps.filter((step) => step.outcome === outcome);
+  const all: readonly Pick<RunFilmPart, "name" | "outcome" | "note">[] = film.project === null ? film.steps : film.parts;
+  const of = (outcome: RunFilmPart["outcome"]) => all.filter((entry) => entry.outcome === outcome);
   const failed = of("failed");
   const notRun = of("not-run");
   ctx.globalAlpha = ease(elapsed / 600);
@@ -82,14 +94,14 @@ function drawClosing(ctx: Ctx, film: RunFilm, style: FilmStyle, elapsed: number)
     color: film.status === "completed" ? style.passed : film.status === "failed" ? style.failed : style.text,
     max: width,
   });
-  text(ctx, [film.workflowName, film.environmentName, dateText(film.startedAt)].filter(Boolean).join("  ·  "), left, 154, {
+  text(ctx, [film.title, projectFact(film), film.environmentName, dateText(film.startedAt)].filter(Boolean).join("  ·  "), left, 154, {
     font: `400 20px ${style.sans}`,
     color: style.secondary,
     max: width,
   });
 
   const figures: [Mark, number, string][] = [
-    ["passed", of("passed").length, "passed"],
+    ["passed", of("passed").length, film.project === null ? "passed" : "workflows passed"],
     ["failed", failed.length, "failed"],
     ["not-run", notRun.length, "did not run"],
   ];
@@ -111,20 +123,47 @@ function drawClosing(ctx: Ctx, film: RunFilm, style: FilmStyle, elapsed: number)
     text(ctx, film.note, left, y, { font: `400 19px ${style.sans}`, color: style.failed, max: width });
     y += 40;
   }
-  for (const step of failed.slice(0, 4)) line("failed", step.name, step.note, style.failed);
+  for (const entry of failed.slice(0, 4)) line("failed", entry.name, entry.note, style.failed);
   if (failed.length > 4) line("failed", `${failed.length - 4} more failed`, null, style.failed);
-  const room = Math.max(0, Math.floor((FILM_HEIGHT - 60 - y) / 36));
-  const listed = notRun.length > room ? notRun.slice(0, Math.max(0, room - 1)) : notRun;
-  for (const step of listed) line("not-run", step.name, step.note, style.secondary);
-  if (listed.length < notRun.length) line("not-run", `${notRun.length - listed.length} more did not run`, null, style.secondary);
-  if (!film.versionKept) {
-    text(ctx, "The version of the workflow that ran is no longer kept, so steps that did not run are not listed.", left, FILM_HEIGHT - 34, {
+  const listRest = (mark: "passed" | "not-run", entries: ReturnType<typeof of>, words: string): void => {
+    const room = Math.max(0, Math.floor((FILM_HEIGHT - 60 - y) / 36));
+    if (room === 0) return;
+    const listed = entries.length > room ? entries.slice(0, room - 1) : entries;
+    for (const entry of listed) line(mark, entry.name, entry.note, style.secondary);
+    if (listed.length < entries.length) line(mark, `${entries.length - listed.length} more ${words}`, null, style.secondary);
+  };
+  listRest("not-run", notRun, "did not run");
+  // A run's passed steps were all just shown; a project's workflows are the scoreboard.
+  if (film.project !== null) listRest("passed", of("passed"), "passed");
+  const remark =
+    leftOut.length > 0
+      ? leftOutText(leftOut)
+      : film.project === null && !film.versionKept
+        ? "The version of the workflow that ran is no longer kept, so steps that did not run are not listed."
+        : null;
+  if (remark !== null) {
+    text(ctx, remark, left, FILM_HEIGHT - 34, {
       font: `400 16px ${style.sans}`,
-      color: style.muted,
+      color: style.secondary,
       max: width,
     });
   }
   ctx.globalAlpha = 1;
+}
+
+const OUTCOME_WORDS = [
+  ["failed", "failed"],
+  ["not-run", "did not run"],
+  ["passed", "passed"],
+] as const;
+
+/** `Not in this video: 1 failed (Pay), 2 passed (Browse, Sign in)`. Failures lead, so a line cut short still counts them. */
+function leftOutText(leftOut: readonly RunFilmPart[]): string {
+  const groups = OUTCOME_WORDS.flatMap(([outcome, words]) => {
+    const names = leftOut.filter((part) => part.outcome === outcome).map((part) => part.name);
+    return names.length === 0 ? [] : [`${names.length} ${words} (${names.join(", ")})`];
+  });
+  return `Not in this video: ${groups.join(", ")}`;
 }
 
 // -------------------- Steps --------------------
@@ -138,23 +177,29 @@ function drawSteps(ctx: Ctx, picture: FilmPicture, scene: FilmScene, elapsed: nu
   ctx.save();
   roundRect(ctx, STAGE);
   ctx.clip();
-  if (scene.kind === "chapter") drawChapter(ctx, scene.steps.map((step) => film.steps[step]!), style);
+  if (scene.kind === "chapter") drawChapter(ctx, picture, scene);
   else drawStage(ctx, picture, film.steps[current]!, elapsed, scene.lengthMs, told);
   ctx.restore();
-  drawList(ctx, film, style, scene.steps, told);
-  if (scene.kind === "chapter") drawCaption(ctx, style, `${film.steps[current]!.chapter}: ${scene.steps.length} steps passed`, null, false);
+  if (film.project === null) drawList(ctx, style, film.steps, scene.steps, told);
+  else {
+    const part = film.steps[current]!.part;
+    const more = film.steps.some((step, index) => index > current && step.part === part && step.outcome !== "not-run");
+    drawList(ctx, style, film.parts, [part], told && !more);
+  }
+  if (scene.kind === "chapter") drawCaption(ctx, style, `${chapterName(film, film.steps[current]!)}: ${scene.steps.length} steps passed`, null, false);
   else drawStepCaption(ctx, style, film.steps[current]!, told);
 }
 
 function drawHeader(ctx: Ctx, film: RunFilm, style: FilmStyle, current: number): void {
   const ran = film.steps.filter((step) => step.outcome !== "not-run").length;
-  const name = text(ctx, film.workflowName, MARGIN, 38, { font: `600 20px ${style.sans}`, color: style.text, max: 620 });
-  text(ctx, [film.environmentName, dateText(film.startedAt)].filter(Boolean).join("  ·  "), MARGIN + name + 16, 38, {
+  const place = film.project === null ? `${current + 1} of ${ran}` : `Workflow ${film.steps[current]!.part + 1} of ${film.parts.length}`;
+  const name = text(ctx, film.title, MARGIN, 38, { font: `600 20px ${style.sans}`, color: style.text, max: 620 });
+  text(ctx, [projectFact(film), film.environmentName, dateText(film.startedAt)].filter(Boolean).join("  ·  "), MARGIN + name + 16, 38, {
     font: `400 17px ${style.sans}`,
     color: style.secondary,
     max: 460,
   });
-  text(ctx, `${current + 1} of ${ran}`, FILM_WIDTH - MARGIN, 38, { font: `500 17px ${style.sans}`, color: style.secondary, align: "right" });
+  text(ctx, place, FILM_WIDTH - MARGIN, 38, { font: `500 17px ${style.sans}`, color: style.secondary, align: "right" });
 }
 
 /** When a scene gives its step's verdict: once the answer is back, or once its page has stopped moving. */
@@ -185,21 +230,25 @@ function drawPlain(ctx: Ctx, style: FilmStyle, step: RunFilmStep, detail: string
   text(ctx, detail, x, y + 34, { font: `400 19px ${style.sans}`, color: style.secondary, max: STAGE.width - 80, align: "center" });
 }
 
+/** The picture as large as fits in the middle of `area`, and where that is. */
+function drawImage(ctx: Ctx, style: FilmStyle, image: ImageBitmap, area: Box, failed: boolean): Box {
+  const inset = 12;
+  const scale = Math.min((area.width - inset * 2) / image.width, (area.height - inset * 2) / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  const box = { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height };
+  ctx.drawImage(image, box.x, box.y, width, height);
+  ctx.strokeStyle = failed ? style.failed : style.border;
+  ctx.lineWidth = failed ? 3 : 1;
+  ctx.strokeRect(box.x, box.y, width, height);
+  return box;
+}
+
 /** The step's page as it was at this moment, with the pointer that worked it. */
 function drawPage(ctx: Ctx, { style, still }: FilmPicture, step: RunFilmStep, page: FilmPage, elapsed: number, lengthMs: number, told: boolean): void {
   const sceneTime = sceneTimeOf(page, step, lengthMs);
   const { image } = page.frames.findLast((frame) => sceneTime(frame.atMs) <= elapsed) ?? page.frames[0]!;
-  const inset = 12;
-  const scale = Math.min((STAGE.width - inset * 2) / image.width, (STAGE.height - inset * 2) / image.height);
-  const width = image.width * scale;
-  const height = image.height * scale;
-  const x = STAGE.x + (STAGE.width - width) / 2;
-  const y = STAGE.y + (STAGE.height - height) / 2;
-  ctx.drawImage(image, x, y, width, height);
-  const failed = told && step.outcome === "failed";
-  ctx.strokeStyle = failed ? style.failed : style.border;
-  ctx.lineWidth = failed ? 3 : 1;
-  ctx.strokeRect(x, y, width, height);
+  const { x, y, width, height } = drawImage(ctx, style, image, STAGE, told && step.outcome === "failed");
   const points = page.points.map((point) => ({ at: sceneTime(point.atMs), x: x + point.x * width, y: y + point.y * height }));
   if (points.length > 0) drawPointer(ctx, style, points, { x: x + width / 2, y: y + height / 2 }, elapsed, still);
 }
@@ -354,39 +403,54 @@ function checkHeight(check: RunFilmCheck): number {
   return 36 + checkDetails(check).length * 26;
 }
 
-function drawChapter(ctx: Ctx, steps: readonly RunFilmStep[], style: FilmStyle): void {
+/** Steps that all passed, as a list, beside the page they ended on when there is one. */
+function drawChapter(ctx: Ctx, { film, style, pages }: FilmPicture, scene: FilmScene): void {
+  const steps = scene.steps.map((index) => film.steps[index]!);
+  const pictured = pictureStep(film, scene);
+  const page = pictured === null ? null : pages.get(pictured.id);
+  const width = pictured === null ? STAGE.width : STAGE.width * 0.45;
+  if (page) {
+    const top = 72;
+    drawImage(ctx, style, page.frames.at(-1)!.image, { x: STAGE.x + width, y: STAGE.y + top, width: STAGE.width - width - 8, height: STAGE.height - top * 2 }, false);
+  }
   const rows = Math.floor((STAGE.height - 120) / 30);
-  text(ctx, steps[0]!.chapter ?? "", STAGE.x + 40, STAGE.y + 58, { font: `600 28px ${style.sans}`, color: style.text, max: STAGE.width - 80 });
+  text(ctx, chapterName(film, steps[0]!), STAGE.x + 40, STAGE.y + 58, { font: `600 28px ${style.sans}`, color: style.text, max: STAGE.width - 80 });
   const listed = steps.length > rows ? steps.slice(0, rows - 1) : steps;
   listed.forEach((step, row) => {
     const y = STAGE.y + 100 + row * 30;
     drawMark(ctx, style, "passed", STAGE.x + 50, y - 6, 9);
-    text(ctx, step.caption, STAGE.x + 72, y, { font: `400 18px ${style.sans}`, color: style.secondary, max: STAGE.width - 112 });
+    text(ctx, pictured === null ? step.caption : step.name, STAGE.x + 72, y, { font: `400 18px ${style.sans}`, color: style.secondary, max: width - 84 });
   });
   if (listed.length < steps.length) {
     text(ctx, `${steps.length - listed.length} more steps`, STAGE.x + 72, STAGE.y + 100 + listed.length * 30, { font: `400 18px ${style.sans}`, color: style.secondary });
   }
 }
 
-/** Every step of the run, the current one kept in view. */
-function drawList(ctx: Ctx, film: RunFilm, style: FilmStyle, scene: readonly number[], told: boolean): void {
+/** Every step of the run or workflow of the project, those in `current` marked and kept in view. */
+function drawList(
+  ctx: Ctx,
+  style: FilmStyle,
+  entries: readonly Pick<RunFilmPart, "name" | "outcome">[],
+  current: readonly number[],
+  told: boolean,
+): void {
   panel(ctx, style, LIST);
   const rows = Math.floor((LIST.height - 20) / ROW_HEIGHT);
-  const last = scene.at(-1)!;
-  const top = Math.max(0, Math.min(film.steps.length - rows, last - Math.floor(rows / 2)));
-  film.steps.slice(top, top + rows).forEach((step, row) => {
+  const last = current.at(-1)!;
+  const top = Math.max(0, Math.min(entries.length - rows, last - Math.floor(rows / 2)));
+  entries.slice(top, top + rows).forEach((entry, row) => {
     const index = top + row;
     const y = LIST.y + 10 + row * ROW_HEIGHT;
-    const isCurrent = scene.includes(index);
+    const isCurrent = current.includes(index);
     if (isCurrent) {
       ctx.fillStyle = style.raised;
       roundRect(ctx, { x: LIST.x + 8, y, width: LIST.width - 16, height: ROW_HEIGHT }, 6);
       ctx.fill();
     }
     // The verdict shows once the scene has told it.
-    const known = step.outcome === "not-run" || index < scene[0]! || (isCurrent && told);
-    drawMark(ctx, style, known ? step.outcome : isCurrent ? "current" : "later", LIST.x + 28, y + ROW_HEIGHT / 2, 8);
-    text(ctx, step.name, LIST.x + 48, y + 23, {
+    const known = isCurrent ? told : entry.outcome === "not-run" || index < current[0]!;
+    drawMark(ctx, style, known ? entry.outcome : isCurrent ? "current" : "later", LIST.x + 28, y + ROW_HEIGHT / 2, 8);
+    text(ctx, entry.name, LIST.x + 48, y + 23, {
       font: `${isCurrent ? 600 : 400} 16px ${style.sans}`,
       color: isCurrent ? style.text : style.secondary,
       max: LIST.width - 66,

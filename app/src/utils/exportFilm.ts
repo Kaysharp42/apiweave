@@ -2,6 +2,7 @@ import type { FilmExportOptions } from "../types/FilmExportOptions";
 import type { FilmFile } from "../types/FilmFile";
 import { drawFilm } from "./drawFilm";
 import { closeFilmPage } from "./filmPages";
+import { pictureStep } from "./filmScene";
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
@@ -53,8 +54,8 @@ export async function exportFilm({ picture, loadPage, signal, onProgress }: Film
     let worked = performance.now();
     for (const scene of timeline.scenes) {
       // One step's pictures at a time: a run can have hundreds, each megabytes once decoded.
-      const step = scene.kind === "step" ? film.steps[scene.steps[0]!]! : null;
-      const page = step?.type === "browser" ? await loadPage(step) : null;
+      const step = pictureStep(film, scene);
+      const page = step === null ? null : await loadPage(step);
       const pages = new Map(step === null ? [] : [[step.id, page]]);
       const end = scene.startMs + scene.lengthMs;
       for (; frame < frames && (frame * 1000) / FRAMES_PER_SECOND < end; frame += 1) {
