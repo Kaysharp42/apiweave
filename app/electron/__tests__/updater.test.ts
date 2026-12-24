@@ -15,6 +15,7 @@ vi.mock("electron", () => ({
       return electronApp.isPackaged
     },
     getVersion: () => electronApp.getVersion(),
+    getAppPath: () => "/checkout/app",
     getPath: () => "/Applications/APIWeave.app/Contents/MacOS/APIWeave",
     on: (_event: "quit", handler: (event: unknown, exitCode: number) => void) => quitListeners.add(handler),
     off: (_event: "quit", handler: (event: unknown, exitCode: number) => void) => quitListeners.delete(handler),

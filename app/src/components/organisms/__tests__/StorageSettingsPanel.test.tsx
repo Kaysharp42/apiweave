@@ -19,7 +19,7 @@ vi.mock("../../../utils/apiweaveClient", () => ({
   },
 }));
 
-const NOTHING = { runs: 0, screenshots: 0, backups: 0, logs: 0 };
+const NOTHING = { runs: 0, screenshots: 0, footage: 0, backups: 0, logs: 0 };
 const LOWERED = { ...DEFAULT_STORAGE_SETTINGS, runsPerWorkflow: 10 };
 
 async function chooseTenRuns(user: ReturnType<typeof userEvent.setup>) {
@@ -35,6 +35,7 @@ describe("StorageSettingsPanel", () => {
     vi.mocked(storage.usage).mockResolvedValue({
       runs: { count: 214, bytes: 2048 },
       screenshots: { count: 0, bytes: 0 },
+      footage: { count: 0, bytes: 0 },
       backups: { count: 0, bytes: 0 },
       logs: { count: 0, bytes: 0 },
       freeBytes: 0,

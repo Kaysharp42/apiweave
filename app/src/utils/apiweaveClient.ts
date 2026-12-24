@@ -8,6 +8,7 @@ import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
 import type { AppInfo } from "@shared/types/AppInfo";
 import type { OnboardingState } from "@shared/types/OnboardingState";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
+import type { RunFilm } from "@shared/types/RunFilm";
 import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
@@ -746,6 +747,9 @@ export const apiweave = {
       invoke<IpcRun>("runs", "wait", waitMs === undefined ? { workspaceId, runId } : { workspaceId, runId, waitMs }),
     get: (workspaceId: string, runId: string) =>
       invoke<IpcRun>("runs", "get", { workspaceId, runId }),
+    /** A finished run told step by step, for the Watch dialog. */
+    film: (workspaceId: string, runId: string) =>
+      invoke<RunFilm>("runs", "film", { workspaceId, runId }),
     /** A stored screenshot's bytes for the evidence tab, as base64. */
     getArtifact: (workspaceId: string, artifactId: string) =>
       invoke<RunArtifact>("runs", "getArtifact", {
@@ -956,6 +960,8 @@ export const apiweave = {
         projectRunId,
         format,
       }),
+    runFilm: (workspaceId: string, projectRunId: string) =>
+      invoke<RunFilm>("projects", "runFilm", { workspaceId, projectRunId }),
     cancelRun: (workspaceId: string, projectRunId: string) =>
       invoke<ProjectRun>("projects", "cancelRun", {
         workspaceId,

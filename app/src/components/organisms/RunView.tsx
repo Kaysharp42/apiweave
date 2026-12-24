@@ -30,6 +30,7 @@ export function RunView(props: RunViewProps) {
         facts={facts}
         headingRef={props.headingRef}
         onRerunFailed={props.onRerunFailed}
+        onWatch={props.onWatch}
         onExport={(id, format) => void history.exportReport(id, format)}
         onRequestDelete={(id) =>
           history.requestDelete({ kind: "run", runId: id })

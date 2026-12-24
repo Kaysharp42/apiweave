@@ -2,6 +2,7 @@ import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import { EXTRACTOR_MISS_PREFIX } from "@shared/extractors/extractorWarnings"
 import type { RunEvent, RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
+import { FOOTAGE_MIME } from "@shared/browser/footage_file"
 import { withoutCanvasOnlyNodes } from "@shared/graph/frames"
 import { PLACEHOLDER_REFERENCE_RE } from "@shared/analysis/variable_references"
 import { readDotPath } from "@shared/extractors/extractorPath"
@@ -97,6 +98,9 @@ interface AgentRunApprovalAttempt extends AgentRunApprovalRequest {
   readonly workflowId: string
 }
 
+/** The most moving pictures one run stores; its later steps show their screenshots in the video. */
+const RUN_FOOTAGE_MAX_BYTES = 50 * 1024 * 1024
+
 export interface SchedulerDeps {
   readonly runs: RunRepository
   readonly workflows: WorkflowRepository
@@ -144,6 +148,8 @@ export interface SchedulerDeps {
   readonly browser?: () => BrowserLaunchSettings
   /** Stores each browser step's screenshot (the run_artifacts table). Absent: screenshots are not kept. */
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
+  /** Whether browser steps' moving pictures are kept for the run's video (Settings › Storage), read as each run starts. Absent: they are not. */
+  readonly keepFootage?: () => boolean
   /**
    * Writes a secret back into the scope it resolved from — a refreshed OAuth
    * token set replacing the one it was refreshed from. Absent: never written.
@@ -463,6 +469,26 @@ export class RunScheduler {
     }
   }
 
+  /**
+   * Storing the moving pictures of one run's browser steps, up to a size. Those
+   * of the workflows it calls are stored with this run too: a called workflow's
+   * history changes with every caller, and the video is this run's. Not for a
+   * load run, an inspection or a replay, whose videos nobody watches.
+   */
+  private footageDeps(run: Run): Pick<ExecutorDeps, "saveFootage"> {
+    const { saveArtifact, keepFootage } = this.deps
+    if (saveArtifact === undefined || keepFootage?.() !== true) return {}
+    if (run.iteration?.load === true || this.runInspections.has(run.runId) || this.runReplays.has(run.runId)) return {}
+    let left = RUN_FOOTAGE_MAX_BYTES
+    return {
+      saveFootage: (nodeId, body) => {
+        if (body.length > left) return undefined
+        left -= body.length
+        return saveArtifact({ runId: run.runId, nodeId, kind: "footage", mime: FOOTAGE_MIME, body })
+      },
+    }
+  }
+
   private async executeRun(runId: string): Promise<void> {
     const controller = new AbortController()
     this.activeRuns.set(runId, controller)
@@ -599,6 +625,7 @@ export class RunScheduler {
         ...(browserSession !== undefined ? { browserSession } : {}),
         ...(browserResolution.kind === "refused" ? { browserRefusal: browserResolution.message } : {}),
         ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),
+        ...this.footageDeps(run),
         ...(saveSecret
           ? {
               saveSecret: async (name: string, value: string) => {

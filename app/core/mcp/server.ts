@@ -1,12 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
+import { ListPromptsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
 import type { IpcRouter } from "../ipc/router"
 import type { RunEventBroker } from "../runner/run_event_broker"
 import { registerBridgeTools } from "./bridge"
 import { MCP_GUIDES, MCP_INSTRUCTIONS, guideUri } from "./guide"
 import { registerResources } from "./resources"
-import { MCP_PROMPTS } from "./prompts"
+import { MCP_PROMPTS, MCP_PROMPT_LIST } from "./prompts"
+import { promptsForClient } from "./task_words"
 import { MCP_SERVER_INFO_TOOL, toolAnnotations } from "./tools"
 import { encodeMcpResult } from "./result-encoding"
 
@@ -79,6 +81,10 @@ export function createMcpServer(router: IpcRouter, version: string, broker?: Run
       (args) => prompt.build(args),
     )
   }
+  // Replaces the SDK's own list, which is the same for every client.
+  server.server.setRequestHandler(ListPromptsRequestSchema, () =>
+    promptsForClient(MCP_PROMPT_LIST, server.server.getClientVersion()?.name),
+  )
 
   return server
 }

@@ -1,6 +1,3 @@
-# Start the APIWeave desktop app (dev) on Windows.
-$ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-Push-Location (Join-Path $repo 'app')
-npm run dev
-Pop-Location
+# Start this checkout's development app on Windows, in its own profile.
+& "$PSScriptRoot\desktop.ps1" dev
+exit $LASTEXITCODE

@@ -165,7 +165,7 @@ jobs:
 
       - name: Build application
         working-directory: app
-        run: npm run build:app
+        run: npm run build:app:release
 
       # electron-builder publishes straight to the draft GitHub release for
       # this tag as part of packaging — that's also what makes it write the

@@ -1,6 +1,3 @@
-# Build the APIWeave desktop installer (renderer + Electron) on Windows.
-$ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-Push-Location (Join-Path $repo 'app')
-npm run build
-Pop-Location
+# Package this checkout's development app on Windows, in its own profile.
+& "$PSScriptRoot\desktop.ps1" build
+exit $LASTEXITCODE
