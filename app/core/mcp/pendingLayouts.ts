@@ -48,9 +48,9 @@ export class PendingLayouts {
     this.marks.delete(workflowId)
   }
 
-  /** Arrange everything still pending, now. Never throws: it runs while quitting. */
-  public flush(): void {
-    for (const workflowId of [...this.marks.keys()]) this.apply(workflowId)
+  /** Arrange everything still pending, or what `only` picks of it, now. Never throws: it runs while quitting. */
+  public flush(only: (workflowId: string) => boolean = () => true): void {
+    for (const workflowId of [...this.marks.keys()].filter(only)) this.apply(workflowId)
   }
 
   private wait(workflowId: string): ReturnType<typeof setTimeout> {

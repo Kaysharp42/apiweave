@@ -56,6 +56,8 @@ export interface HarnessOptions {
   readonly onOpened?: (workspaceId: string) => void
   /** Why the workspace's records may not be replaced now, or null. */
   readonly busyWith?: GitSyncServiceOptions["busyWith"]
+  /** Writes the workspace's delayed edits, before its records are replaced. */
+  readonly settleEdits?: GitSyncServiceOptions["settleEdits"]
   /** Where trees are serialized; the calling thread unless a test holds it. */
   readonly treeWork?: GitSyncServiceOptions["treeWork"]
 }
@@ -88,6 +90,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
       onImported: options.onImported,
       onOpened: options.onOpened,
       busyWith: options.busyWith,
+      settleEdits: options.settleEdits,
       treeWork: options.treeWork,
     })
   sync = start()

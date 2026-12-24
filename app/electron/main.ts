@@ -1348,6 +1348,7 @@ if (!hasSingleInstanceLock) {
         const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
         return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, before switching branches." : null
       },
+      (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
     )
     gitSync = sync
     gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {

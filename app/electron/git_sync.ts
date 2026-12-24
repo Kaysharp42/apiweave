@@ -48,7 +48,7 @@ const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments",
  *
  * A workspace bound to an account gets that account's token from `hostCli`,
  * one git call at a time. `busyWith` is why a switch may not replace a
- * workspace's records now, or null.
+ * workspace's records now, or null; `settleEdits` makes its delayed writes first.
  */
 export function createGitSync(
   userDataPath: string,
@@ -57,6 +57,7 @@ export function createGitSync(
   onStatusChanged: (status: WorkspaceGitStatus) => void,
   publishRefresh: (event: AgentWriteEvent) => void,
   busyWith: (workspaceId: string) => string | null,
+  settleEdits: (workspaceId: string) => void,
 ): GitSyncService {
   const hooksDir = path.join(userDataPath, "git-hooks")
   mkdirSync(hooksDir, { recursive: true })
@@ -76,6 +77,7 @@ export function createGitSync(
     onOpened: (workspaceId) => publishRefresh({ domain: "workspaces", action: "gitImport", workspaceId }),
     credentials: (account) => hostCli.token(account),
     busyWith,
+    settleEdits,
   })
 }
 

@@ -336,6 +336,12 @@ export interface GitSyncServiceOptions {
    * Asked before a switch replaces them.
    */
   readonly busyWith?: (workspaceId: string) => string | null
+  /**
+   * Make the workspace's delayed writes now, an agent's pending layout say.
+   * Asked before a switch or a discard replaces the records: made later, they
+   * would edit another branch's copy, or one the user just reset. Must not throw.
+   */
+  readonly settleEdits?: (workspaceId: string) => void
 }
 
 /**
@@ -944,6 +950,7 @@ export class GitSyncService {
     await this.assertSameWorkspaceAt(workspaceId, directory, tip)
     for (let attempt = 0; attempt < MAX_SWITCH_ATTEMPTS; attempt++) {
       this.assertNotBusy(workspaceId)
+      this.options.settleEdits?.(workspaceId)
       await this.commitCycle(workspaceId, directory)
       if (await this.moveOnto(workspaceId, directory, branch, tip)) {
         if ((await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`)) === tip) this.recordSynced(workspaceId, tip)
@@ -1119,6 +1126,7 @@ export class GitSyncService {
       // A waiting merge is cleared by the import below, in its own transaction: a discard
       // that fails before importing leaves the workspace exactly as the merge left it.
       // Edits up to here are what the user asked to discard; one that arrives later is not.
+      this.options.settleEdits?.(workspaceId)
       const discarding = this.writeCount(workspaceId)
       await this.returnToDatabase(workspaceId, directory)
       await this.fetchOrigin(workspaceId, directory)

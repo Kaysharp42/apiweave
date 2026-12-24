@@ -4,6 +4,7 @@ import { createServer, type AddressInfo, type Socket } from "node:net"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { environmentDocument, fileText, presetDocument, WORKSPACE_FILE } from "@shared/workspace-repo/format"
+import { PendingLayouts } from "../../mcp/pendingLayouts"
 import { RunRepository } from "../../repositories"
 import { readWorkspaceTree, writeWorkspaceTree } from "../workspace_tree"
 import { openHarness, passthrough, type Harness } from "./git_sync_harness"
@@ -293,6 +294,31 @@ describe("GitSyncService branches", () => {
     await expect(harness.sync.switchBranch(harness.workspaceId, "main")).rejects.toThrow("A run is in progress.")
     expect(binding(harness).branch).toBe("feature")
   })
+
+  it("applies an agent's pending layout to the branch it edited, never to the one opened next or after a discard", async () => {
+    const pending = new PendingLayouts((id) => harness.repositories.workflows.update(id, { canvasLayout: "rows" }))
+    const harness = openHarness({ settleEdits: () => pending.flush() })
+    const { workspaceId, repositories, sync } = harness
+    const { workflowId } = repositories.workflows.create({ workspaceId, name: "Checkout" })
+    const layout = () => repositories.workflows.getById(workflowId)?.canvasLayout ?? null
+    await sync.track(workspaceId)
+    await sync.connectRemote(workspaceId, makeBareRemote(harness.sandbox, "layouts.git").url)
+    await sync.createBranch(workspaceId, "feature")
+    pending.mark(workflowId, 1, "agent")
+
+    await sync.switchBranch(workspaceId, "main")
+    pending.flush()
+    expect(layout()).toBeNull()
+
+    pending.mark(workflowId, 1, "agent")
+    await sync.discardLocalChanges(workspaceId)
+    pending.flush()
+    expect(layout()).toBeNull()
+
+    await sync.switchBranch(workspaceId, "feature")
+    expect(layout()).toBe("rows")
+  })
+
   it("refuses names that differ only in letter case, and keeps main's records when one is there anyway", async () => {
     const harness = await trackedHarness()
     const { workspaceId, repositories, db, dir } = harness
