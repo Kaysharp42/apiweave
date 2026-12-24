@@ -7,6 +7,7 @@ import { GitError, GitIdentityMissingError } from "../../git/git_errors"
 import { awaitWithin } from "../../git/git_process"
 import type { AgentGitCall, GitSyncService } from "../../git/git_sync_service"
 import { getLogger } from "../../logging/logger"
+import { movedMessage } from "../../mcp/agent_branch_guard"
 import { ConflictError } from "../errors"
 import type { HandlerContext } from "../router"
 import type { IpcRouter } from "../router"
@@ -192,7 +193,8 @@ export function registerBranchHandlers(router: IpcRouter, deps: HandlerDeps): vo
         const result = { branch, mainBranch: before.baseBranch, previousBranch: before.branch, created: false }
         const signal = context?.signal
         const call: AgentGitCall = { expected: before.branch, signal }
-        const source = from ?? before.branch
+        // A new branch starts from the one the agent works on, also when the user has opened another since.
+        const source = from ?? context?.agentBranch ?? before.branch
         if (branch === before.branch) return result
         if (before.state === "merging") {
           throw new ConflictError(
@@ -216,13 +218,16 @@ export function registerBranchHandlers(router: IpcRouter, deps: HandlerDeps): vo
         await deps.branches!.withWindowEdits(workspaceId, async (saved) => {
           assertSaved(saved)
           signal?.throwIfAborted()
-          if (exists) await git.switchBranch(workspaceId, branch, call)
-          else await git.createBranch(workspaceId, branch, from, call)
+          const opened = exists
+            ? await git.switchBranch(workspaceId, branch, call)
+            : await git.createBranch(workspaceId, branch, source === before.branch ? undefined : source, call)
+          // The remote may spell the branch in another case than was asked for.
+          result.branch = opened.branch
           result.created = !exists
           deps.branches!.onAgentBranch({
             workspaceId,
             agent,
-            branch,
+            branch: result.branch,
             previousBranch: before.branch,
             // To the window, `created` means the records are the same: not so when started elsewhere.
             created: result.created && source === before.branch,
@@ -235,7 +240,7 @@ export function registerBranchHandlers(router: IpcRouter, deps: HandlerDeps): vo
           ...result,
           startedFrom: source,
           message:
-            `${JSON.stringify(branch)} was started from ${JSON.stringify(source)} and holds its work, which merging into ${main} would bring along. `
+            `${JSON.stringify(result.branch)} was started from ${JSON.stringify(source)} and holds its work, which merging into ${main} would bring along. `
             + `If that work should not come with it, call branches_use with another name and from: ${main}.`,
         }
       })
@@ -259,6 +264,9 @@ export function registerBranchHandlers(router: IpcRouter, deps: HandlerDeps): vo
       return withoutLocalDetail(async (): Promise<MergeOutput> => {
         const status = await trackedStatus(git, workspaceId)
         const { branch: open, baseBranch: main } = status
+        // Read after the guard's check: a branch the user opened in between is not the agent's to merge.
+        const mine = context?.agentBranch ?? open
+        if (mine !== open) throw new ConflictError(movedMessage(mine, open))
         const waiting = status.state === "merging"
         assertMergeable(status, { branch, picking: picks !== undefined, cancel: cancel === true })
         const here = { branch: open, mainBranch: main }
@@ -511,10 +519,10 @@ function reviewFacts({ secrets, files, upgradesBase }: BranchReview): Required<P
   }
 }
 
-/** The open branch set against main, or null when that cannot be worked out. */
+/** The open branch set against main, or null when that cannot be worked out. A read: no owed layout is applied. */
 async function reviewed(git: Git, workspaceId: string): Promise<BranchReview | null> {
   try {
-    const result = await git.branchReview(workspaceId)
+    const result = await git.branchReview(workspaceId, false, false)
     return result.ok ? result.review : null
   } catch {
     return null

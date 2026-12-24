@@ -53,6 +53,11 @@ export type HandlerContext = {
    * sets it.
    */
   readonly agent?: string
+  /**
+   * Set only by the MCP transport, for the branch tools: the branch this agent
+   * works on in the call's workspace. Absent for a caller with no memory.
+   */
+  readonly agentBranch?: string
   /** Called by a graph write that leaves an agent's layout pending, so the transport can say so. */
   readonly layoutPending?: () => void
 }
@@ -246,6 +251,7 @@ export class IpcRouter {
       output = await handler.handle(parsed.data, {
         ...(opts?.signal !== undefined ? { signal: opts.signal } : {}),
         ...(opts?.agent !== undefined ? { agent: opts.agent } : {}),
+        ...(opts?.agentBranch !== undefined ? { agentBranch: opts.agentBranch } : {}),
         ...(opts?.layoutPending !== undefined ? { layoutPending: opts.layoutPending } : {}),
       })
     } catch (error) {

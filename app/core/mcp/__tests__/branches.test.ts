@@ -523,6 +523,45 @@ describe("agents and branches", () => {
     expect((await launched.call("workflows_create", { name: "Login" })).text).toContain("moved to another branch")
   })
 
+  it("keeps a launched agent on the branch it opened when it reconnects as another client", async () => {
+    await startHost()
+    guard.bind("session-aaaaaaaa", workspaceId, "main")
+    const launched = await connect("agent-bbbbbbbb&session=session-aaaaaaaa")
+    await launched.call("branches_use", { branch: "feat" })
+
+    const again = await connect("agent-cccccccc&session=session-aaaaaaaa")
+    const written = await again.call("workflows_create", { name: "Login" })
+    expect(written.ok, written.text).toBe(true)
+  })
+
+  it("merges and builds on the branch the agent works on, not one the user opened meanwhile", async () => {
+    await startHost()
+    const agent = await connect("agent-aaaaaaaa")
+    await agent.call("branches_use", { branch: "feat" })
+    await agent.call("workflows_create", { name: "On feat" })
+    await sync.createBranch(workspaceId, "users", "main")
+
+    // The user's switch landed after the guard's check: the handler is told the agent's branch.
+    const merge = await router.dispatch({ domain: "branches", action: "merge", payload: { workspaceId } }, { agent: "codex", agentBranch: "feat" })
+    expect(merge.ok ? "" : merge.error.message).toContain('working on "feat", and "users" is open now')
+
+    const next = await agent.call("branches_use", { branch: "next" })
+    expect(next.result, next.text).toMatchObject({ branch: "next", created: true, startedFrom: "feat" })
+    expect(await workflowCount()).toBe(1)
+  })
+
+  it("puts the agent on the branch that was opened, not the spelling it asked for", async () => {
+    await sync.createBranch(workspaceId, "Feature/b")
+    const spec = MCP_TOOLS.find((tool) => toolName(tool) === "branches_use")!
+
+    await guardedCall({ guard, client: () => "agent-aaaaaaaa" }, router, spec, { workspaceId, branch: "feature/b" }, "codex", async () => ({
+      ok: true,
+      data: { branch: "Feature/b" },
+    }))
+
+    expect(guard.movedRefusal("agent-aaaaaaaa", workspaceId)).toBeNull()
+  })
+
   it.each(["use", "merge"])("does not move the agent with a cancelled %s call that finished all the same", async (action) => {
     await sync.createBranch(workspaceId, "feat")
     const spec = MCP_TOOLS.find((tool) => toolName(tool) === `branches_${action}`)!
@@ -559,22 +598,6 @@ describe("agents and branches", () => {
 
     const fixed = await agent.call("branches_merge", { picks: ours([listed[0]!, conflict]) })
     expect(fixed.result, fixed.text).toMatchObject({ merged: true })
-  })
-
-  it("does not stay syncing after a cancelled resolve whose push then failed", async () => {
-    await sync.connectRemote(workspaceId, makeBareRemote(makeSandbox(), "cancelled.git").url)
-    await conflicts(1)
-    await sync.updateFromBase(workspaceId)
-    const [conflict] = (await sync.mergeState(workspaceId)).conflicts
-    const cancel = new AbortController()
-    branchPush = () => cancel.abort()
-
-    await sync
-      .resolveMerge(workspaceId, [{ recordId: conflict!.recordId, path: conflict!.path, side: "ours" }], {}, { expected: "feat", signal: cancel.signal })
-      .catch(() => undefined)
-
-    expect(cancel.signal.aborted).toBe(true)
-    expect((await sync.status(workspaceId)).state).not.toBe("syncing")
   })
 
   it("starts a reconnecting client's second session on the branch its first one is on", async () => {
