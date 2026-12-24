@@ -307,6 +307,8 @@ jobs:
         run: |
           appimage="$(echo *.AppImage)"
           info="$("./$appimage" --appimage-updateinformation)"
+          # The pattern stays unquoted so that its * matches the version.
+          # shellcheck disable=SC2053
           if [[ "$info" != "gh-releases-zsync|"* || "$appimage.zsync" != ${info##*|} ]]; then
             echo "::error::The AppImage's update information does not name $appimage.zsync: '$info'" >&2
             exit 1
