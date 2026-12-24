@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "playwright-core"
-import { installInFrames } from "./capture"
+import { installInFrames, within } from "./capture"
 
 /** Registry key of the page-world observer, passed into both page functions. */
 const OBSERVER_KEY = "apiweave.recording.scrollObserver"
@@ -17,7 +17,9 @@ const OBSERVER_KEY = "apiweave.recording.scrollObserver"
 function installScrollObserverInPage(key: string): void {
   const symbol = Symbol.for(key)
   if (Object.getOwnPropertyDescriptor(globalThis, symbol) !== undefined) return
-  Object.defineProperty(globalThis, symbol, { value: true })
+  /** Recorder calls Playwright has not finished registering, read by {@link recorderCallsRegistered}. */
+  const registering = new Set<Promise<void>>()
+  Object.defineProperty(globalThis, symbol, { value: () => Promise.all(registering) })
 
   const KEYS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]
   const CONTROL = "a,button,input,select,textarea,summary,[role]"
@@ -131,6 +133,19 @@ function installScrollObserverInPage(key: string): void {
     return last === null ? {} : { scrollTo: last.at }
   }
 
+  const track = (call: unknown): unknown => {
+    try {
+      const done: Promise<void> = Promise.resolve(call).then(
+        () => void registering.delete(done),
+        () => void registering.delete(done),
+      )
+      registering.add(done)
+    } catch {
+      // A page that broke Promise costs the wait, never the action.
+    }
+    return call
+  }
+
   const wrap =
     (original: (...args: unknown[]) => unknown) =>
     (action: unknown, ...rest: unknown[]): unknown => {
@@ -145,7 +160,7 @@ function installScrollObserverInPage(key: string): void {
           // One observer's failure must not cost the other's fields.
         }
       }
-      return original.call(globalThis, next, ...rest)
+      return track(original.call(globalThis, next, ...rest))
     }
   const scope = globalThis as unknown as Record<string, unknown>
   const adopt = (value: unknown): unknown =>
@@ -164,4 +179,28 @@ function installScrollObserverInPage(key: string): void {
 /** Install the scroll observer in every new document and frame, and seed an already-open page's frames. */
 export async function installScrollObserver(context: BrowserContext, openPage?: Page): Promise<void> {
   await installInFrames(context, installScrollObserverInPage, OBSERVER_KEY, openPage)
+}
+
+/**
+ * Wait until Playwright has registered every action the open pages have
+ * reported. For an action in a frame it first asks the page how to find that
+ * frame, so the action can still be on its way after the page handled the
+ * input. False when a page did not answer within `budgetMs`; a frame that went
+ * away has nothing left to report.
+ */
+export async function recorderCallsRegistered(context: BrowserContext, budgetMs: number): Promise<boolean> {
+  const frames = context.pages().flatMap((page) => page.frames())
+  const answers = frames.map((frame) =>
+    frame
+      .evaluate(async (key) => {
+        const registered = (globalThis as unknown as Record<symbol, (() => Promise<unknown>) | undefined>)[Symbol.for(key)]
+        await registered?.()
+      }, OBSERVER_KEY)
+      .catch(() => undefined),
+  )
+  return within(
+    Promise.all(answers).then(() => true),
+    budgetMs,
+    false,
+  )
 }

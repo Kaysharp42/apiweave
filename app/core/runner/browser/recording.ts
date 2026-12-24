@@ -14,7 +14,7 @@ import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position
 import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installInputObserver, waitForRecorder, type InputSignal } from "./input_observer"
 import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
-import { installScrollObserver } from "./scroll_observer"
+import { installScrollObserver, recorderCallsRegistered } from "./scroll_observer"
 import { installTargetIdentity } from "./target_identity"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -66,7 +66,7 @@ export interface RecordingOptions {
   readonly signal?: AbortSignal
   /** The fewest milliseconds between two sends of the same step while the user types. */
   readonly throttleMs?: number
-  /** How long stopping may wait for Playwright to flush its buffer. Tests only. */
+  /** How long stopping may wait for actions on their way to the recorder, and again for Playwright to flush its buffer. Tests only. */
   readonly flushBudgetMs?: number
   /** How long ending may wait for received actions to drain. Tests only. */
   readonly drainBudgetMs?: number
@@ -103,7 +103,7 @@ export const RECORDER_SLOW_WARNING =
 const DEFAULT_THROTTLE_MS = 150
 /** Just past Playwright's `kActionBufferTimeout` (500 ms in its `RecorderSignalProcessor`). */
 const RECORDER_BUFFER_MS = 600
-/** One `_stopRecording` round trip, normally a few milliseconds. */
+/** Each of the two waits of a Stop: for actions still on their way to the recorder, then for `_stopRecording`. Normally a few milliseconds. */
 const FLUSH_BUDGET_MS = 2_000
 /** How long received actions may take to drain when a recording ends. */
 const DRAIN_BUDGET_MS = 5_000
@@ -121,8 +121,6 @@ const PAGE_CLOSE_GRACE_MS = 100
 const ACTION_WINDOW_MS = 1_000
 const DROPPED_NAVIGATION_WARNING =
   "An address opened right after another action was not recorded. If you opened it yourself, add an Open a page step."
-/** A page event dispatched just before Stop (an iframe click, say) can reach the recorder a moment after the click resolves. */
-const STOP_FLUSH_GRACE_MS = 50
 const log = getLogger("browser-recording")
 
 
@@ -813,9 +811,10 @@ export class BrowserRecording {
     let finishFailed = false
     let proven = false
     try {
-      if (cause === "stopped") await new Promise<void>((resolve) => setTimeout(resolve, STOP_FLUSH_GRACE_MS))
+      // An action made just before Stop may not have reached Playwright's buffer yet.
+      const registered = cause !== "stopped" || (await recorderCallsRegistered(this.context, flushBudgetMs))
       // Flush Playwright's 500 ms action buffer while still accepting, then stop accepting.
-      flushed = await this.flushRecorder(flushBudgetMs)
+      flushed = (await this.flushRecorder(flushBudgetMs)) && registered
       this.accepting = false
       drained = await within(this.queue.then(() => true), drainBudgetMs, false)
       if (!drained) this.markLate()
