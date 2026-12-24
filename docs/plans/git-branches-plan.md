@@ -4,7 +4,7 @@ Test a feature on its own branch in APIWeave, under the same name as the code br
 
 The design is in [git-branches/mockup.html](git-branches/mockup.html): open it in a browser and click through the 11 screens. Screen numbers below refer to it.
 
-**Status:** design approved. Phases 1 and 2 are done. Phase 3's engine is done; its screens (7 to 11) are next.
+**Status:** design approved. Phases 1 to 3 are done; phase 4 is next.
 
 ## The flow
 
@@ -108,13 +108,15 @@ Main risk: a query that forgets the set-aside flag would show hidden records. Th
 - Opening the menu lists the branches at once and asks the remote in the background. A switch cancels that request rather than waiting for it.
 - Branch names that differ only in case are refused, because Windows and macOS can take them for the same branch.
 
-### Phase 3: review and merge
+### Phase 3: review and merge (done)
 
 - Review page: every change next to that workflow's last run on this branch (screen 7).
 - **Update from main**, with the merge view naming the two branches instead of Yours and Remote (screen 8). Cancelling returns the branch to where it was.
 - **Merge into main** and **Delete the branch after merging** (screen 11).
 - **Open pull request** opens the host's page in your browser with the branches filled in (screen 10).
-- A branch merged on the host is recognised, squash merges included, and offered for deletion.
+- A branch merged on the host is recognised, squash merges included, and offered for deletion. A fast-forward merge, or a squash merge whose fields `main` has changed since, is not.
+- A merge takes only what the review showed: if the branch or `main` changed since, it asks for another look.
+- Not built from the mockup: the inline diff, node counts and the code pull request's status.
 
 The checks on the review page inform and never block. That includes a secret the branch needs that exists only on this computer, because secrets are never written to the repository.
 
@@ -139,7 +141,7 @@ The checks on the review page inform and never block. That includes a secret the
 ## Known limits
 
 - Run limits count every branch of a workflow together, so many runs on one branch can push out the oldest ones of another.
-- Deleting a branch (phase 3) has to decide what happens to its runs: they stay stored, but no list shows them.
+- Merging a branch moves its runs to `main`, because they tested what `main` now holds. Deleting one that was never merged deletes its runs too.
 - A record moved to another workspace stops any branch that still holds it from opening, until it is moved back.
 - A password typed straight into a request is never written to git. If one branch deletes that request and you switch back to the other, the request returns with `<SECRET>` in its place. References such as `{{secrets.NAME}}` are not affected.
 - Environment values are part of a branch. Secret values are not: they are shared by every branch on this computer.
