@@ -319,7 +319,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Type the command",
           instruction:
-            'In OpenCode, type /apiweave:e2e "orders: create, list, cancel" in the agent\'s own chat. In Claude Code, type /mcp__apiweave__e2e "orders: create, list, cancel". Quote the task: both pass only its first word otherwise.',
+            'In OpenCode, type /apiweave:e2e orders: create, list, cancel in the agent\'s own chat. In Claude Code, type /mcp__apiweave__e2e orders: create, list, cancel. Put a task longer than 200 words in quotes.',
           detail:
             "Claude Code's slash menu lists the prompt as /apiweave:e2e (MCP), but /mcp__apiweave__e2e is the runnable form; that spelling was verified with the Claude Code CLI v2.1.346. With no task the agent asks what to test. A one-word task that reads cut short also gets a question before anything is built.",
         },
@@ -362,7 +362,7 @@ export const agentsChapter: TutorialChapter = {
       example: {
         caption: "Hand the agent a task in OpenCode",
         language: "text",
-        code: '/apiweave:e2e "orders: create, list, cancel"',
+        code: "/apiweave:e2e orders: create, list, cancel",
       },
       expectedResult:
         "The agent builds or extends the workflows for the task, runs them against your API, reports any API bug with evidence, and leaves the canvas showing either a green journey or an honestly failing assertion.",
@@ -370,7 +370,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "The agent asks what to test",
           instruction:
-            "Quote the whole task after the command. An unquoted task can arrive as its first word only, and no task at all makes the agent ask for one.",
+            "Type the task after the command: with none, the agent asks for one. If it saw only the first word, update APIWeave and restart the client, or put the whole task in quotes.",
         },
         {
           title: "The e2e command does not appear",
