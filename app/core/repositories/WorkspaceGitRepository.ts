@@ -291,8 +291,8 @@ export class WorkspaceGitRepository {
   }
 
   /** The ids of the workspace's records that are set aside: some other branch had them when they were. */
-  public listParked(workspaceId: string): readonly string[] {
-    return BRANCH_TABLES.flatMap((table) =>
+  public listParked(workspaceId: string, tables: readonly (typeof BRANCH_TABLES)[number][] = BRANCH_TABLES): readonly string[] {
+    return tables.flatMap((table) =>
       this.store
         .query<{ id: string } & SqliteRow>(`SELECT id FROM ${table} WHERE workspace_id = ? AND parked = 1`, [workspaceId])
         .map((row) => row.id),

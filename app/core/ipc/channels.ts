@@ -144,6 +144,7 @@ export const GIT_CHANNELS = {
   status: "git:status",
   statusAll: "git:statusAll",
   track: "git:track",
+  untrackLoss: "git:untrackLoss",
   untrack: "git:untrack",
   setMode: "git:setMode",
   syncNow: "git:syncNow",

@@ -21,6 +21,8 @@ import {
   parseBlobBatch,
   parseBranches,
   parseCommitCount,
+  parseIgnoreRules,
+  parseIndexEntries,
   parseLog,
   parseRemoteHeads,
   parseStatus,
@@ -44,6 +46,7 @@ import type {
   GitCommand,
   GitCredential,
   GitIdentity,
+  GitIgnoreRule,
   GitLogEntry,
   GitLogOptions,
   GitRefTips,
@@ -224,6 +227,24 @@ export class GitService {
       repoDir,
     )
     return parseStatus(stdout)
+  }
+
+  /** Every file the index holds, by path, with its blob: one process, however many there are. */
+  async listIndex(repoDir: string): Promise<GitTreeEntry[]> {
+    const args = ["ls-files", "--stage", "-z"]
+    return parsedOrFailure("ls-files", args, parseIndexEntries(await this.run("lsFiles", args, repoDir)))
+  }
+
+  /** The ignore rule that keeps each of `paths` out of `add`, for those one does; none when git cannot say. */
+  async ignoreRules(repoDir: string, paths: readonly string[]): Promise<Map<string, GitIgnoreRule>> {
+    const outcome = await execGit(this.gitPath, [...this.configArgs, "check-ignore", "-v", "-z", "--stdin"], {
+      cwd: repoDir,
+      // The one command that refuses the literal pathspecs every other one runs with.
+      env: { ...this.env, GIT_LITERAL_PATHSPECS: "0" },
+      timeoutMs: timeoutFor("checkIgnore", this.timeouts),
+      input: paths.map((relative) => `${relative}\0`).join(""),
+    })
+    return parseIgnoreRules(outcome.stdout)
   }
 
   /** Stage the paths, deletions included. Pass `["."]` for everything. */

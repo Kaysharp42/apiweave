@@ -132,7 +132,9 @@ const MergeIntoBaseSchema = z
   })
   .strict()
 
-const DeleteBranchSchema = z.object({ confirm: z.string().max(256).optional() }).strict()
+/** What a warning about a deletion gave, sent back to confirm it. */
+const ConfirmSchema = z.string().max(256).optional()
+const DeleteBranchSchema = z.object({ confirm: ConfirmSchema }).strict()
 
 /** The host's "new pull request" page, opened by main so no URL from the renderer reaches the browser. */
 async function openPullRequestPage(
@@ -232,7 +234,11 @@ export function registerGitHandlers(
   handleWorkspace(GIT_CHANNELS.status, (workspaceId) => gitSync.status(workspaceId))
   ipcMain.handle(GIT_CHANNELS.statusAll, guard(() => gitSync.statusAll()))
   handleWorkspace(GIT_CHANNELS.track, (workspaceId) => trackOrAskForAuthor(gitSync, workspaceId))
-  handleWorkspace(GIT_CHANNELS.untrack, (workspaceId) => gitSync.untrack(workspaceId))
+  handleWorkspace(GIT_CHANNELS.untrackLoss, (workspaceId) => gitSync.untrackLoss(workspaceId))
+  ipcMain.handle(
+    GIT_CHANNELS.untrack,
+    guard((workspaceId: unknown, confirm: unknown) => gitSync.untrack(workspaceIdOf(workspaceId), ConfirmSchema.parse(confirm ?? undefined))),
+  )
   handleWorkspace(GIT_CHANNELS.pendingChanges, (workspaceId) => gitSync.pendingChanges(workspaceId))
   ipcMain.handle(
     GIT_CHANNELS.mergeState,

@@ -124,6 +124,8 @@ export function passthrough(git: GitService): GitSyncGit {
     commit: git.commit.bind(git),
     log: git.log.bind(git),
     lsTree: git.lsTree.bind(git),
+    listIndex: git.listIndex.bind(git),
+    ignoreRules: git.ignoreRules.bind(git),
     listTree: git.listTree.bind(git),
     readBlobs: git.readBlobs.bind(git),
     clean: git.clean.bind(git),

@@ -23,6 +23,8 @@ export type GitCommand =
   | "revList"
   | "log"
   | "lsTree"
+  | "lsFiles"
+  | "checkIgnore"
   | "catFile"
   | "clean"
   | "config"
@@ -76,6 +78,13 @@ export interface GitStatus {
 export interface GitTreeEntry {
   readonly path: string
   readonly oid: string
+}
+
+/** An ignore rule: the file that holds it, as git names it, and the line it is on. */
+export interface GitIgnoreRule {
+  readonly source: string
+  readonly line: number
+  readonly pattern: string
 }
 
 /**

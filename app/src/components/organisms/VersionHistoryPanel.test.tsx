@@ -223,10 +223,40 @@ describe("VersionHistoryPanel", () => {
     });
     await user.click(confirm[confirm.length - 1]!);
 
-    expect(bridge.untrack).toHaveBeenCalledWith("ws-1");
+    // Nothing to lose, so nothing to acknowledge.
+    expect(bridge.untrack).toHaveBeenCalledWith("ws-1", undefined);
     expect(
       await screen.findByRole("button", { name: /track this workspace/i }),
     ).toBeInTheDocument();
+  });
+
+  it("says what stopping would delete from other branches before it does, and confirms exactly that", async () => {
+    const user = userEvent.setup();
+    const { bridge } = installGitBridge(local(), {
+      untrackLoss: vi.fn(async () => ({
+        branch: "main",
+        workflows: 2,
+        projects: 0,
+        environments: 1,
+        presets: 0,
+        confirm: "seen",
+      })),
+    });
+    render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /^stop tracking…$/i }),
+    );
+    expect(
+      await screen.findByText(
+        /permanently deletes 2 workflows and 1 environment that main does not have, with their runs, versions and saved secrets\. Only what main has stays/,
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Delete and stop tracking" }),
+    );
+
+    expect(bridge.untrack).toHaveBeenCalledWith("ws-1", "seen");
   });
 
   it("connects a remote by its trimmed URL when no account is signed in, and shows the status it returns", async () => {

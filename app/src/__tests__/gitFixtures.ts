@@ -61,6 +61,7 @@ export function installGitBridge(
       initial.tracked ? [initial] : [],
     ),
     track: vi.fn(async () => trackedStatus()),
+    untrackLoss: vi.fn(async () => null),
     untrack: vi.fn(async () => untrackedStatus),
     setMode: vi.fn(async (_workspaceId, mode) => trackedStatus({ mode })),
     syncNow: vi.fn(async () => trackedStatus()),

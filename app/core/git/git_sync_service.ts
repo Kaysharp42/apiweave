@@ -19,6 +19,7 @@ import type { GitMergeNote } from "@shared/types/GitMergeNote"
 import type { GitMergePick } from "@shared/types/GitMergePick"
 import type { GitMergeState } from "@shared/types/GitMergeState"
 import type { GitMergeValuePick } from "@shared/types/GitMergeValuePick"
+import type { GitUntrackLoss } from "@shared/types/GitUntrackLoss"
 import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits"
 import type { MergeSideCommit } from "@shared/types/MergeSideCommit"
 import type { JsonValue } from "@shared/types/JsonValue"
@@ -126,6 +127,9 @@ function differentWorkspaceMessage(remote: { readonly workspaceId: string; reado
   return `That repository holds a different workspace (${remote.name}). Open it from git to work on that one, or connect a repository that belongs to this workspace.`
 }
 
+const UNCONFIRMED_UNTRACK_MESSAGE =
+  "Stopping tracking would delete records that only other branches have, and that was not confirmed for them, so nothing was changed. " +
+  "Choose Stop tracking again to see what would be deleted."
 const NO_COMMIT_MESSAGE = "Commit the workspace once before connecting a remote."
 const NOTHING_TO_DISCONNECT_MESSAGE = "This workspace has no version history, so it has no remote to disconnect."
 const WORKING_COPY_MESSAGE =
@@ -280,6 +284,8 @@ export type GitSyncGit = Pick<
   | "commit"
   | "log"
   | "lsTree"
+  | "listIndex"
+  | "ignoreRules"
   | "listTree"
   | "readBlobs"
   | "clean"
@@ -611,22 +617,78 @@ export class GitSyncService {
     })
   }
 
+  /** What {@link untrack} would delete that another branch holds, for the user to confirm; null when nothing. */
+  public async untrackLoss(workspaceId: string): Promise<GitUntrackLoss | null> {
+    const directory = this.cloneDir(workspaceId)
+    return this.exclusive(workspaceId, () => this.lossOnUntrack(workspaceId, directory))
+  }
+
   // fallow-ignore-next-line code-duplication -- this block is method chrome (`directory`, `exclusive`) aligned with `discardLocalChanges`'s opening; the two methods share no behaviour to extract.
   /**
    * Delete the workspace's repository and stop tracking it. The remote's own
    * copy is never touched, but this history is gone: tracking again starts a
    * new one, which a remote holding the old one no longer shares.
+   *
+   * Records only another branch holds go too, with their runs and secrets, so
+   * it is refused unless `confirm` is the {@link untrackLoss} of those there
+   * are now: ones set aside since the user was asked are not deleted unseen.
    */
-  public async untrack(workspaceId: string): Promise<WorkspaceGitStatus> {
+  public async untrack(workspaceId: string, confirm?: string): Promise<WorkspaceGitStatus> {
     const directory = this.cloneDir(workspaceId)
-    this.cancelAutoCommit(workspaceId)
     return this.exclusive(workspaceId, async () => {
+      const loss = await this.lossOnUntrack(workspaceId, directory)
+      if (loss !== null && loss.confirm !== confirm) throw new ConflictError(UNCONFIRMED_UNTRACK_MESSAGE)
+      this.cancelAutoCommit(workspaceId)
       await this.removeClone(directory)
       this.repositories.workspaceGit.delete(workspaceId)
       this.writes.delete(workspaceId)
       this.committedWrites.delete(workspaceId)
       return this.announce(workspaceId)
     })
+  }
+
+  /** {@link untrackLoss}, for a caller that holds the workspace's lock. */
+  private async lossOnUntrack(workspaceId: string, directory: string): Promise<GitUntrackLoss | null> {
+    const { workspaceGit } = this.repositories
+    const binding = workspaceGit.get(workspaceId)
+    const parked = workspaceGit.listParked(workspaceId)
+    if (binding === undefined || parked.length === 0) return null
+    const lost = new Set(await this.heldByOtherBranches(directory, binding, parked))
+    if (lost.size === 0) return null
+    const count = (table: Parameters<typeof workspaceGit.listParked>[1]): number =>
+      workspaceGit.listParked(workspaceId, table).filter((id) => lost.has(id)).length
+    return {
+      branch: binding.branch,
+      workflows: count(["workflows"]),
+      projects: count(["collections"]),
+      environments: count(["environments"]),
+      presets: count(["node_presets"]),
+      confirm: createHash("sha256").update([binding.branch, ...[...lost].sort()].join("\0")).digest("hex"),
+    }
+  }
+
+  /**
+   * Those of `ids` that a branch other than the open one holds, here or on the
+   * remote. All of them when git cannot say: the main branch is unknown or not
+   * among the branches, as in a clone that was recreated, or one cannot be read.
+   */
+  private async heldByOtherBranches(
+    directory: string,
+    { branch, baseBranch, baseBranchKnown }: WorkspaceGitBinding,
+    ids: readonly string[],
+  ): Promise<readonly string[]> {
+    try {
+      const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
+      const main = tips.has(`refs/heads/${baseBranch}`) || tips.has(`refs/remotes/${ORIGIN}/${baseBranch}`)
+      if (damaged || !baseBranchKnown || !main) return ids
+      const open = new Set([`refs/heads/${branch}`, `refs/remotes/${ORIGIN}/${branch}`, `refs/remotes/${ORIGIN}/HEAD`])
+      const unheld = new Set(ids)
+      await this.strikeHeld(directory, new Set([...tips].filter(([ref]) => !open.has(ref)).map(([, tip]) => tip)), unheld)
+      return ids.filter((id) => !unheld.has(id))
+    } catch (error) {
+      log.warn("could not tell which set-aside records other branches hold", error)
+      return ids
+    }
   }
 
   /**
@@ -1177,6 +1239,7 @@ export class GitSyncService {
     }
     await writeWorkspaceTree(directory, files)
     await this.git.add(directory, own.map(([file]) => file))
+    await this.assertStaged(directory, own)
     const tree = await this.git.writeTree(directory)
     await this.git.resetHard(directory)
     return tree
@@ -3245,6 +3308,8 @@ export class GitSyncService {
       await this.git.mergeNoCommit(directory, merge.theirCommit, { allowUnrelated: merge.baseCommit === null })
       await this.writeMergedTree(directory, computation)
       await this.git.add(directory, ["."])
+      // The format's files only: a README someone typed a value for may have its line endings changed by `.gitattributes`.
+      await this.assertStaged(directory, [...splitMerged(directory, computation).texts].filter(([file]) => isFormatPath(file)))
       const { branch, baseBranch } = this.trackedBinding(workspaceId)
       const sides = merge.fromBase ? { ours: branch, theirs: baseBranch } : undefined
       await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject, sides))
@@ -3548,6 +3613,7 @@ export class GitSyncService {
     const files = await this.treeWork.serialize(this.records(workspaceId))
     await writeWorkspaceTree(directory, files)
     await this.git.add(directory, ["."])
+    await this.assertStaged(directory, [...files])
     const { entries } = await this.git.status(directory)
     const subject = message?.trim() ?? ""
     const changed = entries.filter(({ path }) => !isAppWritten(path))
@@ -3558,6 +3624,33 @@ export class GitSyncService {
     // A deletion only sets its record aside. This branch no longer holds it now, so it goes unless another one does.
     if (edited || sha !== undefined) await this.dropUnheld(workspaceId, directory)
     return sha
+  }
+
+  /**
+   * Stops unless the index holds each of `files` as it was written. `git add`
+   * leaves an ignored file out without a word: committed around, its edit would
+   * count as kept and be overwritten by the next switch. An ignored file is
+   * also taken off the disk, where `clean` would leave it for an import to
+   * read back; the database still holds what it said.
+   */
+  private async assertStaged(directory: string, files: readonly (readonly [string, string])[]): Promise<void> {
+    const index = await this.git.listIndex(directory)
+    const staged = new Map(index.map(({ path: file, oid }) => [file, oid]))
+    const algorithm = index[0]?.oid.length === 64 ? "sha256" : "sha1"
+    const left = files.filter(([file, text]) => staged.get(file) !== blobId(text, algorithm)).map(([file]) => file)
+    const [first] = left
+    if (first === undefined) return
+    const rules = await this.git.ignoreRules(directory, left)
+    await Promise.all([...rules.keys()].map((file) => rm(treeTarget(directory, file), { force: true })))
+    const [file, rule] = [...rules][0] ?? [first, undefined]
+    const others = left.length === 1 ? "" : ` (and ${left.length - 1} more)`
+    throw new ValidationError(
+      rule === undefined
+        ? `Git did not store ${file}${others} as APIWeave wrote it, so nothing was committed. Your edits are still in APIWeave. ` +
+            "A git attribute or filter that rewrites the file, or an assume-unchanged or skip-worktree mark on it, can cause this. Remove it, then try again."
+        : `Git ignores ${file}${others}, so nothing was committed. Your edits are still in APIWeave. ` +
+            `Remove the rule "${rule.pattern}" on line ${rule.line} of ${path.resolve(directory, rule.source)}, then try again.`,
+    )
   }
 
   /**

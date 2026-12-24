@@ -169,6 +169,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
         window.__gitCalls__.push(["track", workspaceId]);
         return { ...current, workspaceId };
       },
+      untrackLoss: async () => null,
       untrack: async () => current,
       setMode: async () => current,
       syncNow: async () => current,

@@ -215,6 +215,81 @@ describe("GitSyncService branches", () => {
     expect(db.kvStore.query("SELECT key FROM secrets_metadata WHERE scopeId = ?", [environment])).toEqual([{ key: "TOKEN" }])
   })
 
+  it("does not stop tracking over records only another branch holds until those there are now are confirmed", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories, db } = harness
+    const { workflows, environments, presets } = repositories
+    const scratch = workflows.create({ workspaceId, name: "Scratch" }).workflowId
+    await sync.commitLocal(workspaceId)
+    workflows.delete(scratch)
+    // Set aside by the user's own deletion: no other branch holds it, so there is nothing to confirm.
+    expect(await sync.untrackLoss(workspaceId)).toBeNull()
+    await sync.commitLocal(workspaceId)
+    await sync.createBranch(workspaceId, "feature")
+    workflows.create({ workspaceId, name: "Checkout" })
+    const environment = environments.create({ workspaceId, name: "Staging" }).environmentId
+    db.kvStore.set("INSERT INTO secrets_metadata (id, workspace_id, scopeType, scopeId, key, label) VALUES ('s1', ?, 'environment', ?, 'TOKEN', 'TOKEN')", [workspaceId, environment])
+    await sync.switchBranch(workspaceId, "main")
+
+    const seen = await sync.untrackLoss(workspaceId)
+    expect(seen).toMatchObject({ branch: "main", workflows: 1, projects: 0, environments: 1, presets: 0 })
+    await expect(sync.untrack(workspaceId)).rejects.toThrow("was not confirmed")
+
+    // Another record set aside after the user was asked.
+    await sync.switchBranch(workspaceId, "feature")
+    presets.create({ workspaceId, name: "Wait", nodeType: "delay", config: { duration: 5 } })
+    await sync.switchBranch(workspaceId, "main")
+    await expect(sync.untrack(workspaceId, seen?.confirm)).rejects.toThrow("was not confirmed")
+    expect(db.kvStore.query("SELECT key FROM secrets_metadata")).toEqual([{ key: "TOKEN" }])
+    expect(binding(harness).branch).toBe("main")
+
+    const now = await sync.untrackLoss(workspaceId)
+    expect(now).toMatchObject({ workflows: 1, environments: 1, presets: 1 })
+    expect(await sync.untrack(workspaceId, now?.confirm)).toMatchObject({ tracked: false })
+    expect(db.kvStore.query("SELECT key FROM secrets_metadata")).toEqual([])
+  })
+
+  it("does not switch away from an edit git ignores, which only the database holds", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories } = harness
+    const { environments } = repositories
+    const id = environments.create({ workspaceId, name: "Staging", variables: { host: "old" } }).environmentId
+    await sync.commitLocal(workspaceId)
+    await sync.createBranch(workspaceId, "feature")
+    environments.update(id, { name: "QA" })
+    await sync.commitLocal(workspaceId)
+    const head = await harness.git.revParse(harness.dir, "HEAD")
+    writeFileSync(path.join(harness.dir, ".git", "info", "exclude"), "environments/staging--*.json\n")
+    environments.update(id, { name: "Staging", variables: { host: "new" } })
+
+    await expect(sync.switchBranch(workspaceId, "main")).rejects.toThrow(
+      `Git ignores environments/staging--${id}.json, so nothing was committed. Your edits are still in APIWeave. Remove the rule "environments/staging--*.json" on line 1 of `,
+    )
+
+    expect(environments.getById(id)?.variables).toEqual({ host: "new" })
+    expect(binding(harness).branch).toBe("feature")
+    expect(await harness.git.revParse(harness.dir, "HEAD")).toBe(head)
+    expect((await sync.status(workspaceId)).uncommitted).toBe(true)
+  })
+
+  it("does not commit a merge that leaves out an ignored record of the main branch", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories } = harness
+    await sync.createBranch(workspaceId, "feature")
+    await sync.switchBranch(workspaceId, "main")
+    const id = repositories.environments.create({ workspaceId, name: "Staging" }).environmentId
+    await sync.commitLocal(workspaceId)
+    await sync.switchBranch(workspaceId, "feature")
+    repositories.workflows.create({ workspaceId, name: "Login" })
+    await sync.commitLocal(workspaceId)
+    const head = await harness.git.revParse(harness.dir, "HEAD")
+    writeFileSync(path.join(harness.dir, ".git", "info", "exclude"), "environments/\n")
+
+    await expect(sync.updateFromBase(workspaceId)).rejects.toThrow(`Git ignores environments/staging--${id}.json`)
+
+    expect(await harness.git.revParse(harness.dir, "HEAD")).toBe(head)
+  })
+
   it("does not take a record deleted on a branch from main, and deletes it once no branch holds it", async () => {
     const harness = await trackedHarness()
     const { workspaceId, repositories, db } = harness

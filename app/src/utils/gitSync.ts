@@ -8,6 +8,7 @@ import {
   RefreshCw,
   type LucideIcon,
 } from "lucide-react";
+import type { GitUntrackLoss } from "@shared/types/GitUntrackLoss";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { GitSyncIntent, GitSyncKind, GitSyncView } from "../types";
 import { describeGitError, remoteHost } from "./gitErrorMessages";
@@ -41,6 +42,23 @@ export const GIT_SYNC_INTENT_TEXT: Readonly<Record<GitSyncIntent, string>> = {
 
 const plural = (count: number, one: string, other: string): string =>
   `${count} ${count === 1 ? one : other}`;
+
+/** What Stop tracking asks the user to agree to: the history goes and, with a `loss`, the records only other branches have. */
+export function untrackWarning(loss: GitUntrackLoss | null): string {
+  const history = "Its local git repository and every commit in it are deleted.";
+  if (loss === null) return `${history} The workspace itself is not changed.`;
+  const counts = [
+    [loss.workflows, "workflow", "workflows"],
+    [loss.projects, "project", "projects"],
+    [loss.environments, "environment", "environments"],
+    [loss.presets, "node preset", "node presets"],
+  ] as const;
+  const records = new Intl.ListFormat("en").format(
+    counts.filter(([count]) => count > 0).map(([count, one, other]) => plural(count, one, other)),
+  );
+  const their = counts.reduce((total, [count]) => total + count, 0) === 1 ? "its" : "their";
+  return `${history} This also permanently deletes ${records} that ${loss.branch} does not have, with ${their} runs, versions and saved secrets. Only what ${loss.branch} has stays in the workspace.`;
+}
 
 /**
  * What the workspace's primary action is called: Review merge while conflicts
