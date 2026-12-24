@@ -1,4 +1,5 @@
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { Edge, Node } from "@xyflow/react";
 import type { WorkflowCanvasEdgeData } from "./WorkflowCanvasEdgeData";
@@ -10,4 +11,5 @@ export interface CanvasWorkflowState {
   variables: Record<string, JsonValue>;
   browser: WorkflowBrowserSettings;
   selectedEnvironmentId: string | null;
+  canvasLayout: CanvasLayout | null;
 }

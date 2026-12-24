@@ -62,6 +62,7 @@ import {
   OAuthService,
   NetworkSettingsService,
   BrowserSettingsService,
+  CanvasSettingsService,
   BrowserRecordingService,
   GrpcDiscoveryService,
   StorageService,
@@ -75,6 +76,7 @@ import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
 import { McpHost } from "../core/mcp"
+import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
 import { AgentProcessManager } from "./agent_process_manager"
@@ -267,6 +269,8 @@ let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
 let storage: StorageService | null = null
 let mcpHost: McpHost | null = null
+// Layouts an agent has not applied yet; applied before the database closes.
+let pendingLayouts: PendingLayouts | null = null
 // Module scope for the same reason `mcpHost` is: `before-quit` has to reach it,
 // and it is built inside the composition root.
 let agentProcesses: AgentProcessManager | null = null
@@ -751,6 +755,9 @@ if (!hasSingleInstanceLock) {
     // Settings > Browser: which installed browser a run drives and whether it
     // is visible. Read on every launch, so a change applies to the next run.
     const browserSettings = new BrowserSettingsService(appSettings)
+    // Settings > Canvas > Default layout: read by every write that arranges without naming one.
+    const canvasSettings = new CanvasSettingsService(appSettings)
+    const defaultLayout = () => canvasSettings.get().defaultLayout
     const browsersDir = path.join(app.getPath("userData"), "browsers")
     /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
     const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
@@ -899,7 +906,8 @@ if (!hasSingleInstanceLock) {
     // runs.create actually executes and runs.cancel aborts a live run. The
     // run-event broker gives runs.create/wait their event-driven observation
     // without DB polling; a disconnect or deadline never cancels the run.
-    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
+    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments, { defaultLayout })
+    pendingLayouts = workflowService.pendingLayouts
     // Every run is checked for `{{env.*}}` that are not set and `{{secrets.*}}`
     // that are not set or are empty before it starts: workflow runs, project runs and
     // browser inspections. The renderer checks before its own runs and shows
@@ -951,6 +959,7 @@ if (!hasSingleInstanceLock) {
       workflows: workflowService,
       workflowAnalysis: new WorkflowAnalysisService(workflowService, runService),
       assertionAuthoring: new AssertionAuthoringService(workflowService, runService),
+      canvasSettings,
       environments: new EnvironmentService(environments, scopeResolver, workflows, secretStore),
       nodePresets: new NodePresetService(nodePresets, scopeResolver),
       runs: runService,
@@ -965,7 +974,7 @@ if (!hasSingleInstanceLock) {
         secretStore,
         () => clock.isoNow(),
       ),
-      imports: new ImportService(workflows, environments, collections, scopeResolver, http),
+      imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
       grpcDiscovery: new GrpcDiscoveryService(http),
       projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
       runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
@@ -1645,6 +1654,9 @@ app.on("before-quit", (event) => {
 
 function closeDatabaseOnQuit(): void {
   if (database === null) return
+  // The MCP host has stopped, so no agent write can follow this.
+  pendingLayouts?.flush()
+  pendingLayouts = null
   // A purge still going stops at its next batch.
   storage?.dispose()
   // An installer waiting on this process should not wait for the vacuum too.

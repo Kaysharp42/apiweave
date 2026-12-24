@@ -1,8 +1,6 @@
 import { useCallback } from "react";
-import { useNavigate } from "react-router";
-import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 import useTabStore from "../stores/TabStore";
-import { useScopeContext } from "./useScopeContext";
+import { useUncoverCanvas } from "./useUncoverCanvas";
 import type { Workflow } from "../types/Workflow";
 
 /**
@@ -16,16 +14,13 @@ import type { Workflow } from "../types/Workflow";
  * navigating to a workflows path without opening a tab redirects to Home.
  */
 export function useShowWorkflow(): (workflow: Workflow) => void {
-  const navigate = useNavigate();
-  const { workspaceSlug } = useScopeContext();
+  const uncoverCanvas = useUncoverCanvas();
 
   return useCallback(
     (workflow: Workflow) => {
       useTabStore.getState().openTab(workflow);
-      if (workspaceSlug && useCanvasSurfaceStore.getState().isCovered) {
-        navigate(`/personal/${workspaceSlug}/workflows`);
-      }
+      uncoverCanvas();
     },
-    [navigate, workspaceSlug],
+    [uncoverCanvas],
   );
 }

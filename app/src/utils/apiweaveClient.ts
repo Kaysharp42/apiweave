@@ -59,6 +59,7 @@ import type { StorageUsage } from "@shared/types/StorageUsage";
 import type { BrowserBridge } from "@shared/types/BrowserBridge";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { CanvasSettings } from "@shared/types/CanvasSettings";
 import type { BrowserRecordingAck } from "@shared/types/BrowserRecordingAck";
 import type { BrowserRecordingDiscard } from "@shared/types/BrowserRecordingDiscard";
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
@@ -525,6 +526,12 @@ export const apiweave = {
         workflowId,
         templates,
       }),
+  },
+  /** Settings > Canvas, the part main owns. */
+  canvasSettings: {
+    get: () => invoke<CanvasSettings>("canvasSettings", "get"),
+    set: (settings: CanvasSettings) =>
+      invoke<CanvasSettings>("canvasSettings", "set", settings),
   },
   /** gRPC schema discovery for the gRPC node: reflection or inline .proto files in, services and methods out. */
   grpc: {

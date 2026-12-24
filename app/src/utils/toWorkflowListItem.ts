@@ -1,3 +1,4 @@
+import { withoutCanvasOnlyNodes } from "@shared/graph/frames";
 import type { Workflow } from "../types/Workflow";
 import type { WorkflowListItem } from "../types/WorkflowListItem";
 
@@ -12,7 +13,7 @@ export function toWorkflowListItem(workflow: Workflow): WorkflowListItem {
     collectionId: workflow.collectionId ?? null,
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
     rev: workflow.rev,
-    nodeCount: nodes.length,
+    nodeCount: withoutCanvasOnlyNodes(nodes).length,
     callTargetIds: nodes.flatMap((node) =>
       node.type === "workflow" &&
       typeof node.config?.targetWorkflowId === "string"

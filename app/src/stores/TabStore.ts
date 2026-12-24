@@ -99,7 +99,7 @@ function patchTabs(
 
 /**
  * Whether `server` carries the same saved content as `base`: the same nodes,
- * edges, variables, browser settings and selected environment. A workspace move clears the
+ * edges, variables, browser settings, layout and selected environment. A workspace move clears the
  * environment, which belonged to the old workspace, so it is ignored there.
  */
 function sameSavedContent(base: Workflow, server: Workflow): boolean {
@@ -110,6 +110,7 @@ function sameSavedContent(base: Workflow, server: Workflow): boolean {
       workflow.edges,
       workflow.variables,
       workflow.browser ?? {},
+      workflow.canvasLayout ?? null,
       moved ? null : (workflow.selectedEnvironmentId ?? null),
     ]);
   return content(base) === content(server);
@@ -137,7 +138,7 @@ function withServerCopy(tab: WorkspaceTab, workflow: Workflow): WorkspaceTab {
   }
   next.workflow = workflow;
   if (tab.draft) {
-    const { nodes, edges, variables, browser, selectedEnvironmentId } = tab.draft;
+    const { nodes, edges, variables, browser, canvasLayout, selectedEnvironmentId } = tab.draft;
     const moved = base.workspaceId !== workflow.workspaceId;
     next.draft = {
       ...workflow,
@@ -145,6 +146,7 @@ function withServerCopy(tab: WorkspaceTab, workflow: Workflow): WorkspaceTab {
       edges,
       variables,
       browser,
+      canvasLayout,
       selectedEnvironmentId: moved
         ? workflow.selectedEnvironmentId
         : selectedEnvironmentId,

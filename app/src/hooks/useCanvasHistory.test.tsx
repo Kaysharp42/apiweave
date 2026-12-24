@@ -5,6 +5,7 @@ import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import useCanvasHistory from "./useCanvasHistory";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 
 const edges: CanvasEdge[] = [];
 
@@ -23,24 +24,47 @@ function mountHistory() {
   return renderHook(() => {
     const [nodes, setNodes] = useState<CanvasNode[]>(() => graph(0));
     const [browser, setBrowser] = useState<WorkflowBrowserSettings>({});
+    const [canvasLayout, setCanvasLayout] = useState<CanvasLayout | null>(null);
     const history = useCanvasHistory({
       nodes,
       edges,
       variables: {},
       browser,
+      canvasLayout,
       resetKey: 0,
       enabled: true,
       apply: (entry) => {
         setNodes(entry.nodes);
         setBrowser(entry.browser);
+        setCanvasLayout(entry.canvasLayout);
       },
     });
-    return { ...history, setNodes, setBrowser, browser };
+    return { ...history, nodes, setNodes, browser, setBrowser, canvasLayout, setCanvasLayout };
   });
 }
 
 describe("useCanvasHistory", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("undoes an auto-layout's positions and layout as one step", () => {
+    vi.useFakeTimers();
+    const { result } = mountHistory();
+
+    act(() => {
+      result.current.setNodes(graph(1));
+      result.current.setCanvasLayout("rows");
+    });
+    act(() => vi.advanceTimersByTime(500));
+    // A layout that moves nothing is still an edit of its own.
+    act(() => result.current.setCanvasLayout("line"));
+    act(() => vi.advanceTimersByTime(500));
+
+    act(() => result.current.undo());
+    expect(result.current.canvasLayout).toBe("rows");
+    act(() => result.current.undo());
+    expect(result.current.canvasLayout).toBeNull();
+    expect(result.current.nodes[0]!.position.x).toBe(0);
+  });
 
   it("keeps redo after an undo restores a state", () => {
     vi.useFakeTimers();

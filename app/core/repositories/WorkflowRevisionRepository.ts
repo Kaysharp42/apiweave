@@ -121,6 +121,7 @@ function snapshotOf(workflow: Workflow): WorkflowRevision["snapshot"] {
     tags: workflow.tags,
     ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeTemplates: workflow.nodeTemplates,
+    canvasLayout: workflow.canvasLayout ?? null,
   }
 }
 

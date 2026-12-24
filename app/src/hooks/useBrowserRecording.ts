@@ -225,7 +225,7 @@ function usePlaceRecordedSteps(
   resetKey: number,
   params: UseBrowserRecordingParams,
 ): void {
-  const { isHydrated, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser } = params;
+  const { isHydrated, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser, revealStep } = params;
   const workspaceIdProp = params.workspaceId;
   // Both fields are compared by identity: the recording's id is a primitive and
   // `steps` is replaced on every edit, so this re-renders exactly when the two
@@ -241,6 +241,8 @@ function usePlaceRecordedSteps(
     })),
   );
   const lastResetKeyRef = useRef<number | null>(null);
+  /** The recording whose chapter was opened: once only, so closing it stays closed. */
+  const revealedRecordingRef = useRef<string | null>(null);
   const placementRunRef = useRef(0);
   const activeToastRef = useRef<ActivePlacementToast | null>(null);
   const [placementAttempt, setPlacementAttempt] = useState(0);
@@ -428,6 +430,12 @@ function usePlaceRecordedSteps(
           snapshot,
           useBrowserRecordingStore.getState().browser,
         );
+        // Map draws the recording's chapter closed, and its steps would arrive unseen.
+        const first = plan.placed[0];
+        if (first && revealedRecordingRef.current !== snapshot.recordingId && snapshot.acknowledgedStepIds.length === 0) {
+          revealedRecordingRef.current = snapshot.recordingId;
+          revealStep(first.stepId);
+        }
       }
       if (plan.derived !== null) {
         useBrowserRecordingStore.getState().setAnchor(plan.derived.anchorId, plan.derived.frameId);
@@ -455,6 +463,7 @@ function usePlaceRecordedSteps(
     recordingId,
     resetKey,
     resyncPending,
+    revealStep,
     setEdges,
     setNodes,
     steps,

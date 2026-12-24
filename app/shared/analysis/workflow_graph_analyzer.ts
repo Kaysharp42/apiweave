@@ -447,7 +447,7 @@ function compareText(left: string, right: string): number {
  * server-streaming gRPC call have `ready` and `complete`, and the runner
  * follows an edge from them only when it names one of the two.
  */
-function namedOutputs(node: WorkflowNode): readonly string[] | null {
+export function namedOutputs(node: WorkflowNode): readonly string[] | null {
   if (node.type === "sse" || node.type === "websocket") return ["ready", "complete"]
   if (node.type === "grpc" && node.config?.callType === "server-streaming") return ["ready", "complete"]
   return null

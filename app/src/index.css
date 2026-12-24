@@ -497,6 +497,106 @@
   z-index: 1001 !important;
 }
 
+/* Far names. `handleMove` writes `data-detail` and `--aw-far-name` on the
+   canvas root, so zooming re-renders nothing. In `name` and `block` a step's
+   far layer replaces its content, unless the step is selected, expanded or has
+   focus. `visibility`, never `display`: the box is what edges and the layout
+   are measured from. */
+.aw-node-far {
+  display: none;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+
+:is([data-detail="name"], [data-detail="block"])
+  .react-flow__node:not(.selected, :focus-within)
+  :not([data-node-expanded])
+  > .aw-node-slab
+  > .aw-node-far {
+  display: block;
+  background: color-mix(
+    in srgb,
+    var(--aw-far-tint, transparent) var(--aw-far-mix, 16%),
+    transparent
+  );
+}
+
+:is([data-detail="name"], [data-detail="block"])
+  .react-flow__node:not(.selected, :focus-within)
+  :not([data-node-expanded])
+  > .aw-node-slab
+  > :not(.aw-node-far) {
+  visibility: hidden;
+}
+
+/* The assertion's sockets sit inside its body and must not go with it. */
+.aw-node-slab .react-flow__handle {
+  visibility: visible;
+}
+
+/* Too far for words: the status colour is all that is left to say. */
+[data-detail="block"] .aw-node-far {
+  --aw-far-mix: 70%;
+  /* A step with no status still has to show against the canvas. */
+  --aw-far-tint: var(--aw-text-muted);
+}
+
+[data-detail="block"] .aw-node-far__row {
+  visibility: hidden;
+}
+
+.aw-node-far[data-status="running"] {
+  --aw-far-tint: var(--aw-status-running);
+}
+.aw-node-far[data-status="success"] {
+  --aw-far-tint: var(--aw-status-success);
+}
+.aw-node-far[data-status="error"] {
+  --aw-far-tint: var(--aw-status-error);
+}
+.aw-node-far[data-status="warning"] {
+  --aw-far-tint: var(--aw-status-warning);
+}
+
+.aw-node-far__row {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  padding-inline: 0.25em;
+  /* Capped by the box, so two lines still fit a Start or an End. */
+  font-size: min(var(--aw-far-name, 13px), 40cqh);
+}
+
+.aw-node-far__glyph {
+  display: flex;
+  flex-shrink: 0;
+  width: 0.8em;
+  height: 0.8em;
+}
+
+.aw-node-far__glyph > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.aw-node-far__name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-node-far__name::before {
+  content: attr(data-name);
+}
+
 /* React Flow's stylesheet is imported by WorkflowCanvas after index.css, so a
    bare `.react-flow__x` selector here ties on specificity and loses. The
    overrides that would tie are scoped under `.react-flow` (or
@@ -892,6 +992,34 @@ div.sash::before {
   pointer-events: auto;
 }
 
+/* A folded chapter (`ChapterCard`) is a surface to click, unlike an open frame.
+   Cards are read zoomed out, so the name follows `--aw-far-name`, and past
+   full detail it takes the calls' lines. */
+.aw-chapter-card {
+  pointer-events: auto;
+}
+
+.aw-chapter-card__name {
+  font-size: max(var(--text-heading), var(--aw-far-name, 0px));
+  line-height: 1.15;
+}
+
+:is([data-detail="name"], [data-detail="block"])
+  :is(.aw-chapter-card__steps, .aw-chapter-card__count) {
+  display: none;
+}
+
+/* A failed card keeps one line, to leave room for the step that failed. */
+:is([data-detail="name"], [data-detail="block"])
+  .aw-chapter-card:not([data-status="error"])
+  .aw-chapter-card__name
+  > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
 .aw-group {
   position: absolute;
   inset: 0;
@@ -925,40 +1053,46 @@ div.sash::before {
 .aw-group__bar {
   position: absolute;
   top: 0;
-  left: 10px;
+  /* `GROUP_PAD`: the bar starts where the steps under it do. */
+  left: 28px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  height: 28px;
+  padding: 0 2px;
+  /* One plate under everything, so the dashed border it sits on never draws
+     through a glyph (N8) and the controls read as one bar. */
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-key);
+  box-shadow: var(--aw-shadow-key);
   /* Counter-scale: `onMove` writes the boost on the canvas root, so a name
-     stays readable when the graph is zoomed out to fit 130 nodes. */
+     stays readable when the graph is zoomed out to fit 130 nodes. It grows
+     upward, away from the steps. */
   transform: translateY(-50%) scale(var(--aw-group-label-boost, 1));
-  transform-origin: 0 50%;
+  transform-origin: 0 100%;
 }
 
 .aw-group__pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 22ch;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: var(--aw-radius-md);
-  background: var(--aw-key);
-  box-shadow: var(--aw-shadow-key);
-  color: var(--aw-text-secondary);
-  font-size: var(--text-2xs);
+  gap: 8px;
+  height: 100%;
+  padding: 0 8px;
+  color: var(--aw-text-primary);
+  font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1.5;
   cursor: grab;
 }
 
-/* The ungroup glyph rides on the frame's top border with the rest of the bar.
-   A key plate of its own (the same material as the name pill) keeps the dashed
-   border from drawing through the glyph (N8). */
-.aw-group__ungroup {
-  background: var(--aw-key);
-  border-radius: var(--aw-radius-md);
-  box-shadow: var(--aw-shadow-key);
+.aw-group__actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aw-group__rule {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--aw-border);
 }
 
 /* The tint leaves the chrome to the user's label alone: the pill shows it as
@@ -996,36 +1130,38 @@ div.sash::before {
 .aw-group__tints {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 6px;
-  border: 0;
-  border-radius: var(--aw-radius-md);
-  background: var(--aw-well);
-  box-shadow: var(--aw-inset);
 }
 
+/* The dot is drawn inside a larger target, as tall as the icon buttons. */
 .aw-group__swatch {
-  width: 9px;
-  height: 9px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--aw-swatch) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--aw-swatch) 55%, transparent);
+  border: 0;
+  border-radius: var(--aw-radius-sm);
+  background: transparent;
   cursor: pointer;
-  transition:
-    transform var(--aw-dur-fast) var(--aw-ease-standard),
-    background-color var(--aw-dur-fast) var(--aw-ease-standard);
 }
 
-.aw-group__swatch:hover {
-  transform: scale(1.3);
+.aw-group__swatch::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
   background: var(--aw-swatch);
+  transition: transform var(--aw-dur-fast) var(--aw-ease-standard);
 }
 
-.aw-group__swatch[data-active="true"] {
-  background: var(--aw-swatch);
-  border-color: var(--aw-swatch);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aw-swatch) 28%, transparent);
+.aw-group__swatch:hover::before {
+  transform: scale(1.15);
+}
+
+.aw-group__swatch[data-active="true"]::before {
+  box-shadow:
+    0 0 0 2px rgb(var(--aw-surface-float-rgb)),
+    0 0 0 3.5px var(--aw-swatch);
 }
 
 .aw-group__swatch:focus-visible {
@@ -1034,14 +1170,44 @@ div.sash::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aw-group__swatch {
+  .aw-group__swatch::before {
     transition: none;
   }
 
-  .aw-group__swatch:hover {
+  .aw-group__swatch:hover::before {
     transform: none;
   }
 }
 
 /* Node layer reduced-motion rules live in styles/node-motion.css, next to
    the keyframes they neutralise. */
+
+/* ── Layout glide ─────────────────────────────────────────────────────────
+   Set for one moment by `useLayoutGlide`: steps slide to their new places,
+   and edges, which would arrive first, fade back in with them. The two names
+   restart the fade when a second layout lands mid-glide. */
+[data-gliding] .react-flow__node:not(.dragging) {
+  transition: transform var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+[data-gliding="a"] :is(.react-flow__edges, .react-flow__edgelabel-renderer) {
+  animation: aw-glide-edges-a var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+[data-gliding="b"] :is(.react-flow__edges, .react-flow__edgelabel-renderer) {
+  animation: aw-glide-edges-b var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+@keyframes aw-glide-edges-a {
+  0%,
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes aw-glide-edges-b {
+  0%,
+  50% {
+    opacity: 0;
+  }
+}

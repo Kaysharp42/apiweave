@@ -1,13 +1,8 @@
 import { useCallback } from "react";
-import type { Node, XYPosition } from "@xyflow/react";
+import type { XYPosition } from "@xyflow/react";
 import type { CanvasNode, CanvasNodeTemplate } from "../types";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
-import {
-  adoptIntoFrame,
-  FRAME_FALLBACK_HEIGHT,
-  FRAME_FALLBACK_WIDTH,
-  frameContainingNode,
-} from "../utils/canvasGroups";
+import { FRAME_FALLBACK_HEIGHT, FRAME_FALLBACK_WIDTH } from "../utils/canvasGroups";
 
 interface NodeConfig {
   [key: string]: unknown;
@@ -157,7 +152,9 @@ interface UseCanvasDropParams {
   reactFlowInstanceRef: React.MutableRefObject<{
     screenToFlowPosition: (coords: { x: number; y: number }) => XYPosition;
   } | null> | null;
-  setNodes: (updater: (nds: Node[]) => Node[]) => void;
+  setNodes: (updater: (nds: CanvasNode[]) => CanvasNode[]) => void;
+  /** Adds a node dropped at a point on screen, framing it if it landed on a frame. */
+  placeNode: (nodes: CanvasNode[], node: CanvasNode) => CanvasNode[];
 }
 
 interface UseCanvasDropResult {
@@ -168,6 +165,7 @@ interface UseCanvasDropResult {
 export default function useCanvasDrop({
   reactFlowInstanceRef,
   setNodes,
+  placeNode,
 }: UseCanvasDropParams): UseCanvasDropResult {
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -207,16 +205,9 @@ export default function useCanvasDrop({
         position,
       );
 
-      setNodes((nds) => {
-        const next = [...nds, newNode];
-        return adoptIntoFrame(
-          next,
-          newNode.id,
-          frameContainingNode(next, newNode.id),
-        );
-      });
+      setNodes((nds) => placeNode(nds, newNode));
     },
-    [reactFlowInstanceRef, setNodes],
+    [reactFlowInstanceRef, setNodes, placeNode],
   );
 
   return { onDrop, onDragOver };

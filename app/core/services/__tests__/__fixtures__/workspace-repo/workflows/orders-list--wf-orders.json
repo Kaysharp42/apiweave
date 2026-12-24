@@ -4,6 +4,7 @@
   "name": "Orders / list",
   "description": "",
   "selectedEnvironmentId": null,
+  "canvasLayout": null,
   "tags": [],
   "variables": {},
   "nodes": [

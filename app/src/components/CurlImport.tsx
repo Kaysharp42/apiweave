@@ -17,6 +17,7 @@ import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { getLogger } from "../utils/logger";
+import { withoutCanvasOnlyNodes } from "@shared/graph/frames";
 import type { CurlImportPreview, Workflow } from "../types";
 
 const curlImportLog = getLogger("CurlImport");
@@ -276,7 +277,7 @@ curl -X POST "https://api.example.com/users" \\
                 </option>
                 {workflows.map((wf) => (
                   <option key={wf.workflowId} value={wf.workflowId}>
-                    {wf.name} ({wf.nodes?.length || 0} nodes)
+                    {wf.name} ({withoutCanvasOnlyNodes(wf.nodes ?? []).length} nodes)
                   </option>
                 ))}
               </Select>

@@ -53,6 +53,8 @@ export type HandlerContext = {
    * sets it.
    */
   readonly agent?: string
+  /** Called by a graph write that leaves an agent's layout pending, so the transport can say so. */
+  readonly layoutPending?: () => void
 }
 
 /** A registered handler, read-only. Lets a second transport (MCP) reuse the same input schema + handler. */
@@ -209,7 +211,7 @@ export class IpcRouter {
    */
   async dispatch(
     request: InvokeRequest,
-    opts?: { readonly redactSecrets?: boolean; readonly signal?: AbortSignal; readonly agent?: string },
+    opts?: { readonly redactSecrets?: boolean } & HandlerContext,
   ): Promise<ContractResult<unknown>> {
     const handler = this.handlers.get(key(request.domain, request.action))
     if (handler === undefined) {
@@ -244,6 +246,7 @@ export class IpcRouter {
       output = await handler.handle(parsed.data, {
         ...(opts?.signal !== undefined ? { signal: opts.signal } : {}),
         ...(opts?.agent !== undefined ? { agent: opts.agent } : {}),
+        ...(opts?.layoutPending !== undefined ? { layoutPending: opts.layoutPending } : {}),
       })
     } catch (error) {
       // An aborted wait is client cancellation, not a server bug: unwind without

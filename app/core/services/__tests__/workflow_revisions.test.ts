@@ -220,6 +220,17 @@ describe("workflow revisions", () => {
     expect(nodeIds(undone.nodes)).toEqual(["a", "b"])
   })
 
+  it("restores the layout a version was arranged with", async () => {
+    await service.update(workspaceId, workflowId, { canvasLayout: "line" })
+    advance(10 * MINUTE)
+    await service.update(workspaceId, workflowId, { canvasLayout: "rows" })
+    const arrangedAsLine = revisions()[0]!
+
+    const current = await service.get(workspaceId, workflowId)
+    const restored = await service.restoreRevision(workspaceId, workflowId, arrangedAsLine.revisionId, current.rev)
+    expect(restored.canvasLayout).toBe("line")
+  })
+
   it("restores an older version without its browser settings, clearing the newer ones", async () => {
     await service.update(workspaceId, workflowId, { browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } })
     advance(MINUTE)

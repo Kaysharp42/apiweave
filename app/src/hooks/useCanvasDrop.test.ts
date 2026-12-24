@@ -1,6 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { Node } from "@xyflow/react";
 import type { CanvasNode, NodePaletteItem } from "../types";
 import useCanvasDrop, { createCanvasNode } from "./useCanvasDrop";
 import {
@@ -9,8 +8,8 @@ import {
 } from "./useNodePaletteSections";
 
 function dropAll(data: Record<string, string>): CanvasNode[] {
-  const nodes: Node[] = [];
-  const setNodes = vi.fn((updater: (current: Node[]) => Node[]) => {
+  const nodes: CanvasNode[] = [];
+  const setNodes = vi.fn((updater: (current: CanvasNode[]) => CanvasNode[]) => {
     nodes.splice(0, nodes.length, ...updater([]));
   });
   const { result } = renderHook(() =>
@@ -19,6 +18,7 @@ function dropAll(data: Record<string, string>): CanvasNode[] {
         current: { screenToFlowPosition: () => ({ x: 10, y: 20 }) },
       },
       setNodes,
+      placeNode: (current, node) => [...current, node],
     }),
   );
 
@@ -33,7 +33,7 @@ function dropAll(data: Record<string, string>): CanvasNode[] {
     } as unknown as React.DragEvent);
   });
 
-  return nodes as CanvasNode[];
+  return nodes;
 }
 
 function drop(data: Record<string, string>): CanvasNode {

@@ -9,6 +9,7 @@ import {
 } from "../../repositories"
 import { ScopeResolver, type ScopeExistence } from "../scope_resolver"
 import { ImportService } from "../import_service"
+import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowBundle } from "../import_service"
 
 let db: InitializedDatabase
@@ -256,6 +257,86 @@ describe("ImportService — cURL", () => {
     expect(wf.nodes[1]!.type).toBe("http-request")
     expect(wf.nodes[2]!.type).toBe("end")
     expect(wf.edges.length).toBe(2)
+  })
+
+  it("arranges a new workflow with the default layout and remembers it", async () => {
+    const lined = new ImportService(workflows, environments, collections, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, {
+      defaultLayout: () => "line",
+    })
+    const wf = await lined.importCurlAsWorkflow(wsId, 'curl "https://a.com"; curl "https://b.com"')
+
+    expect(wf.canvasLayout).toBe("line")
+    expect(new Set(wf.nodes.map((n) => n.position.y)).size).toBe(1)
+  })
+
+  it("finds chapters for an import when the default layout is map", async () => {
+    const mapped = new ImportService(workflows, environments, collections, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, {
+      defaultLayout: () => "map",
+    })
+    const commands = ["users/1", "users/2", "users/3", "orders/1", "orders/2", "orders/3"]
+    const wf = await mapped.importCurlAsWorkflow(wsId, commands.map((path) => `curl "https://a.com/${path}"`).join("\n"))
+
+    expect(wf.nodes.filter((n) => n.type === "group").map((n) => n.label)).toEqual(["Users", "Orders"])
+  })
+
+  it("adds requests below an existing workflow without moving what is there", async () => {
+    const wf = await service.importCurlAsWorkflow(wsId, 'curl "https://a.com"')
+    workflows.update(wf.workflowId, { canvasLayout: null })
+    const grown = await service.importCurlAsWorkflow(wsId, 'curl "https://b.com"', { workflowId: wf.workflowId })
+
+    expect(grown.nodes.slice(0, 3).map((n) => n.position)).toEqual(wf.nodes.map((n) => n.position))
+    expect(grown.nodes[3]!.position).toEqual({ x: 0, y: Math.max(...wf.nodes.map((n) => n.position.y)) + 204 })
+  })
+
+  it("puts added requests between what led to End and End, and leaves a failed check alone", async () => {
+    const at = { x: 0, y: 0 }
+    const wf = workflows.create({
+      workspaceId: wsId,
+      name: "Checked",
+      nodes: [
+        { nodeId: "start", type: "start", position: at },
+        { nodeId: "get", type: "http-request", position: at, config: { method: "GET", url: "https://a.com" } },
+        { nodeId: "check", type: "assertion", position: at, config: { assertions: [] } },
+        { nodeId: "end", type: "end", position: at },
+        { nodeId: "note", type: "note", position: at, config: { content: "" } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "get" },
+        { edgeId: "e2", source: "get", target: "check" },
+        { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
+        { edgeId: "e4", source: "check", target: "end", sourceHandle: "fail" },
+      ],
+    })
+    const links = (grown: Workflow) => {
+      const name = new Map(grown.nodes.map((n) => [n.nodeId, n.type === "http-request" ? String(n.config?.url) : n.nodeId]))
+      return grown.edges.map((e) => [name.get(e.source), e.sourceHandle, name.get(e.target)].filter(Boolean).join(" "))
+    }
+
+    const grown = await service.importCurlAsWorkflow(wsId, 'curl "https://b.com"\ncurl "https://c.com"', { workflowId: wf.workflowId })
+    expect(links(grown)).toEqual([
+      "start https://a.com",
+      "https://a.com check",
+      "check pass https://b.com",
+      "check fail end",
+      "https://b.com https://c.com",
+      "https://c.com end",
+    ])
+
+    // Nothing leads to End yet: they follow the last step instead.
+    workflows.update(wf.workflowId, { nodes: wf.nodes, edges: wf.edges.slice(0, 2) })
+    const joined = await service.importCurlAsWorkflow(wsId, 'curl "https://b.com"', { workflowId: wf.workflowId })
+    expect(links(joined).slice(2)).toEqual(["check pass https://b.com", "https://b.com end"])
+  })
+
+  it("arranges the whole workflow again when it was arranged before", async () => {
+    const wf = await service.importCurlAsWorkflow(wsId, 'curl "https://a.com"')
+    expect(wf.canvasLayout).toBe("rows")
+    const scattered = wf.nodes.map((n) => ({ ...n, position: { x: n.position.x, y: 900 } }))
+    workflows.update(wf.workflowId, { nodes: scattered })
+
+    const grown = await service.importCurlAsWorkflow(wsId, 'curl "https://b.com"', { workflowId: wf.workflowId })
+
+    expect(grown.nodes.every((n) => n.position.y < 900)).toBe(true)
   })
 
   it("dryRun returns stats without creating", () => {

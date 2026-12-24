@@ -55,7 +55,9 @@ follows edges; nothing runs unless an edge leads to it.
 4. **Read the write's \`diagnosis\`.** Fix every \`error\` first
    (\`apiweave://guide/diagnostics\`); \`status: "unavailable"\` means saved but
    unchecked, never clean. A validation error's path names the node's index.
-5. **Only then \`runs_create\`.** It sends real HTTP; everything above is free.
+5. **Arrange once** with \`workflows_layout\`, after your last edit and a clean
+   diagnosis; again only after later structural edits.
+6. **Only then \`runs_create\`.** It sends real HTTP; everything above is free.
    \`terminal: false\` (a timeout, a long browser run) means call \`runs_wait\`
    with the runId again until it is true; it never cancels. Two runs signing in
    with the same account can end each other's session: wait for one to finish
@@ -66,11 +68,11 @@ follows edges; nothing runs unless an edge leads to it.
    or the CLI \`apiweave run <path> --workflow <name> --concurrency 20
    --iteration-count 200 --threshold "p95<500"\`.
    Before writing a browser step, read the page with \`browser_inspect\`.
-6. **Debug** with \`workflows_debugContext\` (one bounded call: failed nodes,
+7. **Debug** with \`workflows_debugContext\` (one bounded call: failed nodes,
    diagnosis, configs, placeholders, error previews), then
    \`runs_getNodeResult\` for evidence slices; \`screenshot: true\` adds the
    screenshot.
-7. **Assertions.** After a run, \`assertion_suggest\` derives rules with
+8. **Assertions.** After a run, \`assertion_suggest\` derives rules with
    verified paths from a real response; \`assertion_apply\` writes them.
 
 With a \`graphify-out/\` folder, use \`graphify query "<route or handler>"\` for
@@ -115,12 +117,11 @@ const WORKFLOW_AUTHORING = `# Nodes and edges
 
 ## Node types
 
-Every node is \`{ nodeId, type, config?, label?, position? }\`. \`label\` is the
+Every node is \`{ nodeId, type, config?, label?, parentId? }\`. \`label\` is the
 name the canvas shows — set it on every node you add; a browser node without
-one is named after its action. \`position\` is
-canvas layout only — execution order comes from the edges, never from position
-or array order. \`description\`, \`position\`, \`label\` and \`parentId\` are node
-fields, never keys of \`config\` (only browser steps have a \`description\`).
+one is named after its action. Execution order comes from the edges, never
+from array order. \`description\`, \`label\` and \`parentId\` are node fields,
+never keys of \`config\` (only browser steps have a \`description\`).
 The write tools advertise \`config\` as an open object:
 \`workflows_nodeSchema\` returns one type's config fields as JSON Schema, and a
 rejected config names its node's list index and field in the error path.
@@ -406,7 +407,6 @@ its complete node, its edges kept:
 \`\`\`json
 { "removeNodeIds": ["fill-email"], "upsertNodes": [
   { "nodeId": "fill-email", "type": "browser", "label": "Fill Email address",
-    "position": { "x": 220, "y": 0 },
     "config": { "action": "fill",
                 "locator": { "kind": "label", "value": "Email address" },
                 "value": "{{secrets.EMAIL}}" } }] }
@@ -575,7 +575,6 @@ Use the actual node/edge ids and current \`rev\` from \`workflows_get\`:
     {
       "nodeId": "check",
       "type": "assertion",
-      "position": { "x": 0, "y": 0 },
       "config": {
         "assertions": [
           { "source": "status", "path": "", "operator": "equals", "expectedValue": 200 }
@@ -595,6 +594,32 @@ Read the returned \`diagnosis\` and confirm \`touchedNodeIds\` / \`touchedEdgeId
 include the intended edits before running. A successful write means the edit
 was saved, not that the graph is runnable; diagnosis is reported after saving.
 On a revision conflict, read the workflow again and recompute the complete patch.
+
+## Layout
+
+\`workflows_create\` and \`workflows_patch\` do not arrange the canvas. Finish
+every edit first, then call \`workflows_layout\` once; it is required after
+adding, removing, rewiring or regrouping steps. Config and name edits need none.
+
+- \`type\`: \`rows\` up to about 80 steps; \`map\` above that, or when the workflow
+  has clear stages; \`line\` only when asked. Follow the user's request first,
+  then the workflow's \`canvasLayout\`: do not switch it unless asked, or unless
+  it outgrew rows.
+- Name chapters by what they do for the user: "Sign in", "Create order",
+  "Clean up", not "Part 1" or "HTTP requests". Aim for 4 to 20 steps each, in
+  run order.
+- Send the names in that one call. Call again only if the answer has
+  \`autoNamed: true\` and you have better names.
+- Adding steps to a map: put them in an existing chapter with \`parentId\`, or
+  name a new one in the final call.
+- Do not send \`position\`. It is ignored.
+
+\`\`\`json
+{ "workspaceId": "...", "workflowId": "...", "type": "map", "chapters": [
+  { "name": "Sign in", "nodeIds": ["login", "check_login"] },
+  { "name": "Create order", "nodeIds": ["create_order", "check_order"], "color": "blue" }
+] }
+\`\`\`
 
 ## From an OpenAPI or WSDL file
 
@@ -1016,6 +1041,8 @@ Rules for every edit: change a workflow with \`workflows_patch\` (by id); send
 the \`rev\` you last read as \`expectedRevision\` and re-read on a conflict;
 read the one \`diagnosis\` graph writes return (\`unavailable\` means
 saved-but-unchecked, never clean).
+If you added, removed, rewired or regrouped steps, call \`workflows_layout\` once
+after all your edits: required. Never between edits, nor for config or name edits.
 \`runs_create\` sends real HTTP; everything else is free. Reads withhold secret
 values — reference them as {{secrets.NAME}}, never write an observed credential.
 

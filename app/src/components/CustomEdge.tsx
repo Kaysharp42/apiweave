@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -16,12 +17,15 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
+import { isMapEdgeId } from "../utils/mapView";
 import { X } from "lucide-react";
 import type { NodeStatus } from "../types/NodeStatus";
 import type { EdgePresentation } from "../types/EdgePresentation";
 import type { EdgePhase } from "../types/EdgePhase";
 import type { EdgeFillProps } from "../types/EdgeFillProps";
 import type { EdgeDeleteKeyProps } from "../types/EdgeDeleteKeyProps";
+import { EdgeRoutesContext } from "../contexts/EdgeRoutesContext";
+import { edgeRoutePath } from "../utils/edgeRoutePath";
 
 interface CustomEdgeData {
   animated?: boolean;
@@ -283,6 +287,8 @@ function EdgeDeleteKey({
   showDelete,
   onDelete,
 }: EdgeDeleteKeyProps) {
+  // A map's merged line stands for no one connection to delete.
+  if (isMapEdgeId(id)) return null;
   return (
     <EdgeLabelRenderer>
       <div
@@ -403,17 +409,25 @@ function CustomEdge({
 
   const sourceStatus = useSourceStatus(source);
 
+  // Set when a curve would cross the steps.
+  const route = useContext(EdgeRoutesContext).get(id);
   const [edgePath, labelX, labelY] = useMemo(
     () =>
-      getBezierPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
-      }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
+      route
+        ? edgeRoutePath(
+            { x: sourceX, y: sourceY },
+            { x: targetX, y: targetY },
+            route,
+          )
+        : getBezierPath({
+            sourceX,
+            sourceY,
+            sourcePosition,
+            targetX,
+            targetY,
+            targetPosition,
+          }),
+    [route, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
   );
 
   const presentation = presentationFor(

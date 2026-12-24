@@ -326,7 +326,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Open the command palette",
           instruction:
-            "Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include Save workflow, Run workflow, Show runs, Auto-layout canvas, Open JSON editor, Import nodes, Undo, Redo, Group selected nodes, Ungroup selected nodes, Lock camera, Enable snap to grid, Edit selected node, Open tutorials, About APIWeave and Keyboard shortcuts, plus adding each node kind.",
+            "Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include Save workflow, Run workflow, Show runs, Auto-layout canvas, Arrange in rows, Arrange as a map, Arrange in one line, Open JSON editor, Import nodes, Undo, Redo, Group selected nodes, Ungroup selected nodes, Close all chapters (on a map), Lock camera, Enable snap to grid, Edit selected node, Open tutorials, About APIWeave and Keyboard shortcuts, plus adding each node kind.",
           detail:
             "Type two characters or more and the palette also searches this workspace, listing matching workflows and nodes beside the commands.",
         },

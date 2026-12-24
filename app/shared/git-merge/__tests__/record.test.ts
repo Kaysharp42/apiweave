@@ -485,7 +485,7 @@ describe("a whole record", () => {
     const theirs = canonical(flow({ nodes: [node("z1", 0, 0, { parentId: "g9" }), frame("g9", 0, 0)], edges: [edge("e2", "b1", "z1")] }))
     const { merged } = merge(canonical(flow()), ours, theirs)
 
-    expect(Object.keys(merged!)).toEqual(["workflowId", "projectId", "name", "description", "selectedEnvironmentId", "tags", "variables", "nodes", "edges", "nodeTemplates"])
+    expect(Object.keys(merged!)).toEqual(["workflowId", "projectId", "name", "description", "selectedEnvironmentId", "canvasLayout", "tags", "variables", "nodes", "edges", "nodeTemplates"])
     expect(nodesOf(merged).map((item) => item["nodeId"])).toEqual(["b1", "g9", "z1"])
     expect(edgeIds(merged)).toEqual(["e1", "e2"])
   })
