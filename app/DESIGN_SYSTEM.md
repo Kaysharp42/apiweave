@@ -335,6 +335,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `AboutContent`          | `organisms/AboutContent.tsx`          | The app's self-description (versions, platform, data folder, links, credits), shared by the dialog and Settings › About. `showHeader` (default true) hides the logo and name for the settings card, which already carries the title; the version line stays. |
 | `AboutSettingsPanel`    | `organisms/AboutSettingsPanel.tsx`    | Settings › About card: `AboutContent` plus Copy diagnostics.                            |
 | `StorageSettingsPanel`  | `organisms/StorageSettingsPanel.tsx`  | Settings › Storage: a Limits card of `SettingRow` + `ButtonSelect` (a lower limit asks before it deletes) and a Space used card with one confirmed delete per kind of data, plus Compact now. |
+| `WebInterfaceSettingsPanel` | `organisms/WebInterfaceSettingsPanel.tsx` | Settings › Web interface card: the switch, the address with Copy, a notice when it moved, and Open in browser. |
 | `AppearanceSettingsPanel` | `organisms/AppearanceSettingsPanel.tsx` | Settings › Appearance card: the `ThemeGallery` — eight tiles that paint themselves (Follow system split half light, half dark; Light, Dark, OLED, Mono and the three Catppuccin themes), the same choice the sidebar footer's theme menu offers. |
 
 ### Layout

@@ -12,6 +12,8 @@ None. This is a reference doc for users who want to understand the moving parts 
 graph LR
     User[User in the app] --> Renderer
     Agent[Local AI agent] -->|loopback HTTP, bearer token| McpBridge
+    Browser[User's browser] -->|loopback HTTP, session cookie| WebHost[Web interface]
+    WebHost -->|IPC handler invocation| MainProcess
     McpBridge -->|IPC handler invocation| MainProcess
     Renderer[Renderer<br/>React + React Flow] -->|typed IPC channel| MainProcess
     MainProcess[Electron main process<br/>Node.js] --> Repositories
@@ -55,7 +57,9 @@ The diagram shows the components that make up APIWeave and the paths a request c
 
 **Encrypted secret store** is a tightly scoped layer inside the main process. It accepts Libsodium sealed-box submissions on the write path and stores the sealed ciphertext verbatim. At run time it opens the boxes with the key held in the per-install keyfile, which is itself sealed by the OS keychain (Keychain, DPAPI, GNOME Keyring or KWallet) where one is available, resolves the local scope chain (selected environment, then the workspace store), and returns decrypted values only to the runtime that needs them. The masking layer scrubs the value before any persistence. The secret store has no read API for stored values that can be reached by a user.
 
-**Local MCP bridge** is an opt-in loopback HTTP server bound to `127.0.0.1`. It exposes the IPC handler registry as a second transport, so local AI agents on the same machine can drive the app. The bridge authenticates with a per-install bearer token that you can regenerate from Settings, and refuses any request whose `Host` is not its own loopback address. A run an agent starts that would send stored secrets waits for your approval in a native dialog, unless the MCP settings' **Skip secret approval for agent runs** switch is on; either way the run may reach only the destinations it reported. The bridge is off by default; until you enable it, nothing is listening on any port.
+**Local MCP bridge** is an opt-in loopback HTTP server bound to `127.0.0.1`. It exposes the IPC handler registry as a second transport, so local AI agents on the same machine can drive the app. The bridge authenticates with a per-install bearer token that you can regenerate from Settings, and refuses any request whose `Host` is not its own loopback address. A run an agent starts that would send stored secrets waits for your approval in a native dialog, unless the MCP settings' **Skip secret approval for agent runs** switch is on; either way the run may reach only the destinations it reported. The bridge is off by default; until you enable it or the web interface, nothing is listening on any port.
+
+**Web interface** (`core/web/`, controlled by `electron/web_interface.ts`) is an opt-in loopback HTTP server that gives the user's own browser the renderer bundle and the IPC handler registry. `src/utils/webBridge.ts` stands in for preload: calls are `POST /api/invoke`, and the events main sends the window arrive on a WebSocket, because a browser allows only six HTTP/1.1 connections per host across all its tabs. A signed-in browser is trusted like the window, so responses are not redacted as they are for agents, but it has no privileged bridge, and the renderer hides what needs one. A browser signs in with a single-use link the desktop app opens; the session is an `HttpOnly` cookie whose hash is stored in `app_settings`. Every request must name the interface's own `Host` (which stops DNS rebinding), and calls and the event socket its own `Origin`. Cookies ignore the port, so moving to another port ends every session. It listens on `127.0.0.1` and `::1`, since a browser may try either for a `.localhost` name, and first checks that nothing answers on the port, because Windows would let it bind over a program listening on every address.
 
 **Stdio MCP launcher** (`core/mcp/launcher/`, built as `apiweave-mcp.cjs`) is what an external agent runs, with its own Node.js, so the bridge never looks missing just because the agent started before the app. Main copies it into the user-data folder on every launch, beside `mcp-token`, `mcp-launch.json` (how to start the app) and `mcp-catalog.json`, the handshake and tool/resource/prompt lists the bridge writes each time it starts. The launcher answers the agent's `initialize` and list requests from that catalog, starts the app with `--hidden` when the bridge is not reachable, and passes every other message to the bridge over loopback HTTP unchanged. It is a pipe, not a second server: it never opens the database, and the app stays the one process that owns it. It bundles all its dependencies and must not import Electron; the build fails if it does.
 
@@ -139,10 +143,13 @@ Large response payloads live in a separate blob table so they don't bloat the ma
 
 ## External Surfaces
 
-APIWeave exposes two surfaces, both local:
+APIWeave exposes three surfaces, all local:
 
 - **Typed IPC channel** between the renderer and the main process. The channel is exposed to the renderer through the preload script and is the single point of contact for every server-side operation.
-- **Local MCP bridge** at `http://127.0.0.1:<port>/mcp` for AI agents on the same machine. The bridge is opt-in, uses a regenerable per-install bearer token, and is the only network surface the app exposes. There is no remote trigger, no webhook, no public port.
+- **Local MCP bridge** at `http://127.0.0.1:<port>/mcp` for AI agents on the same machine. The bridge is opt-in, and uses a regenerable per-install bearer token.
+- **Web interface** at `http://apiweave.localhost` for the user's own browser on the same machine, opt-in and signed in from the desktop app. See [Web Interface](../features/web-interface.md).
+
+There is no remote trigger, no webhook, no public port.
 
 Outside the app, the headless CLI (`apiweave run`, `app/core/cli/`) reuses the importers, repositories, scheduler, project runner and reporters under plain Node, with an in-memory SQLite database and secrets from its environment. It never imports Electron, the keychain or the MCP bridge; its build fails if anything on its import graph does. See [Run Tests in CI](../guides/ci.md).
 

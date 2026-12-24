@@ -96,6 +96,16 @@ export const STORAGE_CHANNELS = {
 } as const
 
 /**
+ * Settings > Web interface. Off the router like `NETWORK_CHANNELS`: only the
+ * desktop window may open the app to a browser.
+ */
+export const WEB_INTERFACE_CHANNELS = {
+  getStatus: "web:getStatus",
+  setEnabled: "web:setEnabled",
+  openInBrowser: "web:openInBrowser",
+} as const
+
+/**
  * Settings > Browser, and recording. Off the router like `NETWORK_CHANNELS`:
  * an agent must never decide whether a browser window shows up on the user's
  * screen, and a recording sees everything the user types into it.

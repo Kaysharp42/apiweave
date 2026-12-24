@@ -1,0 +1,253 @@
+import http from "node:http"
+import type { Duplex } from "node:stream"
+import { WebSocketServer } from "ws"
+import { WEB_EVENTS_PATH, WEB_INTERFACE_HOST, WEB_INVOKE_PATH } from "@shared/constants/webInterface"
+import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
+import { invokeRequestSchema } from "../ipc/register"
+import type { IpcRouter } from "../ipc/router"
+import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
+import { SESSION_TTL_MS, WebSessionStore, type WebStateStorage } from "./session_store"
+import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE } from "./signed_out_page"
+
+const HTTP_PORT = 80
+/** Where the interface lives when port 80 is taken or off limits. */
+const BACKUP_PORT = 47280
+
+const SIGN_IN_PATH = "/sign-in"
+const SESSION_COOKIE = "apiweave_session"
+const MAX_BODY_BYTES = 100 * 1024 * 1024
+/** A tab this far behind has stopped reading; it reconnects when it wakes. */
+const MAX_UNSENT_EVENT_BYTES = 16 * 1024 * 1024
+
+export interface WebHostOptions {
+  readonly router: IpcRouter
+  /** The renderer bundle, which the desktop window loads too. */
+  readonly serveFile: (pathname: string) => Promise<Response>
+  readonly state: WebStateStorage
+  readonly now?: () => number
+  /** Tried in order before any free port. Tests pass their own. */
+  readonly ports?: readonly number[]
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * The web interface: the renderer bundle and the IPC router over loopback
+ * HTTP, for the user's own browser. A signed-in browser is as trusted as the
+ * desktop window, so unlike the MCP bridge it is not redacted. It reaches the
+ * router only: the privileged preload bridges have no route here.
+ */
+export class WebHost {
+  private readonly sessions: WebSessionStore
+  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  private listener: LoopbackListener | null = null
+  private previousPort: number | null = null
+
+  constructor(private readonly options: WebHostOptions) {
+    this.sessions = new WebSessionStore(options.state, options.now ?? Date.now)
+  }
+
+  async start(): Promise<void> {
+    if (this.listener !== null) return
+    const saved = this.sessions.port()
+    const preferred = this.options.ports ?? [HTTP_PORT, BACKUP_PORT]
+    this.listener = await listenOnLoopback(saved === null ? preferred : [...preferred, saved], () => this.createServer())
+    this.previousPort = saved !== null && saved !== this.listener.port ? saved : null
+    this.sessions.setPort(this.listener.port)
+  }
+
+  /** Closes every connection at once; `signOut` also ends every browser's session. */
+  async stop(options: { readonly signOut: boolean }): Promise<void> {
+    if (options.signOut) this.sessions.signOutAll()
+    const servers = this.listener?.servers ?? []
+    this.listener = null
+    this.previousPort = null
+    for (const socket of this.sockets.clients) socket.terminate()
+    await Promise.all(
+      servers.map((server) => {
+        const closed = new Promise((resolve) => server.close(resolve))
+        server.closeAllConnections()
+        return closed
+      }),
+    )
+  }
+
+  url(): string | null {
+    return this.listener === null ? null : originOf(this.listener.port)
+  }
+
+  previousUrl(): string | null {
+    return this.previousPort === null ? null : originOf(this.previousPort)
+  }
+
+  /** A link that signs in whichever browser opens it first, for one minute. */
+  signInUrl(): string {
+    const url = this.url()
+    if (url === null) throw new Error("The web interface is not running")
+    return `${url}${SIGN_IN_PATH}?code=${this.sessions.createCode()}`
+  }
+
+  /** Sends one main → renderer event to every signed-in tab. */
+  publish(channel: string, payload: unknown): void {
+    if (this.sockets.clients.size === 0) return
+    const message = JSON.stringify({ channel, payload })
+    for (const socket of this.sockets.clients) {
+      if (socket.bufferedAmount > MAX_UNSENT_EVENT_BYTES) socket.terminate()
+      else socket.send(message)
+    }
+  }
+
+  private createServer(): http.Server {
+    const server = http.createServer((req, res) => {
+      this.handle(req, res).catch((error: unknown) => {
+        if (res.headersSent) {
+          res.destroy()
+          return
+        }
+        // Only our own messages go out; the router logs why a call failed.
+        if (error instanceof HttpError) sendJson(res, error.status, { message: error.message })
+        else sendJson(res, 500, { message: "Something went wrong in APIWeave" })
+      })
+    })
+    server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head))
+    return server
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    res.setHeader("X-Content-Type-Options", "nosniff")
+    res.setHeader("Referrer-Policy", "same-origin")
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin")
+    res.setHeader("Cache-Control", "no-store")
+
+    // DNS rebinding: a hostile page can point its own name at 127.0.0.1, and
+    // the browser then sends that name as Host.
+    if (!this.isOwnHost(req)) {
+      res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
+      res.end(
+        `APIWeave's web interface is using this port. Open ${this.url() ?? "APIWeave"}, ` +
+          "or turn it off in APIWeave under Settings > Web interface to free the port.",
+      )
+      return
+    }
+
+    const url = requestUrl(req)
+    if (url.pathname === SIGN_IN_PATH) return this.signIn(req, res, url)
+    if (!this.isSignedIn(req)) {
+      if (url.pathname === WEB_INVOKE_PATH) throw new HttpError(401, "This browser is signed out")
+      return sendSignedOut(res)
+    }
+    if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
+    if (req.method !== "GET") throw new HttpError(405, "Method not allowed")
+    return this.sendFile(res, url.pathname)
+  }
+
+  private signIn(req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
+    const token = this.sessions.redeem(url.searchParams.get("code") ?? "")
+    if (token !== null) {
+      // Lax still withholds the cookie from other sites' requests, and lets a
+      // link to this address open signed in. Every write checks Origin too.
+      res.setHeader(
+        "Set-Cookie",
+        `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}`,
+      )
+    } else if (!this.isSignedIn(req)) {
+      return sendSignedOut(res)
+    }
+    res.writeHead(303, { Location: "/" })
+    res.end()
+  }
+
+  private async invoke(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (req.method !== "POST") throw new HttpError(405, "Method not allowed")
+    if (!this.isOwnOrigin(req)) throw new HttpError(403, "Requests from other sites are refused")
+    const body = await readBody(req)
+    // JSON drops a call's `payload: undefined`, which the schema wants present.
+    const request = invokeRequestSchema.safeParse({ payload: undefined, ...(body as object) })
+    if (!request.success) throw new HttpError(400, "Malformed request")
+    const { domain, action, payload } = request.data
+    sendJson(res, 200, await this.options.router.dispatch({ domain, action, payload }))
+  }
+
+  private async sendFile(res: http.ServerResponse, pathname: string): Promise<void> {
+    const file = await this.options.serveFile(pathname)
+    for (const name of ["Content-Type", "Content-Security-Policy"]) {
+      const value = file.headers.get(name)
+      if (value !== null) res.setHeader(name, value)
+    }
+    res.writeHead(file.status)
+    res.end(Buffer.from(await file.arrayBuffer()))
+  }
+
+  private upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+    socket.on("error", () => socket.destroy())
+    const allowed =
+      this.isOwnHost(req) &&
+      this.isOwnOrigin(req) &&
+      this.isSignedIn(req) &&
+      requestUrl(req).pathname === WEB_EVENTS_PATH
+    if (!allowed) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+      return
+    }
+    this.sockets.handleUpgrade(req, socket, head, (client) => {
+      client.on("error", () => client.terminate())
+    })
+  }
+
+  private isOwnHost(req: http.IncomingMessage): boolean {
+    const url = this.url()
+    return url !== null && req.headers.host === new URL(url).host
+  }
+
+  private isOwnOrigin(req: http.IncomingMessage): boolean {
+    return req.headers.origin !== undefined && req.headers.origin === this.url()
+  }
+
+  private isSignedIn(req: http.IncomingMessage): boolean {
+    const prefix = `${SESSION_COOKIE}=`
+    const cookie = req.headers.cookie?.split("; ").find((entry) => entry.startsWith(prefix))
+    return this.sessions.isSignedIn(cookie?.slice(prefix.length))
+  }
+}
+
+function originOf(port: number): string {
+  return port === HTTP_PORT ? `http://${WEB_INTERFACE_HOST}` : `http://${WEB_INTERFACE_HOST}:${port}`
+}
+
+function requestUrl(req: http.IncomingMessage): URL {
+  const url = URL.parse(req.url ?? "/", `http://${WEB_INTERFACE_HOST}`)
+  if (url === null) throw new HttpError(400, "Malformed address")
+  return url
+}
+
+async function readBody(req: http.IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, "This is too large to send from the browser")
+    chunks.push(chunk)
+  }
+  try {
+    return parseWithBytes(Buffer.concat(chunks).toString("utf8"))
+  } catch {
+    throw new HttpError(400, "Malformed request")
+  }
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json" })
+  res.end(stringifyWithBytes(body))
+}
+
+function sendSignedOut(res: http.ServerResponse): void {
+  res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SIGNED_OUT_CSP })
+  res.end(SIGNED_OUT_PAGE)
+}

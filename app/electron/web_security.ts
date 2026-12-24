@@ -48,6 +48,9 @@ export const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join("; ")
 
+/** The same policy for the web interface, where no `app:` origin exists. */
+export const WEB_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replaceAll(" app:", "")
+
 /**
  * The only web permissions the app uses: copy buttons write the clipboard, and
  * Monaco's context-menu Paste reads it. Only the app's own document gets them —

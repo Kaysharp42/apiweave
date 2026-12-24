@@ -1,0 +1,96 @@
+import { createHash, randomBytes } from "node:crypto"
+import { z } from "zod"
+
+const SIGN_IN_CODE_TTL_MS = 60_000
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+const stateSchema = z.object({
+  port: z.number().int().positive(),
+  sessions: z.array(z.object({ hash: z.string(), expiresAt: z.number() })),
+})
+type State = z.infer<typeof stateSchema>
+
+/** Where the port and the sessions are kept between launches. */
+export interface WebStateStorage {
+  readonly read: () => string | undefined
+  readonly write: (state: string) => void
+}
+
+const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex")
+const newToken = (): string => randomBytes(32).toString("base64url")
+
+/**
+ * Which browsers are signed in. Only a session token's hash is stored, so the
+ * database never holds anything a browser could sign in with.
+ */
+export class WebSessionStore {
+  private state: State | null
+  private readonly codes = new Map<string, number>()
+
+  constructor(
+    private readonly storage: WebStateStorage,
+    private readonly now: () => number,
+  ) {
+    this.state = readState(storage)
+  }
+
+  /** The port last listened on. */
+  port(): number | null {
+    return this.state?.port ?? null
+  }
+
+  /**
+   * Records the port in use. Cookies ignore the port, so once it moves, the
+   * program now on the old one may be sent them: every session ends.
+   */
+  setPort(port: number): void {
+    if (this.state?.port === port) return
+    this.save({ port, sessions: [] })
+  }
+
+  signOutAll(): void {
+    this.codes.clear()
+    if (this.state !== null) this.save({ ...this.state, sessions: [] })
+  }
+
+  /** A single-use code for the link the desktop app opens. */
+  createCode(): string {
+    const code = newToken()
+    this.codes.set(code, this.now() + SIGN_IN_CODE_TTL_MS)
+    return code
+  }
+
+  /** Trades a code for a session token, or null when it is unknown, used or expired. */
+  redeem(code: string): string | null {
+    const expiresAt = this.codes.get(code)
+    this.codes.delete(code)
+    if (this.state === null || expiresAt === undefined || expiresAt <= this.now()) return null
+    const token = newToken()
+    const live = this.state.sessions.filter((session) => session.expiresAt > this.now())
+    this.save({
+      ...this.state,
+      sessions: [...live, { hash: hashOf(token), expiresAt: this.now() + SESSION_TTL_MS }],
+    })
+    return token
+  }
+
+  isSignedIn(token: string | undefined): boolean {
+    if (token === undefined || this.state === null) return false
+    const hash = hashOf(token)
+    return this.state.sessions.some((session) => session.hash === hash && session.expiresAt > this.now())
+  }
+
+  private save(state: State): void {
+    this.state = state
+    this.storage.write(JSON.stringify(state))
+  }
+}
+
+/** A record that no longer parses only means every browser signs in again. */
+function readState(storage: WebStateStorage): State | null {
+  try {
+    return stateSchema.parse(JSON.parse(storage.read() ?? "null"))
+  } catch {
+    return null
+  }
+}
