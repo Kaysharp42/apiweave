@@ -1,25 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useState } from "react";
 import { Dialog, DialogPanel } from "@headlessui/react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
-import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
-import useBranchActionStore from "../../stores/BranchActionStore";
 import { useSwitcherBranches } from "../../hooks/useSwitcherBranches";
 import { useHighlightedBranch } from "../../hooks/useHighlightedBranch";
 import { git } from "../../utils/apiweaveClient";
-import { errorText } from "../../utils/gitRemote";
-import { settleWorkspaceTabs } from "../../utils/confirmCloseWorkspaceTabs";
-import {
-  restoreSwitcherFocus,
-  workspaceSwitcherTrigger,
-} from "../../utils/focusWorkspaceSwitcherTrigger";
+import { workspaceSwitcherTrigger } from "../../utils/focusWorkspaceSwitcherTrigger";
+import { useSwitcherOpener } from "../../hooks/useSwitcherOpener";
+import { useSwitcherBranchCommands } from "../../hooks/useSwitcherBranchCommands";
+import { useSwitcherFocus } from "../../hooks/useSwitcherFocus";
+import { useSwitcherSelection } from "../../hooks/useSwitcherSelection";
 import { matchShortcut } from "../../constants/keyboardShortcuts";
 import { WorkspaceSwitcherBranches } from "./WorkspaceSwitcherBranches";
-import { WorkspaceSwitcherWorkspaces } from "./WorkspaceSwitcherWorkspaces";
+import { WorkspaceSwitcherColumn } from "./WorkspaceSwitcherColumn";
 import { WorkspaceSwitcherFooter } from "./WorkspaceSwitcherFooter";
 import { WorkspaceSwitcherSetup } from "./WorkspaceSwitcherSetup";
-import type { BranchActionKind, BranchEntry, SettledEdits } from "../../types";
-import type { Workspace } from "../../types/Workspace";
 
 const WIDTH = 560;
 /** With no branch column (the browser build). */
@@ -73,13 +67,7 @@ export function WorkspaceSwitcherMenu({
   onNewWorkspace,
   onOpenFromGit,
 }: WorkspaceSwitcherMenuProps) {
-  const { availableWorkspaces, currentWorkspace, currentOrg, switchTo } =
-    useWorkspace();
-  const close = useWorkspaceSwitcherStore((state) => state.close);
-  const openNewBranch = useWorkspaceSwitcherStore(
-    (state) => state.openNewBranch,
-  );
-  const navigate = useNavigate();
+  const { availableWorkspaces, currentWorkspace } = useWorkspace();
   const hasGit = git.isAvailable();
   const position = useMenuPosition(hasGit ? WIDTH : NARROW_WIDTH);
 
@@ -89,20 +77,11 @@ export function WorkspaceSwitcherMenu({
   );
   const currentId = currentWorkspace?.workspaceId ?? null;
 
-  const [previewId, setPreviewId] = useState(currentId);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const switching = useRef(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const columnsRef = useRef<HTMLDivElement>(null);
+  const { previewId, setPreviewId, query, setQuery, selected, selectedId } =
+    useSwitcherSelection(workspaces, currentId, hasGit);
+  const opener = useSwitcherOpener(currentId);
+  const { busy, error, switching, dismiss, open } = opener;
 
-  const selected = hasGit
-    ? (workspaces.find((ws) => ws.workspaceId === previewId) ??
-      workspaces[0] ??
-      null)
-    : null;
-  const selectedId = selected?.workspaceId ?? null;
   const { statuses, status, feed, entries, acting } = useSwitcherBranches(
     selectedId,
     currentId,
@@ -110,114 +89,23 @@ export function WorkspaceSwitcherMenu({
   );
   const tracked = status?.tracked === true;
 
-  const { activeIndex, setHighlight } = useHighlightedBranch(entries, query);
+  const highlight = useHighlightedBranch(entries, query);
 
-  // Passing over a workspace with no branches takes the field away; give
-  // focus back to it when it returns.
-  const refocusField = useRef(false);
-  useEffect(() => {
-    if (!refocusField.current || inputRef.current === null) return;
-    refocusField.current = false;
-    inputRef.current.focus();
-  }, [selectedId, tracked]);
-
-  const dismiss = (): void => {
-    if (switching.current) return;
-    close();
-    restoreSwitcherFocus();
-  };
+  const { inputRef, columnsRef, rememberField, focusRow, enterBranches } =
+    useSwitcherFocus(selectedId, tracked);
+  const commands = useSwitcherBranchCommands(
+    selected,
+    status,
+    opener,
+  );
 
   const preview = (workspaceId: string): void => {
     if (workspaceId === previewId || switching.current) return;
-    const focused = document.activeElement;
-    if (focused === inputRef.current) refocusField.current = true;
-    else if (focused !== document.body) refocusField.current = false;
+    rememberField();
     setPreviewId(workspaceId);
     setQuery("");
-    setHighlight(null);
-    setError(null);
-  };
-
-  const open = (workspace: Workspace): void => {
-    if (switching.current) return;
-    if (workspace.workspaceId !== currentId) switchTo(workspace.slug);
-    dismiss();
-  };
-
-  /** Open the branch, then move to its workspace: one click from anywhere to anywhere. */
-  const openBranch = async (
-    workspace: Workspace,
-    branch: string,
-    openBranchName: string,
-  ): Promise<void> => {
-    if (switching.current) return;
-    switching.current = true;
-    setBusy(branch);
-    setError(null);
-    let switched = false;
-    let edits: SettledEdits | null = null;
-    try {
-      if (branch === openBranchName) {
-        switched = true;
-      } else {
-        edits = await settleWorkspaceTabs(workspace.workspaceId);
-        if (edits !== null) {
-          await git.switchBranch(workspace.workspaceId, branch);
-          switched = true;
-          await edits.discard();
-        }
-      }
-    } catch (reason) {
-      edits?.keep();
-      setError(errorText(reason));
-    } finally {
-      switching.current = false;
-      setBusy(null);
-    }
-    if (switched) open(workspace);
-  };
-
-  /** The review page of the selected workspace, which runs `kind` once it is ready. */
-  const openReview = (kind?: BranchActionKind): void => {
-    if (selected === null || switching.current) return;
-    useBranchActionStore.setState({
-      queued:
-        kind === undefined ? null : { workspaceId: selected.workspaceId, kind },
-    });
-    open(selected);
-    navigate(`/${currentOrg?.slug ?? "personal"}/${selected.slug}/review`);
-  };
-
-  const deleteBranch = (name: string): void => {
-    if (selected === null || !tracked || switching.current) return;
-    close();
-    useBranchActionStore.setState({
-      deleting: {
-        workspaceId: selected.workspaceId,
-        branch: name,
-        baseBranch: status.baseBranch,
-        isOpen: name === status.branch,
-      },
-    });
-  };
-
-  const pick = (entry: BranchEntry): void => {
-    if (selected === null || !tracked) return;
-    if (entry.kind === "create")
-      openNewBranch(selected.workspaceId, entry.name);
-    else void openBranch(selected, entry.branch.name, status.branch);
-  };
-
-  const focusRow = (): void =>
-    columnsRef.current
-      ?.querySelector<HTMLElement>(`[data-workspace-row="${selectedId}"]`)
-      ?.focus();
-
-  const enterBranches = (): void => {
-    const target =
-      inputRef.current ??
-      columnsRef.current?.querySelector<HTMLElement>("[data-branch-setup]");
-    target?.focus();
+    highlight.setHighlight(null);
+    opener.clearError();
   };
 
   return (
@@ -240,31 +128,17 @@ export function WorkspaceSwitcherMenu({
         className="fixed flex flex-col overflow-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
       >
         <div ref={columnsRef} className="flex min-h-0 flex-1">
-          <div
-            className={`flex min-h-0 flex-col ${
-              hasGit
-                ? "w-58 max-w-[42%] shrink-0 border-r border-border"
-                : "flex-1"
-            }`}
-          >
-            <h3 className="px-3 pt-2 text-2xs font-semibold text-text-secondary">
-              Workspaces
-            </h3>
-            <WorkspaceSwitcherWorkspaces
-              workspaces={workspaces}
-              statuses={statuses}
-              currentId={currentId}
-              selectedId={selectedId}
-              autoFocusId={
-                tracked
-                  ? null
-                  : (currentId ?? workspaces[0]?.workspaceId ?? null)
-              }
-              onPreview={preview}
-              onOpen={open}
-              onEnterBranches={enterBranches}
-            />
-          </div>
+          <WorkspaceSwitcherColumn
+            wide={!hasGit}
+            workspaces={workspaces}
+            statuses={statuses}
+            currentId={currentId}
+            selectedId={selectedId}
+            fieldTakesFocus={tracked}
+            onPreview={preview}
+            onOpen={open}
+            onEnterBranches={enterBranches}
+          />
 
           {selected !== null &&
             (tracked ? (
@@ -274,19 +148,16 @@ export function WorkspaceSwitcherMenu({
                 entries={entries}
                 loading={feed.branches === null && feed.error === null}
                 query={query}
-                highlight={activeIndex}
+                highlight={highlight}
                 busy={busy}
                 error={error ?? feed.error}
                 inputRef={inputRef}
                 onQuery={(next) => {
                   setQuery(next);
-                  setHighlight(null);
+                  highlight.setHighlight(null);
                 }}
-                onHighlight={setHighlight}
                 acting={acting}
-                onPick={pick}
-                onReview={openReview}
-                onDelete={deleteBranch}
+                commands={commands}
                 onLeave={focusRow}
               />
             ) : (

@@ -694,4 +694,5 @@ export type { BranchDeletion } from "./BranchDeletion";
 export type { BranchOutcome } from "./BranchOutcome";
 export type { LoadedBranchReview } from "./LoadedBranchReview";
 export type { BranchReviewFeed } from "./BranchReviewFeed";
+export type { BranchReviewView } from "./BranchReviewView";
 export type { MergeSides } from "./MergeSides";

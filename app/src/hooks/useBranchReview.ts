@@ -5,16 +5,18 @@ import useBranchActionStore, {
 import useAgentWriteRefresh from "./useAgentWriteRefresh";
 import { apiweave, git } from "../utils/apiweaveClient";
 import { errorText } from "../utils/gitRemote";
-import { changedSinceShown, listsDiffer } from "../utils/changedSinceShown";
-import type { BranchReviewFeed, LoadedBranchReview } from "../types";
+import {
+  viewAfterRead,
+  viewShowingPending,
+  waitingChange,
+} from "../utils/branchReviewView";
+import type {
+  BranchReviewFeed,
+  BranchReviewView,
+  LoadedBranchReview,
+} from "../types";
 
-interface View {
-  readonly shown: LoadedBranchReview | null;
-  readonly pending: LoadedBranchReview | null;
-  readonly marks: BranchReviewFeed["marks"];
-}
-
-const NOTHING: View = { shown: null, pending: null, marks: new Map() };
+const NOTHING: BranchReviewView = { shown: null, pending: null, marks: new Map() };
 
 async function load(
   workspaceId: string,
@@ -48,7 +50,7 @@ export function useBranchReview(
   ready: boolean,
   merging: boolean,
 ): BranchReviewFeed {
-  const [view, setView] = useState<View>(NOTHING);
+  const [view, setView] = useState<BranchReviewView>(NOTHING);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(true);
   const [tick, setTick] = useState(0);
@@ -79,25 +81,7 @@ export function useBranchReview(
         if (mergeEnded.current) forgetOutcome(workspaceId);
         mergeEnded.current = false;
         setError(null);
-        setView((current) => {
-          if (current.shown === null)
-            return { shown: next, pending: null, marks: current.marks };
-          if (take)
-            return {
-              shown: next,
-              pending: null,
-              marks: changedSinceShown(current.shown, next),
-            };
-          // Only the main branch moved: the same list, and Merge gives way to Update.
-          const onlyBehind =
-            current.pending === null &&
-            next.review.behind > current.shown.review.behind &&
-            !listsDiffer(current.shown, next);
-          return onlyBehind ||
-            current.shown.review.fingerprint === next.review.fingerprint
-            ? { shown: next, pending: null, marks: current.marks }
-            : { ...current, pending: next };
-        });
+        setView((current) => viewAfterRead(current, next, take));
         return true;
       } catch (reason) {
         if (request === latest.current) setError(errorText(reason));
@@ -132,25 +116,11 @@ export function useBranchReview(
 
   return {
     shown: view.shown,
-    changed:
-      view.shown === null || view.pending === null
-        ? null
-        : listsDiffer(view.shown, view.pending)
-          ? "entries"
-          : "moved",
+    changed: waitingChange(view),
     marks: view.marks,
     error,
     refreshing,
-    showChanges: () =>
-      setView((current) =>
-        current.shown === null || current.pending === null
-          ? current
-          : {
-              shown: current.pending,
-              pending: null,
-              marks: changedSinceShown(current.shown, current.pending),
-            },
-      ),
+    showChanges: () => setView(viewShowingPending),
     retry: reload,
   };
 }

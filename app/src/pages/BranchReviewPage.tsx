@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { useEffect } from "react";
+import { Navigate, useParams } from "react-router";
 import { ArrowRight } from "lucide-react";
 import type { BranchReview } from "@shared/types/BranchReview";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
@@ -17,9 +17,9 @@ import useBranchActionStore, {
   forgetOutcome,
 } from "../stores/BranchActionStore";
 import { useBranchReview } from "../hooks/useBranchReview";
+import { useReviewSession } from "../hooks/useReviewSession";
 import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
 import { git } from "../utils/apiweaveClient";
-import { settleWorkspaceTabs } from "../utils/confirmCloseWorkspaceTabs";
 
 function changeCount({ changes, files }: BranchReview): string {
   const count = changes.length + files.length;
@@ -28,9 +28,7 @@ function changeCount({ changes, files }: BranchReview): string {
 
 function Review({ status }: { readonly status: WorkspaceGitStatus }) {
   const { workspaceId, branch, baseBranch } = status;
-  const navigate = useNavigate();
-  const { orgSlug, workspaceSlug } = useParams();
-  const [ready, setReady] = useState(false);
+  const ready = useReviewSession(workspaceId);
   const feed = useBranchReview(workspaceId, ready, status.state === "merging");
   const open = useOpenWorkflowRun(workspaceId);
   const running = useBranchActionStore(
@@ -39,34 +37,6 @@ function Review({ status }: { readonly status: WorkspaceGitStatus }) {
   const last = useBranchActionStore((state) => state.outcomes[workspaceId]);
   const queued = useBranchActionStore((state) => state.queued);
   const run = useBranchActionStore((state) => state.run);
-
-  // What was said here is not said again on the next visit.
-  useEffect(() => {
-    useBranchActionStore.setState({ reviewing: workspaceId });
-    return () => {
-      useBranchActionStore.setState({ reviewing: null });
-      forgetOutcome(workspaceId);
-    };
-  }, [workspaceId]);
-
-  // The review reads the database, so unsaved canvas edits are settled first.
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      const edits = await settleWorkspaceTabs(workspaceId, "reviewing");
-      if (!live) return;
-      if (edits === null) {
-        useBranchActionStore.setState({ queued: null });
-        navigate(`/${orgSlug}/${workspaceSlug}/workflows`);
-        return;
-      }
-      await edits.discard();
-      if (live) setReady(true);
-    })();
-    return () => {
-      live = false;
-    };
-  }, [workspaceId, navigate, orgSlug, workspaceSlug]);
 
   const { shown } = feed;
   const fingerprint = shown?.review.fingerprint;

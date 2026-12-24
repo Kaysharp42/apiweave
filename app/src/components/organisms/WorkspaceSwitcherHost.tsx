@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import { useWorkspaceGitStatuses } from "../../hooks/useWorkspaceGitStatuses";
+import { useSwitcherMerge } from "../../hooks/useSwitcherMerge";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { DeleteBranchDialog } from "./DeleteBranchDialog";
@@ -27,10 +27,7 @@ const OpenWorkspaceFromGitModal = lazy(() =>
  * for, or the sync it could not finish.
  */
 export function WorkspaceSwitcherHost() {
-  const { refresh, switchTo, currentWorkspace, currentOrg } = useWorkspace();
-  const navigate = useNavigate();
-  const returnTo = useBranchActionStore((state) => state.returnTo);
-  const conflict = useBranchActionStore((state) => state.conflict);
+  const { refresh, switchTo } = useWorkspace();
   const deleting = useBranchActionStore((state) => state.deleting);
   const view = useWorkspaceSwitcherStore((state) => state.view);
   const [createOpen, setCreateOpen] = useState(false);
@@ -50,24 +47,7 @@ export function WorkspaceSwitcherHost() {
     [],
   );
 
-  const closeMerge = (): void => {
-    // Read the review again: the merge may have changed what it shows.
-    useBranchActionStore.setState(({ finished }) => ({
-      conflict: null,
-      finished: finished + 1,
-      returnTo: conflict?.workspaceId ?? null,
-    }));
-  };
-
-  // Back to the review the merge came from, unless the user has moved to another workspace.
-  useEffect(() => {
-    if (returnTo === null) return;
-    useBranchActionStore.setState({ returnTo: null });
-    if (currentWorkspace?.workspaceId !== returnTo) return;
-    navigate(
-      `/${currentOrg?.slug ?? "personal"}/${currentWorkspace.slug}/review`,
-    );
-  }, [returnTo, currentWorkspace, currentOrg, navigate]);
+  const { conflict, closeMerge } = useSwitcherMerge();
 
   const handleCreated = async (workspace: Workspace): Promise<void> => {
     await refresh();

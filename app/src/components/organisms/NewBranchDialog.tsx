@@ -2,8 +2,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import { git } from "../../utils/apiweaveClient";
-import { errorText } from "../../utils/gitRemote";
-import { settleWorkspaceTabs } from "../../utils/confirmCloseWorkspaceTabs";
 import { restoreSwitcherFocus } from "../../utils/focusWorkspaceSwitcherTrigger";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
@@ -12,7 +10,7 @@ import { FormField } from "../molecules/FormField";
 import { Modal } from "../molecules/Modal";
 import { Notice } from "../molecules/Notice";
 import { BranchOptions } from "./BranchOptions";
-import type { SettledEdits } from "../../types";
+import { useCreateBranch } from "../../hooks/useCreateBranch";
 
 interface NewBranchDialogProps {
   readonly workspaceId: string;
@@ -37,8 +35,6 @@ export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
   const [branch, setBranch] = useState(name);
   const [chosen, setChosen] = useState<string | null>(null);
   const [branches, setBranches] = useState<readonly string[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const from = chosen ?? openBranch;
@@ -63,32 +59,24 @@ export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
     restoreSwitcherFocus();
   };
 
-  const create = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    const trimmed = branch.trim();
-    if (trimmed === "" || creating) return;
-    setCreating(true);
-    setError(null);
-    let edits: SettledEdits | null = null;
-    try {
-      if (from !== openBranch) {
-        edits = await settleWorkspaceTabs(workspaceId);
-        if (edits === null) return;
-      }
-      await git.createBranch(workspaceId, trimmed, from);
-      await edits?.discard();
+  const { creating, error, create } = useCreateBranch(
+    workspaceId,
+    openBranch,
+    () => {
       if (
         workspace !== undefined &&
         workspaceId !== currentWorkspace?.workspaceId
       )
         switchTo(workspace.slug);
       finish();
-    } catch (reason) {
-      edits?.keep();
-      setError(errorText(reason));
-    } finally {
-      setCreating(false);
-    }
+    },
+  );
+
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    const trimmed = branch.trim();
+    if (trimmed === "" || creating) return;
+    void create(trimmed, from);
   };
 
   const dismiss = (): void => {
@@ -121,7 +109,7 @@ export function NewBranchDialog({ workspaceId, name }: NewBranchDialogProps) {
       <form
         id={formId}
         className="space-y-4 p-5"
-        onSubmit={(event) => void create(event)}
+        onSubmit={submit}
       >
         <FormField label="Branch name">
           <Input

@@ -57,6 +57,26 @@ function outcomeToSay(
   return code !== undefined && unsaid[code] === true ? null : outcome;
 }
 
+/**
+ * What is offered above the notices. A refusal whose notice carries the way on
+ * replaces the buttons, which would only repeat it.
+ */
+function waysOn(
+  { behind, canMerge, merged }: BranchReview,
+  outcome: BranchOutcome | null,
+  { merging, stale }: { readonly merging: boolean; readonly stale: boolean },
+) {
+  const code = outcome?.refusal?.code;
+  const replaced =
+    !stale && (code === "push_refused" || code === "nothing_to_merge");
+  const behindFirst = canMerge && behind > 0;
+  return {
+    behindFirst,
+    offersDelete: !replaced && !merging && canMerge && !behindFirst,
+    offersButtons: !replaced || merged,
+  };
+}
+
 function StaleNotice({
   changed,
   onShowChanges,
@@ -94,27 +114,26 @@ export function BranchReviewActions({
   onDelete,
 }: BranchReviewActionsProps) {
   const [deleteBranch, setDeleteBranch] = useState(true);
-  const { baseBranch, behind, canMerge, merged } = review;
+  const { baseBranch, canMerge, merged } = review;
   const busy = running !== null;
   const stale = changed !== null;
   const merging = status.state === "merging";
-  const code = outcome?.refusal?.code;
-  // The notice carries the way on, in place of buttons that would only repeat the refusal.
-  const replaced =
-    !stale && (code === "push_refused" || code === "nothing_to_merge");
-  const behindFirst = canMerge && behind > 0;
+  const { behindFirst, offersDelete, offersButtons } = waysOn(review, outcome, {
+    merging,
+    stale,
+  });
   const said = outcomeToSay(outcome, { merged, merging, stale });
 
   return (
     <div className="space-y-3">
-      {!replaced && !merging && canMerge && !behindFirst && (
+      {offersDelete && (
         <CheckboxOption
           label="Delete the branch after merging"
           checked={deleteBranch}
           onChange={setDeleteBranch}
         />
       )}
-      {(!replaced || merged) && (
+      {offersButtons && (
         <div className="flex flex-wrap gap-2">
           <BranchReviewButtons
             baseBranch={baseBranch}
