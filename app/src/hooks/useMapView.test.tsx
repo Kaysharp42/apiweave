@@ -23,13 +23,14 @@ const frame = (id: string, x: number): CanvasNode => ({
   data: { label: id, config: { auto: true } },
 });
 const NODES = [frame("one", 0), frame("two", 900), step("a", "one", 20), step("b", "one", 320), step("c", "two", 20)];
+const LOOSE: CanvasNode[] = [{ id: "a", type: "delay", position: { x: 0, y: 0 }, data: { label: "a", config: {} } }];
 const EDGES: CanvasEdge[] = [
   { id: "ab", source: "a", target: "b" },
   { id: "bc", source: "b", target: "c" },
 ];
 
-function useHarness() {
-  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(NODES);
+function useHarness(initial: CanvasNode[] = NODES) {
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initial);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(EDGES);
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
@@ -55,6 +56,13 @@ const places = (nodes: readonly CanvasNode[]) =>
   nodes.map(({ id, parentId, position }) => ({ id, parentId, position }));
 
 describe("useMapView", () => {
+  it("puts a new step where it was dropped when the map has no chapters", () => {
+    const { result } = renderHook(() => useHarness(LOOSE));
+    const added = { id: "new", type: "delay", position: { x: 33, y: 44 }, data: { label: "new", config: {} } };
+
+    expect(result.current.map.placeNode(LOOSE, added)).toEqual([...LOOSE, added]);
+  });
+
   it("keeps every other saved position when a step is dragged inside an open chapter", () => {
     useMapViewStore.setState({ openByWorkflow: { wf: new Set(["one"]) } });
     const { result } = renderHook(useHarness);

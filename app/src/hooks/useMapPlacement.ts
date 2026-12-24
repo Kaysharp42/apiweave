@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { isFrameNode } from "@shared/graph/frames";
 import type { CanvasNode } from "../types/CanvasNode";
 import { adoptIntoFrame, frameContainingNode } from "../utils/canvasGroups";
 import { dropOnMap, placeOnMap } from "../utils/mapPlacement";
@@ -14,29 +15,31 @@ export function useMapPlacement(
   isMapRef.current = isMap;
   const drawnRef = useRef(drawnNodes);
   drawnRef.current = drawnNodes;
+  /** A map with no chapters is drawn as saved, so it places like any canvas (as `mapView`). */
+  const drawsMap = useCallback(() => isMapRef.current && drawnRef.current.some(isFrameNode), []);
   /** The open chapters as drawn: what a point on screen can be inside. */
   const openFrames = useCallback(() => drawnRef.current.filter((node) => node.data.folded === false), []);
 
   /** `nodes` with `node` added where it was put on screen. */
   const placeNode = useCallback(
     (nodes: CanvasNode[], node: CanvasNode): CanvasNode[] => {
-      if (isMapRef.current) {
+      if (drawsMap()) {
         follow(node.id, true);
         return placeOnMap(nodes, openFrames(), node);
       }
       const next = [...nodes, node];
       return adoptIntoFrame(next, node.id, frameContainingNode(next, node.id));
     },
-    [follow, openFrames],
+    [drawsMap, follow, openFrames],
   );
 
   /** `nodes` after `node` was dragged and dropped. */
   const dropNode = useCallback(
     (nodes: CanvasNode[], node: CanvasNode): CanvasNode[] =>
-      isMapRef.current
+      drawsMap()
         ? dropOnMap(nodes, openFrames(), node)
         : adoptIntoFrame(nodes, node.id, frameContainingNode(nodes, node.id)),
-    [openFrames],
+    [drawsMap, openFrames],
   );
 
   return { placeNode, dropNode };
