@@ -691,11 +691,8 @@ export class WorkflowService {
       }
       nodes = named.nodes
     }
-    // Chapters found again take the ids of the ones they replace, so arranging
-    // twice gives the same graph.
-    const spare = nodes.filter((node) => autoChapterCount([node]) > 0).map((node) => node.nodeId)
-    const removedChapters = type === "map" ? 0 : spare.length
-    nodes = layoutWorkflowNodes(regroupFor(type, nodes, existing.edges, () => spare.shift() ?? randomUUID()), existing.edges, type)
+    const removedChapters = type === "map" ? 0 : autoChapterCount(nodes)
+    nodes = layoutWorkflowNodes(regroupFor(type, nodes, existing.edges, () => randomUUID()), existing.edges, type)
     const workflow = this.writeAtRevision(existing.workspaceId, existing.workflowId, existing.rev, { nodes, canvasLayout: type }, request.source)
     this.pendingLayouts.clear(existing.workflowId)
 

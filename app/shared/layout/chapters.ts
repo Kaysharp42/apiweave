@@ -31,7 +31,9 @@ export function withoutAutoChapters<N extends ChapterNode>(nodes: readonly N[]):
 /**
  * Find the chapters again and frame them. Frames drawn or named by someone are
  * left alone. A layout always follows, so a new frame sits at the origin and its
- * members keep their coordinates.
+ * members keep their coordinates. A chapter found again keeps the id of the frame
+ * it replaces (`newId` is only for extra ones), so arranging twice gives the same
+ * graph.
  */
 export function withAutoChapters<N extends ChapterNode>(
   nodes: readonly N[],
@@ -39,9 +41,18 @@ export function withAutoChapters<N extends ChapterNode>(
   newId: () => string,
 ): N[] {
   const base = withoutAutoChapters(nodes)
+  const chapters = findChapters(base, edges)
+  const spare = new Set(nodes.filter(isAutoChapter).map((frame) => frame.nodeId))
+  const parentOf = new Map(nodes.map((node) => [node.nodeId, node.parentId]))
+  // Members claim their old frame first, so a chapter added before cannot take it.
+  const held = chapters.map(({ nodeIds }) => {
+    const id = parentOf.get(nodeIds[0]!)
+    return id !== undefined && spare.delete(id) ? id : undefined
+  })
+  const unclaimed = spare.values()
   const owner = new Map<string, string>()
-  const frames = findChapters(base, edges).map((chapter) => {
-    const nodeId = newId()
+  const frames = chapters.map((chapter, index) => {
+    const nodeId = held[index] ?? unclaimed.next().value ?? newId()
     for (const id of chapter.nodeIds) owner.set(id, nodeId)
     const frame: ChapterNode = {
       nodeId,

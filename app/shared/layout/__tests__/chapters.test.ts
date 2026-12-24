@@ -38,6 +38,12 @@ describe("automatic chapters", () => {
     expect(shape(withAutoChapters(once, edges, newId))).toEqual(shape(once))
   })
 
+  it("keep their frame ids when arranged again", () => {
+    const ids = (all: readonly ChapterNode[]) => all.filter((n) => n.type === "group").map((n) => [n.label, n.nodeId])
+    const once = withAutoChapters(nodes, edges, newId)
+    expect(ids(withAutoChapters(once, edges, newId))).toEqual(ids(once))
+  })
+
   it("free their members where they were, and leave drawn frames", () => {
     const placed = withAutoChapters(nodes, edges, newId).map((n) =>
       n.label === "Auth" ? { ...n, position: { x: 100, y: 200 } } : n,
