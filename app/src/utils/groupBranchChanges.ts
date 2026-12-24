@@ -8,6 +8,17 @@ const OTHER = [
   ["workspace", "Workspace"],
 ] as const;
 
+/** The project a change is listed under, or null for none. */
+function projectOf(
+  change: BranchReviewChange,
+  workflows: LoadedBranchReview["workflows"],
+): string | null {
+  const { kind, recordId } = change;
+  if (kind === "project") return recordId;
+  if (kind !== "workflow" || recordId === null) return null;
+  return workflows.get(recordId)?.collectionId ?? null;
+}
+
 /**
  * The changes under their project, each with the project's own change first;
  * then what belongs to none, by kind. A deleted workflow no longer says which
@@ -42,12 +53,7 @@ export function groupBranchChanges({
     change.kind === "project" ? 0 : 1;
   const rest: BranchReviewChange[] = [];
   for (const change of [...review.changes].sort((a, b) => rank(a) - rank(b))) {
-    const projectId =
-      change.kind === "project"
-        ? change.recordId
-        : change.kind === "workflow" && change.recordId !== null
-          ? (workflows.get(change.recordId)?.collectionId ?? null)
-          : null;
+    const projectId = projectOf(change, workflows);
     if (projectId === null) rest.push(change);
     else add(projectId, names.get(projectId) ?? change.name, true, change);
   }

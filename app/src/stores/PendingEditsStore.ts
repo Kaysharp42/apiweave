@@ -174,6 +174,29 @@ async function isMissing(tab: WorkspaceTab): Promise<boolean> {
   }
 }
 
+/** Unsaved work on a workflow the open branch lacks. */
+async function cannotBeSaved(
+  edits: PendingEdits,
+  tab: WorkspaceTab | undefined,
+): Promise<boolean> {
+  return tab !== undefined && edits.isUnsaved() && (await isMissing(tab));
+}
+
+/** `settlePendingEdits` for a tab; `givenUp` is that tab when its work was given up. */
+async function settleTab(
+  edits: PendingEdits,
+  tab: WorkspaceTab | undefined,
+  purpose: PendingEditsState["purpose"],
+): Promise<{ settled: boolean; givenUp: WorkspaceTab | undefined }> {
+  let givenUp: WorkspaceTab | undefined;
+  const settled = await settlePendingEdits(edits, async () => {
+    const choice = await ask(tab?.name ?? "Untitled", purpose);
+    givenUp = choice === "discard" ? tab : undefined;
+    return choice;
+  });
+  return { settled, givenUp };
+}
+
 /**
  * Puts every tab's unsaved work to the user. Resolves to the tabs whose work
  * they gave up, or null when they kept a tab open.
@@ -201,27 +224,22 @@ async function settleTabs(
     const edits = pendingEditsFor(id);
     if (!edits) continue;
     const tab = findTab(id);
-    if (beforeSwitch && tab && edits.isUnsaved() && (await isMissing(tab))) {
+    if (beforeSwitch && (await cannotBeSaved(edits, tab))) {
       await hold(edits);
       edits.keepDraft?.();
       continue;
     }
-    let discarded = false;
-    const settled = await settlePendingEdits(edits, async () => {
-      const choice = await ask(tab?.name ?? "Untitled", purpose);
-      discarded = choice === "discard";
-      return choice;
-    });
+    const { settled, givenUp } = await settleTab(edits, tab, purpose);
     if (!settled) {
       release();
       return null;
     }
-    if (discarded && tab !== undefined) {
+    if (givenUp !== undefined) {
       if (beforeSwitch) await hold(edits);
       discards.push({
         id,
-        workspaceId: tab.workspaceId,
-        workflowId: tab.workflowId,
+        workspaceId: givenUp.workspaceId,
+        workflowId: givenUp.workflowId,
       });
     }
   }

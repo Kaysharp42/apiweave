@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Dialog, DialogPanel } from "@headlessui/react";
-import { GitBranch, Plus } from "lucide-react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import useBranchActionStore from "../../stores/BranchActionStore";
-import { useWorkspaceBranches } from "../../hooks/useWorkspaceBranches";
+import { useSwitcherBranches } from "../../hooks/useSwitcherBranches";
+import { useHighlightedBranch } from "../../hooks/useHighlightedBranch";
 import { git } from "../../utils/apiweaveClient";
 import { errorText } from "../../utils/gitRemote";
-import { branchEntries, branchEntryKey } from "../../utils/branchEntries";
 import { settleWorkspaceTabs } from "../../utils/confirmCloseWorkspaceTabs";
 import {
   restoreSwitcherFocus,
   workspaceSwitcherTrigger,
 } from "../../utils/focusWorkspaceSwitcherTrigger";
-import { matchShortcut, shortcutLabel } from "../../constants/keyboardShortcuts";
-import { Button } from "../atoms/Button";
-import { Kbd } from "../atoms/Kbd";
+import { matchShortcut } from "../../constants/keyboardShortcuts";
 import { WorkspaceSwitcherBranches } from "./WorkspaceSwitcherBranches";
 import { WorkspaceSwitcherWorkspaces } from "./WorkspaceSwitcherWorkspaces";
+import { WorkspaceSwitcherFooter } from "./WorkspaceSwitcherFooter";
+import { WorkspaceSwitcherSetup } from "./WorkspaceSwitcherSetup";
 import type { BranchActionKind, BranchEntry, SettledEdits } from "../../types";
 import type { Workspace } from "../../types/Workspace";
 
@@ -76,7 +75,6 @@ export function WorkspaceSwitcherMenu({
 }: WorkspaceSwitcherMenuProps) {
   const { availableWorkspaces, currentWorkspace, currentOrg, switchTo } =
     useWorkspace();
-  const statuses = useWorkspaceSwitcherStore((state) => state.statuses);
   const close = useWorkspaceSwitcherStore((state) => state.close);
   const openNewBranch = useWorkspaceSwitcherStore(
     (state) => state.openNewBranch,
@@ -93,8 +91,6 @@ export function WorkspaceSwitcherMenu({
 
   const [previewId, setPreviewId] = useState(currentId);
   const [query, setQuery] = useState("");
-  // The highlighted row by name, so a refresh cannot move Enter to another one.
-  const [highlight, setHighlight] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const switching = useRef(false);
@@ -107,37 +103,14 @@ export function WorkspaceSwitcherMenu({
       null)
     : null;
   const selectedId = selected?.workspaceId ?? null;
-  const acting = useBranchActionStore(
-    (state) => selectedId !== null && state.running[selectedId] !== undefined,
+  const { statuses, status, feed, entries, acting } = useSwitcherBranches(
+    selectedId,
+    currentId,
+    query,
   );
-  const status = selectedId === null ? undefined : statuses.get(selectedId);
   const tracked = status?.tracked === true;
-  const feed = useWorkspaceBranches(
-    tracked ? selectedId : null,
-    selectedId === currentId,
-  );
-  const entries =
-    tracked && feed.branches !== null
-      ? branchEntries(feed.branches, status, query)
-      : [];
 
-  const activeIndex = Math.max(
-    0,
-    entries.findIndex((entry) => branchEntryKey(entry) === highlight),
-  );
-  const activeEntry = entries[activeIndex];
-  const activeKey =
-    activeEntry === undefined ? null : branchEntryKey(activeEntry);
-  const exact = entries[0]?.kind === "branch" &&
-    entries[0].branch.name === query.trim();
-
-  // A branch named exactly what is typed takes the highlight when it appears.
-  useEffect(() => {
-    if (exact) setHighlight(null);
-  }, [exact]);
-  useEffect(() => {
-    if (activeKey !== null && activeKey !== highlight) setHighlight(activeKey);
-  }, [activeKey, highlight]);
+  const { activeIndex, setHighlight } = useHighlightedBranch(entries, query);
 
   // Passing over a workspace with no branches takes the field away; give
   // focus back to it when it returns.
@@ -317,74 +290,18 @@ export function WorkspaceSwitcherMenu({
                 onLeave={focusRow}
               />
             ) : (
-              <div className="flex min-h-0 flex-1 flex-col items-start gap-3 p-3">
-                <p className="text-body text-text-secondary">
-                  Turn on version history to use branches in {selected.name}.
-                </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-branch-setup
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowLeft") focusRow();
-                  }}
-                  onClick={() => {
-                    close();
-                    navigate(
-                      `/${currentOrg?.slug ?? "personal"}/${selected.slug}/settings/version-history`,
-                    );
-                  }}
-                >
-                  Version history
-                </Button>
-              </div>
+              <WorkspaceSwitcherSetup workspace={selected} onLeave={focusRow} />
             ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border p-2">
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => {
-                close();
-                onNewWorkspace();
-              }}
-            >
-              New workspace
-            </Button>
-            {hasGit && (
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => {
-                  close();
-                  onOpenFromGit();
-                }}
-              >
-                Open from git…
-              </Button>
-            )}
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Kbd>{shortcutLabel("switchBranch")}</Kbd>
-            {selected !== null && tracked && (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-                disabled={busy !== null}
-                onClick={() =>
-                  openNewBranch(selected.workspaceId, query.trim())
-                }
-              >
-                New branch
-              </Button>
-            )}
-          </div>
-        </div>
+        <WorkspaceSwitcherFooter
+          hasGit={hasGit}
+          branchesOf={tracked ? selected : null}
+          busy={busy !== null}
+          query={query}
+          onNewWorkspace={onNewWorkspace}
+          onOpenFromGit={onOpenFromGit}
+        />
       </DialogPanel>
     </Dialog>
   );

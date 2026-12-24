@@ -7,22 +7,19 @@ import {
 } from "react";
 import {
   ArrowDownToLine,
-  GitBranch,
   GitMerge,
   GitPullRequest,
-  Plus,
   Search,
   Trash2,
 } from "lucide-react";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import { Button } from "../atoms/Button";
-import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
 import { Spinner } from "../atoms/Spinner";
 import { Notice } from "../molecules/Notice";
-import { formatRunRelativeTime } from "../../utils/formatRunTime";
 import { remoteHost } from "../../utils/gitErrorMessages";
 import { branchEntryKey } from "../../utils/branchEntries";
+import { WorkspaceSwitcherBranchRow } from "./WorkspaceSwitcherBranchRow";
 import type { BranchActionKind, BranchEntry } from "../../types";
 
 interface WorkspaceSwitcherBranchesProps {
@@ -48,12 +45,6 @@ interface WorkspaceSwitcherBranchesProps {
   readonly onDelete: (branch: string) => void;
   /** Left arrow at the start of the field: back to the workspaces. */
   readonly onLeave: () => void;
-}
-
-function branchMeta(author: string, at: string): string {
-  return [author, at === "" ? "" : formatRunRelativeTime(at)]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 /**
@@ -128,90 +119,22 @@ export function WorkspaceSwitcherBranches({
   const remoteHeading = `On ${remoteHost(status.remoteUrl) ?? "the remote"}`;
 
   // Entries keep the order `branchEntries` gave them, so an index is also the arrow keys' position.
-  const row = (entry: BranchEntry, index: number) => {
-    const name = entry.kind === "branch" ? entry.branch.name : entry.name;
-    const open = entry.kind === "branch" && name === status.branch;
-    const card = open && status.branch !== status.baseBranch;
-    const highlighted = index === active;
-    const Icon = entry.kind === "create" ? Plus : GitBranch;
-    const merged = entry.kind === "branch" && entry.branch.merged === true;
-    const deletable =
-      entry.kind === "branch" && !open && name !== status.baseBranch;
-    const option = (
-      <button
-        id={optionId(index)}
-        type="button"
-        role="option"
-        aria-selected={highlighted}
-        tabIndex={-1}
-        disabled={busy !== null}
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerMove={() => move(index)}
-        onClick={() => onPick(entry)}
-        className={[
-          "flex w-full cursor-pointer items-center gap-2.5 rounded-(--aw-radius-md) px-2 text-left disabled:cursor-wait",
-          card ? "py-2.5" : "py-1.5",
-          deletable ? "pr-9" : "",
-          highlighted && !card ? "bg-surface-hover" : "",
-          highlighted && card
-            ? "ring-1 ring-inset ring-(--aw-branch-edge)/50"
-            : "",
-        ].join(" ")}
-      >
-        <Icon
-          className={`h-4 w-4 shrink-0 ${
-            entry.kind === "branch" && name !== status.baseBranch
-              ? "text-(--aw-branch-edge)"
-              : "text-text-secondary"
-          }`}
-          aria-hidden="true"
-        />
-        <span className="min-w-0 flex-1">
-          <span
-            className={`block truncate text-body font-medium ${card ? "text-(--aw-branch-edge)" : "text-text-primary"}`}
-            title={name}
-          >
-            {entry.kind === "create" ? `Create branch “${name}”` : name}
-          </span>
-          {entry.kind === "branch" && (
-            <span className="block truncate text-xs text-text-secondary">
-              {/* An exact match leads the list, above the group that says where it is. */}
-              {!entry.branch.local && name === query.trim() && !open
-                ? `${remoteHeading} · `
-                : ""}
-              {merged && !card ? `On ${status.baseBranch} · ` : ""}
-              {branchMeta(entry.branch.lastAuthor, entry.branch.lastCommitAt)}
-            </span>
-          )}
-        </span>
-        {busy === name ? (
-          <Spinner size="sm" />
-        ) : (
-          open && (
-            <span className="shrink-0 text-xs text-text-secondary">Current</span>
-          )
-        )}
-      </button>
-    );
-    if (card) return <div key={branchEntryKey(entry)} role="presentation">{option}</div>;
-    return (
-      <div key={branchEntryKey(entry)} role="presentation" className="relative">
-        {option}
-        {deletable && highlighted && (
-          <IconButton
-            size="sm"
-            aria-label={`Delete branch ${name}`}
-            tooltip="Delete branch"
-            disabled={busy !== null || acting}
-            className="absolute top-1/2 right-1 -translate-y-1/2"
-            onClick={() => onDelete(name)}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-          </IconButton>
-        )}
-      </div>
-    );
-  };
+  const row = (entry: BranchEntry, index: number) => (
+    <WorkspaceSwitcherBranchRow
+      key={branchEntryKey(entry)}
+      id={optionId(index)}
+      entry={entry}
+      status={status}
+      query={query}
+      remoteHeading={remoteHeading}
+      highlighted={index === active}
+      busy={busy}
+      acting={acting}
+      onHover={() => move(index)}
+      onPick={onPick}
+      onDelete={onDelete}
+    />
+  );
 
   /** The open branch's actions: under its row, and outside any listbox. */
   const openActions = (name: string, merged: boolean) => {
