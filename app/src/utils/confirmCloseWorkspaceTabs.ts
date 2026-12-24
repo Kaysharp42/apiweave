@@ -8,9 +8,10 @@ import type { SettledEdits } from "../types/SettledEdits";
  */
 export function settleWorkspaceTabs(
   workspaceId: string,
+  purpose: "switching" | "reviewing" = "switching",
 ): Promise<SettledEdits | null> {
   const open = useTabStore
     .getState()
     .tabs.filter((tab) => tab.workspaceId === workspaceId);
-  return settleTabsForSwitch(open.map((tab) => tab.id));
+  return settleTabsForSwitch(open.map((tab) => tab.id), purpose);
 }

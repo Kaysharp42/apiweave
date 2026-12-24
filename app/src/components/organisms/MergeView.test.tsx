@@ -172,6 +172,24 @@ afterEach(() => {
 });
 
 describe("MergeView", () => {
+  it("offers only a side for a file described rather than read", async () => {
+    installMerge([
+      {
+        ...FILE,
+        recordId: "logo.png",
+        name: "logo.png",
+        path: "content",
+        ours: "Binary file, 16 bytes (1a2b3c4d)",
+        theirs: "Binary file, 20 bytes (5e6f7a8b)",
+        opaque: true,
+      },
+    ]);
+
+    expect(await screen.findByText("Binary file, 16 bytes (1a2b3c4d)")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Take your copy of/ })).toBeEnabled();
+  });
+
   it("lists the conflicted records and files by kind, with counts, and the copies' authors", async () => {
     installMerge(ALL);
 

@@ -23,8 +23,8 @@ import type { UnsavedChangesChoice } from "../types/UnsavedChangesChoice";
 interface PendingEditsState {
   /** Name of the workflow the unsaved-changes dialog is asking about. */
   promptFor: string | null;
-  /** The question is about leaving a branch, not closing a tab. */
-  beforeSwitch: boolean;
+  /** What the answer is needed for, as the question words it. */
+  purpose: "closing" | "switching" | "reviewing";
   answer: (choice: UnsavedChangesChoice) => void;
 }
 
@@ -33,7 +33,7 @@ let resolvePrompt: ((choice: UnsavedChangesChoice) => void) | null = null;
 
 const usePendingEditsStore = create<PendingEditsState>()((set) => ({
   promptFor: null,
-  beforeSwitch: false,
+  purpose: "closing",
   answer: (choice) => {
     const resolve = resolvePrompt;
     resolvePrompt = null;
@@ -44,13 +44,13 @@ const usePendingEditsStore = create<PendingEditsState>()((set) => ({
 
 function ask(
   name: string,
-  beforeSwitch: boolean,
+  purpose: PendingEditsState["purpose"],
 ): Promise<UnsavedChangesChoice> {
   // One dialog at a time: a second close request supersedes the first.
   resolvePrompt?.("cancel");
   return new Promise((resolve) => {
     resolvePrompt = resolve;
-    usePendingEditsStore.setState({ promptFor: name, beforeSwitch });
+    usePendingEditsStore.setState({ promptFor: name, purpose });
   });
 }
 
@@ -184,8 +184,9 @@ async function isMissing(tab: WorkspaceTab): Promise<boolean> {
  */
 async function settleTabs(
   tabIds: readonly string[],
-  beforeSwitch: boolean,
+  purpose: PendingEditsState["purpose"],
 ): Promise<{ discards: DiscardTarget[]; release: () => void } | null> {
+  const beforeSwitch = purpose !== "closing";
   const discards: DiscardTarget[] = [];
   const holds: Array<() => void> = [];
   const release = (): void => {
@@ -207,7 +208,7 @@ async function settleTabs(
     }
     let discarded = false;
     const settled = await settlePendingEdits(edits, async () => {
-      const choice = await ask(tab?.name ?? "Untitled", beforeSwitch);
+      const choice = await ask(tab?.name ?? "Untitled", purpose);
       discarded = choice === "discard";
       return choice;
     });
@@ -245,7 +246,7 @@ async function discardRecordings(
 export async function confirmCloseTabs(
   tabIds: readonly string[],
 ): Promise<boolean> {
-  const settled = await settleTabs(tabIds, false);
+  const settled = await settleTabs(tabIds, "closing");
   if (settled === null) return false;
   await discardRecordings(settled.discards);
   return true;
@@ -281,8 +282,9 @@ async function revertTab(target: DiscardTarget): Promise<void> {
  */
 export async function settleTabsForSwitch(
   tabIds: readonly string[],
+  purpose: "switching" | "reviewing" = "switching",
 ): Promise<SettledEdits | null> {
-  const settled = await settleTabs(tabIds, true);
+  const settled = await settleTabs(tabIds, purpose);
   if (settled === null) return null;
   const { discards, release } = settled;
   return {

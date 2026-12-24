@@ -2,7 +2,7 @@
 
 *How a workspace is written as a git repository: the layout of its files, why they diff and merge well, what never reaches them, and how to run one in CI. For teams that want their API tests next to the code they test.*
 
-> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking…**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and the workspace button at the top of the sidebar [creates branches and switches between them](#choose-and-switch-branches), keeping what only this branch has for when you switch back. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
+> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking…**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and the workspace button at the top of the sidebar [creates branches and switches between them](#choose-and-switch-branches), keeping what only this branch has for when you switch back, and you can [review and merge a branch](#review-and-merge-a-branch) into the main one. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
 
 ## Prerequisites
 
@@ -20,7 +20,7 @@ A repository is also a format other tools can read: `apiweave run` takes a folde
 
 ```text
 .apiweave/format.json              {"format": "apiweave-workspace", "version": 3}
-.gitattributes                     * text eol=lf
+.gitattributes                     * text=auto eol=lf
 workspace.json                     workspace id, name, description
 projects/<slug>--<id>.json         name, description, color, workflow order (workflowId, enabled, continueOnFail)
 workflows/<slug>--<id>.json        one file per workflow, including workflows in no project
@@ -173,6 +173,27 @@ The workspace button at the top of the sidebar names the open branch under the w
 - A checkout that cannot be imported puts the clone back on the branch and commit it was on, so the next sync cannot push one branch's tree onto another.
 
 The workspace's local git history is never rewritten by a switch: a commit that was not pushed stays on the branch it belongs to. `apiweave run` reads whichever branch was checked out, so a CI checkout needs `--branch` for any branch other than the repository's default.
+
+## Review and merge a branch
+
+The **main branch** is the one the others start from and merge into. On any other branch, the switcher's menu starts with that branch and offers **Review and merge**, **Update from main** and, with a remote, **Open pull request**. (The buttons name your main branch.) Unsaved edits are saved or asked about first, as when you switch.
+
+**Review and merge** opens a page that lists what the branch changes: projects, workflows, environments and presets, and under **Other files** anything else the merge brings, such as a README or a CI script. Each workflow shows its last run on this branch and says when it was edited since. Click a workflow to open it, or a run to read it. Beside the list it says:
+
+- how many workflows passed their last run;
+- whether the main branch has changes this one lacks;
+- secrets the changes use that have no value on this computer, or a value only here, which your teammates have to add themselves;
+- when merging moves the main branch to a newer repository format, which older APIWeave versions, also in CI, can no longer open.
+
+None of these stops a merge, except that a branch behind the main one has to be updated first.
+
+- **Update from main** brings the main branch's changes into yours. If both changed the same field, the [merge view](#resolving-a-merge) opens with the two sides named after their branches. You settle them on your branch; the main branch is not touched. **Cancel update** puts your branch back as it was.
+- **Merge into main** puts the branch's work on the main branch, pushes it, and opens it. What is merged is what the page shows: if the branch or the main one moves while you read, the button waits until you have looked again. **Delete the branch after merging** removes it here and on the remote.
+- **Open pull request** pushes the branch and opens your host's new pull request page in the browser, for GitHub, GitLab and hosts you are signed in to with `gh` or `glab`. It is also the way through when the host refuses a push to the main branch: nothing is merged then.
+
+A branch whose work already reached the main one, through a pull request for instance, says so and offers to delete it. That opens the main branch, and the branch's runs are kept.
+
+**Delete a branch** with the bin button on its highlighted row in the menu: arrow to it, then press **Tab** until the button is focused (on a branch, that branch's own buttons come first). The main branch cannot be deleted, and nor can the open one unless its work is already merged, in which case the main branch is opened first. A branch holding work that is not on the main branch is asked about a second time: deleting it loses that work and the runs made on that branch.
 
 ## Git accounts
 
@@ -341,7 +362,7 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 
 ## Not covered in this release
 
-- **Merging one branch into another and opening pull requests are not done from the app.** Use your git host or your usual git tool; the next sync brings the result in.
+- **Merging goes into the main branch only.** To merge one side branch into another, use your usual git tool; the next sync brings the result in.
 - **Local history stays separate.** A workflow's [version history](../features/canvas.md#version-history) in the app is not the git history.
 
 ## Troubleshooting

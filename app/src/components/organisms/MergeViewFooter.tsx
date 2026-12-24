@@ -1,10 +1,12 @@
 import { Button } from "../atoms/Button";
 import { Tooltip } from "../atoms/Tooltip";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
 import type { MergeViewFooterProps } from "../../types";
 
 /** The merge view's actions: give up, move between what is left, or finish. */
 export function MergeViewFooter(props: MergeViewFooterProps) {
   const { busy, resolved, total } = props;
+  const update = useMergeSides() !== null;
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <Button
@@ -14,7 +16,7 @@ export function MergeViewFooter(props: MergeViewFooterProps) {
         disabled={busy}
         onClick={props.onAbandon}
       >
-        Abandon merge
+        {update ? "Cancel update" : "Abandon merge"}
       </Button>
       <div className="flex flex-wrap items-center gap-2">
         <Tooltip content="Previous unresolved conflict (Alt+↑)">
@@ -44,7 +46,7 @@ export function MergeViewFooter(props: MergeViewFooterProps) {
           loading={busy}
           onClick={props.onFinish}
         >
-          Finish merge
+          {update ? "Finish update" : "Finish merge"}
         </Button>
       </div>
     </div>

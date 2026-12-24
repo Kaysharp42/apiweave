@@ -4,6 +4,7 @@ import { Dialog, DialogPanel } from "@headlessui/react";
 import { GitBranch, Plus } from "lucide-react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
+import useBranchActionStore from "../../stores/BranchActionStore";
 import { useWorkspaceBranches } from "../../hooks/useWorkspaceBranches";
 import { git } from "../../utils/apiweaveClient";
 import { errorText } from "../../utils/gitRemote";
@@ -18,7 +19,7 @@ import { Button } from "../atoms/Button";
 import { Kbd } from "../atoms/Kbd";
 import { WorkspaceSwitcherBranches } from "./WorkspaceSwitcherBranches";
 import { WorkspaceSwitcherWorkspaces } from "./WorkspaceSwitcherWorkspaces";
-import type { BranchEntry, SettledEdits } from "../../types";
+import type { BranchActionKind, BranchEntry, SettledEdits } from "../../types";
 import type { Workspace } from "../../types/Workspace";
 
 const WIDTH = 560;
@@ -106,6 +107,9 @@ export function WorkspaceSwitcherMenu({
       null)
     : null;
   const selectedId = selected?.workspaceId ?? null;
+  const acting = useBranchActionStore(
+    (state) => selectedId !== null && state.running[selectedId] !== undefined,
+  );
   const status = selectedId === null ? undefined : statuses.get(selectedId);
   const tracked = status?.tracked === true;
   const feed = useWorkspaceBranches(
@@ -200,6 +204,30 @@ export function WorkspaceSwitcherMenu({
     if (switched) open(workspace);
   };
 
+  /** The review page of the selected workspace, which runs `kind` once it is ready. */
+  const openReview = (kind?: BranchActionKind): void => {
+    if (selected === null || switching.current) return;
+    useBranchActionStore.setState({
+      queued:
+        kind === undefined ? null : { workspaceId: selected.workspaceId, kind },
+    });
+    open(selected);
+    navigate(`/${currentOrg?.slug ?? "personal"}/${selected.slug}/review`);
+  };
+
+  const deleteBranch = (name: string): void => {
+    if (selected === null || !tracked || switching.current) return;
+    close();
+    useBranchActionStore.setState({
+      deleting: {
+        workspaceId: selected.workspaceId,
+        branch: name,
+        baseBranch: status.baseBranch,
+        isOpen: name === status.branch,
+      },
+    });
+  };
+
   const pick = (entry: BranchEntry): void => {
     if (selected === null || !tracked) return;
     if (entry.kind === "create")
@@ -282,7 +310,10 @@ export function WorkspaceSwitcherMenu({
                   setHighlight(null);
                 }}
                 onHighlight={setHighlight}
+                acting={acting}
                 onPick={pick}
+                onReview={openReview}
+                onDelete={deleteBranch}
                 onLeave={focusRow}
               />
             ) : (

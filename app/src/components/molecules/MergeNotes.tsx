@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { describeMergeNote } from "@shared/git-merge/notes";
 import { Button } from "../atoms/Button";
 import { countMergeNotes, describeAutomaticMerge } from "../../utils/mergeNotes";
+import { useMergeSides } from "../../contexts/MergeSidesContext";
 import type { MergeNotesProps } from "../../types";
 
 /**
@@ -13,6 +14,7 @@ import type { MergeNotesProps } from "../../types";
  */
 export function MergeNotes({ notes }: MergeNotesProps) {
   const [open, setOpen] = useState(false);
+  const sides = useMergeSides();
   if (notes.length === 0) return null;
   return (
     <section
@@ -38,7 +40,7 @@ export function MergeNotes({ notes }: MergeNotesProps) {
         <ul className="space-y-1 border-t border-border px-3 py-2 text-xs text-text-secondary">
           {notes.map((note, index) => (
             <li key={`${note.type}:${note.recordId}:${index}`}>
-              {describeMergeNote(note)}
+              {describeMergeNote(note, sides ?? undefined)}
             </li>
           ))}
         </ul>

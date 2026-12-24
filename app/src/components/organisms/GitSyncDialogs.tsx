@@ -1,6 +1,7 @@
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { GitCommitDialog } from "./GitCommitDialog";
 import { MergeView } from "./MergeView";
+import useBranchActionStore from "../../stores/BranchActionStore";
 import type { GitSyncDialogsProps } from "../../types";
 
 /**
@@ -23,7 +24,12 @@ export function GitSyncDialogs({ status, actions }: GitSyncDialogsProps) {
         <MergeView
           status={status}
           onClose={actions.closeDialog}
-          onStatus={actions.updateStatus}
+          onStatus={(next) => {
+            actions.updateStatus(next);
+            // An update from main was started on the review page and ends there.
+            if (next.state !== "merging" && status.fromBranch !== undefined)
+              useBranchActionStore.setState({ returnTo: status.workspaceId });
+          }}
         />
       )}
       <ConfirmDialog

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export interface PageTitleProps {
   /** A bare icon, or a tile that carries its own size and colour. */
   readonly icon?: ReactNode;
-  readonly title: string;
+  readonly title: ReactNode;
   readonly subtitle?: ReactNode;
   /** A fact under the subtitle, e.g. "2 workflows". */
   readonly meta?: ReactNode;

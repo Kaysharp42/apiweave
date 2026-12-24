@@ -447,6 +447,23 @@ describe("OrgWorkspaceSwitcher's branches", () => {
     );
   });
 
+  it("answers an Enter pressed before the branches were read", async () => {
+    let read: (branches: ReturnType<typeof branch>[]) => void = () => undefined;
+    install(trackedStatus(), {
+      listBranches: vi.fn(
+        () => new Promise<ReturnType<typeof branch>[]>((resolve) => (read = resolve)),
+      ),
+    });
+    const user = await openMenu();
+
+    await screen.findByRole("combobox", { name: "Find or create a branch" });
+    await user.keyboard("feat/new{Enter}");
+    await act(async () => read([branch("main")]));
+
+    const dialog = await screen.findByRole("dialog", { name: "New branch in Shop" });
+    expect(within(dialog).getByRole("textbox", { name: "Branch name" })).toHaveValue("feat/new");
+  });
+
   it("opens the highlighted branch after a refresh adds rows above it", async () => {
     let refreshed: (list: ReturnType<typeof branch>[]) => void = () => {};
     const { bridge } = install(trackedStatus(), {

@@ -70,8 +70,12 @@ platform can self-install.
 
 - **One branch open per workspace at a time.** Switching replaces what the
   workspace shows, so two people or agents on one device cannot work on two
-  branches of the same workspace at once. Merging one branch into another and
-  opening pull requests happen in your git host.
+  branches of the same workspace at once.
+- **Branches merge into the main one only.** APIWeave updates a branch from the
+  main branch and merges it back; merging between two side branches happens in
+  your git tool. A pull request is opened on the host's page and followed there.
+- **The review is a list, not a diff.** It names what changed; it does not show
+  the old and new values. Read those in the pull request or with git.
 - **Switching branches can be refused.** It is refused while a run or a browser
   recording is in progress, while a merge is waiting, or when the target holds
   another workspace. A branch that holds a record you have since moved to another
@@ -108,6 +112,8 @@ platform can self-install.
   offered for a new repository are your account plus your first 100 GitHub
   organizations or GitLab groups. A list that reaches the cap says so. Use
   **Use a URL instead** for a repository that is not listed.
+- **The root `.gitattributes` is APIWeave's.** Every commit of APIWeave writes
+  the file as `* text=auto eol=lf`, so lines you add to it are overwritten.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
   is the app's working copy. Do not edit or commit in it by hand, and set its
   remote through **Connect to remote** / **Disconnect**.

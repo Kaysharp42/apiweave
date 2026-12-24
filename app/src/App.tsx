@@ -43,6 +43,10 @@ const WorkspaceSecretsPage = lazyNamed(
   () => import("./pages/WorkspaceSecretsPage"),
   "WorkspaceSecretsPage",
 );
+const BranchReviewPage = lazyNamed(
+  () => import("./pages/BranchReviewPage"),
+  "BranchReviewPage",
+);
 const WorkspaceVersionHistoryPage = lazyNamed(
   () => import("./pages/WorkspaceVersionHistoryPage"),
   "WorkspaceVersionHistoryPage",
@@ -449,6 +453,14 @@ function App() {
                   element={<CanvasRoute />}
                 />
 
+                <Route
+                  path="/:orgSlug/:workspaceSlug/review"
+                  element={
+                    <WorkspacePageRoute navState="workflows">
+                      <BranchReviewPage />
+                    </WorkspacePageRoute>
+                  }
+                />
                 <Route
                   path="/:orgSlug/:workspaceSlug/settings/environments"
                   element={

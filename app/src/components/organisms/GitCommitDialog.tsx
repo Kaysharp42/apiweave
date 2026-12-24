@@ -1,5 +1,6 @@
+import { PENDING_CHANGE_ICONS } from "../../constants/pendingChangeIcons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange";
 import type { WorkspacePendingChangeType } from "@shared/types/WorkspacePendingChangeType";
 import { Button } from "../atoms/Button";
@@ -17,14 +18,8 @@ const CHANGE_WORDS: Readonly<Record<WorkspacePendingChangeType, string>> = {
   deleted: "Deleted",
 };
 
-const CHANGE_ICONS = {
-  added: Plus,
-  changed: Pencil,
-  deleted: Trash2,
-} as const;
-
 function ChangeRow({ change }: { readonly change: WorkspacePendingChange }) {
-  const Icon = CHANGE_ICONS[change.change];
+  const Icon = PENDING_CHANGE_ICONS[change.change];
   return (
     <li className="flex items-center gap-2 text-body text-text-primary">
       <Icon

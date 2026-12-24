@@ -25,6 +25,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Work on a branch without leaving APIWeave.** In a git-tracked workspace, the button at the top of the sidebar shows the open branch and switches or creates branches (**Ctrl+Shift+B**). Each branch keeps its own workflows, environments and runs, and what only one branch has comes back when you open it again. A password typed straight into a request is never written to git and can be lost between branches; use `{{secrets.NAME}}`.
+- **Review and merge a branch.** See what a branch changes, with each workflow's last run on it and any secrets your teammates will need, then merge it into the main branch, update it from the main branch, or open a pull request. Conflicts are settled on your branch, with each side named. A branch can be deleted from the switcher, with a second question when it holds work that is not merged.
 - **Setup for a new install, and What's new after an update.** A new profile gets an optional setup checklist on an empty Home, which **Settings › Getting started** reopens. After an update Home shows one quiet notice, and **Settings › Updates › What's new** shows what changed, offline. The first update to this version cannot know which version you had, so it shows this version's changes, with **All releases** for the rest; later updates include every version you skipped. **Later** on a new setting saves a reminder under **Saved for later** in Updates.
 - **Install Playwright Firefox from Settings → Browser.** When **Playwright Firefox** is selected and missing, **Install** downloads it (about 120 MB, about 310 MB on disk) into APIWeave's data folder, with progress and **Cancel**. Nothing downloads until you click **Install**, and the download uses **Settings → Network**'s proxy and certificate authorities.
 - **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
@@ -50,6 +52,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Images and other binary files in a workspace repository could be damaged when APIWeave committed.** New commits leave them alone. Files already damaged are not repaired: restore them from an earlier commit, or add them again.
 - **Importing cURL requests into a workflow no longer makes a loop.** The requests now run last, just before **End**. Before, they could be connected after **End** and back to it. A failed check that ends the run still does.
 - **A step or workflow picked from search on Home opens on the canvas.** Its tab opened, but Home stayed in front.
 - **Workflows of about 2,000 steps and more can be arranged.** Auto-layout failed on them.
