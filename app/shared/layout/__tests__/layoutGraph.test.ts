@@ -75,6 +75,20 @@ describe("layoutGraph", () => {
     expect(new Set(placed.map((p) => p.x)).size).toBe(4)
   })
 
+  it("keeps unconnected steps on the line when others are connected, in a frame too", () => {
+    const nodes = Array.from({ length: 6 }, (_, i) => step(`n${i}`))
+    const members = Array.from({ length: 3 }, (_, i) => ({ ...step(`m${i}`), parentId: "frame" }))
+    const placed = layoutGraph(
+      [...nodes, step("frame", "group"), ...members],
+      [{ source: "n0", target: "n1" }],
+      "line",
+    )
+
+    expect(nodes.map((n) => placed.get(n.id)!.x)).toEqual([0, 370, 740, 1110, 1480, 1850])
+    expect(new Set(nodes.map((n) => placed.get(n.id)!.y)).size).toBe(1)
+    expect(members.map((n) => placed.get(n.id))).toEqual([28, 398, 768].map((x) => ({ x, y: 28 })))
+  })
+
   it("keeps a chain of six steps on one row", () => {
     const nodes = Array.from({ length: 6 }, (_, i) => step(`n${i}`))
     const edges = nodes.slice(1).map((n, i) => ({ source: nodes[i]!.id, target: n.id }))

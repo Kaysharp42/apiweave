@@ -300,10 +300,10 @@ function bestCut(piece: Piece): number | undefined {
 function split(piece: Piece): Piece[] {
   const at = piece.length > MAX_STEPS ? bestCut(piece) : undefined
   if (at === undefined) return [piece]
-  return keepChecksBack([piece.slice(0, at), piece.slice(at)]).flatMap((half) =>
-    // Moving checks back can undo the cut; then nothing helps.
-    half.length < piece.length ? split(half) : [half],
-  )
+  const halves = keepChecksBack([piece.slice(0, at), piece.slice(at)])
+  // Moving checks back can undo the cut, or leave next to nothing after it.
+  if (halves.length < 2 || halves.some((half) => half.length < MIN_STEPS)) return [piece]
+  return halves.flatMap(split)
 }
 
 /** Unique names, none longer than a frame may be called. */

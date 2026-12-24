@@ -118,6 +118,19 @@ describe("findChapters", () => {
     expect(chapters.at(-1)!.nodeIds.at(-1)).toBe("end")
   })
 
+  it("never leaves End in a chapter of its own after a long run of checks", () => {
+    const checks = Array.from({ length: 30 }, () => null)
+    const one = chain(["/t", ...checks, ...checks])
+    const three = chain(["/t0", ...checks, "/t1", ...checks, "/t2", ...checks])
+
+    expect(findChapters(one.nodes, one.edges)).toEqual([])
+    expect(findChapters(three.nodes, three.edges).map((c) => [c.name, c.nodeIds.length])).toEqual([
+      ["T0", 32],
+      ["T1", 31],
+      ["T2", 32],
+    ])
+  })
+
   it("cuts a chain of checks with a pass and a fail edge like a plain chain", () => {
     const { nodes, edges } = chain(Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? "/orders" : null)))
     const doubled = findChapters(nodes, edges.flatMap((e) => [e, e]))

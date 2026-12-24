@@ -8,6 +8,7 @@ import {
 } from "../graph/frames"
 import { NODE_FALLBACK_HEIGHT, NODE_FALLBACK_WIDTH } from "./layoutGraph"
 import { NODE_GAP, RANK_GAP } from "./strip"
+import { frameSize } from "./workflowLayout"
 
 interface PlaceableNode {
   readonly nodeId: string
@@ -36,8 +37,12 @@ interface Size {
 
 function sizeOf(node: PlaceableNode): Size {
   if (!isFrameNode(node)) return { width: NODE_FALLBACK_WIDTH, height: NODE_FALLBACK_HEIGHT }
-  const config = (node.config ?? {}) as Partial<Size>
-  return { width: config.width ?? FRAME_FALLBACK_WIDTH, height: config.height ?? FRAME_FALLBACK_HEIGHT }
+  const { width, height } = frameSize(node)
+  return { width: width ?? FRAME_FALLBACK_WIDTH, height: height ?? FRAME_FALLBACK_HEIGHT }
+}
+
+function overlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }
 
 /** The nodes each node has an edge from, loops onto itself aside. */
@@ -83,13 +88,17 @@ function freeY(rect: Rect, placed: readonly Rect[]): number {
   }
 }
 
-/** Free spots for `pending` among `boxes`: right of a predecessor, else right of everything. */
+/**
+ * Free spots for `pending` among `boxes`: right of a predecessor, else right of
+ * everything. One that would reach past `right` goes below, from the left edge.
+ */
 function placeAmong(
   pending: PlaceableNode[],
   boxes: Map<string, Rect>,
   sizes: ReadonlyMap<string, Size>,
   edges: readonly Edge[],
   origin: number,
+  right: number,
 ): void {
   const waiting = new Set(pending.map((node) => node.nodeId))
   const sourcesOf = sourcesByTarget(edges)
@@ -101,7 +110,9 @@ function placeAmong(
     const size = sizes.get(id)!
     const before = (sourcesOf.get(id) ?? []).map((source) => boxes.get(source)).find((box) => box !== undefined)
     const placed = [...boxes.values()]
-    const { x, y } = startSpot(before, placed, origin)
+    const spot = startSpot(before, placed, origin)
+    const x = spot.x + size.width > right ? origin : spot.x
+    const y = spot.y
     const start = `${x},${y},${size.width},${size.height}`
     const free = freeY({ x, y: reached.get(start) ?? y, ...size }, placed)
     reached.set(start, free)
@@ -127,14 +138,14 @@ export function placeNodes<N extends PlaceableNode>(
   const sizes = new Map(nodes.map((node) => [node.nodeId, sizeOf(node)]))
   const out = new Map(nodes.map((node) => [node.nodeId, node]))
 
-  const place = (members: readonly N[], links: readonly Edge[], origin: number): Map<string, Rect> => {
+  const place = (members: readonly N[], links: readonly Edge[], origin: number, right = Infinity): Map<string, Rect> => {
     const boxes = new Map<string, Rect>(
       members
         .filter((node) => !unplaced.has(node.nodeId))
         .map((node) => [node.nodeId, { ...node.position, ...sizes.get(node.nodeId)! }]),
     )
     const pending = members.filter((node) => unplaced.has(node.nodeId))
-    placeAmong([...pending], boxes, sizes, links, origin)
+    placeAmong([...pending], boxes, sizes, links, origin, right)
     for (const node of pending) {
       const { x, y } = boxes.get(node.nodeId)!
       out.set(node.nodeId, { ...out.get(node.nodeId)!, position: { x, y } })
@@ -145,11 +156,25 @@ export function placeNodes<N extends PlaceableNode>(
   for (const frame of nodes.filter(isFrameNode)) {
     const members = nodes.filter((node) => ownerOf(node) === frame.nodeId)
     if (!members.some((node) => unplaced.has(node.nodeId))) continue
-    const boxes = [...place(members, edges, GROUP_PAD).values()]
     const current = unplaced.has(frame.nodeId) ? { width: FRAME_MIN_WIDTH, height: FRAME_MIN_HEIGHT } : sizes.get(frame.nodeId)!
-    const size = {
-      width: Math.max(current.width, ...boxes.map((box) => box.x + box.width + GROUP_PAD)),
-      height: Math.max(current.height, ...boxes.map((box) => box.y + box.height + GROUP_PAD)),
+    const fit = (right?: number): Size => {
+      const boxes = [...place(members, edges, GROUP_PAD, right).values()]
+      return {
+        width: Math.max(current.width, ...boxes.map((box) => box.x + box.width + GROUP_PAD)),
+        height: Math.max(current.height, ...boxes.map((box) => box.y + box.height + GROUP_PAD)),
+      }
+    }
+    // A frame without a spot yet gets a free one below, at its new size.
+    const neighbours = unplaced.has(frame.nodeId)
+      ? []
+      : nodes.filter((node) => node !== frame && ownerOf(node) === ownerOf(frame) && !unplaced.has(node.nodeId))
+    const coversOne = (size: Size): boolean =>
+      neighbours.some((node) => overlap({ ...frame.position, ...size }, { ...node.position, ...sizes.get(node.nodeId)! }))
+    let size = fit()
+    if (coversOne(size)) {
+      // Grow down instead of right, unless that covers something too.
+      size = fit(current.width - GROUP_PAD)
+      if (coversOne(size)) size = fit()
     }
     sizes.set(frame.nodeId, size)
     out.set(frame.nodeId, { ...frame, config: { ...frame.config, ...size } })

@@ -102,19 +102,17 @@ function arrange(
   layout: CanvasLayout,
 ): Map<string, { x: number; y: number }> {
   if (boxes.length === 0) return new Map()
+  const parts = components(boxes, edges)
+  const hasStart = (part: readonly Box[]): number => (part.some((b) => b.type === "start") ? 1 : 0)
+  const ordered = [...parts].sort((a, b) => hasStart(b) - hasStart(a) || b.length - a.length)
   if (layout === "line") {
-    // With nothing connected dagre has one rank, a vertical stack. Keep it a line.
-    const { items } = edges.length === 0 ? looseStrip(boxes) : dagreStrip(boxes, edges)
+    // One part after another: given them all at once, dagre stacks them.
+    const { items } = joinStrips(ordered.map((part) => dagreStrip(part, edges)))
     const left = Math.min(...items.map((i) => i.x))
     const top = Math.min(...items.map((i) => i.y))
     return new Map(items.map((i) => [i.id, { x: i.x - left, y: i.y - top }]))
   }
-  const parts = components(boxes, edges)
-  const hasStart = (part: readonly Box[]): number => (part.some((b) => b.type === "start") ? 1 : 0)
-  const strips: Strip[] = parts
-    .filter((part) => part.length > 1)
-    .sort((a, b) => hasStart(b) - hasStart(a) || b.length - a.length)
-    .flatMap((part) => stripsOf(part, edges))
+  const strips: Strip[] = ordered.filter((part) => part.length > 1).flatMap((part) => stripsOf(part, edges))
   // Lone nodes share rows instead of taking one each.
   const loose = parts.filter((part) => part.length === 1).flat()
   if (loose.length > 0) strips.push(looseStrip(loose))
@@ -181,8 +179,9 @@ export function layoutGraph(
   layout: CanvasLayout,
 ): Map<string, Placement> {
   const byId = new Map(nodes.map((node) => [node.id, node]))
+  const frameIds = new Set(nodes.filter(isFrameNode).map((frame) => frame.id))
   const ownerOf = (node: LayoutNode): string | undefined =>
-    node.parentId !== undefined && byId.has(node.parentId) ? node.parentId : undefined
+    node.parentId !== undefined && frameIds.has(node.parentId) ? node.parentId : undefined
   const childrenByFrame = new Map<string, LayoutNode[]>()
   for (const node of nodes) {
     const owner = ownerOf(node)

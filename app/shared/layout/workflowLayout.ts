@@ -10,10 +10,16 @@ interface LayoutableNode {
   readonly config?: object | undefined
 }
 
-/** A frame's saved size lives in its config; no other node has one without a DOM. */
-function frameSize(node: LayoutableNode): { width?: number; height?: number } {
-  if (!isFrameNode(node)) return {}
-  return (node.config as { width?: number; height?: number } | undefined) ?? {}
+const finite = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined
+
+/** A frame's saved size lives in its config, which may hold anything; no other node has one without a DOM. */
+export function frameSize(node: Pick<LayoutableNode, "type" | "config">): {
+  width: number | undefined
+  height: number | undefined
+} {
+  const config = (isFrameNode(node) ? (node.config ?? {}) : {}) as { width?: unknown; height?: unknown }
+  return { width: finite(config.width), height: finite(config.height) }
 }
 
 /**
