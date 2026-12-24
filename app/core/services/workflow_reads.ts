@@ -119,6 +119,7 @@ export function buildOutlineView(
     rev: workflow.rev,
     collectionId: workflow.collectionId ?? null,
     canvasLayout: workflow.canvasLayout ?? null,
+    ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeCount: workflow.nodes.length,
     edgeCount: workflow.edges.length,
     nodes: window.map((node) => ({ nodeId: node.nodeId, type: node.type, label: node.label ?? null })),
@@ -391,5 +392,7 @@ function locatorMatches(locator: BrowserLocator, query: string): boolean {
   const text = locator.kind === "role" ? locator.name : locator.value
   if (text?.toLowerCase().includes(query) === true) return true
   if (locator.hasText?.toLowerCase().includes(query) === true) return true
+  if (locator.under?.toLowerCase().includes(query) === true) return true
+  if (locator.has?.some((fact) => fact.text.toLowerCase().includes(query)) === true) return true
   return locator.within !== undefined && locatorMatches(locator.within, query)
 }

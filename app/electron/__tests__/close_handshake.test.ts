@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { askRendererToClose, createQuitGate, type CloseRequestTarget } from "../close_handshake"
+import {
+  askRendererToClose,
+  createQuitCoordinator,
+  createQuitGate,
+  type CloseRequestTarget,
+} from "../close_handshake"
 
 type Handlers = Parameters<CloseRequestTarget["listen"]>[0]
 
@@ -112,5 +117,178 @@ describe("createQuitGate", () => {
     expect(install).toHaveBeenCalledTimes(1)
     expect(quit).not.toHaveBeenCalled()
     expect(mayQuit()).toBe(true)
+  })
+})
+
+const flushMicrotasks = async (): Promise<void> => {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve()
+}
+
+function makeQuitHarness() {
+  const events: string[] = []
+  let answer: ((proceed: boolean) => void) | null = null
+  const ask = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve
+      }),
+  )
+  let finishShutdown: (() => void) | null = null
+  const shutdown = vi.fn((): Promise<void>[] => {
+    events.push("shutdown")
+    return [
+      new Promise<void>((resolve) => {
+        finishShutdown = resolve
+      }),
+    ]
+  })
+  const close = vi.fn(() => {
+    events.push("close")
+  })
+  let permit: (() => boolean) | null = null
+  const finalPasses: boolean[] = []
+  const quit = vi.fn(() => {
+    events.push("quit")
+    const allowed = requestBeforeQuit()
+    finalPasses.push(allowed)
+    if (allowed) events.push("final-allowed")
+  })
+  const mayQuit = createQuitGate(ask, () => {
+    events.push("gate-quit")
+    requestBeforeQuit()
+  })
+  function requestBeforeQuit(): boolean {
+    if (!mayQuit()) {
+      events.push("prevented")
+      return false
+    }
+    if (permit === null) throw new Error("coordinator not ready")
+    if (!permit()) {
+      events.push("prevented")
+      return false
+    }
+    return true
+  }
+  permit = createQuitCoordinator({ shutdown, close, quit })
+  return {
+    events,
+    ask,
+    shutdown,
+    close,
+    quit,
+    finalPasses,
+    requestBeforeQuit,
+    reply: (proceed: boolean): void => {
+      if (answer === null) throw new Error("no pending prompt")
+      const resolve = answer
+      answer = null
+      resolve(proceed)
+    },
+    finishShutdown: (): void => {
+      if (finishShutdown === null) throw new Error("no pending shutdown")
+      const resolve = finishShutdown
+      finishShutdown = null
+      resolve()
+    },
+  }
+}
+
+describe("quit handshake with shutdown", () => {
+  it("prevents repeated quit requests during the prompt and shutdown, then allows a later attempt after cancel", async () => {
+    const harness = makeQuitHarness()
+
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.ask).toHaveBeenCalledTimes(1)
+    expect(harness.shutdown).not.toHaveBeenCalled()
+
+    harness.reply(false)
+    await flushMicrotasks()
+    expect(harness.quit).not.toHaveBeenCalled()
+    expect(harness.close).not.toHaveBeenCalled()
+
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.ask).toHaveBeenCalledTimes(2)
+    harness.reply(true)
+    await flushMicrotasks()
+    expect(harness.shutdown).toHaveBeenCalledTimes(1)
+    expect(harness.close).not.toHaveBeenCalled()
+    expect(harness.quit).not.toHaveBeenCalled()
+
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.requestBeforeQuit()).toBe(false)
+    expect(harness.shutdown).toHaveBeenCalledTimes(1)
+    expect(harness.close).not.toHaveBeenCalled()
+    expect(harness.quit).not.toHaveBeenCalled()
+    expect(harness.finalPasses).toEqual([])
+
+    harness.finishShutdown()
+    await flushMicrotasks()
+
+    expect(harness.shutdown).toHaveBeenCalledTimes(1)
+    expect(harness.close).toHaveBeenCalledTimes(1)
+    expect(harness.quit).toHaveBeenCalledTimes(1)
+    expect(harness.finalPasses).toEqual([true])
+    expect(harness.events.filter((event) => event === "close")).toHaveLength(1)
+    expect(harness.events.filter((event) => event === "quit")).toHaveLength(1)
+    expect(harness.events.indexOf("close")).toBeLessThan(harness.events.indexOf("quit"))
+    expect(harness.events.indexOf("quit")).toBeLessThan(harness.events.indexOf("final-allowed"))
+  })
+
+  it("closes and lets the original quit through when no shutdown needs waiting", () => {
+    const shutdown = vi.fn((): Promise<unknown>[] => [])
+    const close = vi.fn()
+    const quit = vi.fn()
+    const permit = createQuitCoordinator({ shutdown, close, quit })
+
+    expect(permit()).toBe(true)
+    expect(permit()).toBe(true)
+    expect(shutdown).toHaveBeenCalledTimes(1)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(quit).not.toHaveBeenCalled()
+  })
+
+  it("waits for every shutdown promise to settle before closing", async () => {
+    const events: string[] = []
+    let resolveFirst: (() => void) | null = null
+    let rejectSecond: ((error: Error) => void) | null = null
+    const close = vi.fn(() => events.push("close"))
+    const quit = vi.fn(() => events.push("quit"))
+    const permit = createQuitCoordinator({
+      shutdown: () => {
+        events.push("shutdown")
+        return [
+          new Promise<void>((resolve) => {
+            resolveFirst = resolve
+          }),
+          new Promise<void>((_resolve, reject) => {
+            rejectSecond = reject
+          }),
+        ]
+      },
+      close,
+      quit,
+    })
+
+    expect(permit()).toBe(false)
+    expect(permit()).toBe(false)
+    expect(permit()).toBe(false)
+    expect(events).toEqual(["shutdown"])
+
+    if (resolveFirst === null || rejectSecond === null) throw new Error("shutdown not started")
+    resolveFirst()
+    await flushMicrotasks()
+    expect(events).toEqual(["shutdown"])
+
+    rejectSecond(new Error("shutdown failed"))
+    await flushMicrotasks()
+    expect(events).toEqual(["shutdown", "close", "quit"])
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(quit).toHaveBeenCalledTimes(1)
+
+    expect(permit()).toBe(true)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(quit).toHaveBeenCalledTimes(1)
   })
 })

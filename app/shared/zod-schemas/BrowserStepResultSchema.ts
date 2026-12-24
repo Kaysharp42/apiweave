@@ -17,7 +17,7 @@ export const BrowserStepResultSchema = z
     expected: z.string().optional(),
     /** `expect-*`: what the page showed last. `extract`: the value read. `fill`: the value typed (`<SECRET>` for a secret or a password field). */
     actual: z.string().optional(),
-    /** On failure: Playwright's own account of the failure, capped. */
+    /** On failure of any action but `navigate`: Playwright's own account of the failure, capped. */
     detail: z.string().optional(),
     /** The page's ARIA (accessibility) snapshot after the step, capped. */
     ariaSnapshot: z.string().optional(),

@@ -31,6 +31,8 @@ vi.mock("../../contexts/WorkspaceContext", () => ({
 vi.mock("../../contexts/WorkflowContext", () => ({
   useWorkflow: () => ({
     variables: {},
+    browser: {},
+    setBrowser: vi.fn(),
     availableVariables: { extracted: "from an extractor" },
     registerExtractors: vi.fn(),
     updateVariable: vi.fn(),

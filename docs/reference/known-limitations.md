@@ -173,10 +173,29 @@ browser, and a wildcard host entry is skipped there.
   reported as `browser_parallel_branches`, and a load run refuses a workflow with
   browser steps. The run is recorded complete before the browser finishes
   closing, so a headed window can linger briefly after the run reads finished.
-- **Chromium family only.** Runs drive an installed Chrome or Edge, or
-  Playwright's own Chromium. Firefox and WebKit are not supported.
+- **Chrome, Edge, and Playwright's Chromium and Firefox.** Firefox means the
+  build Playwright downloads, not the one you browse with. Safari and WebKit
+  are not supported.
+- **Firefox's own limits.** A `NO_PROXY` entry with a port is not honoured,
+  and that page uses the proxy. An error answer with an empty body (a bare
+  404 or 500) opens as a blank page: the navigate step passes, run history
+  keeps the address, and a check that something is not visible passes there.
+  A frame that failed to load is painted over in the screenshot, so the
+  screenshot keeps the rest of the page. **Settings > Browser** shows the
+  same not-found warning and install command before installing whether
+  Playwright Firefox is missing or its system libraries are missing, because
+  detection only reports which browsers start; installing and letting
+  APIWeave start it once shows the launch error, and a run or the CLI's
+  `--browser firefox` names the missing-libraries command.
+- **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
+  another site crashes (an advert, for instance), the page stops answering and
+  the step fails with `the page crashed`.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
-  one closes it and fails with "the step opened a new tab or window".
+  one closes it and fails with "the step opened a new tab or window". A window
+  that opens while the step's evidence is taken fails that step too, and one that
+  opens later stops the next step before it acts. When a window cannot be closed,
+  later steps do not run until it is gone; a window that opens after the last
+  step's final check is not reported.
 - **No file upload, download or drag and drop.** None of the three has a step.
 - **No visual diffs.** A step compares text, field values and visibility; there
   is no pixel comparison and no baseline image.
@@ -207,19 +226,169 @@ browser, and a wildcard host entry is skipped there.
   secret, a typed password, an OAuth token — because an image cannot be masked
   after it is taken. The value-matching reads the page, its iframes and open
   shadow roots; text inside a closed shadow root cannot be read from script, so
-  it is not painted over, and a frame that cannot be read at all means no
-  screenshot is taken. Other sensitive text the page renders is still visible. A
+  it is not painted over, and a frame that cannot be read at all or a mark that
+  cannot be found when the screenshot is taken means no screenshot is taken.
+  Other sensitive text the page renders is still visible. A page that rewrites
+  a secret field or replaces its frame in the instant before a screenshot can
+  still show the value in it. A
   step's screenshot is stored with the run and never travels in an
   export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
   for the reports to link, `browser_inspect` takes one only when asked, and hands
   it to the agent without storing it.
-- **Recording covers one page.** The recorder follows the page it opened:
-  actions in a popup or a new tab are not recorded.
-- **File uploads and two toolbar checks are not recorded yet.** A file chosen
-  for an upload, and the recorder toolbar's checkbox-state and ARIA snapshot
-  checks, are left out of the recording; each shows a warning toast once per
-  recording. A check whose expected text would hold a secret, or a password
-  field's value, is dropped instead.
+- **Recording covers one page.** Actions in a popup or a new tab, the recorder
+  toolbar's checkbox-state and ARIA snapshot checks, and other interactions the
+  recorder cannot capture safely are saved as blocking **Needs review** steps,
+  with a warning toast once per recording. In Firefox a recorded navigation to a
+  page that did not open, or did not answer in time, is saved as
+  `processing-error` without an address. See the
+  [Needs review](../features/browser-steps.md#needs-review) section.
+- **Scrolling to an element first has limits.** The recorder notes where you
+  scrolled only when the scroll is yours — wheel, touch, scroll keys or
+  scrollbar — and only up and down: sideways scrolling is not noted. A field
+  that is `display:none` or missing until you scroll is still not found (one
+  hidden with `visibility:hidden` is found). A scroll of the page around an
+  iframe is not noted for steps inside it. A closed shadow root is not seen.
+  No mark is recorded when you click anywhere else or press any other key, even
+  Shift or Alt+Tab, between the scroll and the element, so scroll again just
+  before you use it. Nor is one recorded after Page Down inside a text field,
+  after a wheel with the pointer over a fixed header, or after dragging the
+  scrollbar of a right-to-left box. Scrolling can feel less smooth on a slow page while
+  recording. For a step added by hand or an older recording, turn on **Scroll
+  to it first** on the step that opens the list, never on the option.
+- **Uploads are not replayed automatically.** A file chosen for an upload is
+  saved as a blocking **Needs review** step with no file name stored, not as a
+  fill step or a reusable upload; browser steps still have no upload action. A
+  check whose expected text would hold a secret, or a password field's value, is
+  dropped instead.
+- **Needs review steps block a run.** Both the desktop app and `apiweave run`
+  refuse until each step is repaired or deleted. The `input-before-recorder` and
+  `delivery-unproven` steps store no target, keys or text, so **Re-pick element**
+  is not offered: compare the steps with what you did, re-record the affected
+  part, or delete the step only when safe. An `ambiguous-target` step is one
+  whose element nothing on the page tells apart from others like it; re-pick it
+  or describe it by what is around it. See the
+  [Needs review](../features/browser-steps.md#needs-review) section.
+- **A page-started navigation is recognised from its request.** The recorder
+  drops an **Open a page** step for a navigation it can tell the page started:
+  a POST, a GET with a `Referer` that began within 1 second of an action or
+  directly follows a page-made navigation, or a request or in-place change
+  within 1 second of an action; an address that changed in place warns
+  nothing. A browser reload or Back after that window records **Open a page**
+  again. A person who opens an address within 1 second of a choice or tick
+  loses that **Open a page** step; the next step then fails unless both
+  pages look alike. After a click, key press or typing it can be lost for up
+  to 5 seconds, without a warning, because Playwright itself treats it as
+  caused by the action. A page that sends no `Referer` and
+  navigates later than a second after the action still records **Open a
+  page**. When a document navigation is dropped only because of the timing,
+  the recording warns once: "An address opened right after another action was
+  not recorded. If you opened it yourself, add an Open a page step."
+  Recordings made before this change keep any extra **Open a page** after a
+  choice that submits its form; delete it or re-record that part. A choice
+  that saves for more than 1 second and then reloads the page records an extra
+  **Open a page** step.
+- **Waiting for requests that begin during or after an action has limits.**
+  After a click, key press, choice, tick, untick or fill ends, the run waits
+  for the `document`, `fetch`, `xhr` and `script` requests that began during
+  or after the action, or while scrolling to the element first, up to 5 seconds or the step's own timeout if shorter,
+  then 50 ms of quiet. An older request still hanging does not hold the step,
+  and a request the page starts more than 50 ms later, such as a debounced
+  search, is not waited for — the next step's own wait usually covers it. A
+  fetch the old page started is forgotten when a new document commits in that
+  frame. If a request never ends, the step passes at the limit and its
+  evidence note says the page was still waiting for the server. A link to a
+  page that keeps a request open all the time (long polling) takes those 5
+  seconds and ends with that note. A button that does nothing until the page
+  is ready passes unless a check follows it. A click that starts a request
+  which never ends costs 5 seconds (or the step's timeout, if shorter).
+- **A stable locator depends on the page's lasting details.** A name edited
+  between runs (`Blue Mug` to `Mug, blue`) makes the step fail with "found
+  nothing". A record with only changing texts (dates, prices, statuses,
+  counts), or true copies of another record, becomes `ambiguous-target`. A row
+  known only by a name also stores its price, status or date, so a changed
+  price, status or date makes the step fail. A single name in a plain box, with no list, card,
+  heading or number, is not seen as a record. A record's own number is stored
+  with the date beside it. In a table of something else that shows no date
+  (`Order A02` in a list of shipments), the step can act on the next record with
+  that number. A calendar click on day "15" finds the 15th in another month.
+  When an iframe keeps its name but shows another site, the step still acts
+  inside it. Closed shadow roots become a gap, and a page with its own
+  `window.playwright` gives a gap on every click. About 2 in 1,000 steps may be
+  recorded with a locator that fails at once in a run. Very large pages stay
+  slow to record: one click on a 10,000-row page takes 13 to 41 seconds, of
+  which APIWeave's own part is about half a second at most.
+- **Some look-alike places are not told apart.** A button in an opened detail
+  row (`Invitation not accepted`, `Send again`) can be clicked in the detail row
+  opened under another user's row. Two headings in swapped order (`Berlin` above
+  `Hamburg`, later `Hamburg` above `Berlin`) match as the same record.
+- **A button with a name of its own is not tied to the heading above it.** The
+  step clicks the same button when the page, tab, form or wizard step now shows
+  something else: `Close account` on another customer's page, `Continue` on a
+  later step. Add an `expect-text` step on the heading where that matters.
+- **Some secrets look like any other text.** A step can store a password that
+  has no word for it just before it in the same row or card, that shares its
+  text with that word and has no digit (`Password: open sesame`), that has
+  spaces or under five characters, that is the name of the element you click,
+  or whose word is in a language other than English, French, German or
+  Spanish. It can also store a short share link in small letters. Typed text that the
+  page itself shows again (a preview, chip, `output`, slider text or chosen
+  option) can also be stored as that element's name.
+- **Recording readiness is best effort.** Starting, and attaching after a
+  replay, wait up to 5 seconds for the Recording bar, which appears once
+  Playwright's recorder is listening in the page; busy page scripts can delay
+  it, and a timeout warns while recording continues. The wait reads only
+  Playwright's recorder mode, not page content. Wait for the Recording bar again
+  after each navigation before acting. See the
+  [Recording Steps](../features/browser-steps.md#recording-steps) section.
+- **Early input is best effort.** A trusted click or key press on the top-level
+  page before the Recording bar appears saves one **Needs review** step per
+  affected page load, with a reason of `input-before-recorder`, and warns once
+  per recording. Its place can be approximate or conservative around a
+  navigation, and the warning can appear even when the field later holds the
+  full typed text. Input in frames or popups may be missed. A site that calls or
+  replaces Playwright's private recorder functions can hide an
+  `input-before-recorder` gap, and forged recorder signals can force a Needs
+  review step. See the
+  [Recording Steps](../features/browser-steps.md#recording-steps) section.
+- **Stopping and closing are best effort.** Actions already received are handled
+  in order and the latest typing update is kept, but automatic checks may be
+  omitted while stopping; add an explicit expect step for the final outcome. A
+  fast close, a recording failure, a page crash or browser disconnect, or
+  running out of time leaves one last blocking `delivery-unproven` step without
+  a target. Closing soon after a click or navigation — including pressing Enter
+  to submit — can add one conservatively even when the action was recorded. See
+  the [Needs review](../features/browser-steps.md#needs-review) section.
+- **Recovery is local.** A window reload, **Load latest** and a normal quit
+  restore pending steps after their original starting point, even if selection
+  changes. Saved steps and edits are kept; unsaved steps continue from recorded
+  steps still in the graph. The recovery copy holds the pending steps and the
+  information needed to put them back in the workflow; it stays on this machine
+  and is excluded from Git and exports, while saved steps are included. A forced
+  app kill can lose unsaved steps. See
+  [Recording Steps](../features/browser-steps.md#recording-steps).
+- **Changed or unclear placement.** An unsaved **Re-record from here**
+  replacement applies only if its original chain, end connections and replaced
+  actions are unchanged. If the starting point is gone, the chain changed or
+  placement is unclear, nothing is guessed, removed or appended; pending steps
+  stay with a warning. Restore the graph and retry, or explicitly discard that
+  workflow's pending recording. No separate save exists; pending steps block a
+  new recording until that workflow is opened and saved.
+- **Reload during start.** A successful recording is picked up with **Stop**
+  available again, though the workflow may need reopening; a failed ordinary
+  start leaves no partial steps on the canvas.
+- **Normal quit waits up to 3 seconds** to open, stop and save. If still opening
+  or its end is unconfirmed at the deadline, pending steps are kept locally with
+  one final target-free **Needs review** step, reason `delivery-unproven`, even
+  with no step on the canvas; if only save confirmation is missing, the unsaved
+  steps are kept with no extra step. No `delivery-unproven` step is added for
+  quitting while secrets are still looked up or preparation is in progress
+  before a browser launch is attempted, or for a replay, element picking or an
+  intentional **Discard** of that workflow; an attempted launch or recorder
+  opening unresolved at the deadline does add it. See
+  [Needs review](../features/browser-steps.md#needs-review).
+- **Discard and Cancel on close.** **Discard** for that workflow drops its
+  pending recording without restoring it and removes its recovery copy;
+  **Cancel** keeps changes and the app open.
 - **A recording always clicks OK on a dialog.** Playwright answers every
   `alert()`, `confirm()` and `prompt()` with OK while recording, and the step
   that opened it is recorded to do the same. To record the path where it is
@@ -232,14 +401,17 @@ browser, and a wildcard host entry is skipped there.
   known because it was never typed; and while a password is retyped in a
   visible field, its start can be recorded.
 - **`playwright-core` stays pinned to an exact version.** Recording uses
-  Playwright's own recorder through an internal API, so the dependency is not
-  moved by a range bump.
+  Playwright's own recorder through an internal API, and runs use its internal
+  window list to find and close windows, so the dependency is not moved by a
+  range bump.
 - **Re-record replaces a straight line of browser steps only.** It replaces
   the step and the browser steps after it until another kind of step, a branch
   or a merge; the steps after that are kept. The new steps go back into the
   recording frame the replaced step was in; a step in a group you made gets a
   fresh `Re-recorded …` frame, and the group goes if the replacement leaves it
-  empty.
+  empty. The replacement is checked against the original chain, the steps
+  connected at either end and the replaced actions; if they changed, nothing is
+  removed or appended and the new steps remain pending with a warning.
 - **Re-pick, re-record and record-after need the steps they replay to pass.**
   Each replays the workflow up to the step first (through it, for **Record
   after this step**), so a failing earlier step has to be fixed, or re-picked,
@@ -247,7 +419,10 @@ browser, and a wildcard host entry is skipped there.
 - **Record after this step inserts, and never branches.** A run drives every
   branch on one page, one step at a time, so a parallel branch of browser
   steps would act on the page the other branch left; the action is not offered
-  on a step with more than one way out.
+  on a step with more than one way out. The named step stays the starting point
+  across reloads and quits before the steps save; if it is gone or the graph
+  changed so the insert cannot be placed cleanly, the new steps remain pending
+  with a warning.
 - **Recording is a desktop-app feature.** It is not available over MCP and not in
   the CLI, and neither are **Re-pick element**, **Re-record from here** and
   **Record after this step**.

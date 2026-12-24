@@ -3,6 +3,7 @@ import { CanvasLayoutSchema } from "./CanvasLayoutSchema"
 import { JsonValueSchema } from "./JsonValueSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { TimestampSchema } from "./TimestampSchema"
+import { WorkflowBrowserSettingsSchema } from "./WorkflowBrowserSettingsSchema"
 import { WorkflowEdgeSchema } from "./WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "./WorkflowNodeSchema"
 
@@ -18,6 +19,7 @@ export const WorkflowSchema = z
     tags: z.array(z.string()).default([]),
     collectionId: z.string().nullable().optional(),
     selectedEnvironmentId: z.string().nullable().optional(),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     nodeTemplates: z.array(JsonValueSchema).default([]),
     /** The layout the workflow was last arranged with; null or absent when it never was. */
     canvasLayout: CanvasLayoutSchema.nullable().optional(),

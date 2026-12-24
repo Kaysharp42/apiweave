@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import useTabStore from "../stores/TabStore";
 import type { CanvasLayout } from "@shared/types/CanvasLayout";
 
@@ -11,6 +12,7 @@ interface UseAutoSaveParams {
   nodes: unknown[];
   edges: unknown[];
   workflowVariables: Record<string, unknown>;
+  workflowBrowser: WorkflowBrowserSettings;
   /**
    * The environment the run will use. `sendSave` persists it on the workflow,
    * so picking another one is an unsaved edit like any other — it is not
@@ -26,6 +28,7 @@ interface Snapshot {
   edges: string | null;
   vars: Record<string, unknown> | null;
   env: string | null;
+  browser: string | null;
   layout: CanvasLayout | null;
 }
 
@@ -45,6 +48,7 @@ function isSameSnapshot(left: Snapshot, right: Snapshot): boolean {
     left.edges === right.edges &&
     left.vars === right.vars &&
     left.env === right.env &&
+    left.browser === right.browser &&
     left.layout === right.layout
   );
 }
@@ -72,6 +76,7 @@ export default function useAutoSave({
   nodes,
   edges,
   workflowVariables,
+  workflowBrowser,
   selectedEnvironment,
   canvasLayout,
   saveWorkflow,
@@ -89,6 +94,7 @@ export default function useAutoSave({
     edges: null,
     vars: null,
     env: null,
+    browser: null,
     layout: null,
   });
   /**
@@ -160,12 +166,18 @@ export default function useAutoSave({
     return parts.join("|");
   }, [edges]);
 
+  const browserSig = useMemo(
+    () => JSON.stringify(workflowBrowser),
+    [workflowBrowser],
+  );
+
   const currentSnapshotRef = useRef<Snapshot>({
     nodes: nodesSig,
     edges: edgesSig,
     vars: workflowVariables,
     env: selectedEnvironment,
     layout: canvasLayout,
+    browser: browserSig,
   });
   currentSnapshotRef.current = {
     nodes: nodesSig,
@@ -173,6 +185,7 @@ export default function useAutoSave({
     vars: workflowVariables,
     env: selectedEnvironment,
     layout: canvasLayout,
+    browser: browserSig,
   };
 
   useEffect(() => {
@@ -252,6 +265,7 @@ export default function useAutoSave({
     nodesSig,
     edgesSig,
     workflowVariables,
+    browserSig,
     selectedEnvironment,
     canvasLayout,
     autoSaveEnabled,

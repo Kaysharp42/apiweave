@@ -123,18 +123,7 @@ export class WorkspaceRepoImporter {
 
   private upsertWorkflow(workspaceId: string, incoming: WorkspaceSnapshot["workflows"][number], warnings: string[]): void {
     const stored = this.workflows.getById(incoming.workflowId)
-    const file: ExportedWorkflow = {
-      workflowId: incoming.workflowId,
-      name: incoming.name,
-      description: incoming.description,
-      nodes: incoming.nodes,
-      edges: incoming.edges,
-      variables: incoming.variables,
-      tags: incoming.tags,
-      selectedEnvironmentId: incoming.selectedEnvironmentId,
-      nodeTemplates: incoming.nodeTemplates,
-      canvasLayout: incoming.canvasLayout,
-    }
+    const file = workflowFileFromSnapshot(incoming)
     if (stored !== undefined && stored.collectionId === incoming.projectId
       && workflowFileText(exportWorkflow(stored)) === workflowFileText(file)) return
 
@@ -148,6 +137,7 @@ export class WorkspaceRepoImporter {
       tags: [...incoming.tags],
       collectionId: incoming.projectId,
       selectedEnvironmentId: incoming.selectedEnvironmentId,
+      browser: incoming.browser ?? {},
       nodeTemplates: keepWithheldNodeTemplates(stored, incoming.nodeTemplates),
       canvasLayout: incoming.canvasLayout,
     }
@@ -277,6 +267,22 @@ export class WorkspaceRepoImporter {
   private presetIsElsewhere(presetId: string, workspaceId: string): boolean {
     const stored = this.presets.getById(presetId)
     return stored !== undefined && stored.workspaceId !== workspaceId
+  }
+}
+
+function workflowFileFromSnapshot(incoming: WorkspaceSnapshot["workflows"][number]): ExportedWorkflow {
+  return {
+    workflowId: incoming.workflowId,
+    name: incoming.name,
+    description: incoming.description,
+    nodes: incoming.nodes,
+    edges: incoming.edges,
+    variables: incoming.variables,
+    tags: incoming.tags,
+    selectedEnvironmentId: incoming.selectedEnvironmentId,
+    ...(incoming.browser !== undefined ? { browser: incoming.browser } : {}),
+    nodeTemplates: incoming.nodeTemplates,
+    canvasLayout: incoming.canvasLayout,
   }
 }
 

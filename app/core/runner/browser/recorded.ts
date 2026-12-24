@@ -1,11 +1,13 @@
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
+import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
-import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
-import { parseRecordedSelector } from "./selector_parse"
+import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import { recordedFrame } from "./selector_parse"
 import {
   containsSecret,
   containsSecretInAddress,
+  showsMaskedPassword,
   showsSecret,
   templateCheck,
   templateFill,
@@ -13,29 +15,13 @@ import {
   type RecordedPassword,
   type RecordingValues,
 } from "./recording_values"
+import { fileBasename, type EventDisposition, type RawActionClass, type RawClickPoint, type RecorderAction } from "./recorder_adapter"
 
-/**
- * The fields of a Playwright recorder action this converter reads. Playwright
- * sends more — `ariaSnapshot` holds the whole page with every typed value, the
- * password included — and {@link readRecorderAction} drops all of it at the
- * boundary. The recording reads the page's landmarks out of that snapshot on
- * its own (`readActionLandmarks`) and keeps nothing else of it.
- */
-export interface RecorderAction {
-  readonly name: string
-  readonly selector?: string
-  readonly url?: string
-  readonly text?: string
-  readonly options?: readonly string[]
-  readonly key?: string
-  readonly modifiers?: number
-  readonly button?: string
-  readonly clickCount?: number
-  /** `assertValue`: the field value the user checked. */
-  readonly value?: string
-  /** `assertText`: true for "contains", false for the whole text. */
-  readonly substring?: boolean
-}
+/** A click position as the browser step stores it. */
+type ClickPosition = NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
+
+/** The needs-review reason for a positioned click whose canvas measurement was refused. */
+export const CLICK_POSITION_REASON: BrowserNeedsReviewReason = "click-unmeasured"
 
 /** One recorder event, as the recording hands it over. */
 export interface RecorderEvent {
@@ -45,63 +31,55 @@ export interface RecorderEvent {
   readonly onMainPage: boolean
   /** For a fill or a value check: whether the field is an `<input type="password">`. Asked of the page by the recording. */
   readonly isPassword?: boolean
+  /** For a fill or a value check: true when the recording found a file field, even when the payload has no fake path. */
+  readonly isFile?: boolean
+  /** A separate, validated click measurement queued by the recording, or null when it was refused. */
+  readonly position?: ClickPosition | null
+  /** For a main-page press: whether the recording judged it a page-level key. */
+  readonly pageLevel?: boolean
+  /** For a main-page click: whether its target is an image map area, asked of the page by the recording. */
+  readonly isImageMap?: boolean
+  /** For a non-main page: which popup or new tab this event belongs to. */
+  readonly popupId?: string
 }
 
-/** The recorder actions whose field the recording asks the page about: is it a password? */
+/** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
 export function readsField(action: RecorderAction): boolean {
   return action.name === "fill" || action.name === "assertValue"
 }
 
-/** What one event changed: steps to insert or replace, in order, and messages for the user. */
+/** Browsers' stand-in path for a chosen file (verified in Chromium and Firefox): a drive letter, then `\fakepath\`. */
+const FAKE_FILE_PATH = /^[a-z]:\\fakepath\\/i
+
+/** Whether an event reports a file choice, by flag or by that fake path. */
+function uploadEvent(event: RecorderEvent): boolean {
+  const { action } = event
+  if (action.name === "setInputFiles") return true
+  if (!readsField(action)) return false
+  return event.isFile === true || FAKE_FILE_PATH.test(action.text ?? "") || FAKE_FILE_PATH.test(action.value ?? "")
+}
+
+/** A failed action carrying a chosen file's fake path keeps only its name and selector. */
+function failedAction(action: RecorderAction): RecorderAction {
+  if (!readsField(action)) return action
+  const fake = [action.text, action.value].some((value) => value !== undefined && FAKE_FILE_PATH.test(value))
+  if (!fake) return action
+  return action.selector === undefined ? { name: action.name } : { name: action.name, selector: action.selector }
+}
+
+/** What one event changed: steps to insert or replace, in order, messages for the user, and what it came to. */
 export interface ConverterOutput {
   readonly steps: readonly RecordedBrowserStep[]
   readonly warnings: readonly string[]
+  readonly disposition: EventDisposition
 }
 
-/** Copy the fields the converter reads out of a raw recorder payload, and nothing else. */
-export function readRecorderAction(raw: unknown): RecorderAction | null {
-  if (typeof raw !== "object" || raw === null) return null
-  const record = raw as Record<string, unknown>
-  const name = record["name"]
-  if (typeof name !== "string") return null
-  const text = (key: string): string | undefined => {
-    const value = record[key]
-    return typeof value === "string" ? value : undefined
-  }
-  const count = (key: string): number | undefined => {
-    const value = record[key]
-    return typeof value === "number" && Number.isFinite(value) ? value : undefined
-  }
-  const options = record["options"]
-  const action: { -readonly [K in keyof RecorderAction]: RecorderAction[K] } = { name }
-  const fields = {
-    selector: text("selector"),
-    url: text("url"),
-    text: text("text"),
-    key: text("key"),
-    button: text("button"),
-    value: text("value"),
-  }
-  for (const [key, value] of Object.entries(fields)) if (value !== undefined) action[key as keyof typeof fields] = value
-  const modifiers = count("modifiers")
-  if (modifiers !== undefined) action.modifiers = modifiers
-  const clickCount = count("clickCount")
-  if (clickCount !== undefined) action.clickCount = clickCount
-  if (typeof record["substring"] === "boolean") action.substring = record["substring"]
-  if (Array.isArray(options)) action.options = options.filter((option): option is string => typeof option === "string")
-  return action
-}
-
-/** One string field of a raw recorder event, the rest of it left unread; null when the field is not a string. */
-export function readRecorderText(raw: unknown, field: string): string | null {
-  if (typeof raw !== "object" || raw === null) return null
-  const value = (raw as Record<string, unknown>)[field]
-  return typeof value === "string" ? value : null
-}
-
-/** The name of a recorder signal (`dialog`, `popup`, `download`…), and nothing else from it. */
-export function readRecorderSignal(raw: unknown): string | null {
-  return readRecorderText(raw, "name")
+/** Resolve a supplied raw click point against its optional validated measurement; null when it cannot be trusted. */
+function resolveClickPosition(raw: RawClickPoint | null, measurement: unknown): ClickPosition | null {
+  if (raw === null) return null
+  const parsed = BrowserClickPositionSchema.safeParse(measurement)
+  if (!parsed.success || parsed.data.x !== raw.x || parsed.data.y !== raw.y) return null
+  return parsed.data
 }
 
 /** Playwright's modifier bitmask, the way its own code generator reads it: Control and Meta are both `ControlOrMeta`. */
@@ -114,6 +92,11 @@ function modifierKeys(mask: number | undefined): Array<"Alt" | "ControlOrMeta" |
   return keys
 }
 
+/** The toolbar checks that have a browser step of their own. */
+const SUPPORTED_CHECKS: ReadonlySet<string> = new Set(["assertVisible", "assertText", "assertValue"])
+/** The recorder actions that act on an element. */
+const ON_ELEMENT_ACTIONS: ReadonlySet<string> = new Set(["click", "fill", "check", "uncheck", "hover", "select"])
+
 /** Messages shown once per recording for what it cannot turn into a step. */
 const WARNINGS = {
   popup: "The page opened a popup or a new tab. Browser steps drive one page, so nothing done there was recorded.",
@@ -124,9 +107,18 @@ const WARNINGS = {
   dialogElsewhere:
     "The page showed a dialog a while after the last step, or after a step that cannot answer one. When the workflow runs, that dialog is cancelled.",
   upload: "File uploads are not supported by browser steps yet, so this one was not recorded.",
-  element: "A step was not recorded: the element it used could not be described.",
+  imageMap: "Clicks on an image map area are not supported by browser steps yet, so this click needs review.",
+  processingError: "A recorded action could not be processed, so it was saved as a Needs review step. Re-record it or replace it before running.",
+  unsupportedAction:
+    "A recorded action has no matching step in APIWeave, so it was saved as a Needs review step. Replace it with a step or delete it before running.",
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
+  clickRefused: "The canvas click could not be measured. Re-record it before running this workflow.",
+  deliveryUnproven:
+    "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.",
+  inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
+  ambiguousTarget:
+    "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
 } as const
 
 type Converted =
@@ -136,6 +128,15 @@ type Converted =
 
 /** What a config that has been checked comes to: it is sent, or there is a reason it is not. */
 type CheckedResult = Exclude<Converted, { readonly kind: "withheld" }>
+
+/** What one emitted event became: steps to send and the disposition to report. */
+interface Emitted {
+  readonly steps: readonly RecordedBrowserStep[]
+  readonly disposition: EventDisposition
+}
+
+/** A classified raw recorder action with no matching step. */
+type UnsupportedAction = Extract<RawActionClass, { readonly kind: "unsupported" }>
 
 /**
  * Every string a config holds, walked as values: `JSON.stringify` escapes `"`
@@ -204,7 +205,23 @@ function locatorPageText(value: unknown, into: string[] = []): string[] {
 
 /** Whether a locator's page text shows a secret or the start of one. */
 function locatorShowsSecret(locator: BrowserLocator, values: RecordingValues): boolean {
-  return locatorPageText(locator).some((text) => showsSecret(text, values))
+  return locatorPageText(locator).some((text) => showsSecret(text, values) || containsSecretInAddress(text, values))
+}
+
+/** Whether a stored text is one piece of a secret the page shows whole, such as a password with its digits coloured. */
+function showsSecretInPieces(texts: readonly string[], around: readonly string[], values: RecordingValues): boolean {
+  const secrets = [...Object.values(values.secrets), ...(values.recordedPasswords ?? []).map(({ value }) => value)].filter((secret) => containsSecret(secret, values))
+  return secrets.some((secret) => {
+    if (!around.some((text) => text.includes(secret))) return false
+    // One or two characters in all, such as a page number, tell nothing about the secret.
+    const pieces = texts.filter((text) => secret.includes(text))
+    return pieces.join("").length > 2
+  })
+}
+
+/** The password `action` is typing, if it is one: not remembered yet, but already not to be stored. */
+function typedPassword(state: StepState): string | undefined {
+  return state.isPassword && state.action.name === "fill" ? state.action.text : undefined
 }
 
 /** What an element the user picked becomes: its locator, or why it cannot have one. */
@@ -212,14 +229,22 @@ export type PickedLocator =
   | { readonly kind: "locator"; readonly locator: BrowserLocator }
   /** The element's text or attributes show a secret, or its start: storing the locator would store it. */
   | { readonly kind: "secret" }
-  /** Playwright described the element in a way no locator can hold. */
-  | { readonly kind: "undescribable" }
+  /** Nothing on the page tells the element apart from others like it. */
+  | { readonly kind: "ambiguous" }
 
-/** The locator for a selector from `page.pickLocator()`, checked like a recorded step's. */
-export function locatorFromSelector(selector: string, values: RecordingValues): PickedLocator {
-  const locator = parseRecordedSelector(selector)
-  if (locator === null) return { kind: "undescribable" }
-  if (selectorShowsSecret(selector, values) || locatorShowsSecret(locator, values)) return { kind: "secret" }
+/** A recorded action's locator, or null when the page did not tell its element, or its iframe, apart from others. */
+function identified(action: RecorderAction): BrowserLocator | null {
+  if (action.target == null || action.selector === undefined) return null
+  const frame = recordedFrame(action.selector)
+  if (frame === null) return null
+  return frame === "" ? action.target : { ...action.target, frame }
+}
+
+/** The locator for a selector from `page.pickLocator()` and its in-page target, checked like a recorded step's. */
+export function locatorFromPick(selector: string, target: BrowserLocator | null, values: RecordingValues, around: readonly string[] = []): PickedLocator {
+  const locator = identified({ name: "pick", selector, target })
+  if (locator === null) return { kind: "ambiguous" }
+  if (selectorShowsSecret(selector, values) || locatorShowsSecret(locator, values) || showsSecretInPieces(locatorPageText(locator), around, values)) return { kind: "secret" }
   return { kind: "locator", locator }
 }
 
@@ -233,18 +258,69 @@ interface StepState {
   readonly stepId: string
   action: RecorderAction
   isPassword: boolean
+  /** The click position resolved for this step, preserved across updates that lack a raw point; null when refused. */
+  position?: ClickPosition | null
+  /** For a click: whether the recording found an image map area as its target. */
+  isImageMap?: boolean
+  /** Whether the last config sent for this step was a needs-review gap that no later action may take over. */
+  needsReview?: boolean
   /** The placeholder secret this step was given, kept so its updates keep the same name. */
   unsetSecret?: string
   /** The last update was held back because it ended in the start of a secret. */
   withheld: boolean
+  /** For a press: whether it was judged a page-level key, kept across its updates. */
+  pageLevel?: boolean
   /** The latest value this password fill step remembered, if any. */
   passwordEntry?: RecordedPassword
   /** The selector and text last recorded while this password field's selector stayed the same as its text changed. */
   stableSelector?: { readonly selector: string; readonly password: string }
   /** The page showed a dialog after this click or key press, and the recording clicked OK. */
   acceptsDialog?: true
+  /** The action could not be processed: it converts to a processing-error gap. */
+  failed?: boolean
+  /** Where the user scrolled to before acting, 0 top to 1 bottom; kept across updates. */
+  scrollTo?: number | undefined
   /** The config last sent, so an update that changes nothing sends nothing. */
   sent?: string
+}
+
+/** Record the click position an event carries, preserving a previous measured one when the update omits its raw point. */
+function applyClickPosition(state: StepState, event: RecorderEvent): void {
+  if (event.action.name !== "click") return
+  if (event.action.position !== undefined) {
+    state.position = resolveClickPosition(event.action.position, event.position)
+    return
+  }
+  if (event.kind !== "added" || event.position === undefined) return
+  if (event.position === null) {
+    state.position = null
+    return
+  }
+  const parsed = BrowserClickPositionSchema.safeParse(event.position)
+  if (parsed.success) state.position = parsed.data
+}
+
+/** The recorded scroll place, rounded to two decimals, for a config that has a locator. */
+function scrollToField(state: StepState): { readonly scrollTo?: number } {
+  return state.scrollTo === undefined ? {} : { scrollTo: Math.round(state.scrollTo * 100) / 100 }
+}
+
+/** Build a click step's config from its measured point, modifiers and button. */
+function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData {
+  const { action } = state
+  const modifiers = modifierKeys(action.modifiers)
+  const clickCount = action.clickCount ?? 1
+  const button = action.button === "right" || action.button === "middle" ? action.button : undefined
+  return {
+    action: "click",
+    locator,
+    ...(state.position == null ? {} : { position: state.position }),
+    ...(button === undefined ? {} : { button }),
+    ...(clickCount > 1 ? { clickCount } : {}),
+    ...(modifiers.length > 0 ? { modifiers } : {}),
+    ...dialogField(state),
+    ...scrollToField(state),
+  }
 }
 
 /**
@@ -257,7 +333,8 @@ interface StepState {
  * - Clicking into a field comes as a `click` just before its `fill`. The click
  *   has already been sent, so the fill takes over its step instead of dropping it.
  * - A `click` with `clickCount: 0` (after a key press) is noise and is dropped.
- * - `openPage` and `closePage` produce no step; a second page is a popup.
+ * - `openPage` and `closePage` produce no step; a popup or second tab
+ *   contributes one needs-review step at its first action.
  * - The toolbar's checks arrive as `assertVisible`, `assertText` and
  *   `assertValue`, and become `expect-*` steps.
  * - A `dialog` signal follows the action that opened the dialog, at once (see
@@ -275,6 +352,18 @@ export class RecordingConverter {
   private sawFirstPage: boolean
   private readonly warned = new Set<keyof typeof WARNINGS>()
   private unsetCount = 0
+  /**
+   * An upload was skipped and its `updated` events may still be arriving.
+   * If an update arrives without a path or flag, it still belongs to the
+   * skipped upload, so updates are dropped until the next added action.
+   */
+  private skippingUpload = false
+  /** Basenames of skipped uploads, kept in memory only so automatic outcome checks never record one. */
+  private readonly uploadNames = new Set<string>()
+  /** Popup pages that have already contributed their one needs-review step. */
+  private readonly popupPages = new Set<string>()
+  /** The recording already ended with its one delivery-unproven gap. */
+  private deliveryUnprovenSent = false
   /** Values typed into password fields in this recording, kept in memory only under their step's placeholder secret. */
   private readonly recordedPasswords: RecordedPassword[] = []
   /** Password values typed in fields whose selector stayed the same while their text changed; that selector cannot hold them. */
@@ -298,23 +387,38 @@ export class RecordingConverter {
   }
 
   /** Apply one recorder event. */
+  // fallow-ignore-next-line complexity -- one linear pass over a recorder event's facts, in the order they must land; CRAP is a coverage estimate.
   public apply(event: RecorderEvent): ConverterOutput {
     const warnings: string[] = []
-    if (!event.onMainPage) {
+    this.rememberUpload(event.action, event.isFile === true)
+    if (!event.onMainPage) return this.applyPopup(event, warnings)
+    if (event.kind === "added") this.skippingUpload = false
+    if (uploadEvent(event)) {
       this.current = null
-      this.warn("popup", warnings)
-      return { steps: [], warnings }
+      this.skippingUpload = true
+      this.warn("upload", warnings)
+      if (event.kind === "updated") return { steps: [], warnings, disposition: "merged" }
+      return {
+        steps: [this.needsReviewStep("upload", event.action, event.action.selector)],
+        warnings,
+        disposition: "gap",
+      }
     }
+    if (this.skippingUpload && event.kind === "updated") return { steps: [], warnings, disposition: "merged" }
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
-    if (state === null) return { steps: [], warnings }
+    if (state === null) return { steps: [], warnings, disposition: "noise" }
+    applyClickPosition(state, event)
+    state.scrollTo = event.action.scrollTo ?? state.scrollTo
     state.isPassword ||= event.isPassword === true
+    state.isImageMap ||= event.isImageMap === true
+    if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
     this.noteSelectorStability(state, event.action)
     state.action = event.action
     const passwordFill = state.action.name === "fill" && state.isPassword
     if (passwordFill) this.forgetPassword(state)
-    const output = { steps: this.emit(state, warnings), warnings }
+    const emitted = this.emit(state, warnings)
     if (passwordFill) this.rememberPassword(state, state.action.text ?? "")
-    return output
+    return { steps: emitted.steps, warnings, disposition: emitted.disposition }
   }
 
   /** Note whether this password fill kept its selector while its text changed. */
@@ -363,6 +467,107 @@ export class RecordingConverter {
     this.recordedPasswords.push(entry)
   }
 
+  /** Drop a recorder action that records no step, and end the step an update would replace. */
+  public noise(): ConverterOutput {
+    this.current = null
+    return { steps: [], warnings: [], disposition: "noise" }
+  }
+
+  /** A recorder action APIWeave has no step for: record its gap, with a safe locator when one can be read. */
+  public unsupported(c: UnsupportedAction, popupId?: string): ConverterOutput {
+    const warnings: string[] = []
+    for (const name of c.files ?? []) if (name !== "") this.uploadNames.add(name)
+    if (popupId !== undefined) return this.popupGap(c.action, popupId, warnings)
+    this.current = null
+    if (c.reason === "upload") {
+      this.skippingUpload = true
+      this.warn("upload", warnings)
+      return {
+        steps: [this.needsReviewStep("upload", c.action, c.action.selector)],
+        warnings,
+        disposition: "gap",
+      }
+    }
+    if (c.reason === "unsupported-check") this.warn("check", warnings)
+    else if (c.reason === "unsupported-action") this.warn("unsupportedAction", warnings)
+    const config = this.gapConfig(c.reason, c.action, c.action.selector)
+    const state: StepState = {
+      stepId: this.newStepId(),
+      action: c.action,
+      isPassword: false,
+      withheld: false,
+      needsReview: true,
+      sent: JSON.stringify(config),
+    }
+    this.current = state
+    this.steps.push(state)
+    return { steps: [{ stepId: state.stepId, config }], warnings, disposition: "gap" }
+  }
+
+  /** A failed state with the action whose typed data automatic checks must still avoid. */
+  private failedState(action: RecorderAction | undefined): StepState {
+    return {
+      stepId: this.newStepId(),
+      action: action ?? { name: "unknown" },
+      isPassword: false,
+      withheld: false,
+      failed: true,
+    }
+  }
+
+  /** Emit a failed state and return its output. */
+  private emitFailure(state: StepState, warnings: string[]): ConverterOutput {
+    const emitted = this.emit(state, warnings)
+    return { steps: emitted.steps, warnings, disposition: emitted.disposition }
+  }
+
+  /**
+   * Record an action that could not be processed as a processing-error gap.
+   * An update replaces the step it belongs to under the same `stepId`; any
+   * other event becomes a new gap that later updates merge into. The failed
+   * state keeps its action so typed values stay out of automatic checks.
+   */
+  public processingError(kind: "added" | "updated", action?: RecorderAction): ConverterOutput {
+    const warnings: string[] = []
+    if (action !== undefined) this.rememberUpload(action, false)
+    const failed = action === undefined ? undefined : failedAction(action)
+    if (kind === "updated" && this.current !== null) {
+      const state = this.current
+      if (failed !== undefined) state.action = failed
+      state.failed = true
+      const emitted = this.emit(state, warnings)
+      return { steps: emitted.steps, warnings, disposition: emitted.disposition }
+    }
+    const state = this.failedState(failed)
+    this.current = state
+    return this.emitFailure(state, warnings)
+  }
+
+  /**
+   * A signal that could not be handled becomes a processing-error gap without
+   * taking over the current action: a later update still belongs to that action.
+   */
+  public signalProcessingError(): ConverterOutput {
+    const warnings: string[] = []
+    return this.emitFailure(this.failedState(undefined), warnings)
+  }
+
+  /** One needs-review step per popup or new tab, emitted at that page's first action. */
+  private popupGap(action: RecorderAction, popupId: string | undefined, warnings: string[]): ConverterOutput {
+    this.current = null
+    this.warn("popup", warnings)
+    if (action.name === "closePage") return { steps: [], warnings, disposition: "noise" }
+    const key = popupId ?? "popup"
+    if (this.popupPages.has(key)) return { steps: [], warnings, disposition: "merged" }
+    this.popupPages.add(key)
+    return { steps: [this.needsReviewStep("popup", action, undefined)], warnings, disposition: "gap" }
+  }
+
+  /** One needs-review step per popup or new tab, emitted at that page's first action. */
+  private applyPopup(event: RecorderEvent, warnings: string[]): ConverterOutput {
+    return this.popupGap(event.action, event.popupId, warnings)
+  }
+
   /**
    * Apply one recorder signal. Only `dialog` changes a step: Playwright sends
    * it right after the action that opened the dialog, which the recording
@@ -374,16 +579,23 @@ export class RecordingConverter {
    */
   public signal(name: string, onMainPage: boolean, isRecent: boolean): ConverterOutput {
     const warnings: string[] = []
-    if (name !== "dialog" || !onMainPage) return { steps: [], warnings }
+    if (name !== "dialog" || !onMainPage) return { steps: [], warnings, disposition: "noise" }
     const state = this.current
     const opener = state?.action.name
-    if (!isRecent || state === null || state.sent === undefined || (opener !== "click" && opener !== "press")) {
+    if (
+      !isRecent ||
+      state === null ||
+      state.sent === undefined ||
+      state.needsReview === true ||
+      (opener !== "click" && opener !== "press")
+    ) {
       this.warn("dialogElsewhere", warnings)
-      return { steps: [], warnings }
+      return { steps: [], warnings, disposition: "noise" }
     }
     this.warn("dialog", warnings)
     state.acceptsDialog = true
-    return { steps: this.emit(state, warnings), warnings }
+    const emitted = this.emit(state, warnings)
+    return { steps: emitted.steps, warnings, disposition: emitted.disposition }
   }
 
   /**
@@ -392,16 +604,32 @@ export class RecordingConverter {
    * sent. Its locator was never checked while it was held back, so the step is
    * checked here too and dropped if the element's own text shows a secret.
    */
+  // fallow-ignore-next-line complexity -- one branch per withheld state outcome: unreadable, ambiguous gap, or placeholder fill
   public finish(): ConverterOutput {
     const steps: RecordedBrowserStep[] = []
     const warnings: string[] = []
     for (const state of this.steps) {
       if (!state.withheld || state.action.selector === undefined) continue
-      const locator = parseRecordedSelector(state.action.selector)
-      if (locator === null) continue
+      const locator = identified(state.action)
+      if (locator === null) {
+        state.withheld = false
+        const converted = this.convertNeedsReview("ambiguous-target", state.action)
+        if (converted.kind === "skip") {
+          if (converted.warning !== undefined) this.warn(converted.warning, warnings)
+          continue
+        }
+        state.needsReview = true
+        state.sent = JSON.stringify(converted.config)
+        this.warnForNeedsReview(converted.config, warnings)
+        steps.push({ stepId: state.stepId, config: converted.config })
+        continue
+      }
       state.withheld = false
       const unsetSecret = state.unsetSecret ?? this.nextUnsetSecret("UNSET_SECRET")
-      const converted = this.checked({ action: "fill", locator, value: `{{secrets.${unsetSecret}}}` }, state.action)
+      const converted = this.checked(
+        { action: "fill", locator, value: `{{secrets.${unsetSecret}}}`, ...scrollToField(state) },
+        state.action,
+      )
       if (converted.kind === "skip") {
         if (converted.warning !== undefined) this.warn(converted.warning, warnings)
         continue
@@ -410,7 +638,38 @@ export class RecordingConverter {
       state.sent = JSON.stringify(converted.config)
       steps.push({ stepId: state.stepId, config: converted.config })
     }
-    return { steps, warnings }
+    const disposition =
+      steps.length === 0 ? "noise" : steps.some((step) => step.config.action === "needs-review") ? "gap" : "step"
+    return { steps, warnings, disposition }
+  }
+
+  /**
+   * Mark an end whose delivery could not be proven, once: a locator-less
+   * needs-review step at the end plus its warning. Later calls do nothing.
+   */
+  public deliveryUnproven(): ConverterOutput {
+    if (this.deliveryUnprovenSent) return { steps: [], warnings: [], disposition: "noise" }
+    this.deliveryUnprovenSent = true
+    const warnings: string[] = []
+    this.warn("deliveryUnproven", warnings)
+    this.current = null
+    return {
+      steps: [this.needsReviewStep("delivery-unproven", { name: "unknown" }, undefined)],
+      warnings,
+      disposition: "gap",
+    }
+  }
+
+  /** Mark where input happened before the recorder was listening. */
+  public inputBeforeRecorder(): ConverterOutput {
+    const warnings: string[] = []
+    this.warn("inputBeforeRecorder", warnings)
+    this.current = null
+    return {
+      steps: [this.needsReviewStep("input-before-recorder", { name: "unknown" }, undefined)],
+      warnings,
+      disposition: "gap",
+    }
   }
 
   /**
@@ -422,11 +681,13 @@ export class RecordingConverter {
    */
   public addCheck(config: BrowserNodeData): ConverterOutput {
     const action: RecorderAction = { name: config.action }
-    const converted = this.checked(config, action)
-    if (converted.kind === "skip") return { steps: [], warnings: [] }
+    const converted = this.checked(config, action, undefined, "drop")
+    if (converted.kind === "skip") {
+      return { steps: [], warnings: [], disposition: converted.warning === undefined ? "noise" : "secret" }
+    }
     const state: StepState = { stepId: this.newStepId(), action, isPassword: false, withheld: false, sent: JSON.stringify(converted.config) }
     this.steps.push(state)
-    return { steps: [{ stepId: state.stepId, config: converted.config }], warnings: [] }
+    return { steps: [{ stepId: state.stepId, config: converted.config }], warnings: [], disposition: "step" }
   }
 
   /** The values every check compares against, including passwords typed in this recording. Never sent. */
@@ -445,6 +706,21 @@ export class RecordingConverter {
     ]
   }
 
+  /** What an automatic outcome check must not record: typed values plus the basenames of skipped uploads. */
+  public avoidedTexts(): string[] {
+    return [...this.typedValues(), ...this.uploadNames]
+  }
+
+  /** Keep the basenames of file choices in `action` in memory, never the path or a step. */
+  private rememberUpload(action: RecorderAction, isFile: boolean): void {
+    if (!readsField(action)) return
+    for (const value of [action.text, action.value]) {
+      if (value === undefined || (!isFile && !FAKE_FILE_PATH.test(value))) continue
+      const name = fileBasename(value)
+      if (name !== "") this.uploadNames.add(name)
+    }
+  }
+
   /** The step a newly added action becomes, or null when it becomes none. */
   private place(action: RecorderAction, warnings: string[]): StepState | null {
     this.current = null
@@ -455,7 +731,17 @@ export class RecordingConverter {
     }
     if (action.name === "closePage" || (action.name === "click" && action.clickCount === 0)) return null
     const last = this.steps.at(-1)
-    if (action.name === "fill" && last !== undefined && last.action.name === "click" && last.action.selector === action.selector) {
+    if ((action.name === "fill" && action.field !== undefined && last?.action.name === "fill" && last.action.field === action.field) || (action.completesClick === true && last?.action.name === "click")) {
+      this.current = last!
+      return last!
+    }
+    if (
+      action.name === "fill" &&
+      last !== undefined &&
+      last.action.name === "click" &&
+      last.action.selector === action.selector &&
+      last.needsReview !== true
+    ) {
       this.current = last
       return last
     }
@@ -465,45 +751,138 @@ export class RecordingConverter {
   }
 
   /** Convert `state` and return it as a step, unless it is unchanged, held back or skipped. */
-  private emit(state: StepState, warnings: string[]): RecordedBrowserStep[] {
+  private emit(state: StepState, warnings: string[]): Emitted {
     const converted = this.convert(state)
     if (converted.kind === "skip") {
       if (converted.warning !== undefined) this.warn(converted.warning, warnings)
       // A step already on the canvas stays as it was; a new one never appears.
       if (this.current === state && state.sent === undefined) this.current = null
-      return []
+      return { steps: [], disposition: "secret" }
     }
     if (!this.steps.includes(state)) this.steps.push(state)
     if (converted.kind === "withheld") {
       state.withheld = true
-      return []
+      return { steps: [], disposition: "withheld" }
     }
     state.withheld = false
+    state.needsReview = converted.config.action === "needs-review"
+    this.warnForNeedsReview(converted.config, warnings)
     const serialized = JSON.stringify(converted.config)
-    if (serialized === state.sent) return []
+    if (serialized === state.sent) return { steps: [], disposition: "merged" }
     state.sent = serialized
-    return [{ stepId: state.stepId, config: converted.config }]
+    return {
+      steps: [{ stepId: state.stepId, config: converted.config }],
+      disposition: converted.config.action === "needs-review" ? "gap" : "step",
+    }
+  }
+
+  /** Warn once per recording for the needs-review reasons that explain themselves. */
+  private warnForNeedsReview(config: BrowserNodeData, warnings: string[]): void {
+    if (config.action !== "needs-review") return
+    if (config.reason === CLICK_POSITION_REASON) this.warn("clickRefused", warnings)
+    else if (config.reason === "image-map") this.warn("imageMap", warnings)
+    else if (config.reason === "unsupported-check") this.warn("check", warnings)
+    else if (config.reason === "unsupported-action") this.warn("unsupportedAction", warnings)
+    else if (config.reason === "processing-error") this.warn("processingError", warnings)
+    else if (config.reason === "ambiguous-target") this.warn("ambiguousTarget", warnings)
   }
 
   private convert(state: StepState): Converted {
     const { action } = state
-    if (action.name === "navigate") {
-      if (action.url === undefined) return { kind: "skip" }
-      const url = templateUrl(action.url, this.values)
-      return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
+    if (state.failed === true) return this.convertNeedsReview("processing-error", action)
+    const special = this.convertSpecialAction(state)
+    if (special !== null) return special
+    if (!ON_ELEMENT_ACTIONS.has(action.name) && !action.name.startsWith("assert")) {
+      return this.convertNeedsReview("unsupported-action", action)
     }
-    if (action.name === "setInputFiles") return { kind: "skip", warning: "upload" }
-    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
-    if (locator === null) return { kind: "skip", warning: "element" }
-    if (action.name === "press") {
-      if (action.key === undefined) return { kind: "skip" }
-      const key = [...modifierKeys(action.modifiers), action.key].join("+")
-      const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
-      return this.checked(config, action)
+    if (action.selector === undefined) return this.convertNeedsReview("processing-error", action)
+    const locator = identified(action)
+    if (locator === null) {
+      // A fill whose typed value ends in the start of a secret stays held back
+      // until the value settles or the recording ends, even without a target.
+      if (action.name === "fill") {
+        const templated = templateFill(action.text ?? "", this.values, state.isPassword)
+        if (templated.kind === "withheld") return templated
+      }
+      return this.convertNeedsReview("ambiguous-target", action, typedPassword(state))
     }
-    if (locator === undefined) return { kind: "skip" }
-    if (action.name.startsWith("assert")) return this.convertCheck(state, locator)
-    return this.convertOnElement(state, locator)
+    return action.name.startsWith("assert") ? this.convertCheck(state, locator) : this.convertOnElement(state, locator)
+  }
+
+  /** Actions with their own conversion, or a needs-review gap, before element lookup. */
+  private convertSpecialAction(state: StepState): Converted | null {
+    const { action } = state
+    if (action.name === "navigate") return this.convertNavigate(action)
+    if (action.name === "press") return this.convertPress(state)
+    if (action.name === "click" && state.isImageMap === true) return this.convertNeedsReview("image-map", action)
+    if (action.name === "click" && state.position === null) return this.convertNeedsReview(CLICK_POSITION_REASON, action)
+    if (action.name.startsWith("assert") && !SUPPORTED_CHECKS.has(action.name)) {
+      return this.convertNeedsReview("unsupported-check", action)
+    }
+    return null
+  }
+
+  /** A needs-review config carrying only its reason and, when it can be read safely, an element locator. */
+  private needsReviewConfig(
+    reason: BrowserNeedsReviewReason,
+    action: RecorderAction,
+    selector: string | undefined,
+  ): BrowserNodeData {
+    const locator = selector === undefined || action.name === "press" ? undefined : (identified(action) ?? action.hint)
+    return {
+      action: "needs-review",
+      reason,
+      ...(locator === undefined ? {} : { locator }),
+    }
+  }
+
+  /** A checked needs-review config; an invalid one still leaves a locator-less gap. */
+  private gapConfig(
+    reason: BrowserNeedsReviewReason,
+    action: RecorderAction,
+    selector: string | undefined,
+    currentPassword?: string,
+  ): BrowserNodeData {
+    const converted = this.checked(this.needsReviewConfig(reason, action, selector), { name: action.name, ...(action.around === undefined ? {} : { around: action.around }) }, currentPassword)
+    return converted.kind === "config" ? converted.config : this.needsReviewConfig(reason, action, undefined)
+  }
+
+  private convertNeedsReview(reason: BrowserNeedsReviewReason, action: RecorderAction, currentPassword?: string): CheckedResult {
+    return { kind: "config", config: this.gapConfig(reason, action, action.selector, currentPassword) }
+  }
+
+  /** A needs-review step that is not part of the step list's update tracking, such as an upload or popup. */
+  private needsReviewStep(
+    reason: BrowserNeedsReviewReason,
+    action: RecorderAction,
+    selector: string | undefined,
+  ): RecordedBrowserStep {
+    return { stepId: this.newStepId(), config: this.gapConfig(reason, action, selector) }
+  }
+
+  private convertNavigate(action: RecorderAction): Converted {
+    if (action.url === undefined) return this.convertNeedsReview("processing-error", action)
+    const url = templateUrl(action.url, this.values)
+    return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
+  }
+
+  private convertPress(state: StepState): Converted {
+    const { action } = state
+    if (action.key === undefined) return this.convertNeedsReview("processing-error", action)
+    const key = [...modifierKeys(action.modifiers), action.key].join("+")
+    if (state.pageLevel === true) {
+      // The locator is dropped deliberately: the selector held page text and
+      // is not part of the step, so it is not judged as text that might show
+      // a secret either.
+      return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
+    }
+    if (action.selector === undefined) {
+      return this.checked({ action: "press", key, ...dialogField(state) }, action)
+    }
+    const locator = identified(action)
+    if (locator === null) return this.convertNeedsReview("ambiguous-target", action)
+    const config: BrowserNodeData = { action: "press", key, locator, ...scrollToField(state), ...dialogField(state) }
+    return this.checked(config, action)
   }
 
   /**
@@ -529,40 +908,28 @@ export class RecordingConverter {
         return this.checked({ action: "expect-value", locator, value }, action)
       }
       default:
-        // assertChecked has no browser step yet, and assertSnapshot holds a whole ARIA snapshot.
-        return { kind: "skip", warning: "check" }
+        // Unsupported checks are caught before this point; keep the fallback for any new assert action.
+        return this.convertNeedsReview("unsupported-check", action)
     }
   }
 
   private convertOnElement(state: StepState, locator: BrowserLocator): Converted {
     const { action } = state
     switch (action.name) {
-      case "click": {
-        const modifiers = modifierKeys(action.modifiers)
-        const clickCount = Math.min(action.clickCount ?? 1, 3)
-        const button = action.button === "right" || action.button === "middle" ? action.button : undefined
-        const config: BrowserNodeData = {
-          action: "click",
-          locator,
-          ...(button === undefined ? {} : { button }),
-          ...(clickCount > 1 ? { clickCount } : {}),
-          ...(modifiers.length > 0 ? { modifiers } : {}),
-          ...dialogField(state),
-        }
-        return this.checked(config, action)
-      }
+      case "click":
+        return this.checked(clickConfig(state, locator), action)
       case "fill":
         return this.convertFill(state, locator)
       case "check":
       case "uncheck":
       case "hover":
-        return this.checked({ action: action.name, locator }, action)
+        return this.checked({ action: action.name, locator, ...scrollToField(state) }, action)
       case "select":
         return action.options === undefined || action.options.length === 0
-          ? { kind: "skip" }
-          : this.checked({ action: "select", locator, values: [...action.options] }, action)
+          ? this.convertNeedsReview("unsupported-action", action)
+          : this.checked({ action: "select", locator, values: [...action.options], ...scrollToField(state) }, action)
       default:
-        return { kind: "skip" }
+        return this.convertNeedsReview("unsupported-action", action)
     }
   }
 
@@ -571,9 +938,7 @@ export class RecordingConverter {
     if (templated.kind === "withheld") return templated
     if (templated.kind === "unset") state.unsetSecret ??= this.nextUnsetSecret("UNSET_PASSWORD")
     const value = templated.kind === "unset" ? `{{secrets.${state.unsetSecret}}}` : templated.value
-    const stable = state.stableSelector?.selector === state.action.selector
-    const current = state.isPassword && !stable ? (state.action.text ?? "") : undefined
-    return this.checked({ action: "fill", locator, value }, state.action, current)
+    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action, typedPassword(state))
   }
 
   /**
@@ -583,23 +948,36 @@ export class RecordingConverter {
    * as written and with its escapes undone, since a `{ kind: "selector" }`
    * locator keeps them. A selector that stayed the same while a password field
    * changed its text cannot hold that text, so that field's typed password is
-   * left out for steps using that selector; saved secrets are always checked.
+   * left out for steps using that selector, and for locator text the selector
+   * itself holds. The rest of a locator is read from the page on its own, so it may
+   * not show any typed password: whole, as an address writes it, half masked,
+   * or as one piece of it (the page can split a text, and can lag a key behind
+   * what was typed). Saved secrets are always checked.
    */
-  private checked(config: BrowserNodeData, action: RecorderAction, currentPassword?: string): CheckedResult {
+  private checked(
+    config: BrowserNodeData,
+    action: RecorderAction,
+    currentPassword?: string,
+    invalid: "gap" | "drop" = "gap",
+  ): CheckedResult {
     const exempt = action.selector === undefined ? undefined : this.stableSelectors.get(action.selector)
-    const recorded = this.recordedPasswords.filter(({ value }) => exempt?.has(value) !== true)
     const current: RecordedPassword[] = currentPassword === undefined || currentPassword === "" ? [] : [{ name: "", value: currentPassword }]
-    const values: RecordingValues = {
-      env: this.values.env,
-      secrets: this.values.secrets,
-      recordedPasswords: [...recorded, ...current],
-    }
-    const showsSecret =
+    const typed = [...this.recordedPasswords, ...current]
+    const { env, secrets } = this.values
+    const all: RecordingValues = { env, secrets, recordedPasswords: typed }
+    const values: RecordingValues = { env, secrets, recordedPasswords: typed.filter(({ value }) => exempt?.has(value) !== true) }
+    const locatorText = "locator" in config && config.locator !== undefined ? locatorPageText(config.locator) : []
+    const leaks =
       configStrings(config).some((text) => containsSecret(text, values)) ||
-      ("locator" in config && config.locator !== undefined && locatorShowsSecret(config.locator, values)) ||
+      locatorText.some((text) => showsSecret(text, values) || (action.selector?.includes(text) !== true && containsSecretInAddress(text, all))) ||
+      showsSecretInPieces(locatorText, action.around ?? [], all) ||
+      locatorText.some((text) => showsMaskedPassword(text, all)) ||
       (action.selector !== undefined && selectorShowsSecret(action.selector, values))
-    if (showsSecret) return { kind: "skip", warning: "secretStep" }
-    return BrowserNodeDataSchema.safeParse(config).success ? { kind: "config", config } : { kind: "skip", warning: "element" }
+    if (leaks) return { kind: "skip", warning: "secretStep" }
+    if (BrowserNodeDataSchema.safeParse(config).success) return { kind: "config", config }
+    return invalid === "drop"
+      ? { kind: "skip" }
+      : { kind: "config", config: this.needsReviewConfig("processing-error", action, action.selector) }
   }
 
   /**

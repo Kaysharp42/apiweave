@@ -50,6 +50,11 @@ export function describeLocator(locator: BrowserLocator): string {
   if (locator.within !== undefined) parts.push(describeLocator(locator.within))
   parts.push(describeKind(locator))
   if (locator.hasText !== undefined) parts.push(`filter({ hasText: ${quote(locator.hasText)} })`)
+  if (locator.has !== undefined) {
+    const facts = locator.has.map(({ text, column }) => `${column === undefined ? "" : `${typeof column === "number" ? `column ${column}` : column}: `}${quote(text)}`)
+    parts.push(`with(${facts.join(", ")})`)
+  }
+  if (locator.under !== undefined) parts.push(`under(${quote(locator.under)})`)
   if (locator.nth !== undefined) parts.push(locator.nth === -1 ? "last()" : `nth(${locator.nth})`)
   return parts.join(".")
 }

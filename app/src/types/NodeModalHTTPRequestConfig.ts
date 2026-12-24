@@ -11,6 +11,7 @@ import type { GraphqlBody } from "@shared/types/GraphqlBody";
 import type { SoapBody } from "@shared/types/SoapBody";
 import type { JsonrpcBody } from "@shared/types/JsonrpcBody";
 import type { ContractMode } from "@shared/types/ContractMode";
+import type { ExtractorMissMode } from "@shared/types/ExtractorMissMode";
 
 export interface NodeModalHTTPRequestConfig {
   url?: string;
@@ -26,6 +27,7 @@ export interface NodeModalHTTPRequestConfig {
   allowRpcError?: boolean;
   timeout?: number;
   extractors?: Record<string, string>;
+  extractorMiss?: ExtractorMissMode | undefined;
   fileUploads?: FileUpload[];
   auth?: AuthConfig;
   followRedirects?: boolean;

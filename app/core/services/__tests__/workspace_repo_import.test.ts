@@ -171,6 +171,24 @@ it("WorkspaceRepoImporter keeps redacted literals, but replaces a genuinely chan
     expect(warnings).toEqual([expect.stringContaining('Workflow \'Member\' has the placeholder "<SECRET>"')])
 })
 
+it("WorkspaceRepoImporter applies browser settings from a Git file and clears them when the file removes them", () => {
+  const store = openStore()
+  seed(store)
+  const withBrowser = withSnapshot(snapshotOf(store), (draft) => {
+    const workflow = draft.workflows.find((item) => item.workflowId === "wf-member")!
+    workflow.browser = { locale: "fr-FR", timezoneId: "Europe/Paris" }
+  })
+  store.importer.apply(store.workspaceId, withBrowser)
+  expect(store.workflows.getById("wf-member")?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
+
+  const without = withSnapshot(withBrowser, (draft) => {
+    const workflow = draft.workflows.find((item) => item.workflowId === "wf-member")!
+    delete (workflow as unknown as Record<string, unknown>)["browser"]
+  })
+  store.importer.apply(store.workspaceId, without)
+  expect(store.workflows.getById("wf-member")?.browser).toBeUndefined()
+})
+
 it("WorkspaceRepoImporter rolls back all writes and withholds workflow notifications when an import fails", () => {
     const store = openStore()
     seed(store)

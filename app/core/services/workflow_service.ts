@@ -54,6 +54,8 @@ export interface WorkflowGraphPatch {
   readonly description?: string | null
   /** Replaces the stored tag list. */
   readonly tags?: readonly string[]
+  /** Replaces the stored browser settings; `{}` clears them. */
+  readonly browser?: Workflow["browser"]
   readonly upsertNodes?: readonly WorkflowNodePatch[]
   readonly removeNodeIds?: readonly string[]
   readonly upsertEdges?: readonly Workflow["edges"][number][]
@@ -150,6 +152,7 @@ export function mergeGraphPatch(existing: Workflow, patch: WorkflowGraphPatch): 
     ...(patch.name !== undefined ? { name: patch.name } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),
     ...(patch.tags !== undefined ? { tags: [...patch.tags] } : {}),
+    ...(patch.browser !== undefined ? { browser: patch.browser } : {}),
   }
 }
 
@@ -838,8 +841,8 @@ export class WorkflowService {
     const revision = this.workflows.revisions.get(workflowId, revisionId)
     if (revision === undefined) throw new NotFoundError(`revision ${revisionId} not found`)
     this.assertCallWorkflowTargetsInWorkspace(revision.snapshot.nodes, workspaceId, workflowId)
-    // A version kept before layouts were recorded was never arranged by one.
-    const content = { ...revision.snapshot, canvasLayout: revision.snapshot.canvasLayout ?? null }
+    // A version kept before layouts were recorded was never arranged by one, and one without browser settings had none.
+    const content = { ...revision.snapshot, canvasLayout: revision.snapshot.canvasLayout ?? null, browser: revision.snapshot.browser ?? {} }
     return this.writeAtRevision(workspaceId, workflowId, expectedRevision, content, "restore")
   }
 
@@ -890,6 +893,7 @@ export class WorkflowService {
       tags: [...source.tags],
       collectionId: source.collectionId ?? null,
       selectedEnvironmentId: source.selectedEnvironmentId ?? null,
+      browser: source.browser ?? {},
       nodeTemplates: source.nodeTemplates,
       canvasLayout: source.canvasLayout ?? null,
     })

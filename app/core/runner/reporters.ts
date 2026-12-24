@@ -1,5 +1,7 @@
 import fs from "node:fs"
 import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
+import { extractorWarnings } from "@shared/extractors/extractorWarnings"
+import { subWorkflowWarning } from "@shared/text/subWorkflowWarning"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
@@ -113,8 +115,10 @@ interface ReportCase {
   readonly attempts: number | null
   /** What the node's scripts printed with console.log, in order. */
   readonly logs: readonly string[]
-  /** Contract violations recorded on a node that still passed (contract mode `warn`). */
+  /** What a node that still passed should be looked at for: contract violations (contract mode `warn`), extractors that found no value, and warnings inside a called workflow. */
   readonly warnings: readonly string[]
+  /** A passed browser step's evidence note, shown without any other browser line. */
+  readonly browserNote?: string
   /** Browser steps' evidence files, when they were written. */
   readonly evidence?: readonly ReportEvidence[]
 }
@@ -377,9 +381,22 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
     details: details(result, outcome),
     attempts: result?.attempts?.length ?? null,
     logs: (result?.scripts ?? []).flatMap((script) => script.logs),
-    warnings: outcome === "passed" ? (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule).map((line) => `Contract warning: ${line}`) : [],
+    warnings: outcome === "passed" ? passedWarnings(result) : [],
+    ...passedBrowserNote(result, outcome),
     ...evidenceOf(evidence),
   }
+}
+
+function passedWarnings(result: RunResult | undefined): string[] {
+  const contract = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule)
+  const called = subWorkflowWarning(result?.subWorkflow ?? {})
+  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
+}
+
+/** A passed browser step's evidence note, shown without any other browser line. */
+function passedBrowserNote(result: RunResult | undefined, outcome: Outcome): { browserNote?: string } {
+  const note = outcome === "passed" ? result?.browser?.evidenceNote : undefined
+  return note === undefined ? {} : { browserNote: note }
 }
 
 /** Evidence files belong to their step, whether it passed or failed. */
@@ -610,7 +627,12 @@ function junitCase(suite: ReportSuite, testCase: ReportCase): string {
   const attachments = [...files.filter((file) => file.screenshot), ...files.filter((file) => !file.screenshot)].map(
     (file) => `[[ATTACHMENT|${file.path}]]`,
   )
-  const out = [...testCase.warnings, ...testCase.logs, ...attachments]
+  const out = [
+    ...(testCase.browserNote === undefined ? [] : [testCase.browserNote]),
+    ...testCase.warnings,
+    ...testCase.logs,
+    ...attachments,
+  ]
   if (out.length > 0) children.push(`      <system-out>${escapeXmlText(out.join("\n"))}</system-out>`)
   return children.length === 0 ? `${head}/>` : `${head}>\n${children.join("\n")}\n    </testcase>`
 }
@@ -684,7 +706,11 @@ function htmlSuite(suite: ReportSuite): string {
           <td>${escapeHtml(testCase.name)}<div class="type">${escapeHtml(testCase.type)}</div></td>
           <td><span class="badge ${testCase.outcome}">${OUTCOME_LABEL[testCase.outcome]}</span></td>
           <td class="num">${seconds(testCase.durationMs)}s</td>
-          <td>${testCase.message === null ? "" : `<div class="message">${escapeHtml(testCase.message)}</div>`}${testCase.details
+          <td>${testCase.message === null ? "" : `<div class="message">${escapeHtml(testCase.message)}</div>`}${
+            testCase.browserNote === undefined ? "" : `<div class="detail">${escapeHtml(testCase.browserNote)}</div>`
+          }${testCase.warnings
+            .map((line) => `<div class="warning">${escapeHtml(line)}</div>`)
+            .join("")}${testCase.details
             .map((line) => `<div class="detail">${escapeHtml(line)}</div>`)
             .join("")}${testCase.logs.length === 0 ? "" : `<pre class="logs">${escapeHtml(testCase.logs.join("\n"))}</pre>`}${htmlEvidence(testCase.evidence)}</td>
         </tr>`,
@@ -738,6 +764,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   .badge { font-size: 0.75rem; font-weight: 600; }
   .badge.passed { color: var(--pass); } .badge.failed { color: var(--fail); } .badge.skipped { color: var(--skip); }
   .message { color: var(--fail); } tr.skipped .message { color: var(--skip); }
+  .warning { color: var(--skip); }
   .logs { margin: 4px 0 0; white-space: pre-wrap; font-size: 0.78rem; color: var(--muted); }
   .detail { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; color: var(--muted); word-break: break-all; }
   .evidence { margin-top: 4px; font-size: 0.8rem; }
@@ -784,6 +811,7 @@ function consoleCase(testCase: ReportCase, width: number, paint: (style: string,
   if (testCase.outcome === "passed")
     return [
       ...lines,
+      ...(testCase.browserNote === undefined ? [] : [`      ${paint(ANSI.dim, testCase.browserNote)}`]),
       ...testCase.warnings.map((line) => `      ${paint(ANSI.yellow, line)}`),
       ...evidenceFiles(testCase.evidence).map((file) => `      ${paint(ANSI.dim, `${file.label}: ${file.path}`)}`),
     ]

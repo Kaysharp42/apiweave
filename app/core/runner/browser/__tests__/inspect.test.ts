@@ -23,15 +23,18 @@ interface StubPage {
  * A page that answers each ARIA read with `snapshot(read)`, counting from 0.
  * `dead` makes every read and wait fail the way a closed page's do.
  */
-function stubPage(snapshot: (read: number) => string, dead = false): StubPage {
+function stubPage(snapshot: (read: number) => string, dead = false, title = "Title", firefox = false): StubPage {
   const waits: number[] = []
   const loadTimeouts: number[] = []
   const readTimeouts: number[] = []
   let reads = 0
   const reject = (): Promise<never> => Promise.reject(new Error("Target page, context or browser has been closed"))
   const page = {
+    context: () => ({ browser: () => (firefox ? { browserType: () => ({ name: () => "firefox" }) } : null) }),
+    isClosed: () => dead,
+    ...(firefox ? { evaluate: () => new Promise<never>(() => undefined) } : {}),
     url: () => "http://example.test/",
-    title: () => Promise.resolve("Title"),
+    title: () => Promise.resolve(title),
     waitForTimeout: (ms: number) => {
       waits.push(ms)
       return dead ? reject() : new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -87,6 +90,27 @@ describe("inspectPage", () => {
     expect(stub.waits).toEqual([SETTLE_INTERVAL_MS])
     // Two reads to settle; capturePage keeps the one they agreed on rather than read again.
     expect(stub.readTimeouts).toHaveLength(2)
+  })
+
+  it("does not report the address of a pending navigation as the title", async () => {
+    const marker = "m25-fake-inspect-pass-8Ta"
+    const stub = stubPage(() => "same", false, `Loading http://user:${marker}@example.test/x`)
+    const inspection = inspectPage(stub.page, { mask: identity, sensitiveValues: [], screenshot: false })
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    const inspected = await inspection
+    expect(inspected.title).toBe("")
+    expect(JSON.stringify(inspected)).not.toContain(marker)
+  })
+
+  it("says the page did not answer when its address cannot be read", async () => {
+    const stub = stubPage(() => "same", false, "Title", true)
+    const inspection = inspectPage(stub.page, { mask: identity, sensitiveValues: [], screenshot: false })
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    const inspected = await inspection
+    expect(inspected.url).toBe("")
+    expect(inspected.note).toMatch(/did not answer/i)
   })
 
   it("captures as it always did when the page cannot be read", async () => {

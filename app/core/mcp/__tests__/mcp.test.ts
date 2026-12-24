@@ -1094,6 +1094,105 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  it("projects browser_fill_file_path through workflow_diagnose without the file path", async () => {
+    const filePath = "C:\\fakepath\\private-passport.pdf"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "upload",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://app.example.test/upload" } },
+        {
+          nodeId: "upload",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: { action: "fill", locator: { kind: "label", value: "Passport" }, value: filePath },
+        },
+        {
+          nodeId: "check",
+          type: "browser",
+          position: { x: 300, y: 0 },
+          config: { action: "expect-visible", locator: { kind: "role", role: "status", name: "Saved" } },
+        },
+        { nodeId: "end", type: "end", position: { x: 400, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "upload" },
+        { edgeId: "e3", source: "upload", target: "check" },
+        { edgeId: "e4", source: "check", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    const result = await client.callTool({
+      name: "workflow_diagnose",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: workflow.workflowId },
+    })
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; evidence?: Record<string, unknown>; remediation?: unknown }> }
+    expect(parsed.diagnostics.find((item) => item.code === "browser_fill_file_path")).toMatchObject({
+      code: "browser_fill_file_path",
+      evidence: { action: "fill" },
+      remediation: { kind: "remove_step", nodeId: "upload" },
+    })
+    expect(text).not.toContain("fakepath")
+    expect(text).not.toContain("private-passport")
+    await client.close()
+  })
+
+  it("projects browser_needs_review through workflow_diagnose", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "needs review",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://app.example.test/editor" } },
+        {
+          nodeId: "gap",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: {
+            action: "needs-review",
+            reason: "click-unmeasured",
+            locator: { kind: "role", role: "button", name: "Canvas" },
+          },
+        },
+        {
+          nodeId: "check",
+          type: "browser",
+          position: { x: 300, y: 0 },
+          config: { action: "expect-visible", locator: { kind: "role", role: "status", name: "Saved" } },
+        },
+        { nodeId: "end", type: "end", position: { x: 400, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "gap" },
+        { edgeId: "e3", source: "gap", target: "check" },
+        { edgeId: "e4", source: "check", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    const result = await client.callTool({
+      name: "workflow_diagnose",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: workflow.workflowId },
+    })
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; severity?: string; nodeIds?: string[]; message?: string }> }
+    const diagnostic = parsed.diagnostics.find((item) => item.code === "browser_needs_review")
+    expect(diagnostic).toMatchObject({
+      code: "browser_needs_review",
+      severity: "error",
+      nodeIds: ["gap"],
+    })
+    expect(diagnostic?.message).toContain("Needs review")
+    await client.close()
+  })
+
   it("hides a same-workspace run that belongs to another workflow", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const first = await dispatchOk<{ workflowId: string }>("workflows", "create", {
@@ -1287,6 +1386,21 @@ describe("MCP guides — the conventions are discoverable without reverse-engine
     expect(authoring.text).toContain("scopeNote")
     expect(authoring.text).toContain("The page was still changing")
     expect(authoring.text).toContain("replays side effects")
+    await client.close()
+  })
+
+  it("tells agents that a needs-review step blocks a run until it is repaired", async () => {
+    const client = await connectClient()
+    const authoring = (await client.readResource({ uri: guideUri("workflow-authoring") }))
+      .contents[0] as { text: string }
+    const diagnostics = (await client.readResource({ uri: guideUri("diagnostics") }))
+      .contents[0] as { text: string }
+
+    const text = `${authoring.text}\n${diagnostics.text}`
+    expect(text).toContain("needs-review")
+    expect(text).toContain("browser_needs_review")
+    expect(text).toContain("delivery-unproven")
+    expect(text).toContain("input-before-recorder")
     await client.close()
   })
 
@@ -1690,6 +1804,47 @@ describe("MCP graph writes — mistakes surface statically, before any live requ
     expect(patched.result.touchedNodeIds).toEqual(["doomed"])
     // e3 was upserted; e2 was implicitly dropped as the incoming/outgoing edge of the removed node, but is not named here.
     expect(patched.result.touchedEdgeIds).toEqual(["e3"])
+    await client.close()
+  })
+
+  it("sets and clears browser settings through MCP, refuses an unknown key, and shows them in the outline", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const client = await connectClient()
+    const created = JSON.parse(
+      textOf(
+        (await client.callTool({
+          name: "workflows_create",
+          arguments: { workspaceId: workspace.workspaceId, ...brokenGraph },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ),
+    ) as { result: { workflowId: string } }
+    const ids = { workspaceId: workspace.workspaceId, workflowId: created.result.workflowId }
+
+    const patched = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } },
+    })
+    expect(patched.isError).toBeFalsy()
+    const outline = JSON.parse(
+      textOf((await client.callTool({
+        name: "workflows_get",
+        arguments: { ...ids, view: "outline" },
+      })) as { content: Array<{ type: string; text?: string }> }),
+    ) as { browser?: unknown }
+    expect(outline.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
+
+    const cleared = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: {} },
+    })
+    expect(cleared.isError).toBeFalsy()
+    expect(await dispatchOk<{ browser?: unknown }>("workflows", "get", ids)).not.toHaveProperty("browser")
+
+    const unknown = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: { locale: "fr-FR", colorScheme: "dark" } },
+    })
+    expect(unknown.isError).toBe(true)
     await client.close()
   })
 

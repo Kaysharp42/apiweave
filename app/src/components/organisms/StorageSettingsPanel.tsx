@@ -12,6 +12,7 @@ import { SettingRow } from "../molecules/SettingRow";
 import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import ButtonSelect from "../ButtonSelect";
 import { storage } from "../../utils/apiweaveClient";
+import useOnboardingStore from "../../stores/OnboardingStore";
 import { formatSize } from "../../utils/formatNodeMetrics";
 
 type LimitKey = keyof StorageSettings;
@@ -321,6 +322,7 @@ export function StorageSettingsPanel() {
     try {
       setSettings(await storage.saveSettings(next));
       toast.success("Storage settings saved");
+      void useOnboardingStore.getState().clearSavedSetting("storage.retention");
     } catch (cause) {
       toast.error(`Could not save storage settings — ${message(cause)}`);
     }

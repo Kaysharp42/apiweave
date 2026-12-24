@@ -1,6 +1,7 @@
 import type { Environment } from "@shared/types/Environment"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { WorkflowOrderItem } from "@shared/types/WorkflowOrderItem"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
@@ -18,6 +19,7 @@ import { importedWorkflowId } from "./import_identity"
 import type { ScopeResolver } from "./scope_resolver"
 import { exportWorkflow } from "./workspace_repo_format"
 import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
+import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import {
   collectSecretRefs,
@@ -42,6 +44,7 @@ export interface ExportedWorkflow {
   readonly variables: Record<string, JsonValue>
   readonly tags: readonly string[]
   readonly selectedEnvironmentId: string | null
+  readonly browser?: WorkflowBrowserSettings | undefined
   readonly nodeTemplates?: readonly JsonValue[]
   /** Absent in a bundle exported before layouts were recorded. */
   readonly canvasLayout?: CanvasLayout | null
@@ -243,6 +246,7 @@ export class ProjectExportService {
       }
     }
 
+    // fallow-ignore-next-line complexity -- the steps of one import transaction, each optional field one branch; CRAP is a coverage estimate.
     const imported = this.collections.transaction(() => {
       const project = existingProject ?? this.collections.create({
         workspaceId: targetWorkspaceId,
@@ -281,6 +285,7 @@ export class ProjectExportService {
           tags: [...(workflow.tags ?? [])],
           collectionId: project.collectionId,
           selectedEnvironmentId: mappedEnvId ?? null,
+          ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
           nodeTemplates: [...(workflow.nodeTemplates ?? [])],
           canvasLayout: workflow.canvasLayout ?? null,
         }
@@ -524,6 +529,9 @@ function validateWorkflowSettings(workflow: Record<string, JsonValue>, workflowI
   }
   if (workflow["nodeTemplates"] !== undefined && !Array.isArray(workflow["nodeTemplates"])) {
     errors.push(`Workflow at index ${workflowIndex} has an invalid 'nodeTemplates' array`)
+  }
+  if (workflow["browser"] !== undefined && !WorkflowBrowserSettingsSchema.safeParse(workflow["browser"]).success) {
+    errors.push(`Workflow at index ${workflowIndex} has invalid browser settings`)
   }
   if (!CanvasLayoutSchema.nullable().optional().safeParse(workflow["canvasLayout"]).success) {
     errors.push(`Workflow at index ${workflowIndex} has an invalid canvasLayout`)

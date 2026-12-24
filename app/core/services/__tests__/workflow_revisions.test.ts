@@ -231,6 +231,21 @@ describe("workflow revisions", () => {
     expect(restored.canvasLayout).toBe("line")
   })
 
+  it("restores an older version without its browser settings, clearing the newer ones", async () => {
+    await service.update(workspaceId, workflowId, { browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } })
+    advance(MINUTE)
+    await service.update(workspaceId, workflowId, { name: "After" }, { source: "agent:a" })
+
+    const list = revisions()
+    expect((await service.getRevision(workspaceId, workflowId, list[0]!.revisionId)).snapshot.browser).toEqual({
+      locale: "fr-FR",
+      timezoneId: "Europe/Paris",
+    })
+    const current = await service.get(workspaceId, workflowId)
+    const restored = await service.restoreRevision(workspaceId, workflowId, list[1]!.revisionId, current.rev)
+    expect(restored.browser).toBeUndefined()
+  })
+
   it("keeps nothing secret in a revision", async () => {
     await service.update(workspaceId, workflowId, {
       nodes: [{ ...node("a"), type: "http-request", config: { url: "https://x", headers: [{ key: "Authorization", value: "Bearer {{secrets.TOKEN}}", active: true }] } } as WorkflowNode],

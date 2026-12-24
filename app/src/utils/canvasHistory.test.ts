@@ -28,7 +28,7 @@ describe("canvasHistory", () => {
   // node, and if that reaches the ring the user's last edit is 40 undos back.
   it("records nothing when a run writes status into every node", () => {
     const nodes = graph(40);
-    const before = captureCanvasHistory(nodes, edges, {}, null);
+    const before = captureCanvasHistory(nodes, edges, {}, {}, null);
     const state = recordCanvasHistory([], -1, null, before);
 
     const afterRun = nodes.map((node) => ({
@@ -47,7 +47,7 @@ describe("canvasHistory", () => {
       state.entries,
       state.index,
       state.sig,
-      captureCanvasHistory(afterRun, edges, {}, null),
+      captureCanvasHistory(afterRun, edges, {}, {}, null),
     );
 
     expect(next.entries).toHaveLength(1);
@@ -62,7 +62,7 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(nodes, edges, {}, null),
+      captureCanvasHistory(nodes, edges, {}, {}, null),
     );
 
     const moved = [nodes[0]!, { ...nodes[1]!, position: { x: 999, y: 7 } }];
@@ -70,7 +70,7 @@ describe("canvasHistory", () => {
       first.entries,
       first.index,
       first.sig,
-      captureCanvasHistory(moved, edges, {}, null),
+      captureCanvasHistory(moved, edges, {}, {}, null),
     );
 
     expect(second.index).toBe(1);
@@ -84,13 +84,13 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(nodes, edges, { token: "a" }, null),
+      captureCanvasHistory(nodes, edges, { token: "a" }, {}, null),
     );
     const second = recordCanvasHistory(
       first.entries,
       first.index,
       first.sig,
-      captureCanvasHistory(nodes, edges, { token: "b" }, null),
+      captureCanvasHistory(nodes, edges, { token: "b" }, {}, null),
     );
 
     expect(second.entries).toHaveLength(2);
@@ -101,14 +101,14 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(graph(1), edges, {}, null),
+      captureCanvasHistory(graph(1), edges, {}, {}, null),
     );
     for (let i = 1; i < 5; i++) {
       state = recordCanvasHistory(
         state.entries,
         state.index,
         state.sig,
-        captureCanvasHistory(graph(1 + i), edges, {}, null),
+        captureCanvasHistory(graph(1 + i), edges, {}, {}, null),
         3,
       );
     }
@@ -121,7 +121,7 @@ describe("canvasHistory", () => {
       state.entries,
       0,
       canvasHistorySignature(state.entries[0]!),
-      captureCanvasHistory(graph(9), edges, {}, null),
+      captureCanvasHistory(graph(9), edges, {}, {}, null),
       3,
     );
     expect(rewound.entries).toHaveLength(2);
@@ -134,13 +134,13 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(nodes, edges, {}, null),
+      captureCanvasHistory(nodes, edges, {}, {}, null),
     );
     const next = recordCanvasHistory(
       first.entries,
       first.index,
       first.sig,
-      captureCanvasHistory(graph(2), edges, {}, null),
+      captureCanvasHistory(graph(2), edges, {}, {}, null),
     );
 
     expect(next.entries).toBe(first.entries);
@@ -153,20 +153,21 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(graph(1), edges, {}, null),
+      captureCanvasHistory(graph(1), edges, {}, {}, null),
     );
     for (let i = 1; i < 5; i++) {
       state = recordCanvasHistory(
         state.entries,
         state.index,
         state.sig,
-        captureCanvasHistory(graph(1 + i), edges, {}, null),
+        captureCanvasHistory(graph(1 + i), edges, {}, {}, null),
       );
     }
 
     expect(state.entries).toHaveLength(5);
     for (const entry of state.entries) {
       expect(Object.keys(entry).sort()).toEqual([
+        "browser",
         "canvasLayout",
         "edges",
         "nodes",
@@ -180,11 +181,11 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(graph(1), edges, {}, null),
+      captureCanvasHistory(graph(1), edges, {}, {}, null),
     );
 
     expect(canvasHistorySignature(state.entries[0]!)).toBe(
-      canvasHistorySignature(captureCanvasHistory(graph(1), edges, {}, null)),
+      canvasHistorySignature(captureCanvasHistory(graph(1), edges, {}, {}, null)),
     );
   });
 
@@ -193,14 +194,14 @@ describe("canvasHistory", () => {
       [],
       -1,
       null,
-      captureCanvasHistory(graph(1), edges, {}, null),
+      captureCanvasHistory(graph(1), edges, {}, {}, null),
     );
     for (let i = 1; i < 60; i++) {
       state = recordCanvasHistory(
         state.entries,
         state.index,
         state.sig,
-        captureCanvasHistory(graph(1 + i), edges, {}, null),
+        captureCanvasHistory(graph(1 + i), edges, {}, {}, null),
       );
     }
 

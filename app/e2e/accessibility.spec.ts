@@ -113,6 +113,7 @@ const SETTINGS_HEADINGS: Readonly<Record<string, string>> = {
   environments: "Environments",
   secrets: "Secrets",
   "version-history": "Version history (git)",
+  "getting-started": "Getting started",
   agents: "Agents",
   appearance: "Appearance",
   "mcp-server": "MCP server",
@@ -144,7 +145,7 @@ test.describe("WCAG 2.1 AA", () => {
     });
   }
 
-  for (const section of ["agents", "appearance", "mcp-server", "updates"]) {
+  for (const section of ["getting-started", "agents", "appearance", "mcp-server", "updates"]) {
     test(`app settings: ${section}`, async ({ page }) => {
       await openSettings(page, section);
       await scan(page, `app settings ${section}`);

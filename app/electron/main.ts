@@ -3,13 +3,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, 
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
-import { mkdirSync, renameSync } from "node:fs"
+import { existsSync, mkdirSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
+import { resolveDatabasePath } from "../core/db/connection"
 import { readStorageUsage, startDatabase } from "./database_startup"
 import { registerStorageHandlers } from "./storage"
 import { STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
@@ -21,6 +22,7 @@ import {
   CollectionRepository,
   EnvironmentRepository,
   NodePresetRepository,
+  RecordingOutboxRepository,
   RunArtifactRepository,
   RunRepository,
   RunRetentionRepository,
@@ -64,10 +66,14 @@ import {
   BrowserRecordingService,
   GrpcDiscoveryService,
   StorageService,
+  OnboardingService,
 } from "../core/services"
 import { replayToNode } from "../core/services/browser_replay"
+import { machineBrowserSettings } from "../core/services/machine_browser_settings"
 import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
 import { detectInstalledBrowsers } from "../core/runner/browser/detect"
+import { installedFirefox } from "../core/runner/browser/installed_firefox"
+import { BrowserInstaller } from "./browser_installer"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
 import { McpHost } from "../core/mcp"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
@@ -89,6 +95,7 @@ import {
   AGENT_SESSION_CHANGED_CHANNEL,
   AGENT_WRITE_CHANNEL,
   BROWSER_CHANNELS,
+  BROWSER_INSTALL_STATUS_CHANNEL,
   BROWSER_RECORDING_CHANNEL,
   GIT_SIGN_IN_PROMPT_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
@@ -111,7 +118,7 @@ import { getLogger } from "../core/logging/logger"
 import { initLogging, ipcLog, logFilePath, revealLogFile, setLogRetentionDays } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
 import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
-import { loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
+import { launchBrowser, loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
 import { browserNetwork } from "../core/runner/browser/network"
 import type { NetworkConfig } from "../core/runner/network"
 import {
@@ -120,7 +127,12 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "./agent_run_approval"
-import { askRendererToClose, createQuitGate, type CloseRequestTarget } from "./close_handshake"
+import {
+  askRendererToClose,
+  createQuitCoordinator,
+  createQuitGate,
+  type CloseRequestTarget,
+} from "./close_handshake"
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
 import { installMcpLauncher } from "./mcp_launcher"
@@ -213,11 +225,18 @@ function applySavedNetwork(
 
 const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
 
+/** The Settings install check starts Firefox once; a hang must not hold the page or quit for Playwright's 180 s default. */
+const FIREFOX_CHECK_TIMEOUT_MS = 60_000
+
 /** A hidden launch is the user's own unless this is the smoke test, which always shows. */
 const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHidden()
 
-/** The packaged-app smoke test: the window loads, a PTY spawns, the browser driver resolves — then the app exits. */
-function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProcessManager): void {
+/** The packaged-app smoke test: the window loads, a PTY spawns, the browser driver resolves, Playwright Firefox installs and launches — then the app exits. */
+function startSmokeTest(
+  windowLoaded: Promise<boolean>,
+  agentPtyHost: AgentProcessManager,
+  installAndLaunchFirefox: (() => Promise<string>) | undefined,
+): void {
   if (!isSmokeTest) return
   void runSmokeTest(
     {
@@ -234,9 +253,12 @@ function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProce
           sessionIdPattern: null,
         }),
       loadBrowserDriver,
+      ...(installAndLaunchFirefox === undefined ? {} : { installAndLaunchFirefox }),
     },
     (message) => bootstrapLog.info(message),
-  ).then((code) => {
+  ).then(async (code) => {
+    await browserInstaller?.shutdown()
+    browserInstaller = null
     database?.close()
     database = null
     app.exit(code)
@@ -257,8 +279,11 @@ let agentProcesses: AgentProcessManager | null = null
 let gitSync: GitSyncService | null = null
 // A sign-in's gh or glab waits up to 15 minutes for its code; quitting stops it.
 let gitSignIns: GitSignIns | null = null
-// A recording's browser window outlives nothing: quitting closes it.
+// Quitting closes a recording's browser, waiting briefly for the canvas to save
+// its steps and persisting what is still unsaved for the next launch.
 let browserRecording: BrowserRecordingService | null = null
+// Quitting kills a Playwright Firefox download in progress; nothing is launched without INSTALLATION_COMPLETE.
+let browserInstaller: BrowserInstaller | null = null
 let isQuitting = false
 let preparingDatabase = false
 let showAfterStartup = false
@@ -618,6 +643,8 @@ if (!hasSingleInstanceLock) {
     installApplicationMenu()
     restrictPermissions(session.defaultSession)
     const startedHidden = launchedHiddenOutsideSmokeTest()
+    // Asked before startup creates the file: only then is this a new profile.
+    const isNewProfile = !existsSync(resolveDatabasePath(app.getPath("userData")))
     preparingDatabase = true
     const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
     preparingDatabase = false
@@ -731,11 +758,48 @@ if (!hasSingleInstanceLock) {
     // Settings > Canvas > Default layout: read by every write that arranges without naming one.
     const canvasSettings = new CanvasSettingsService(appSettings)
     const defaultLayout = () => canvasSettings.get().defaultLayout
+    const browsersDir = path.join(app.getPath("userData"), "browsers")
     /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
     const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
       const { channel } = browserSettings.get()
-      return { ...(channel === undefined ? {} : { channel }), ...browserNetwork(networkConfig) }
+      // Only an explicit Firefox needs the app-installed path; loading
+      // Playwright for a run that uses Automatic would undo its lazy load.
+      const firefoxPath = channel === "firefox" ? installedFirefox(browsersDir) : undefined
+      return {
+        ...(channel === undefined ? {} : { channel }),
+        ...browserNetwork(networkConfig),
+        ...(firefoxPath === undefined ? {} : { firefoxPath }),
+      }
     }
+    let verifiedFirefoxVersion = ""
+    const verifyFirefox = async (): Promise<void> => {
+      const firefoxPath = installedFirefox(browsersDir)
+      if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed. Try again, or run the command below.")
+      const launched = await launchBrowser({
+        ...browserLaunch(),
+        channel: "firefox",
+        headless: true,
+        firefoxPath,
+        timeout: FIREFOX_CHECK_TIMEOUT_MS,
+      })
+      try {
+        verifiedFirefoxVersion = launched.browser.version()
+      } finally {
+        await launched.browser.close().catch(() => undefined)
+      }
+    }
+    const installer = new BrowserInstaller({
+      hostEntryPath: path.join(__dirname, "browser-install-host.cjs"),
+      browsersDir,
+      network: () => networkConfig,
+      onStatus: (status) => {
+        if (mainWindow !== null && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(BROWSER_INSTALL_STATUS_CHANNEL, status)
+        }
+      },
+      verify: verifyFirefox,
+    })
+    browserInstaller = installer
     const functions = new DynamicFunctions(clock, rng)
     // Single run-event broker: the scheduler publishes raw transitions; the
     // broker stamps seq/ts and fans out to the renderer (IPC) and MCP sessions.
@@ -870,7 +934,10 @@ if (!hasSingleInstanceLock) {
       },
     }
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
+    const onboarding = new OnboardingService(appSettings)
+    onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
     const deps: HandlerDeps = {
+      onboarding,
       // About describes this process; none of it is configurable from there.
       app: {
         info: {
@@ -1197,7 +1264,21 @@ if (!hasSingleInstanceLock) {
     // results are cached for a minute and `force` re-checks.
     ipcMain.handle(BROWSER_CHANNELS.getSettings, requireTrustedSender(() => browserSettings.get()))
     ipcMain.handle(BROWSER_CHANNELS.setSettings, requireTrustedSender((settings: unknown) => browserSettings.save(settings)))
-    ipcMain.handle(BROWSER_CHANNELS.listInstalled, requireTrustedSender((force: unknown) => detectInstalledBrowsers({ force: force === true })))
+    ipcMain.handle(
+      BROWSER_CHANNELS.listInstalled,
+      requireTrustedSender((force: unknown) => {
+        const firefoxPath = installedFirefox(browsersDir)
+        return detectInstalledBrowsers({ force: force === true, ...(firefoxPath === undefined ? {} : { firefoxPath }) })
+      }),
+    )
+    ipcMain.handle(BROWSER_CHANNELS.installFirefox, requireTrustedSender(() => installer.install()))
+    ipcMain.handle(
+      BROWSER_CHANNELS.cancelFirefoxInstall,
+      requireTrustedSender(() => {
+        installer.cancel()
+      }),
+    )
+    ipcMain.handle(BROWSER_CHANNELS.firefoxInstallStatus, requireTrustedSender(() => installer.status()))
 
     // Recording. Off the router for a sharper reason still: it opens a window
     // on the user's screen and sees every key typed into it. The steps go to
@@ -1210,6 +1291,11 @@ if (!hasSingleInstanceLock) {
         resolvePlaintext: (name, chain) => secretService.resolvePlaintext(name, chain),
       },
       launch: browserLaunch,
+      machine: () => machineBrowserSettings(
+        app.getPreferredSystemLanguages(),
+        app.getLocale(),
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ),
       publish: (event) => {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(BROWSER_RECORDING_CHANNEL, event)
       },
@@ -1221,11 +1307,14 @@ if (!hasSingleInstanceLock) {
         if (runs === null) return Promise.reject(new Error("the run scheduler is not ready"))
         return replayToNode(runs, { ...browserLaunch(), headless: false }, request, signal)
       },
+      outbox: new RecordingOutboxRepository(database.kvStore),
     })
     browserRecording = recordingService
     ipcMain.handle(BROWSER_CHANNELS.startRecording, requireTrustedSender((request: unknown) => recordingService.start(request)))
     ipcMain.handle(BROWSER_CHANNELS.stopRecording, requireTrustedSender(() => recordingService.stop()))
     ipcMain.handle(BROWSER_CHANNELS.recordingStatus, requireTrustedSender(() => recordingService.status()))
+    ipcMain.handle(BROWSER_CHANNELS.ackRecording, requireTrustedSender((input: unknown) => recordingService.ack(input)))
+    ipcMain.handle(BROWSER_CHANNELS.discardRecording, requireTrustedSender((input: unknown) => recordingService.discard(input)))
     ipcMain.handle(BROWSER_CHANNELS.repickElement, requireTrustedSender((request: unknown) => recordingService.repick(request)))
     ipcMain.handle(BROWSER_CHANNELS.rerecordFrom, requireTrustedSender((request: unknown) => recordingService.rerecord(request)))
     ipcMain.handle(BROWSER_CHANNELS.recordAfter, requireTrustedSender((request: unknown) => recordingService.recordAfter(request)))
@@ -1441,7 +1530,23 @@ if (!hasSingleInstanceLock) {
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)
     startup.progress?.destroy()
-    startSmokeTest(windowLoaded, agentPtyHost)
+    const hasUserDataDir =
+      app.commandLine.hasSwitch("user-data-dir") ||
+      process.argv.some((arg) => arg === "--user-data-dir" || arg.startsWith("--user-data-dir="))
+    startSmokeTest(
+      windowLoaded,
+      agentPtyHost,
+      hasUserDataDir
+        ? async () => {
+            verifiedFirefoxVersion = ""
+            installer.install()
+            const status = await installer.settled()
+            if (status.state === "failed") throw new Error(status.message)
+            if (status.state !== "idle") throw new Error("Playwright Firefox installation did not finish")
+            return verifiedFirefoxVersion
+          }
+        : undefined,
+    )
 
     // macOS dock click: also brings back a window hidden to the tray.
     app.on("activate", showMainWindow)
@@ -1469,12 +1574,72 @@ app.on("window-all-closed", () => {
   app.quit()
 })
 
+/**
+ * Agent processes are the user's own CLIs, running under a PTY this app owns.
+ * Quitting without killing them leaves processes attached to a terminal that
+ * no longer exists — so disposal is waited on when there are live sessions,
+ * and started without waiting when there are none.
+ */
+function shutdownAgentProcesses(): Promise<unknown>[] {
+  if (agentProcesses === null) return []
+  const hasLiveSessions = agentProcesses.liveSessionIds().length > 0
+  const disposal = agentProcesses.dispose()
+  agentProcesses = null
+  if (!hasLiveSessions) {
+    void disposal
+    return []
+  }
+  return [disposal]
+}
+
+/** An active run gets the scheduler's bounded shutdown window. */
+function shutdownActiveScheduler(): Promise<unknown>[] {
+  if (scheduler === null || scheduler.getActiveCount() <= 0) return []
+  return [scheduler.shutdown(2000)]
+}
+
+const permitQuit = createQuitCoordinator({
+  shutdown: () => {
+    void mcpHost?.stop()
+    mcpHost = null
+
+    // Two things can now need time before the database may close, so they are
+    // collected rather than handled with two copies of the deferred-quit dance.
+    const shutdowns = [...shutdownAgentProcesses(), ...shutdownActiveScheduler()]
+
+    // A sign-in's gh or glab is killed, and the quit waits until it has gone.
+    if (gitSignIns !== null) {
+      shutdowns.push(gitSignIns.cancel())
+      gitSignIns = null
+    }
+
+    if (browserRecording !== null) {
+      shutdowns.push(browserRecording.shutdown())
+      browserRecording = null
+    }
+
+    if (browserInstaller !== null) {
+      shutdowns.push(browserInstaller.shutdown())
+      browserInstaller = null
+    }
+
+    // A commit in flight still writes its outcome to the database.
+    if (gitSync !== null) {
+      shutdowns.push(gitSync.dispose())
+      gitSync = null
+    }
+
+    return shutdowns
+  },
+  close: closeDatabaseOnQuit,
+  quit: () => app.quit(),
+})
+
 app.on("before-quit", (event) => {
   if (preparingDatabase) {
     event.preventDefault()
     return
   }
-  if (isQuitting) return
   // Nothing below may start — the database closes at the end of it — until
   // the renderer has saved, or the user has chosen to discard or cancel.
   if (!mayQuit()) {
@@ -1482,60 +1647,9 @@ app.on("before-quit", (event) => {
     return
   }
   isQuitting = true
-
-  void mcpHost?.stop()
-  mcpHost = null
-
-  // Two things can now need time before the database may close, so they are
-  // collected rather than handled with two copies of the deferred-quit dance.
-  const shutdowns: Promise<unknown>[] = []
-
-  if (agentProcesses !== null) {
-    // Agent processes are the user's own CLIs, running under a PTY this app
-    // owns. Quitting without killing them leaves processes attached to a
-    // terminal that no longer exists — so this is waited on when there is
-    // anything to wait for, and merely started when there is not.
-    const hasLiveSessions = agentProcesses.liveSessionIds().length > 0
-    const disposal = agentProcesses.dispose()
-    agentProcesses = null
-    if (hasLiveSessions) {
-      shutdowns.push(disposal)
-    } else {
-      void disposal
-    }
-  }
-
-  if (scheduler && scheduler.getActiveCount() > 0) {
-    shutdowns.push(scheduler.shutdown(2000))
-  }
-
-  // A sign-in's gh or glab is killed, and the quit waits until it has gone.
-  if (gitSignIns !== null) {
-    shutdowns.push(gitSignIns.cancel())
-    gitSignIns = null
-  }
-
-  if (browserRecording?.status() != null) {
-    shutdowns.push(browserRecording.stop())
-  }
-  browserRecording = null
-
-  // A commit in flight still writes its outcome to the database.
-  if (gitSync !== null) {
-    shutdowns.push(gitSync.dispose())
-    gitSync = null
-  }
-
-  if (shutdowns.length > 0) {
-    event.preventDefault()
-    void Promise.allSettled(shutdowns).finally(() => {
-      closeDatabaseOnQuit()
-      app.quit()
-    })
-    return
-  }
-
-  closeDatabaseOnQuit()
+  // A repeated before-quit while shutdown is still running must wait as well,
+  // or Electron would exit before services settle and the database closes.
+  if (!permitQuit()) event.preventDefault()
 })
 
 function closeDatabaseOnQuit(): void {

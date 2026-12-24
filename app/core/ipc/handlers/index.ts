@@ -2,6 +2,7 @@ import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { registerWorkspaceHandlers } from "./workspaces"
 import { registerAppHandlers } from "./app"
+import { registerOnboardingHandlers } from "./onboarding"
 import { registerWorkflowHandlers } from "./workflows"
 import { registerEnvironmentHandlers } from "./environments"
 import { registerNodePresetHandlers } from "./node-presets"
@@ -29,6 +30,7 @@ export function registerAllHandlers(router: IpcRouter, deps: HandlerDeps): void 
   // catalogue supplies one, and About is not a surface an agent uses.
   if (deps.app !== undefined) registerAppHandlers(router, deps.app)
   if (deps.canvasSettings !== undefined) registerCanvasSettingsHandlers(router, deps.canvasSettings)
+  if (deps.onboarding !== undefined) registerOnboardingHandlers(router, deps.onboarding)
   registerWorkspaceHandlers(router, deps)
   registerWorkflowHandlers(router, deps)
   registerAssertionHandlers(router, deps)

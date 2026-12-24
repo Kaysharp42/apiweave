@@ -1,11 +1,15 @@
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
 import { KeyValueList } from "../molecules/KeyValueList";
 import { Notice } from "../molecules/Notice";
 import { Segmented } from "../molecules/Segmented";
 import { SettingRow } from "../molecules/SettingRow";
+import { SavedSettingsCard } from "./SavedSettingsCard";
+import { WHATS_NEW_BUTTON_ID } from "../../constants/whatsNewButtonId";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 import type { KeyValueItem } from "../../types";
 import type {
   UpdatePolicy,
@@ -107,6 +111,7 @@ interface ActionRowProps {
   readonly onDownload: () => void;
   readonly onCheck: () => void;
   readonly onOpenRelease: () => void;
+  readonly onWhatsNew: () => void;
 }
 
 function ActionRow({
@@ -119,10 +124,11 @@ function ActionRow({
   onDownload,
   onCheck,
   onOpenRelease,
+  onWhatsNew,
 }: ActionRowProps) {
   const icon = <RefreshCw className="h-3.5 w-3.5" />;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <>
       {state === "downloaded" && (
         <Button variant="primary" onClick={onRestart} icon={icon}>
           Restart &amp; install
@@ -138,6 +144,10 @@ function ActionRow({
           Download v{latestVersion}
         </Button>
       )}
+
+      <Button id={WHATS_NEW_BUTTON_ID} variant="secondary" onClick={onWhatsNew}>
+        What&apos;s new
+      </Button>
 
       {canCheckManually(state) && (
         <Button
@@ -166,7 +176,7 @@ function ActionRow({
           Open release page
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -251,6 +261,8 @@ function VersionCard({ view }: { view: UpdateView }) {
     isAvailable,
   } = useUpdateStatus();
   const { state, latestVersion, supportsAutoInstall } = view;
+  const navigate = useNavigate();
+  const { orgSlug = "personal", workspaceSlug = "personal" } = useParams();
 
   return (
     <Card
@@ -258,7 +270,9 @@ function VersionCard({ view }: { view: UpdateView }) {
       description={statusLine(state, view.currentVersion, latestVersion)}
       flush
       footer={
-        <>
+        // One wrapping row for every button, so a narrow window breaks it
+        // between buttons.
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
           <ActionRow
             state={state}
             latestVersion={latestVersion}
@@ -269,6 +283,11 @@ function VersionCard({ view }: { view: UpdateView }) {
             onDownload={() => void download()}
             onCheck={() => void checkNow()}
             onOpenRelease={() => void openReleasePage()}
+            onWhatsNew={() =>
+              navigate(
+                `/${orgSlug}/${workspaceSlug}/settings/updates/whats-new`,
+              )
+            }
           />
           {isAvailable && (
             <Button
@@ -279,7 +298,7 @@ function VersionCard({ view }: { view: UpdateView }) {
               Show update log
             </Button>
           )}
-        </>
+        </div>
       }
     >
       <KeyValueList items={view.versionItems} />
@@ -336,6 +355,11 @@ function BehaviourCard({ view }: { view: UpdateView }) {
 export function UpdateSettingsPanel() {
   const { status, isAvailable } = useUpdateStatus();
   const view = describeUpdate(status);
+  // A reminder cleared by a save leaves no button to return to.
+  useReturnFocus(WHATS_NEW_BUTTON_ID);
+  const updaterHasPrimary =
+    view.state === "downloaded" ||
+    (view.state === "available" && view.supportsAutoInstall);
 
   return (
     <div className="space-y-4">
@@ -345,6 +369,7 @@ export function UpdateSettingsPanel() {
         </Notice>
       )}
       <VersionCard view={view} />
+      <SavedSettingsCard secondaryOnly={updaterHasPrimary} />
       <BehaviourCard view={view} />
     </div>
   );

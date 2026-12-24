@@ -1,9 +1,13 @@
 import type { JsonValue } from "@shared/types/JsonValue";
 import type { CanvasLayout } from "@shared/types/CanvasLayout";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { WorkflowVariables } from "./WorkflowVariables";
 
 export interface WorkflowContextValue {
   workflowId: string | undefined;
+  /** The workflow's stored browser language and time zone. */
+  browser: WorkflowBrowserSettings;
+  setBrowser: (browser: WorkflowBrowserSettings) => void;
   /** The workflow's stored variables: what a save writes. */
   variables: WorkflowVariables;
   /**

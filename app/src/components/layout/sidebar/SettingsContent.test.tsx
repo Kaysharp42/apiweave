@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsContent } from "./SettingsContent";
 import { UpdateStatusProvider } from "../../../contexts/UpdateStatusContext";
+import useOnboardingStore from "../../../stores/OnboardingStore";
 
 const workspaceContext = vi.hoisted(() => ({
   currentOrg: null as { slug?: string } | null,
@@ -112,7 +113,7 @@ describe("SettingsContent current page", () => {
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route
-              path="/:orgSlug/:workspaceSlug/settings/:section"
+              path="/:orgSlug/:workspaceSlug/settings/:section/*"
               element={<RoutedSettingsContent />}
             />
           </Routes>
@@ -167,6 +168,22 @@ describe("SettingsContent current page", () => {
     expect(
       screen.getByRole("button", { name: /^Canvas/ }),
     ).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps Updates lit on What's new and counts the settings saved for later", () => {
+    useOnboardingStore.setState({
+      onboarding: {
+        setupPending: false,
+        release: null,
+        savedSettings: ["storage.retention", "a.removed.setting"],
+      },
+    });
+    renderAt("/personal/personal/settings/updates/whats-new");
+
+    expect(
+      screen.getByRole("button", { name: /^Updates.*1 setting saved for later/ }),
+    ).toHaveAttribute("aria-current", "page");
+    useOnboardingStore.setState({ onboarding: null });
   });
 
   it("moves the marker when the settings route changes", async () => {

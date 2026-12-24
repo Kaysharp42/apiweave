@@ -65,10 +65,12 @@ function targetName(locator: StepConfig | undefined): string {
 }
 
 /** Every piece of text a locator holds, to tell what kind of field it finds. */
-function locatorText(locator: StepConfig | undefined): string {
-  if (locator === undefined) return "";
-  return [locator["name"], locator["value"], locator["hasText"]]
-    .filter((text): text is string => typeof text === "string")
+function locatorText(locator: unknown): string {
+  if (typeof locator === "string") return locator;
+  if (typeof locator !== "object" || locator === null) return "";
+  return Object.entries(locator)
+    .filter(([key]) => key !== "kind" && key !== "role")
+    .map(([, value]) => locatorText(value))
     .join(" ");
 }
 

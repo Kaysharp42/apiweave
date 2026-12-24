@@ -104,16 +104,25 @@ export const BROWSER_CHANNELS = {
   getSettings: "browser:getSettings",
   setSettings: "browser:setSettings",
   listInstalled: "browser:listInstalled",
+  installFirefox: "browser:installFirefox",
+  cancelFirefoxInstall: "browser:cancelFirefoxInstall",
+  firefoxInstallStatus: "browser:firefoxInstallStatus",
   startRecording: "browser:startRecording",
   stopRecording: "browser:stopRecording",
   recordingStatus: "browser:recordingStatus",
+  ackRecording: "browser:ackRecording",
+  discardRecording: "browser:discardRecording",
   repickElement: "browser:repickElement",
   rerecordFrom: "browser:rerecordFrom",
   recordAfter: "browser:recordAfter",
 } as const
 
 /** Recorded steps, warnings and the end of a recording, main → renderer (`BrowserRecordingEvent`). */
+// fallow-ignore-next-line code-duplication -- one wire name per line is the contract main and preload share.
 export const BROWSER_RECORDING_CHANNEL = "apiweave:browser-recording"
+
+/** Playwright Firefox download progress and outcome, main → renderer (`FirefoxInstallStatus`). */
+export const BROWSER_INSTALL_STATUS_CHANNEL = "apiweave:browser-install-status"
 
 /**
  * A workspace's version history in git. Privileged and off the router like

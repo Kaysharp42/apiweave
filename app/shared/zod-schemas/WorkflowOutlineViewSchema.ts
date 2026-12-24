@@ -2,6 +2,7 @@ import { z } from "zod"
 import { CanvasLayoutSchema } from "./CanvasLayoutSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { WorkflowEdgeSchema } from "./WorkflowEdgeSchema"
+import { WorkflowBrowserSettingsSchema } from "./WorkflowBrowserSettingsSchema"
 
 const OutlineNodeSchema = z
   .object({
@@ -29,6 +30,7 @@ export const WorkflowOutlineViewSchema = z
     collectionId: z.string().min(1).nullable(),
     canvasLayout: CanvasLayoutSchema.nullable(),
     layoutPending: z.boolean().describe("An agent edited the graph and it has not been arranged yet."),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     nodeCount: z.number().int().nonnegative(),
     edgeCount: z.number().int().nonnegative(),
     nodes: z.array(OutlineNodeSchema),

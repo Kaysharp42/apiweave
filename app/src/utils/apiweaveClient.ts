@@ -6,6 +6,7 @@ import type {
 } from "@shared/contract/errors";
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
 import type { AppInfo } from "@shared/types/AppInfo";
+import type { OnboardingState } from "@shared/types/OnboardingState";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
 import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
@@ -43,7 +44,7 @@ import type {
   AgentsBridge,
 } from "@shared/types/AgentsBridge";
 import type { McpStatus } from "@shared/types/McpStatus";
-import type { AgentMcpConnections } from "@shared/types";
+import type { AgentMcpConnections, FirefoxInstallStatus } from "@shared/types";
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval";
 import type { OAuthBridge } from "@shared/types/OAuthBridge";
 import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest";
@@ -59,8 +60,11 @@ import type { BrowserBridge } from "@shared/types/BrowserBridge";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
 import type { CanvasSettings } from "@shared/types/CanvasSettings";
+import type { BrowserRecordingAck } from "@shared/types/BrowserRecordingAck";
+import type { BrowserRecordingDiscard } from "@shared/types/BrowserRecordingDiscard";
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
 import type { BrowserRecordingRequest } from "@shared/types/BrowserRecordingRequest";
+import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResume";
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus";
 import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest";
 import type { GitAccountList } from "@shared/types/GitAccountList";
@@ -313,6 +317,21 @@ export const apiweave = {
   app: {
     info: () => invoke<AppInfo>("app", "info", {}),
     revealDataFolder: () => invoke<null>("app", "revealDataFolder", {}),
+  },
+  onboarding: {
+    state: () => invoke<OnboardingState>("onboarding", "state", {}),
+    finishSetup: () =>
+      invoke<OnboardingState>("onboarding", "finishSetup", {}),
+    dismissReleaseNotice: () =>
+      invoke<OnboardingState>("onboarding", "dismissReleaseNotice", {}),
+    saveSettingForLater: (settingId: string) =>
+      invoke<OnboardingState>("onboarding", "saveSettingForLater", {
+        settingId,
+      }),
+    clearSavedSetting: (settingId: string) =>
+      invoke<OnboardingState>("onboarding", "clearSavedSetting", {
+        settingId,
+      }),
   },
   workspaces: {
     list: () => invoke<readonly Workspace[]>("workspaces", "list", {}),
@@ -1468,15 +1487,34 @@ export const browser = {
   listInstalled: (force?: boolean): Promise<readonly BrowserChannel[]> =>
     getBrowserBridge()?.listInstalled(force).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
+  installFirefox: (): Promise<FirefoxInstallStatus> =>
+    getBrowserBridge()?.installFirefox().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  cancelFirefoxInstall: (): Promise<void> =>
+    getBrowserBridge()?.cancelFirefoxInstall().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  firefoxInstallStatus: (): Promise<FirefoxInstallStatus> =>
+    getBrowserBridge()?.firefoxInstallStatus().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  onFirefoxInstallStatus: (
+    callback: (status: FirefoxInstallStatus) => void,
+  ): (() => void) =>
+    getBrowserBridge()?.onFirefoxInstallStatus(callback) ?? (() => undefined),
   startRecording: (request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> =>
     getBrowserBridge()?.startRecording(request).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
   stopRecording: (): Promise<void> =>
     getBrowserBridge()?.stopRecording().catch(unwrapRemoteError) ??
     browserDesktopOnly(),
-  recordingStatus: (): Promise<BrowserRecordingStatus | null> =>
+  recordingStatus: (): Promise<BrowserRecordingResume | null> =>
     getBrowserBridge()?.recordingStatus().catch(unwrapRemoteError) ??
     Promise.resolve(null),
+  ackRecording: (ack: BrowserRecordingAck): Promise<void> =>
+    getBrowserBridge()?.ackRecording(ack).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  discardRecording: (discard: BrowserRecordingDiscard): Promise<void> =>
+    getBrowserBridge()?.discardRecording(discard).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
   repickElement: (request: BrowserReplayRequest): Promise<void> =>
     getBrowserBridge()?.repickElement(request).catch(unwrapRemoteError) ??
     browserDesktopOnly(),

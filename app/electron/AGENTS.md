@@ -36,3 +36,7 @@ Any other new operation goes through the handler registry, not a new `ipcMain.ha
 ## Window chrome
 
 `NATIVE_CONTROLS_HEIGHT` in `window_chrome.ts` must equal `--aw-top-row` in the renderer.
+
+## Playwright Firefox install
+
+- **Playwright Firefox installs run in a utility-process host whose worker thread replaces Playwright's forked downloader**: `app/electron/browser_install_host.ts` (built to `dist/desktop/browser-install-host.cjs`, forked by `BrowserInstaller`) runs `registry.installBrowsersForNpmInstall(["firefox"])` from `playwright-core/lib/coreBundle`, whose internal export is guarded by a test; the runAsNode fuse is off, so Node mode cannot do it. The host owns `PLAYWRIGHT_BROWSERS_PATH`, temp variables and folder creation under `<userData>/browsers`; main cleans folders, reaches a proxy login through its loopback relay, and checks an existing or newly installed copy once through `launchBrowser` with a 60 s limit before reporting success. Only a complete copy (marker and executable) is launched, and the shared Playwright cache is never written.

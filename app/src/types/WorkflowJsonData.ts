@@ -1,4 +1,7 @@
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
+
 export interface WorkflowJsonData {
+  browser: WorkflowBrowserSettings;
   nodes: Array<{
     nodeId: string;
     type: string;

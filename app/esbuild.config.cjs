@@ -144,6 +144,14 @@ const buildDesktop = () => Promise.all([
     entryPoints: ["core/runner/script_worker.ts"],
     outfile: "dist/desktop/script-worker.cjs",
   }),
+  // The Playwright Firefox install host: an Electron utilityProcess forked by
+  // electron/browser_installer.ts from `__dirname` next to main.cjs, and its
+  // worker-thread downloader entry (see electron/browser_install_host.ts).
+  esbuild.build({
+    ...common,
+    entryPoints: ["electron/browser_install_host.ts"],
+    outfile: "dist/desktop/browser-install-host.cjs",
+  }),
   // The stdio MCP launcher an agent runs with `node`. Main copies it out of
   // app.asar into the user-data folder, where no node_modules sit beside it,
   // so it bundles every dependency and must not reach for electron.

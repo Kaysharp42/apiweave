@@ -6,6 +6,8 @@ import type { SettingsContentProps } from "../../../types";
 import { useWorkspace } from "../../../contexts/WorkspaceContext";
 import { useUpdateStatus } from "../../../contexts/UpdateStatusContext";
 import { APP_SETTINGS_SECTIONS } from "../../../constants/appSettingsSections";
+import { RELEASE_SETTINGS } from "../../../constants/releaseSettings";
+import useOnboardingStore from "../../../stores/OnboardingStore";
 
 const settingItemClass = [
   "group flex w-full items-center gap-3 rounded-(--aw-radius-md) px-3 py-2 text-left",
@@ -33,6 +35,8 @@ interface SettingItemProps {
   readonly onClick: () => void;
   /** A marker at the far end — the update panel's "something is waiting" dot. */
   readonly marker?: boolean;
+  /** Settings saved for later behind this row; none shows nothing. */
+  readonly savedCount?: number;
   /** The page this row opens is the one showing: lit plate and accent icon. */
   readonly current?: boolean;
 }
@@ -44,6 +48,7 @@ function SettingItem({
   description,
   onClick,
   marker = false,
+  savedCount = 0,
   current = false,
 }: SettingItemProps) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -81,11 +86,30 @@ function SettingItem({
           <div className="font-medium text-body">{title}</div>
           <div className="text-xs text-text-secondary">{description}</div>
         </div>
-        {marker && (
-          <span
-            className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-            aria-hidden="true"
-          />
+        {(savedCount > 0 || marker) && (
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            {savedCount > 0 && (
+              <>
+                <span
+                  className="rounded-full bg-surface-overlay px-1.5 text-2xs font-semibold tabular-nums text-text-secondary"
+                  aria-hidden="true"
+                >
+                  {savedCount}
+                </span>
+                <span className="sr-only">
+                  {savedCount === 1
+                    ? "1 setting saved for later"
+                    : `${savedCount} settings saved for later`}
+                </span>
+              </>
+            )}
+            {marker && (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-primary"
+                aria-hidden="true"
+              />
+            )}
+          </span>
         )}
       </button>
     </li>
@@ -107,15 +131,25 @@ export function SettingsContent({
   const params = useParams<{ orgSlug?: string; workspaceSlug?: string }>();
   const { pathname } = useLocation();
   const { pending: updatePending, status: updateStatus } = useUpdateStatus();
+  // A reminder whose setting has since been removed is not counted.
+  const savedCount = useOnboardingStore(
+    (state) =>
+      RELEASE_SETTINGS.filter(({ id }) =>
+        state.onboarding?.savedSettings.includes(id),
+      ).length,
+  );
 
   const orgSlug = currentOrg?.slug ?? params.orgSlug ?? "personal";
   const workspaceSlug =
     currentWorkspace?.slug ?? params.workspaceSlug ?? "personal";
   const wsBase = `/${orgSlug}/${workspaceSlug}`;
-  // The settings page on screen, by its last segment: the URL's own workspace
+  // The settings page on screen, by the segment after `settings` (What's new
+  // nests under Updates, and leaves it lit): the URL's own workspace
   // may run ahead of the context's while a switch settles, and a row must not
   // go dark for it.
-  const currentSection = /\/settings\/([^/]+)\/*$/.exec(pathname)?.[1];
+  const currentSection = /\/settings\/([^/]+)(?:\/whats-new)?\/*$/.exec(
+    pathname,
+  )?.[1];
 
   return (
     <div className="h-full overflow-auto bg-surface">
@@ -178,6 +212,7 @@ export function SettingsContent({
             current={currentSection === slug}
             onClick={() => onNavigate(`${wsBase}/settings/${slug}`)}
             marker={slug === "updates" && updatePending}
+            savedCount={slug === "updates" ? savedCount : 0}
           />
         ))}
       </ul>

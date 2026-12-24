@@ -42,6 +42,8 @@ export type { AgentRunApprovalCreate, AgentRunApprovalLookup } from "./AgentRunA
 export { NodePresetRepository } from "./NodePresetRepository"
 export type { NodePresetCreate, NodePresetUpdate } from "./NodePresetRepository"
 export { SecretRepository } from "./SecretRepository"
+export { RecordingOutboxRepository, RECORDING_OUTBOX_KEY } from "./RecordingOutboxRepository"
+export type { PersistedRecordingOutbox } from "./RecordingOutboxRepository"
 export { SnapshotRepository } from "./SnapshotRepository"
 export { WorkspaceGitRepository } from "./WorkspaceGitRepository"
 export type { WorkspaceGitBinding, WorkspaceMerge } from "./WorkspaceGitRepository"

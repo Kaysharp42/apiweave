@@ -69,7 +69,7 @@ export function CanvasToolbarSecondaryActions({
           />
         </>
       )}
-      {/* At every density: Move to project… lives only here. */}
+      {/* At every density: Move to project… and the workflow's browser live only here. */}
       <CanvasToolbarOverflowMenu {...overflow} />
       <CanvasToolbarCameraLock />
     </div>

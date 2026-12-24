@@ -2,6 +2,7 @@ import { Suspense, type ComponentType } from "react";
 import { Navigate, useParams } from "react-router";
 import { APP_SETTINGS_SECTIONS } from "../constants/appSettingsSections";
 import { Spinner } from "../components/atoms/Spinner";
+import { SettingsReturnLink } from "../components/molecules/SettingsReturnLink";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import type { AppSettingsSectionMeta } from "../types";
@@ -40,6 +41,10 @@ const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
   canvas: lazyNamed(
     () => import("../components/organisms/CanvasSettingsPanel"),
     "CanvasSettingsPanel",
+  ),
+  "getting-started": lazyNamed(
+    () => import("../components/organisms/SetupChecklist"),
+    "SetupChecklist",
   ),
   "git-accounts": lazyNamed(
     () => import("../components/organisms/GitAccountsSettingsPanel"),
@@ -87,7 +92,7 @@ export function AppSettingsPage() {
   const { icon: Icon, title, subtitle } = entry;
 
   return (
-    <PageColumn size="narrow">
+    <PageColumn size="narrow" head={<SettingsReturnLink />}>
       <PageTitle
         icon={
           <Icon

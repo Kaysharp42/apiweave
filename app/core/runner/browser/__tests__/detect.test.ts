@@ -4,7 +4,7 @@ import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } f
 import { detectInstalledBrowsers, invalidateInstalledBrowsers } from "../detect"
 
 /** The order detect() tries and reports in. */
-const PREFERENCE: readonly BrowserChannel[] = ["chrome", "msedge", "chromium"]
+const PREFERENCE: readonly BrowserChannel[] = ["chrome", "msedge", "chromium", "firefox"]
 
 let available: BrowserChannel | undefined
 
@@ -18,7 +18,7 @@ beforeEach(() => {
 
 describe("detectInstalledBrowsers", () => {
   it("reports each browser that starts, once, in preference order", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
-    // No Chromium-family browser on this machine: nothing to detect.
+    // No supported browser starts on this machine: nothing to detect.
     if (available === undefined) context.skip()
 
     const installed = await detectInstalledBrowsers()

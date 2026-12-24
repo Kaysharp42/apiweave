@@ -358,3 +358,31 @@ describe("HTTPRequestNode", () => {
     expect(body.parentElement?.className).toContain("inset-ring-status-error");
   });
 });
+
+describe("HTTPRequestNode extractor warning", () => {
+  const miss = (variableName: string) => ({
+    producerNodeId: "http-1",
+    variableName,
+    path: `response.body.${variableName}`,
+    matched: false,
+    observedType: null,
+  });
+
+  it("puts a short chip first that names the variables, and none on a failed step", () => {
+    const { container, unmount } = renderNode({
+      executionStatus: "success",
+      executionResult: {
+        attempts: [{ statusCode: 500, duration: 1 }, { statusCode: 200, duration: 1 }],
+        extractorOutcomes: [miss("accessToken"), miss("userId")],
+      },
+    });
+    const first = container.querySelector("[data-node-chips] > *")!;
+    expect(first.textContent).toBe("No value for accessToken, userId");
+    expect(first.getAttribute("title")).toBe("No value for accessToken, userId");
+    expect(screen.getByText("No value")).toBeTruthy();
+    unmount();
+
+    renderNode({ executionStatus: "error", executionResult: { extractorOutcomes: [miss("token")] } });
+    expect(screen.queryByText("No value")).toBeNull();
+  });
+});

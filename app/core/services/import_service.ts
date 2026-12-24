@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
@@ -8,6 +9,7 @@ import { namedOutputs } from "@shared/analysis/workflow_graph_analyzer"
 import { isCanvasOnlyNode } from "@shared/graph/frames"
 import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
+import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
 import type {
@@ -92,6 +94,7 @@ export interface WorkflowBundle {
     readonly environmentId?: string | null | undefined
     readonly selectedEnvironmentId?: string | null | undefined
     readonly canvasLayout?: CanvasLayout | null | undefined
+    readonly browser?: WorkflowBrowserSettings | undefined
   }
   readonly environments?: readonly ExportedEnvironment[] | undefined
   readonly secretReferences?: readonly (SecretReference | string)[] | undefined
@@ -117,6 +120,7 @@ export const WorkflowBundleSchema: z.ZodType<WorkflowBundle> = z
       environmentId: z.string().nullable().optional(),
       selectedEnvironmentId: z.string().nullable().optional(),
       canvasLayout: CanvasLayoutSchema.nullable().optional(),
+      browser: WorkflowBrowserSettingsSchema.optional(),
     }).passthrough(),
     environments: z.array(z.object({
       environmentId: z.string(),
@@ -258,6 +262,7 @@ export class ImportService {
         tags: workflow.tags,
         selectedEnvironmentId: envId,
         canvasLayout: workflow.canvasLayout ?? null,
+        ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
       },
       environments: envList,
       secretReferences: secretRefs,
@@ -273,6 +278,7 @@ export class ImportService {
     return bundle
   }
 
+  // fallow-ignore-next-line complexity -- each optional bundle field is one branch of a single create; CRAP is a coverage estimate.
   async importWorkflow(
     targetWorkspaceId: string,
     bundle: WorkflowBundle,
@@ -338,6 +344,7 @@ export class ImportService {
       tags: [...(bundle.workflow.tags ?? [])],
       selectedEnvironmentId: null,
       canvasLayout: bundle.workflow.canvasLayout ?? null,
+      ...(bundle.workflow.browser !== undefined ? { browser: bundle.workflow.browser } : {}),
       ...(collectionId !== undefined ? { collectionId } : {}),
     }
 
@@ -860,6 +867,9 @@ function validateWorkflowBundle(bundle: WorkflowBundle): void {
   }
   if (bundle.workflow.nodes === undefined) {
     throw new ValidationError("Invalid bundle: missing 'workflow.nodes' key")
+  }
+  if (bundle.workflow.browser !== undefined && !WorkflowBrowserSettingsSchema.safeParse(bundle.workflow.browser).success) {
+    throw new ValidationError("Invalid workflow: browser settings are not valid")
   }
   assertNoSecretValues(toJsonValue(bundle))
 }

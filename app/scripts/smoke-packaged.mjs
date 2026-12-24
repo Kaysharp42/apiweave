@@ -1,7 +1,9 @@
 // Launch the packaged app electron-builder left in release/ with --smoke-test
 // (see electron/smoke_test.ts) in a throwaway profile, and exit with its code.
-// Run after `electron-builder --dir` or any full build: both leave the unpacked
-// app beside the installers. On Linux it needs a display — `xvfb-run` in CI.
+// It also fails if the app's Playwright Firefox install-and-launch log line is
+// missing, so skipping that check can never pass CI. Run after
+// `electron-builder --dir` or any full build: both leave the unpacked app beside
+// the installers. On Linux it needs a display — `xvfb-run` in CI.
 import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,7 +11,10 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const releaseDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "release")
-const TIMEOUT_MS = 120_000
+// The app's smoke test allows itself five minutes for the real Playwright
+// Firefox download and launch; wait a little longer so its own timeout message
+// reaches the log before this parent gives up.
+const TIMEOUT_MS = 330_000
 
 // electron-builder's output layout: the prefix and suffix of the directories
 // it leaves behind for a platform, and the executable inside one.
@@ -51,19 +56,51 @@ const userData = mkdtempSync(path.join(tmpdir(), "apiweave-smoke-"))
 const args = ["--smoke-test", `--user-data-dir=${userData}`, ...(process.platform === "linux" ? ["--no-sandbox"] : [])]
 console.log(`[smoke] ${binary} ${args.join(" ")}`)
 
-const child = spawn(binary, args, { stdio: "inherit" })
+const child = spawn(binary, args, { stdio: ["inherit", "pipe", "pipe"] })
+let output = ""
+child.stdout.on("data", (chunk) => {
+  output += String(chunk)
+  process.stdout.write(chunk)
+})
+child.stderr.on("data", (chunk) => {
+  output += String(chunk)
+  process.stderr.write(chunk)
+})
 const timer = setTimeout(() => {
   console.error(`[smoke] no exit after ${TIMEOUT_MS}ms`)
   child.kill("SIGKILL")
 }, TIMEOUT_MS)
 
+let decided = false
+let closeTimer
+function exitLabel(code, signal) {
+  return code ?? signal
+}
+function decide(code, signal) {
+  if (decided) return
+  decided = true
+  clearTimeout(timer)
+  clearTimeout(closeTimer)
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  console.log(`[smoke] exited with ${exitLabel(code, signal)}`)
+  if (code !== 0) {
+    process.exit(1)
+  }
+  if (!output.includes("Playwright Firefox installed and launched")) {
+    console.error("[smoke] the Playwright Firefox install and launch check did not run or report success")
+    process.exit(1)
+  }
+  process.exit(0)
+}
+
 child.on("error", (error) => {
   console.error(`[smoke] failed to launch: ${error.message}`)
   process.exit(1)
 })
+// The last log lines may still be in the pipe when the app exits; wait at most
+// 5 s for "close" (a leftover child can hold the pipe open), then judge.
 child.on("exit", (code, signal) => {
   clearTimeout(timer)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
-  console.log(`[smoke] exited with ${code ?? signal}`)
-  process.exit(code === 0 ? 0 : 1)
+  closeTimer = setTimeout(() => decide(code, signal), 5_000)
+  child.once("close", (closeCode, closeSignal) => decide(closeCode ?? code, closeSignal ?? signal))
 })

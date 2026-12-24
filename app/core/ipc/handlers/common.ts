@@ -18,6 +18,7 @@ import type { SnapshotRepository } from "../../repositories/SnapshotRepository"
 import type { RunArtifactRepository } from "../../repositories/RunArtifactRepository"
 import { NotFoundError } from "../errors"
 import type { AppHandlerDeps } from "./app"
+import type { OnboardingService } from "../../services/onboarding_service"
 
 /**
  * The service bundle every handler module registers against. Constructed once at
@@ -55,6 +56,8 @@ export interface HandlerDeps {
    * test router, the MCP tool catalogue.
    */
   readonly app?: AppHandlerDeps
+  /** First-run and what's-new state. Absent for the same callers as `app`. */
+  readonly onboarding?: OnboardingService
 }
 
 /** A method taking no payload — the renderer sends `undefined`, so accept it. */

@@ -692,6 +692,38 @@ describe("a failed browser step", () => {
   })
 })
 
+describe("a passed browser step", () => {
+  it("shows its evidence note with no other browser line in every format", () => {
+    const note = "The page was still waiting for the server when this step ended."
+    const workflow: ReportWorkflow = {
+      workflowId: "wf_1",
+      name: "Web login",
+      nodes: [{ nodeId: "b1", type: "browser", label: "Click Send", position: { x: 0, y: 0 } }],
+    }
+    const run = makeRun({
+      status: "completed",
+      nodeStatuses: { b1: { status: "passed" } },
+      results: [
+        result("b1", {
+          status: "passed",
+          browser: { action: "click", url: "https://app.example.test/secret-page", evidenceNote: note },
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow }
+    const consoleReport = buildConsoleReport(input, false)
+    expect(consoleReport).toContain(`      ${note}\n`)
+    expect(consoleReport).not.toContain("https://app.example.test/secret-page")
+    const junit = buildJUnitReport(input)
+    const testCase = all(all(parseXml(junit), "testsuite")[0]!, "testcase")[0]!
+    expect(all(testCase, "system-out")[0]?.text).toContain(note)
+    expect(junit).not.toContain("https://app.example.test/secret-page")
+    const html = buildHtmlReport(input)
+    expect(html).toContain(`<div class="detail">${note}</div>`)
+    expect(html).not.toContain("https://app.example.test/secret-page")
+  })
+})
+
 describe("evidence of a called workflow", () => {
   const workflow: ReportWorkflow = {
     workflowId: "wf_1",
@@ -804,5 +836,30 @@ describe("load run reports", () => {
     expect(text).toMatch(/Latency/)
     expect(text).toMatch(/GET <users>\s+200\s+4\s+2%\s+5\s+40\s+30\s+80\s+120\s+300\s+450\s+20.00\/s/)
     expect(text).toContain("Thresholds breached: 1")
+  })
+})
+
+describe("extractor warnings in reports", () => {
+  it("shows them on a passed step in console, JUnit and HTML without counting a failure", () => {
+    const run = makeRun({
+      nodeStatuses: { http_1: { status: "passed" } },
+      results: [
+        result("http_1", {
+          extractorOutcomes: [
+            { producerNodeId: "http_1", variableName: "token", path: "response.body.access_token", matched: false, observedType: null, keptEarlierValue: true },
+          ],
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow: WORKFLOW }
+    const line = "No value for token at response.body.access_token. It had an earlier value."
+
+    expect(buildConsoleReport(input, false)).toContain(line)
+    expect(buildHtmlReport(input)).toContain(line)
+    const junit = parseXml(buildJUnitReport(input))
+    expect(junit.attrs["failures"]).toBe("0")
+    const testCase = all(all(junit, "testsuite")[0]!, "testcase")[0]!
+    expect(all(testCase, "failure")).toHaveLength(0)
+    expect(all(testCase, "system-out")[0]!.text).toContain(line)
   })
 })

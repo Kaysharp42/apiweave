@@ -6,6 +6,7 @@ import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionItem } from "@shared/types/AssertionItem"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { slugify } from "@shared/text/slugify"
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
 import { FRAME_NODE_TYPE, NOTE_NODE_TYPE } from "@shared/graph/frames"
@@ -37,6 +38,7 @@ export type WorkflowCreate = Pick<Workflow, "workspaceId" | "name"> &
       | "tags"
       | "collectionId"
       | "selectedEnvironmentId"
+      | "browser"
       | "nodeTemplates"
       | "canvasLayout"
     >
@@ -45,7 +47,7 @@ export type WorkflowCreate = Pick<Workflow, "workspaceId" | "name"> &
 export type WorkflowUpdate = Partial<
   Pick<
     Workflow,
-    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "nodeTemplates" | "canvasLayout"
+    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "browser" | "nodeTemplates" | "canvasLayout"
   >
 >
 
@@ -167,19 +169,32 @@ interface WorkflowSettings {
   readonly collectionId: string | null
   readonly selectedEnvironmentId: string | null
   readonly nodeTemplates: readonly JsonValue[]
+  readonly browser?: WorkflowBrowserSettings | undefined
   /** Left out while null, so a row stored before the field existed still serializes to the same text. */
   readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
-/** The settings a new row starts with: everything it was not given, empty. */
-function newWorkflowSettings(input: WorkflowCreate): WorkflowSettings {
+interface WorkflowSettingsInput {
+  readonly description?: string | null | undefined
+  readonly tags?: readonly string[] | undefined
+  readonly collectionId?: string | null | undefined
+  readonly selectedEnvironmentId?: string | null | undefined
+  readonly nodeTemplates?: readonly JsonValue[] | undefined
+  readonly browser?: WorkflowBrowserSettings | undefined
+  readonly canvasLayout?: Workflow["canvasLayout"]
+}
+
+/** The stored settings of a row: everything not given, empty. */
+function settingsOf(fields: WorkflowSettingsInput): WorkflowSettings {
+  const browser = storedBrowser(fields.browser)
   return {
-    description: input.description ?? null,
-    tags: input.tags ?? [],
-    collectionId: input.collectionId ?? null,
-    selectedEnvironmentId: input.selectedEnvironmentId ?? null,
-    nodeTemplates: requestTemplates(input.nodeTemplates),
-    ...(input.canvasLayout ? { canvasLayout: input.canvasLayout } : {}),
+    description: fields.description ?? null,
+    tags: fields.tags ?? [],
+    collectionId: fields.collectionId ?? null,
+    selectedEnvironmentId: fields.selectedEnvironmentId ?? null,
+    nodeTemplates: requestTemplates(fields.nodeTemplates),
+    ...(browser !== undefined ? { browser } : {}),
+    ...(fields.canvasLayout ? { canvasLayout: fields.canvasLayout } : {}),
   }
 }
 
@@ -197,7 +212,7 @@ export class WorkflowRepository {
   public create(input: WorkflowCreate): Workflow {
     const id = input.workflowId ?? generateId()
     const graph = canonicalWorkflow({ nodes: input.nodes ?? [], edges: input.edges ?? [] })
-    const settings = newWorkflowSettings(input)
+    const settings = settingsOf(input)
     const created = insertAndRead(
       this.store,
       "INSERT INTO workflows (id, workspace_id, scopeId, name, slug, graph_json, variables_json, settings_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -376,14 +391,7 @@ export class WorkflowRepository {
       const existing = rowToWorkflow(row)
       const merged: Workflow = { ...existing, ...patch }
       const graph = canonicalWorkflow({ nodes: merged.nodes, edges: merged.edges })
-      const settings: WorkflowSettings = {
-        description: merged.description ?? null,
-        tags: merged.tags,
-        collectionId: merged.collectionId ?? null,
-        selectedEnvironmentId: merged.selectedEnvironmentId ?? null,
-        nodeTemplates: requestTemplates(merged.nodeTemplates),
-        ...(merged.canvasLayout ? { canvasLayout: merged.canvasLayout } : {}),
-      }
+      const settings = settingsOf(merged)
       const name = merged.name
       const slug = slugify(merged.name, workflowId)
       const graphJson = toJson(graph)
@@ -620,9 +628,22 @@ function rowToListItem(row: WorkflowListItemRow): WorkflowListItem {
   }
 }
 
+/** A stored browser setting: an empty object is absent, so existing rows stay byte-identical. */
+function storedBrowser(browser: WorkflowBrowserSettings | undefined): WorkflowBrowserSettings | undefined {
+  if (browser === undefined) return undefined
+  const locale = browser.locale
+  const timezoneId = browser.timezoneId
+  if (locale === undefined && timezoneId === undefined) return undefined
+  return {
+    ...(locale !== undefined ? { locale } : {}),
+    ...(timezoneId !== undefined ? { timezoneId } : {}),
+  }
+}
+
 function rowToWorkflow(row: WorkflowRow): Workflow {
   const graph = parseJson<WorkflowGraph>(row.graph_json)
   const settings = parseJson<WorkflowSettings>(row.settings_json)
+  const browser = storedBrowser(settings.browser)
   return {
     workflowId: row.id,
     workspaceId: row.workspace_id,
@@ -634,6 +655,7 @@ function rowToWorkflow(row: WorkflowRow): Workflow {
     tags: [...settings.tags],
     collectionId: settings.collectionId,
     selectedEnvironmentId: settings.selectedEnvironmentId,
+    ...(browser !== undefined ? { browser } : {}),
     nodeTemplates: [...settings.nodeTemplates],
     canvasLayout: settings.canvasLayout ?? null,
     rev: row.rev,

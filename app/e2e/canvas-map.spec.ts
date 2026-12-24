@@ -51,8 +51,8 @@ async function savedNodes(page: Page): Promise<SavedNode[]> {
 
 const positions = (nodes: readonly SavedNode[]) => nodes.map(({ nodeId, position }) => [nodeId, position]);
 
-async function openCanvas(page: Page): Promise<void> {
-  await installDesktopIpc(page, { workflow: WORKFLOW });
+async function openCanvas(page: Page, workflow: unknown = WORKFLOW): Promise<void> {
+  await installDesktopIpc(page, { workflow });
   // A workflow that keeps what is saved to it, across a reload.
   await page.addInitScript((initial) => {
     const bridge = window.__APIWEAVE_IPC__!;
@@ -71,7 +71,7 @@ async function openCanvas(page: Page): Promise<void> {
       }
       return invoke(domain, action, payload);
     };
-  }, WORKFLOW);
+  }, workflow as typeof WORKFLOW);
   await openWorkflow(page);
 }
 
@@ -134,4 +134,57 @@ test("a map is a view: editing inside a chapter keeps every saved position, and 
   await expect(cards).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /Remove .* chapter/ })).toHaveCount(0);
   await expect(page.locator(".react-flow__node-group")).toHaveCount(2);
+});
+
+test("deleting a step of a closed chapter from its editor removes it and its edges, and undo brings them back", async ({
+  page,
+}) => {
+  const at = (x: number) => ({ x, y: 0 });
+  await openCanvas(page, {
+    ...WORKFLOW,
+    canvasLayout: "map",
+    nodes: [
+      { nodeId: "start-1", type: "start", label: "Start", position: at(0), config: {} },
+      { nodeId: "loose", type: "delay", label: "Wait", position: at(360), config: { duration: 1 } },
+      { nodeId: "chapter", type: "group", label: "Sign in", position: at(720), config: { width: 800, height: 260 } },
+      {
+        nodeId: "review",
+        type: "browser",
+        label: "Check me",
+        parentId: "chapter",
+        position: { x: 40, y: 80 },
+        config: { action: "needs-review", reason: "unsupported-check" },
+      },
+      { nodeId: "inside", type: "delay", label: "Then", parentId: "chapter", position: { x: 440, y: 80 }, config: { duration: 1 } },
+    ],
+    edges: [
+      ["start-1", "loose"],
+      ["loose", "review"],
+      ["review", "inside"],
+    ].map(([source, target]) => ({ edgeId: `${source}-${target}`, source, target })),
+  });
+  const saved = async () =>
+    page.evaluate(() => {
+      const workflow = JSON.parse(sessionStorage.getItem("e2e-workflow") ?? "null");
+      return workflow && {
+        nodes: workflow.nodes.map((node: { nodeId: string }) => node.nodeId).sort(),
+        edges: workflow.edges.map((edge: { edgeId: string }) => edge.edgeId).sort(),
+      };
+    });
+  await expect(page.locator(".aw-chapter-card")).toHaveCount(1);
+
+  await page.locator('.react-flow__node[data-id="loose"]').dblclick();
+  await page.getByRole("button", { name: "Next node" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+
+  await expect.poll(saved).toEqual({
+    nodes: ["chapter", "inside", "loose", "start-1"],
+    edges: ["start-1-loose"],
+  });
+
+  await page.keyboard.press("Control+z");
+  await expect.poll(saved).toEqual({
+    nodes: ["chapter", "inside", "loose", "review", "start-1"],
+    edges: ["loose-review", "review-inside", "start-1-loose"],
+  });
 });

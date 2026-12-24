@@ -73,6 +73,7 @@ function CanvasWiring({
     nodes: graph.nodes,
     edges: graph.edges,
     variables,
+    browser: {},
     canvasLayout: null,
     onWorkflow: (incoming) => {
       const canvas = workflowToCanvas(incoming);
@@ -89,6 +90,7 @@ function CanvasWiring({
     nodes: graph.nodes,
     edges: graph.edges,
     workflowVariables: variables,
+    workflowBrowser: {},
     selectedEnvironment: null,
     canvasLayout: null,
     resetSnapshotKey: hydration,

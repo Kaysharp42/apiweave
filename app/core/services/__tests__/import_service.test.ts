@@ -59,6 +59,27 @@ describe("ImportService — workflow bundle export/import", () => {
     expect(bundle.workflow.name).toBe("Test WF")
   })
 
+  it("carries browser settings through a workflow bundle, omitting them when absent", async () => {
+    const localized = workflows.create({ workspaceId: wsId, name: "Localized", browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } })
+    const bundle = await service.exportWorkflow(wsId, localized.workflowId, false)
+    expect(bundle.workflow.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
+
+    const target = workspaces.create({ name: "target", slug: "target" }).workspaceId
+    const imported = await service.importWorkflow(target, bundle, false, false)
+    expect(workflows.getById(imported.workflowId)?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
+
+    const plain = workflows.create({ workspaceId: wsId, name: "Plain" })
+    const plainBundle = await service.exportWorkflow(wsId, plain.workflowId, false)
+    expect(plainBundle.workflow).not.toHaveProperty("browser")
+    const importedPlain = await service.importWorkflow(target, plainBundle, false, false)
+    expect(workflows.getById(importedPlain.workflowId)?.browser).toBeUndefined()
+
+    await expect(service.importWorkflow(target, {
+      ...bundle,
+      workflow: { ...bundle.workflow, browser: { locale: "fr_FR" } },
+    }, false, false)).rejects.toThrow("browser settings")
+  })
+
   it("imports a bundle and creates environment when createMissingEnvironments=true", async () => {
     const bundle: WorkflowBundle = {
       workflow: {

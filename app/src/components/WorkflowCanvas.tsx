@@ -57,11 +57,14 @@ import { ContextMenu } from "./molecules/ContextMenu";
 import { RunFollowPill } from "./molecules/RunFollowPill";
 import { AppContext } from "../contexts/AppContext";
 import { useWorkflow } from "../contexts/WorkflowContext";
+import { BrowserStepRepairContext } from "../contexts/BrowserStepRepairContext";
+import { isNeedsReviewConfig } from "../utils/browserStep";
 import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
 import { LoadRunDialog } from "./organisms/LoadRunDialog";
 import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
+import { WorkflowBrowserDialog } from "./organisms/WorkflowBrowserDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
@@ -74,11 +77,13 @@ import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
 import { useBrowserRecording } from "../hooks/useBrowserRecording";
 import { useStepReplay } from "../hooks/useStepReplay";
+import { firstNodeInChainOrder } from "../utils/stepReplay";
 import { usePendingRun } from "../hooks/usePendingRun";
 import { useTurnIntoExtract } from "../hooks/useTurnIntoExtract";
 import { useMakeStepVariable } from "../hooks/useMakeStepVariable";
 import { MakeStepVariableDialog } from "./organisms/MakeStepVariableDialog";
 import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
+import type { BrowserAdoption } from "../types/BrowserAdoption";
 import useCanvasDrop, { createCanvasNode } from "../hooks/useCanvasDrop";
 import { useAcyclicConnections } from "../hooks/useAcyclicConnections";
 import useWorkflowPolling from "../hooks/useWorkflowPolling";
@@ -163,6 +168,7 @@ import useCanvasSettingsStore from "../stores/CanvasSettingsStore";
 import { useLayoutGlide } from "../hooks/useLayoutGlide";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Workflow } from "@shared/types/Workflow";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { CanvasNode } from "../types/CanvasNode";
@@ -296,8 +302,8 @@ const initialGraph = graphToCanvas(initialWorkflowGraph());
  * `<ReactFlow>` provides to its children — so the canvas, which renders
  * `<ReactFlow>` and owns the viewport, cannot ask the question itself. This
  * renders nothing and forwards the answer. The opening view must wait for it:
- * bounds computed from unmeasured nodes are zero, and fitting zeros is how the
- * canvas opened at a meaningless transform.
+ * bounds computed before nodes are measured are zero, and fitting zeros is how
+ * the canvas opened at a meaningless transform.
  */
 function NodesInitializedProbe({
   onChange,
@@ -345,6 +351,8 @@ function WorkflowCanvas({
   const {
     variables: workflowVariables,
     availableVariables,
+    browser: workflowBrowser,
+    setBrowser: updateBrowser,
     registerExtractors,
     updateVariable,
     updateVariables,
@@ -384,9 +392,33 @@ function WorkflowCanvas({
   }, [onEdgesChange]);
 
   const workflowVariablesRef = useRef(workflowVariables);
+  const browserRef = useRef(workflowBrowser);
   useEffect(() => {
     workflowVariablesRef.current = workflowVariables;
-  }, [workflowVariables]);
+    browserRef.current = workflowBrowser;
+  }, [workflowVariables, workflowBrowser]);
+  const setBrowser = useCallback(
+    (next: WorkflowBrowserSettings) => {
+      browserRef.current = next;
+      updateBrowser(next);
+    },
+    [updateBrowser],
+  );
+  const adoptBrowser = useCallback(
+    (recorded: WorkflowBrowserSettings): BrowserAdoption => {
+      const current = browserRef.current;
+      const merged: WorkflowBrowserSettings = { ...recorded, ...current };
+      const added =
+        merged.locale !== current.locale ||
+        merged.timezoneId !== current.timezoneId;
+      if (added) {
+        browserRef.current = merged;
+        updateBrowser(merged);
+      }
+      return { stored: merged, added };
+    },
+    [updateBrowser],
+  );
 
   const reactFlowInstanceRef = useRef<ReactFlowInstance<
     CanvasNode,
@@ -434,7 +466,7 @@ function WorkflowCanvas({
   // The opening view waits on three facts that are all false on mount: the
   // ReactFlow instance exists, every node has been measured, and the container
   // has a real size. Applying it on any of the early renders is what made the
-  // first frame a fit against the seed node or against unmeasured zeros.
+  // first frame a fit against the seed node or against zero bounds.
   const [hasFlowInstance, setHasFlowInstance] = useState(false);
   const [nodesInitialized, setNodesInitialized] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
@@ -500,6 +532,7 @@ function WorkflowCanvas({
   } = useNodeEditorWalk(nodes, edges);
   const [showLoadDialog, setShowLoadDialog] = useState(false);
   const [showMoveToProject, setShowMoveToProject] = useState(false);
+  const [showBrowserDialog, setShowBrowserDialog] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showImportToNodes, setShowImportToNodes] = useState(false);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
@@ -655,6 +688,8 @@ function WorkflowCanvas({
   } = useWorkflowPolling({
     workspaceId: scope.workspaceId,
     workflowId,
+    workflowName: workflow?.name,
+    browser: workflowBrowser,
     nodes,
     edges,
     setNodes,
@@ -756,6 +791,7 @@ function WorkflowCanvas({
       );
       setEdges(canvasState.edges);
       updateVariables(canvasState.variables);
+      setBrowser(canvasState.browser);
       setCanvasLayout(canvasState.canvasLayout);
       if (workflowId) {
         useTabStore.getState().replaceTabWorkflow(workflowId, source);
@@ -776,6 +812,7 @@ function WorkflowCanvas({
       setNodes,
       setEdges,
       updateVariables,
+      setBrowser,
       setCanvasLayout,
       setHydratedBaseline,
     ],
@@ -896,6 +933,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     variables: workflowVariables,
+    browser: workflowBrowser,
     canvasLayout,
     onWorkflow: (incoming) => {
       noteSavedWorkflow(incoming);
@@ -1582,6 +1620,7 @@ function WorkflowCanvas({
             nodes: nodesRef.current,
             edges: edgesRef.current,
             variables: workflowVariablesRef.current,
+            browser: browserRef.current,
             selectedEnvironmentId: selectedEnvironment,
             canvasLayout: canvasLayoutRef.current,
           },
@@ -1591,6 +1630,7 @@ function WorkflowCanvas({
           nodes: canonicalWorkflow.nodes,
           edges: canonicalWorkflow.edges,
           variables: canonicalWorkflow.variables,
+          browser: canonicalWorkflow.browser ?? {},
           canvasLayout: canonicalWorkflow.canvasLayout ?? null,
           selectedEnvironmentId:
             canonicalWorkflow.selectedEnvironmentId ?? null,
@@ -1707,6 +1747,7 @@ function WorkflowCanvas({
           nodes: nodesRef.current,
           edges: edgesRef.current,
           variables: workflowVariablesRef.current,
+          browser: browserRef.current,
           selectedEnvironmentId: selectedEnvironmentRef.current,
           canvasLayout: canvasLayoutRef.current,
         });
@@ -1811,15 +1852,17 @@ function WorkflowCanvas({
       );
       setEdges(entry.edges.slice());
       updateVariables(entry.variables);
+      setBrowser(entry.browser);
       setCanvasLayout(entry.canvasLayout);
     },
-    [setNodes, setEdges, updateVariables, setCanvasLayout],
+    [setNodes, setEdges, updateVariables, setBrowser, setCanvasLayout],
   );
 
   const { undo, redo, canUndo, canRedo } = useCanvasHistory({
     nodes,
     edges,
     variables: workflowVariables,
+    browser: workflowBrowser,
     canvasLayout,
     resetKey: hydrationVersionRef.current,
     enabled: isHydrated,
@@ -1836,6 +1879,10 @@ function WorkflowCanvas({
     edgesRef,
     setNodes,
     setEdges,
+    adoptBrowser,
+    saveWorkflowRef,
+    revealStep: reveal,
+    resetKey: hydrationVersionRef.current + hydrationVersion,
   });
 
   const turnIntoExtract = useTurnIntoExtract({ nodes, nodesRef, setNodes });
@@ -1870,6 +1917,55 @@ function WorkflowCanvas({
     { key: "turn-into-extract", icon: Download, label: "Turn into extract", offered: turnIntoExtract.canTurn, run: turnIntoExtract.start },
     { key: "make-variable", icon: Variable, label: "Make value a variable", offered: makeStepVariable.canMake, run: makeStepVariable.start },
   ];
+
+  const needsReviewNodeCount = useMemo(
+    () =>
+      nodes.filter(
+        (node) =>
+          node.type === "browser" &&
+          isNeedsReviewConfig(node.data.config),
+      ).length,
+    [nodes],
+  );
+  const firstNeedsReviewNodeId = useMemo(
+    () =>
+      firstNodeInChainOrder(
+        { nodes, edges },
+        (node) =>
+          node.type === "browser" &&
+          isNeedsReviewConfig(node.data.config),
+      ),
+    [edges, nodes],
+  );
+
+  // The open editor's step repairs, through the same canvas paths as the node
+  // menu: each is one node edit so undo takes the whole repair back.
+  const browserStepRepair = useMemo(() => {
+    if (modalNode === null) return null;
+    const nodeId = modalNode.id;
+    return {
+      canRepick: stepReplay.canRepick(nodeId),
+      canRerecord: stepReplay.canRerecord(nodeId),
+      repick: () => {
+        closeNodeEditor();
+        stepReplay.repick(nodeId);
+      },
+      rerecord: () => {
+        closeNodeEditor();
+        stepReplay.rerecord(nodeId);
+      },
+      deleteNode: () => {
+        closeNodeEditor();
+        // On the real graph, not `deleteElements`: Map draws a step in a closed
+        // chapter as not deletable, which guards the Delete key, and this one
+        // was asked for by name. Both sets land in one render: one undo step.
+        setNodes((current) => current.filter((node) => node.id !== nodeId));
+        setEdges((current) =>
+          current.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
+        );
+      },
+    };
+  }, [closeNodeEditor, modalNode, setNodes, setEdges, stepReplay]);
 
   // The request is global (the trigger sits inside a node); only the canvas
   // holding that node resolves it and renders the menu.
@@ -1932,6 +2028,7 @@ function WorkflowCanvas({
 
   const workflowJsonMemo = useMemo(
     (): WorkflowJsonData => ({
+      browser: workflowBrowser,
       nodes: nodes.map((node) => ({
         nodeId: node.id,
         type: node.type ?? "",
@@ -1952,7 +2049,7 @@ function WorkflowCanvas({
       })),
       variables: workflowVariables,
     }),
-    [nodes, edges, workflowVariables],
+    [nodes, edges, workflowVariables, workflowBrowser],
   );
 
   const handleJsonApply = useCallback(
@@ -1964,12 +2061,16 @@ function WorkflowCanvas({
           nodes: parsed.nodes,
           edges: parsed.edges,
           variables: parsed.variables ?? workflowVariables,
+          browser: parsed.browser ?? workflowBrowser,
         });
         const savedWorkflow = WorkflowSchema.parse(
           await apiweave.workflows.update(scope.workspaceId, workflowId, {
             nodes: editedWorkflow.nodes,
             edges: editedWorkflow.edges,
             variables: editedWorkflow.variables,
+            browser: editedWorkflow.browser ?? {},
+            // The positions above are the canvas's, so the layout that made them goes too.
+            canvasLayout: canvasLayoutRef.current,
             expectedRevision: workflow.rev,
           }),
         );
@@ -2004,6 +2105,7 @@ function WorkflowCanvas({
       scope.workspaceId,
       workflow,
       workflowVariables,
+      workflowBrowser,
       noteSavedWorkflow,
     ],
   );
@@ -2017,6 +2119,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
+    workflowBrowser,
     selectedEnvironment,
     canvasLayout,
     // Every graph the server puts on the canvas is a new baseline, not an
@@ -2037,6 +2140,7 @@ function WorkflowCanvas({
       nodes: nodesRef.current,
       edges: edgesRef.current,
       variables: workflowVariablesRef.current,
+      browser: browserRef.current,
       canvasLayout: canvasLayoutRef.current,
     }),
   });
@@ -2413,6 +2517,7 @@ function WorkflowCanvas({
         canUngroup={canvasTipContext.canUngroup}
         onRuns={openRunsPanel}
         onMoveToProject={() => setShowMoveToProject(true)}
+        onBrowserSettings={() => setShowBrowserDialog(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
           if (!isHydrated) {
@@ -2453,7 +2558,16 @@ function WorkflowCanvas({
           }
         }}
         workflowId={workflowId ?? ""}
-        recording={recording.control}
+        recording={{
+          ...recording.control,
+          needsReviewCount: needsReviewNodeCount,
+          ...(firstNeedsReviewNodeId === undefined
+            ? {}
+            : {
+                onReviewNeedsReview: () =>
+                  selectAndFrame(firstNeedsReviewNodeId),
+              }),
+        }}
       />
 
       <PromptDialog
@@ -2605,43 +2719,52 @@ function WorkflowCanvas({
 
       {modalNode && (
         <Suspense fallback={null}>
-          <NodeModal
-            open={true}
-            node={{
-              ...modalNode,
-              type: modalNode.type as
-                | "http-request"
-                | "sse"
-                | "websocket"
-                | "grpc"
-                | "browser"
-                | "assertion"
-                | "delay"
-                | "merge"
-                | "start"
-                | "end"
-                | "workflow",
-              data: {
-                ...modalNode.data,
-                label: String(modalNode.data.label || ""),
-                config:
-                  (modalNode.data.config as Record<string, unknown>) || {},
-              },
-            }}
-            onClose={handleNodeEditorClose}
-            steps={nodeEditorSteps}
-            onSave={(node) =>
-              handleModalSave(node as Node<WorkflowCanvasNodeData>)
-            }
-            onSaveWorkflow={() => void saveWorkflow(false)}
-            workspaceId={scope.workspaceId ?? ""}
-            currentWorkflowId={workflowId ?? ""}
-            getNodeOutput={(nodeId) =>
-              nodesRef.current.find((candidate) => candidate.id === nodeId)?.data.executionResult
-            }
-          />
+          <BrowserStepRepairContext.Provider value={browserStepRepair}>
+            <NodeModal
+              open={true}
+              node={{
+                ...modalNode,
+                type: modalNode.type as
+                  | "http-request"
+                  | "sse"
+                  | "websocket"
+                  | "grpc"
+                  | "browser"
+                  | "assertion"
+                  | "delay"
+                  | "merge"
+                  | "start"
+                  | "end"
+                  | "workflow",
+                data: {
+                  ...modalNode.data,
+                  label: String(modalNode.data.label || ""),
+                  config:
+                    (modalNode.data.config as Record<string, unknown>) || {},
+                },
+              }}
+              onClose={handleNodeEditorClose}
+              steps={nodeEditorSteps}
+              onSave={(node) =>
+                handleModalSave(node as Node<WorkflowCanvasNodeData>)
+              }
+              onSaveWorkflow={() => void saveWorkflow(false)}
+              workspaceId={scope.workspaceId ?? ""}
+              currentWorkflowId={workflowId ?? ""}
+              getNodeOutput={(nodeId) =>
+                nodesRef.current.find((candidate) => candidate.id === nodeId)?.data.executionResult
+              }
+            />
+          </BrowserStepRepairContext.Provider>
         </Suspense>
       )}
+
+      <WorkflowBrowserDialog
+        open={showBrowserDialog}
+        settings={workflowBrowser}
+        onClose={() => setShowBrowserDialog(false)}
+        onApply={(settings) => setBrowser(settings)}
+      />
 
       <MoveToProjectDialog
         open={showMoveToProject}

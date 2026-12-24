@@ -1,6 +1,7 @@
 import { GitBranch } from "lucide-react";
 import { useLocation } from "react-router";
 import { Spinner } from "../components/atoms/Spinner";
+import { SettingsReturnLink } from "../components/molecules/SettingsReturnLink";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { VersionHistoryPanel } from "../components/organisms/VersionHistoryPanel";
@@ -30,7 +31,7 @@ export function WorkspaceVersionHistoryPage() {
   const handedOn = routeRepositoryDraft(useLocation().state);
 
   return (
-    <PageColumn size="narrow">
+    <PageColumn size="narrow" head={<SettingsReturnLink />}>
       <HistoryTitle workspaceName={currentWorkspace?.name} />
       {isLoading || currentWorkspace === null ? (
         <Spinner size="lg" />

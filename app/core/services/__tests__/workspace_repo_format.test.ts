@@ -6,8 +6,10 @@ import { generateId } from "../../id"
 import { CollectionRepository, EnvironmentRepository, NodePresetRepository, SecretRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import {
   describeRecordFile,
+  exportWorkflow,
   parseWorkspace,
   serializeWorkspace,
+  workflowFileText,
   workspaceSnapshot,
   type WorkspaceRecords,
   type WorkspaceSnapshot,
@@ -234,6 +236,33 @@ describe("workspace repository format", () => {
       expect(text.endsWith("\n")).toBe(true)
       expect(text).not.toContain("\r")
     }
+  })
+
+  it("writes browser settings after the selected environment, and writes nothing when absent", () => {
+    const store = openStore()
+    seed(store)
+    store.workflows.update("wf-login", { browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } })
+
+    const files = serializeWorkspace(workspaceSnapshot(recordsOf(store)))
+    const text = files.get("workflows/login--wf-login.json")!
+    expect(text).toContain('"selectedEnvironmentId": "env-staging",\n  "browser": {\n    "locale": "fr-FR",\n    "timezoneId": "Europe/Paris"\n  },\n  "canvasLayout": "rows",\n  "tags"')
+    expect(parseWorkspace(files).workflows.find((workflow) => workflow.workflowId === "wf-login")?.browser).toEqual({
+      locale: "fr-FR",
+      timezoneId: "Europe/Paris",
+    })
+
+    expect(files.get("workflows/login--wf-login-copy.json")).not.toContain('"browser"')
+    expect(exportWorkflow(store.workflows.getById("wf-login-copy")!)).not.toHaveProperty("browser")
+
+    // A workflow without the field keeps exactly the bytes it wrote before the field existed.
+    const plain = store.workflows.create({ workflowId: "wf-plain", workspaceId: store.workspaceId, name: "Plain" })
+    expect(workflowFileText(exportWorkflow(plain))).toBe(
+      '{\n  "workflowId": "wf-plain",\n  "name": "Plain",\n  "description": "",\n  "selectedEnvironmentId": null,\n  "canvasLayout": null,\n  "tags": [],\n  "variables": {},\n  "nodes": [],\n  "edges": [],\n  "nodeTemplates": []\n}\n',
+    )
+    const plainFiles = serializeWorkspace(workspaceSnapshot(recordsOf(store)))
+    expect(plainFiles.get("workflows/plain--wf-plain.json")).toBe(
+      '{\n  "workflowId": "wf-plain",\n  "projectId": null,\n  "name": "Plain",\n  "description": "",\n  "selectedEnvironmentId": null,\n  "canvasLayout": null,\n  "tags": [],\n  "variables": {},\n  "nodes": [],\n  "edges": [],\n  "nodeTemplates": []\n}\n',
+    )
   })
 
   it("round-trips a seeded database through files to an identical snapshot", () => {

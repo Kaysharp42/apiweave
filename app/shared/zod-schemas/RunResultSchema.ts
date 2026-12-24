@@ -58,6 +58,10 @@ export const RunResultSchema = z
         nodeCount: z.number().int().nonnegative(),
         failedNodeCount: z.number().int().nonnegative(),
         outputVariableNames: z.array(z.string()),
+        /** Steps in the called workflow, nested calls included, that passed with a warning; absent when none did. */
+        warningCount: z.number().int().positive().optional(),
+        /** The called workflow's name, for that warning. */
+        workflowName: z.string().optional(),
         /** Present only when the node ran with `forEach`. */
         forEach: z
           .object({

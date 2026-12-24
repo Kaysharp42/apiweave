@@ -116,6 +116,7 @@ describe("Task 20: run progress streams over IPC events", () => {
       useWorkflowPolling({
         workspaceId: "ws-1",
         workflowId: "wf-1",
+        browser: {},
         nodes: nodesBox.nodes,
         edges,
         setNodes,
@@ -170,6 +171,7 @@ describe("Task 20: run progress streams over IPC events", () => {
       useWorkflowPolling({
         workspaceId: "ws-1",
         workflowId: "wf-1",
+        browser: {},
         nodes: nodesBox.nodes,
         edges: [],
         setNodes,
