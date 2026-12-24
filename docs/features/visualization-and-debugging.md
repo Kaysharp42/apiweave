@@ -111,14 +111,15 @@ two without ever receiving a value.
 
 ## 4. Camera-Follow During Runs
 
-While a run executes, the canvas can track it so the active node stays in view
-on large workflows.
+A run is meant to be watched without the view moving around. How much it moves
+depends on the size of the workflow.
 
 ### What it does
 
-- When a run starts, the camera smoothly follows execution one branch at a
-  time (a damped-spring tracker that picks the active "run front" — the deepest
-  in-progress node on the branch the camera is following).
+- **If the whole workflow fits with readable step names**, the view shows all of
+  it when the run starts and then stays still. Watch the steps change colour.
+- **A larger workflow is followed.** The camera first steps back, then follows one
+  branch at a time. It never moves past the edge of the workflow.
 - **Any manual gesture takes over.** Zooming, panning or using fit-view while
   the camera is moving stops the follow immediately, so your view is never
   taken from you.

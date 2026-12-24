@@ -19,6 +19,8 @@ export interface UseBrowserRecordingParams {
   readonly adoptBrowser: (settings: WorkflowBrowserSettings) => BrowserAdoption;
   /** Saves pending edits: a recording starts on the stored workflow, as a run does. */
   readonly saveWorkflowRef: MutableRefObject<((silent: boolean) => Promise<boolean>) | null>;
+  /** Opens the Map chapter holding a step, so it is on screen; does nothing in other layouts. */
+  readonly revealStep: (nodeId: string) => void;
   /** Bumped when a server snapshot re-hydrates or replaces the canvas; defaults to 0. */
   readonly resetKey?: number;
 }

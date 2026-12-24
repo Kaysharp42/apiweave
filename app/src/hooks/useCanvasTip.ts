@@ -40,11 +40,12 @@ export function useCanvasTip(context: CanvasTipContext) {
       setActiveTip(null);
       return;
     }
+    // Read and marked out here: React may run a state updater twice.
+    const seen = seenThisSession.current.has(candidate.id);
+    seenThisSession.current.add(candidate.id);
     setActiveTip((current) => {
       if (current?.id === candidate.id) return current;
-      if (seenThisSession.current.has(candidate.id)) return null;
-      seenThisSession.current.add(candidate.id);
-      return candidate;
+      return seen ? null : candidate;
     });
   }, [candidate]);
 

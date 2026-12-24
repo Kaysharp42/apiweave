@@ -1,3 +1,4 @@
+import { withoutCanvasOnlyNodes } from "@shared/graph/frames";
 import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import {
   useState,
@@ -626,7 +627,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                             {wo.workflow?.name || wo.workflowId}
                           </div>
                           <div className="text-xs text-text-secondary">
-                            {wo.workflow?.nodes?.length || 0} nodes
+                            {withoutCanvasOnlyNodes(wo.workflow?.nodes ?? []).length} nodes
                           </div>
                         </div>
                         <IconButton

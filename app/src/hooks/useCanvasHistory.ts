@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasHistoryControls } from "../types/CanvasHistoryControls";
@@ -24,6 +25,7 @@ interface UseCanvasHistoryParams {
   edges: CanvasEdge[];
   variables: Record<string, JsonValue>;
   browser: WorkflowBrowserSettings;
+  canvasLayout: CanvasLayout | null;
   /**
    * Bumped when a server snapshot replaces the live canvas. History rebases
    * onto it instead of recording it: the edits before a cloud pull belong to a
@@ -50,6 +52,7 @@ export default function useCanvasHistory({
   edges,
   variables,
   browser,
+  canvasLayout,
   resetKey,
   enabled,
   apply,
@@ -59,8 +62,8 @@ export default function useCanvasHistory({
   const headSigRef = useRef<string | null>(null);
   const [reach, setReach] = useState({ canUndo: false, canRedo: false });
 
-  const liveRef = useRef({ nodes, edges, variables, browser });
-  liveRef.current = { nodes, edges, variables, browser };
+  const liveRef = useRef({ nodes, edges, variables, browser, canvasLayout });
+  liveRef.current = { nodes, edges, variables, browser, canvasLayout };
   const applyRef = useRef(apply);
   applyRef.current = apply;
 
@@ -77,8 +80,8 @@ export default function useCanvasHistory({
   // Rebase. Also how the first baseline gets in, once hydration has run.
   useEffect(() => {
     if (!enabled) return;
-    const { nodes: n, edges: e, variables: v, browser: b } = liveRef.current;
-    const baseline = captureCanvasHistory(n, e, v, b);
+    const { nodes: n, edges: e, variables: v, browser: b, canvasLayout: l } = liveRef.current;
+    const baseline = captureCanvasHistory(n, e, v, b, l);
     entriesRef.current = [baseline];
     headSigRef.current = canvasHistorySignature(baseline);
     indexRef.current = 0;
@@ -88,12 +91,12 @@ export default function useCanvasHistory({
   useEffect(() => {
     if (!enabled) return;
     const timer = setTimeout(() => {
-      const { nodes: n, edges: e, variables: v, browser: b } = liveRef.current;
+      const { nodes: n, edges: e, variables: v, browser: b, canvasLayout: l } = liveRef.current;
       const next = recordCanvasHistory(
         entriesRef.current,
         indexRef.current,
         headSigRef.current,
-        captureCanvasHistory(n, e, v, b),
+        captureCanvasHistory(n, e, v, b, l),
       );
       if (next.entries === entriesRef.current) return;
       entriesRef.current = next.entries;
@@ -102,7 +105,7 @@ export default function useCanvasHistory({
       sync();
     }, RECORD_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [nodes, edges, variables, browser, enabled, sync]);
+  }, [nodes, edges, variables, browser, canvasLayout, enabled, sync]);
 
   const step = useCallback(
     (delta: -1 | 1) => {

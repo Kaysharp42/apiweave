@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CornerDownLeft, Search } from "lucide-react";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
+import { Button } from "../atoms/Button";
 import { Kbd } from "../atoms/Kbd";
 import { useCloseOnOutsideOrEscape } from "../../hooks/useCloseOnOutsideOrEscape";
 import {
@@ -176,6 +177,7 @@ export function CanvasNodeContextMenu({
   workspaceId,
   onSelect,
   onClose,
+  onCloseChapters,
 }: CanvasNodeContextMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -304,6 +306,22 @@ export function CanvasNodeContextMenu({
         onHover={setActiveIndex}
         onChoose={choose}
       />
+
+      {onCloseChapters && (
+        <div className="shrink-0 border-t border-border p-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            role="menuitem"
+            className="w-full justify-start"
+            // Enter here is this button's, not the highlighted node's.
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={onCloseChapters}
+          >
+            Close all chapters
+          </Button>
+        </div>
+      )}
     </div>,
     document.body,
   );

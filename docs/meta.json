@@ -37,6 +37,7 @@
     "---App---",
     "features/appearance",
     "features/network",
+    "features/web-interface",
     "features/tutorials",
     "---Reference---",
     "reference/index",

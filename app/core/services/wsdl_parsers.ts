@@ -1,10 +1,8 @@
 import type { Document, Element } from "@xmldom/xmldom"
 import { parseXmlDocument } from "@shared/extractors/xmlDocument"
 import {
-  chainEdges,
-  makeEndNode,
-  makeStartNode,
-  positionForIndex,
+  chainRequests,
+  UNPLACED,
   type HttpRequestNode,
   type ParsedWorkflow,
 } from "./import_parsers"
@@ -139,7 +137,6 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
   const targetNamespace = definitions.getAttribute("targetNamespace") ?? undefined
   const serviceName = byName(definitions, "service")[0]?.getAttribute("name") ?? "WSDL"
 
-  const start = makeStartNode()
   const httpNodes: HttpRequestNode[] = operations.map((operation, index) => {
     const declared = opts.endpointUrl ?? operation.address
     const url = opts.forceHttps === true ? declared.replace(/^http:/, "https:") : declared
@@ -147,7 +144,7 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
       nodeId: `http-${index + 1}`,
       type: "http-request",
       label: operation.name,
-      position: positionForIndex(index),
+      position: UNPLACED,
       config: {
         method: "POST",
         url,
@@ -166,12 +163,10 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
       },
     }
   })
-  const end = makeEndNode(httpNodes.length)
   return {
     name: serviceName,
     description: `Imported from WSDL: ${httpNodes.length} SOAP operation(s)`,
-    nodes: [start, ...httpNodes, end],
-    edges: chainEdges(start.nodeId, httpNodes.map((node) => node.nodeId), end.nodeId),
+    ...chainRequests(httpNodes),
     variables: {},
     tags: [],
   }

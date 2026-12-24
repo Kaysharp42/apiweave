@@ -270,7 +270,7 @@ an agent's edit that lands while the canvas has unsaved changes is never
 overwritten by the canvas's next save.
 
 The write tools advertise each node as `{ nodeId, type, label?, parentId?,
-position?, config? }` with `config` an open object, rather than repeating the
+config? }` with `config` an open object, rather than repeating the
 full per-type schema in every tool. `workflows_nodeSchema({ type })` returns one
 node type's config as JSON Schema, generated from the same definitions the write
 path validates with. Validation itself is unchanged: a bad config is rejected
@@ -334,6 +334,48 @@ host, query string and userinfo dropped). A workspace-wide match also carries
 incident edge ids instead. Pages hold 20 matches by default; `totalMatched`
 counts every match and `nextCursor` continues the search until the searched
 workflows change. The command palette uses the same search.
+
+### Arranging a workflow
+
+`workflows_create` and `workflows_patch` do not arrange the canvas. While an
+agent edits, stored steps keep their place and each new step goes to a free spot
+to the right of the step before it; a `position` the agent sends is ignored.
+(`repositionNodes` moves exactly the steps it names.) A write that adds, removes,
+rewires or regroups steps answers `"layout": { "status": "pending" }`.
+
+After its last edit the agent calls `workflows_layout` once:
+
+```json
+{
+  "workspaceId": "ws-1",
+  "workflowId": "wf-1",
+  "type": "map",
+  "chapters": [
+    { "name": "Sign in", "nodeIds": ["login", "check_login"] },
+    { "name": "Create order", "nodeIds": ["create_order", "check_order"], "color": "blue" }
+  ]
+}
+```
+
+- `type` is `rows`, `map` or `line`; left out, the workflow's current layout,
+  else the user's default.
+- `chapters` is optional and works with every type: Map folds them, Rows and Line
+  draw them as frames. A listed step moves into its chapter, a chapter of the
+  same name is reused, and emptied frames are removed. A step in two chapters, an
+  unknown, note or group id, and an empty, repeated or over-60-character name are
+  refused with the entry's path, such as `chapters.1.nodeIds.0`.
+
+The answer lists up to 20 chapters (`groupId`, `name`, `nodeCount`,
+`autoNamed`), `chaptersTotal`, and `removedChapters`: the automatic chapters that
+disappeared by leaving Map. The `workflows_get` outline reports `canvasLayout`
+and `layoutPending`.
+
+Layout cannot be skipped. If the agent does not call it, APIWeave applies the
+workflow's current layout, else the user's default, two minutes after the
+agent's last write, or when the app quits. Moving a step or using the layout
+menu first cancels that. The late layout saves a new `rev`, so an agent holding
+an older one gets the usual conflict. A layout replaces a hand-made arrangement;
+[version history](canvas.md#version-history) restores it.
 
 ### Projects
 
@@ -557,7 +599,6 @@ that runs another workflow in the same workspace as one step:
 {
   "nodeId": "call-auth",
   "type": "workflow",
-  "position": { "x": 120, "y": 0 },
   "config": {
     "targetWorkflowId": "wf_abc123",
     "inputMapping": { "tenant": "{{variables.tenantId}}" },

@@ -18,6 +18,7 @@ These pages cover the window that holds everything else: the sidebar and its foo
 
 - [Tour of the App](app-tour.md): a map of the window — the sidebar and its row menus, tabs, the canvas area, the right panel, the status bar, Home with no workflow open, every command palette command, the full keyboard shortcut table, and every Settings page, including **Canvas**, **Background** and **About**.
 - [Appearance and Themes](appearance.md): the eight themes, the gallery on Settings › Appearance and the sidebar footer's theme menu, what Follow system does, where the choice is stored, and why canvas status colours keep their meaning in every theme.
+- [Web Interface](web-interface.md): use APIWeave in your browser on this computer. Covers turning it on, the address and its port, what stays in the desktop app, and how access is limited.
 - [Workspaces](workspaces.md): what a workspace holds, the switcher, creating one, opening one from git, and moving or copying workflows, projects, environments and secrets between workspaces.
 
 ## Execution

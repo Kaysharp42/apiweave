@@ -1,12 +1,16 @@
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
 import { Kbd } from "./Kbd";
+import { StatusBarClearance } from "../../constants/CanvasChrome";
 import type { CanvasTipProps } from "../../types/CanvasTipProps";
 
-/** A single, non-blocking canvas hint. */
+/** A single, non-blocking canvas hint, above the status bar. Never shown during a run, so it can have the run-follow pill's place. */
 export function CanvasTip({ tip, shortcut, onDismiss }: CanvasTipProps) {
   return (
-    <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2">
+    <div
+      className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2"
+      style={{ bottom: StatusBarClearance }}
+    >
       <div
         role="status"
         aria-live="polite"

@@ -56,9 +56,12 @@ import type { StorageBridge } from "@shared/types/StorageBridge";
 import type { StorageDataKind } from "@shared/types/StorageDataKind";
 import type { StorageSettings } from "@shared/types/StorageSettings";
 import type { StorageUsage } from "@shared/types/StorageUsage";
+import type { WebInterfaceBridge } from "@shared/types/WebInterfaceBridge";
+import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus";
 import type { BrowserBridge } from "@shared/types/BrowserBridge";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { CanvasSettings } from "@shared/types/CanvasSettings";
 import type { BrowserRecordingAck } from "@shared/types/BrowserRecordingAck";
 import type { BrowserRecordingDiscard } from "@shared/types/BrowserRecordingDiscard";
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
@@ -195,6 +198,7 @@ declare global {
     __APIWEAVE_BROWSER__?: BrowserBridge;
     __APIWEAVE_GIT__?: GitBridge;
     __APIWEAVE_STORAGE__?: StorageBridge;
+    __APIWEAVE_WEB__?: WebInterfaceBridge;
     apiweave?: typeof apiweave;
   }
 
@@ -216,6 +220,7 @@ type GlobalWithApiweave = typeof globalThis & {
   __APIWEAVE_BROWSER__?: BrowserBridge;
   __APIWEAVE_GIT__?: GitBridge;
   __APIWEAVE_STORAGE__?: StorageBridge;
+  __APIWEAVE_WEB__?: WebInterfaceBridge;
 };
 
 type ListResult<T> = { readonly items: readonly T[]; readonly total: number };
@@ -525,6 +530,12 @@ export const apiweave = {
         workflowId,
         templates,
       }),
+  },
+  /** Settings > Canvas, the part main owns. */
+  canvasSettings: {
+    get: () => invoke<CanvasSettings>("canvasSettings", "get"),
+    set: (settings: CanvasSettings) =>
+      invoke<CanvasSettings>("canvasSettings", "set", settings),
   },
   /** gRPC schema discovery for the gRPC node: reflection or inline .proto files in, services and methods out. */
   grpc: {
@@ -1455,6 +1466,31 @@ export const storage = {
   compact: (): Promise<{ readonly freedBytes: number }> =>
     getStorageBridge()?.compact().catch(unwrapRemoteError) ??
     storageDesktopOnly(),
+} as const;
+
+function getWebInterfaceBridge(): WebInterfaceBridge | undefined {
+  return (
+    globalThis.window?.__APIWEAVE_WEB__ ?? globalApiweave.__APIWEAVE_WEB__
+  );
+}
+
+const webInterfaceDesktopOnly = (): Promise<never> =>
+  Promise.reject(
+    new Error("The web interface is only controlled from the desktop app"),
+  );
+
+/** Settings > Web interface. A sibling of `storage`, off the router facade: see `WebInterfaceBridge`. */
+export const webInterface = {
+  isAvailable: (): boolean => getWebInterfaceBridge() !== undefined,
+  getStatus: (): Promise<WebInterfaceStatus> =>
+    getWebInterfaceBridge()?.getStatus().catch(unwrapRemoteError) ??
+    webInterfaceDesktopOnly(),
+  setEnabled: (enabled: boolean): Promise<WebInterfaceStatus> =>
+    getWebInterfaceBridge()?.setEnabled(enabled).catch(unwrapRemoteError) ??
+    webInterfaceDesktopOnly(),
+  openInBrowser: (): Promise<void> =>
+    getWebInterfaceBridge()?.openInBrowser().catch(unwrapRemoteError) ??
+    webInterfaceDesktopOnly(),
 } as const;
 
 function getBrowserBridge(): BrowserBridge | undefined {

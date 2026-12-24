@@ -105,6 +105,7 @@ export function workflowToCanvas(workflow: Workflow): CanvasWorkflowState {
     variables: { ...workflow.variables },
     browser: { ...(workflow.browser ?? {}) },
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
+    canvasLayout: workflow.canvasLayout ?? null,
   };
 }
 
@@ -162,5 +163,6 @@ export function canvasToWorkflow(
     variables: canvasState.variables,
     ...(hasBrowser ? { browser } : {}),
     selectedEnvironmentId: canvasState.selectedEnvironmentId,
+    canvasLayout: canvasState.canvasLayout,
   });
 }

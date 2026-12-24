@@ -18,5 +18,7 @@ export const GroupNodeDataSchema = z
     color: z
       .enum(["slate", "blue", "green", "amber", "violet", "rose"])
       .optional(),
+    /** Found by auto-layout, not drawn or named by anyone; Rows and Line remove it. */
+    auto: z.literal(true).optional(),
   })
   .strict()

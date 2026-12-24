@@ -104,6 +104,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 - [Appearance and Themes](features/appearance.md): the eight themes, the gallery and the footer menu, and Follow system.
 - [Network](features/network.md): configure a proxy and certificates, and check which protocols use them.
+- [Web Interface](features/web-interface.md): use APIWeave in your browser at `apiweave.localhost`.
 - [In-App Tutorials](features/tutorials.md): the bundled offline lesson library, search, progress and follow-along.
 
 ## Reference

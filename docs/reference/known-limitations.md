@@ -14,6 +14,7 @@ it.*
 - [Network](#network)
 - [Browser Steps](#browser-steps)
 - [Execution](#execution)
+- [Web Interface](#web-interface)
 - [MCP and Agents](#mcp-and-agents)
 - [Secrets and Local Data](#secrets-and-local-data)
 
@@ -107,7 +108,7 @@ platform can self-install.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
   is the app's working copy. Do not edit or commit in it by hand, and set its
   remote through **Connect to remote** / **Disconnect**.
-- **The format moves forward only.** Version 2 is written; version 1 is read and
+- **The format moves forward only.** Version 3 is written; versions 1 and 2 are read and
   upgraded on the next commit; a repository written by a newer APIWeave is
   refused with a message to update.
 
@@ -470,6 +471,16 @@ browser, and a wildcard host entry is skipped there.
   and passed steps' screenshots only for the newest 10 of them; Settings ›
   Storage changes both. Each project keeps its newest 50 project runs. Older
   finished runs are deleted with their node results.
+
+## Web Interface
+
+- **This computer only.** There is no way to open the web interface from another
+  device, and no setting for one.
+- **It is not the whole app.** Agents, version history, recording, OAuth sign-in
+  and most app settings need the desktop window. See
+  [Web Interface](../features/web-interface.md#what-works-in-the-browser).
+- **Safari needs macOS 26 or later**, the first version that resolves
+  `.localhost` names.
 
 ## MCP and Agents
 

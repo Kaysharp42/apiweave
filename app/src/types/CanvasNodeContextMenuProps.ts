@@ -7,4 +7,6 @@ export interface CanvasNodeContextMenuProps {
   readonly workspaceId: string;
   readonly onSelect: (template: CanvasNodeTemplate) => void;
   readonly onClose: () => void;
+  /** Offered on a map only. */
+  readonly onCloseChapters?: () => void;
 }

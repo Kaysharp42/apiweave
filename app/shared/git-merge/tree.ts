@@ -1,3 +1,4 @@
+import type { z } from "zod"
 import { own } from "../conflict-diff/diff"
 import type { GitMergeConflict } from "../types/GitMergeConflict"
 import type { GitMergeNote } from "../types/GitMergeNote"
@@ -9,6 +10,7 @@ import {
   ATTRIBUTES_FILE,
   ATTRIBUTES_TEXT,
   EnvironmentFileV1Schema,
+  WorkflowFileV2Schema,
   FORMAT_FILE,
   FormatFileSchema,
   RECORD_FOLDER,
@@ -63,8 +65,10 @@ type CopyName = "base" | GitMergeSide
 interface TreeCopy {
   readonly records: ReadonlyMap<WorkspacePendingChangeKind, Map<string, RecordDocument>>
   readonly others: Map<string, string>
-  readonly version: 1 | 2
+  readonly version: FormatVersion
 }
+
+type FormatVersion = 1 | 2 | 3
 
 /**
  * Merge a workspace repository's tree three ways: `baseFiles` is the common
@@ -242,7 +246,7 @@ function readPath(tree: TreeCopy, copy: CopyName, path: string, text: string, do
  * ancestor to read, and the current version is assumed for its environment
  * files (a version-1 file still reads through the fallback in `recordInFile`).
  */
-function readFormatVersion(files: ReadonlyMap<string, string>, copy: CopyName): 1 | 2 {
+function readFormatVersion(files: ReadonlyMap<string, string>, copy: CopyName): FormatVersion {
   const text = files.get(FORMAT_FILE)
   if (text === undefined) {
     if (copy === "base") return WORKSPACE_FORMAT_VERSION
@@ -250,7 +254,7 @@ function readFormatVersion(files: ReadonlyMap<string, string>, copy: CopyName): 
   }
   const value = parseJson(text)
   const parsed = value === undefined ? undefined : FormatFileSchema.safeParse(value)
-  if (parsed !== undefined && parsed.success) return parsed.data.version === 1 ? 1 : WORKSPACE_FORMAT_VERSION
+  if (parsed !== undefined && parsed.success) return parsed.data.version as FormatVersion
   if (copy === "base") return WORKSPACE_FORMAT_VERSION
   throw new GitMergeInputError(
     copy,
@@ -287,8 +291,10 @@ function readRecordFile(tree: TreeCopy, copy: CopyName, kind: WorkspacePendingCh
 }
 
 /** The record a value holds, read as the repository version's rules say. */
-function readDocument(kind: WorkspacePendingChangeKind, value: JsonValue, version: 1 | 2) {
-  return kind === "environment" && version === 1 ? readLegacyEnvironment(value) : readRecord(kind, value)
+function readDocument(kind: WorkspacePendingChangeKind, value: JsonValue, version: FormatVersion) {
+  if (kind === "environment" && version === 1) return readLegacy(kind, value, EnvironmentFileV1Schema, { baseEnvironmentId: null })
+  if (kind === "workflow" && version < 3) return readLegacy(kind, value, WorkflowFileV2Schema, { canvasLayout: null })
+  return readRecord(kind, value)
 }
 
 /** The folder a kind's records live in; the workspace file has none. */
@@ -309,7 +315,7 @@ function nameRefusal(folder: string | undefined, path: string, id: string): stri
 }
 
 /** The record a file holds — directly in its folder, schema-valid, named `<slug>--<id>.json` after its id — or what is wrong with the file. */
-function recordInFile(kind: WorkspacePendingChangeKind, path: string, text: string, version: 1 | 2): RecordDocument | string {
+function recordInFile(kind: WorkspacePendingChangeKind, path: string, text: string, version: FormatVersion): RecordDocument | string {
   const folder = recordFolder(kind)
   const misplaced = folderRefusal(folder, path)
   if (misplaced !== undefined) return misplaced
@@ -324,10 +330,10 @@ function recordInFile(kind: WorkspacePendingChangeKind, path: string, text: stri
   return read.document
 }
 
-/** A version-1 environment file as the current record: it holds no base, so it extends none. */
-function readLegacyEnvironment(value: JsonValue) {
-  const parsed = EnvironmentFileV1Schema.safeParse(value)
-  return parsed.success ? readRecord("environment", { ...parsed.data, baseEnvironmentId: null }) : readRecord("environment", value)
+/** An older version's file as the current record, with the fields that version did not write. */
+function readLegacy(kind: WorkspacePendingChangeKind, value: JsonValue, schema: z.ZodType<object>, missing: Record<string, JsonValue>) {
+  const parsed = schema.safeParse(value)
+  return readRecord(kind, parsed.success ? ({ ...parsed.data, ...missing } as JsonValue) : value)
 }
 
 /** Where a file's JSON holds secret storage, which the importer refuses in any repository file; undefined when it holds none. */

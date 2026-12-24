@@ -16,6 +16,7 @@ import { SidebarNavItems } from "../../constants/SidebarNav";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
 import type { NavSection } from "../../types/NavSection";
 import type { SidebarNavProps } from "../../types";
+import { isWebInterface } from "../../utils/isWebInterface";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 import { isTutorialRoute } from "../../utils/isTutorialRoute";
 import { isHomeRoute } from "../../utils/isHomeRoute";
@@ -202,17 +203,20 @@ export function SidebarNav({
   return (
     <nav aria-label="Main navigation" className="px-2 pt-1">
       <div className="space-y-0.5">
-        {navItems.map(({ id, label, icon }) => (
-          <NavRow
-            key={id}
-            label={label}
-            icon={icon}
-            collapsed={collapsed}
-            isSelected={navigationSelectedValue === id}
-            showUpdateDot={id === "settings" && updatePending}
-            onSelect={() => selectSection(id)}
-          />
-        ))}
+        {navItems
+          // Agents run in the desktop app's own terminals.
+          .filter(({ id }) => id !== "agents" || !isWebInterface())
+          .map(({ id, label, icon }) => (
+            <NavRow
+              key={id}
+              label={label}
+              icon={icon}
+              collapsed={collapsed}
+              isSelected={navigationSelectedValue === id}
+              showUpdateDot={id === "settings" && updatePending}
+              onSelect={() => selectSection(id)}
+            />
+          ))}
       </div>
 
       {/* The collapse control lives below the items rather than in the brand

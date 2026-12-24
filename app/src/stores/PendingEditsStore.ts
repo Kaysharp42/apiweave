@@ -121,6 +121,7 @@ async function saveDraft(id: string): Promise<void> {
         edges: draft.edges,
         variables: draft.variables,
         browser: draft.browser ?? {},
+        canvasLayout: draft.canvasLayout ?? null,
         selectedEnvironmentId: draft.selectedEnvironmentId ?? null,
         // The draft was cut from the tab's workflow at this revision; a
         // newer one on the server is someone else's edit, not ours to replace.
@@ -187,6 +188,13 @@ export async function confirmCloseTabs(
     }
   }
   return true;
+}
+
+/** Whether any open tab holds work that closing the page would lose. */
+export function hasUnsavedEdits(): boolean {
+  return useTabStore
+    .getState()
+    .tabs.some((tab) => pendingEditsFor(tab.id)?.isUnsaved() === true);
 }
 
 /**

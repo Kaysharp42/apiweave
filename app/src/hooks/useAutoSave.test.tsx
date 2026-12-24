@@ -32,6 +32,7 @@ function useHarness({
     workflowVariables: vars,
     workflowBrowser: {},
     selectedEnvironment: environment,
+    canvasLayout: null,
     saveWorkflow,
   });
 }
@@ -260,6 +261,7 @@ describe("useAutoSave", () => {
           workflowVariables: vars,
           workflowBrowser: {},
           selectedEnvironment: null,
+          canvasLayout: null,
           saveWorkflow: save,
         }),
       {

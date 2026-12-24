@@ -25,6 +25,7 @@ describe("canonicalizeRecord", () => {
       variables: {},
       description: "",
       selectedEnvironmentId: null,
+      canvasLayout: null,
       nodeTemplates: [],
     }
 
@@ -34,7 +35,7 @@ describe("canonicalizeRecord", () => {
     expect((read.document["nodes"] as JsonValue[]).map((node) => (node as { nodeId: string }).nodeId)).toEqual(["g1", "n1", "n2"])
     expect(((read.document["nodes"] as JsonValue[])[2] as { position: object }).position).toEqual({ x: 10, y: 21 })
     expect((read.document["edges"] as JsonValue[]).map((edge) => (edge as { edgeId: string }).edgeId)).toEqual(["e1", "e2"])
-    expect(Object.keys(read.document)).toEqual(["workflowId", "projectId", "name", "description", "selectedEnvironmentId", "tags", "variables", "nodes", "edges", "nodeTemplates"])
+    expect(Object.keys(read.document)).toEqual(["workflowId", "projectId", "name", "description", "selectedEnvironmentId", "canvasLayout", "tags", "variables", "nodes", "edges", "nodeTemplates"])
   })
 
   it("keeps a variable named __proto__ as data, not as a prototype", () => {
@@ -45,6 +46,7 @@ describe("canonicalizeRecord", () => {
       name: "Flow",
       description: "",
       selectedEnvironmentId: null,
+      canvasLayout: null,
       tags: [],
       nodeTemplates: [],
       nodes: [],

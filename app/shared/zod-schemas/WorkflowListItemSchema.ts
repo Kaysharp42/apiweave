@@ -15,6 +15,7 @@ export const WorkflowListItemSchema = z
     collectionId: z.string().nullable(),
     selectedEnvironmentId: z.string().nullable(),
     rev: RevisionSchema,
+    /** Steps only: groups and notes are not counted. */
     nodeCount: z.number().int().nonnegative(),
     /** One entry per Call Workflow node that has a target; duplicates kept. */
     callTargetIds: z.array(z.string()),

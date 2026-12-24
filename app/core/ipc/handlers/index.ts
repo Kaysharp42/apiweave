@@ -8,6 +8,7 @@ import { registerEnvironmentHandlers } from "./environments"
 import { registerNodePresetHandlers } from "./node-presets"
 import { registerRunHandlers } from "./runs"
 import { registerBrowserHandlers } from "./browser"
+import { registerCanvasSettingsHandlers } from "./canvas_settings"
 import { registerSecretHandlers } from "./secrets"
 import { registerProjectHandlers } from "./projects"
 import { registerImportHandlers } from "./imports"
@@ -28,6 +29,7 @@ export function registerAllHandlers(router: IpcRouter, deps: HandlerDeps): void 
   // Only where there is an Electron app to describe: no test router and no MCP
   // catalogue supplies one, and About is not a surface an agent uses.
   if (deps.app !== undefined) registerAppHandlers(router, deps.app)
+  if (deps.canvasSettings !== undefined) registerCanvasSettingsHandlers(router, deps.canvasSettings)
   if (deps.onboarding !== undefined) registerOnboardingHandlers(router, deps.onboarding)
   registerWorkspaceHandlers(router, deps)
   registerWorkflowHandlers(router, deps)

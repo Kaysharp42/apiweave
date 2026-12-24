@@ -1,12 +1,13 @@
 // fallow-ignore-file code-duplication -- the agents registry table is the typed routing surface of this process: every row names a channel and forwards to its service method, so any channel gained clones every other by construction (same reasoning as `src/utils/apiweaveClient.ts`); fallow 2.104 has no range form, so file-level is the only single-justification form available
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, renameSync } from "node:fs"
-import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
+import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
+import { rendererFile } from "./renderer_files"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
@@ -62,6 +63,7 @@ import {
   OAuthService,
   NetworkSettingsService,
   BrowserSettingsService,
+  CanvasSettingsService,
   BrowserRecordingService,
   GrpcDiscoveryService,
   StorageService,
@@ -75,6 +77,7 @@ import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
 import { McpHost } from "../core/mcp"
+import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
 import { AgentProcessManager } from "./agent_process_manager"
@@ -111,7 +114,7 @@ import {
   WORKFLOW_CHANGED_CHANNEL,
 } from "../core/ipc/channels"
 import { UpdateManager } from "./updater"
-import { CONTENT_SECURITY_POLICY, isAppUrl, restrictPermissions } from "./web_security"
+import { CONTENT_SECURITY_POLICY, isAppUrl, restrictPermissions, WEB_CONTENT_SECURITY_POLICY } from "./web_security"
 import { getLogger } from "../core/logging/logger"
 import { initLogging, ipcLog, logFilePath, revealLogFile, setLogRetentionDays } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
@@ -132,7 +135,7 @@ import {
   type CloseRequestTarget,
 } from "./close_handshake"
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
-import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
+import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
@@ -194,10 +197,16 @@ const ipcRouter = new IpcRouter({
   onAgentWrite: (event) => publishDataRefresh(event),
 })
 
+/** One event to every open interface: the window, and browsers on the web interface. */
+function publishToClients(channel: string, value: unknown): void {
+  webInterface?.publish(channel, value)
+  if (mainWindow === null || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send(channel, value)
+}
+
 /** Tell the renderer to refetch a domain written underneath it: by an agent over MCP, or by an import from a workspace's remote. */
 function publishDataRefresh(event: AgentWriteEvent): void {
-  if (mainWindow === null || mainWindow.isDestroyed()) return
-  mainWindow.webContents.send(AGENT_WRITE_CHANNEL, event)
+  publishToClients(AGENT_WRITE_CHANNEL, event)
 }
 
 /** Logs `describe(count)` when a startup sweep found something to report. */
@@ -267,6 +276,9 @@ let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
 let storage: StorageService | null = null
 let mcpHost: McpHost | null = null
+let webInterface: WebInterface | null = null
+// Layouts an agent has not applied yet; applied before the database closes.
+let pendingLayouts: PendingLayouts | null = null
 // Module scope for the same reason `mcpHost` is: `before-quit` has to reach it,
 // and it is built inside the composition root.
 let agentProcesses: AgentProcessManager | null = null
@@ -370,7 +382,14 @@ function showMainWindow(): void {
 /** The tray exists while something can put the window there. */
 function syncTray(startedHidden: boolean): void {
   if (closeToTray || startedHidden) {
-    tray ??= createTray(path.join(__dirname, "tray.png"), { open: showMainWindow, quit: () => app.quit() })
+    const web = webInterface
+    const actions = {
+      open: showMainWindow,
+      openInBrowser: web?.isRunning() === true ? () => void web.openInBrowser() : undefined,
+      quit: () => app.quit(),
+    }
+    if (tray === null) tray = createTray(path.join(__dirname, "tray.png"), actions)
+    else setTrayMenu(tray, actions)
     return
   }
   tray?.destroy()
@@ -662,9 +681,7 @@ if (!hasSingleInstanceLock) {
     // saves, MCP tools and imports all go through the repository.
     const sendWorkflowChanged = (event: WorkflowChangedEvent): void => {
       gitSync?.workflowChanged(event)
-      if (mainWindow !== null && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(WORKFLOW_CHANGED_CHANNEL, event)
-      }
+      publishToClients(WORKFLOW_CHANGED_CHANNEL, event)
     }
     const workflows = new WorkflowRepository(database.kvStore, sendWorkflowChanged)
     // Settings > Storage. Read by the run repository on every prune, so a saved limit applies at once.
@@ -751,6 +768,9 @@ if (!hasSingleInstanceLock) {
     // Settings > Browser: which installed browser a run drives and whether it
     // is visible. Read on every launch, so a change applies to the next run.
     const browserSettings = new BrowserSettingsService(appSettings)
+    // Settings > Canvas > Default layout: read by every write that arranges without naming one.
+    const canvasSettings = new CanvasSettingsService(appSettings)
+    const defaultLayout = () => canvasSettings.get().defaultLayout
     const browsersDir = path.join(app.getPath("userData"), "browsers")
     /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
     const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
@@ -798,8 +818,7 @@ if (!hasSingleInstanceLock) {
     // broker stamps seq/ts and fans out to the renderer (IPC) and MCP sessions.
     const runEvents = new RunEventBroker({ now: () => clock.isoNow() })
     runEvents.subscribe((event) => {
-      if (mainWindow === null || mainWindow.isDestroyed()) return
-      emitRunProgress(mainWindow.webContents, event)
+      emitRunProgress({ send: publishToClients }, event)
       // Every run's opening event, on an unkeyed channel: the per-run topic
       // above can only be subscribed to by whoever already knows the runId,
       // which is only ever the caller of `runs.create`. A run an agent started
@@ -810,9 +829,9 @@ if (!hasSingleInstanceLock) {
       const identity = runs.getEventIdentity(event.runId)
       if (identity === undefined) return
       if (event.kind === "run.started") {
-        mainWindow.webContents.send(RUN_STARTED_CHANNEL, identity)
+        publishToClients(RUN_STARTED_CHANNEL, identity)
       } else {
-        mainWindow.webContents.send(RUN_FINISHED_CHANNEL, {
+        publishToClients(RUN_FINISHED_CHANNEL, {
           ...identity,
           status: event.status,
         } satisfies RunFinishedEvent)
@@ -886,11 +905,7 @@ if (!hasSingleInstanceLock) {
       environments,
       runs,
       scheduler,
-      onChange: (projectRun) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(PROJECT_RUN_CHANGED_CHANNEL, projectRun)
-        }
-      },
+      onChange: (projectRun) => publishToClients(PROJECT_RUN_CHANGED_CHANNEL, projectRun),
     })
     const interruptedProjectRuns = projectRunner.reconcileOnStartup()
     reportCount(bootstrapLog, interruptedProjectRuns, (n) => `reconciled ${n} stuck project run(s) to interrupted`)
@@ -899,7 +914,8 @@ if (!hasSingleInstanceLock) {
     // runs.create actually executes and runs.cancel aborts a live run. The
     // run-event broker gives runs.create/wait their event-driven observation
     // without DB polling; a disconnect or deadline never cancels the run.
-    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
+    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments, { defaultLayout })
+    pendingLayouts = workflowService.pendingLayouts
     // Every run is checked for `{{env.*}}` that are not set and `{{secrets.*}}`
     // that are not set or are empty before it starts: workflow runs, project runs and
     // browser inspections. The renderer checks before its own runs and shows
@@ -919,10 +935,9 @@ if (!hasSingleInstanceLock) {
       refused: (refusal, agent) => {
         if (agent === undefined) return
         mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
-        const win = mainWindow
-        if (win === null || win.isDestroyed() || !runInputsNotice.admit(refusal)) return
-        if (!win.isFocused()) win.flashFrame(true)
-        win.webContents.send(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+        if (!runInputsNotice.admit(refusal)) return
+        if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
+        publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
       },
     }
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
@@ -951,6 +966,7 @@ if (!hasSingleInstanceLock) {
       workflows: workflowService,
       workflowAnalysis: new WorkflowAnalysisService(workflowService, runService),
       assertionAuthoring: new AssertionAuthoringService(workflowService, runService),
+      canvasSettings,
       environments: new EnvironmentService(environments, scopeResolver, workflows, secretStore),
       nodePresets: new NodePresetService(nodePresets, scopeResolver),
       runs: runService,
@@ -965,7 +981,7 @@ if (!hasSingleInstanceLock) {
         secretStore,
         () => clock.isoNow(),
       ),
-      imports: new ImportService(workflows, environments, collections, scopeResolver, http),
+      imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
       grpcDiscovery: new GrpcDiscoveryService(http),
       projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
       runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
@@ -1107,6 +1123,20 @@ if (!hasSingleInstanceLock) {
           mcpHost = null
         })
     }
+
+    // The web interface. Off until enabled, and restored like the MCP server.
+    const web = new WebInterface({
+      router: ipcRouter,
+      settings: appSettings,
+      serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY),
+      openExternal: (url) => shell.openExternal(url),
+      onChange: () => syncTray(startedHidden),
+    })
+    webInterface = web
+    registerWebInterfaceHandlers(ipcMain, requireTrustedSender, web)
+    web.restore().catch((error: unknown) => {
+      bootstrapLog.error(`web interface did not start: ${error instanceof Error ? error.message : String(error)}`)
+    })
 
     // Update checks. One manager instance owns both the auto-installing path
     // (Windows NSIS / Linux AppImage, via electron-updater) and the
@@ -1479,45 +1509,10 @@ if (!hasSingleInstanceLock) {
     // exists for callers that build more than one manager; see its docblock.
     updates.start()
 
-    protocol.handle("app", async (request) => {
-      let pathname: string
-      try {
-        pathname = decodeURIComponent(new URL(request.url).pathname)
-      } catch {
-        // Malformed percent-encoding — reject rather than serve anything.
-        return new Response(null, { status: 400 })
-      }
-
-      if (pathname === "/" || pathname === "" || !path.extname(pathname)) {
-        pathname = "/index.html"
-      }
-
-      // Confine the served file to the renderer bundle. Encoded separators or
-      // dot segments could otherwise escape frontendDistDir and read arbitrary
-      // files accessible to the Electron process.
-      const baseDir = path.resolve(frontendDistDir())
-      const filePath = path.resolve(baseDir, `.${pathname}`)
-      if (filePath !== baseDir && !filePath.startsWith(baseDir + path.sep)) {
-        return new Response(null, { status: 404 })
-      }
-
-      const response = await net.fetch(pathToFileURL(filePath).toString())
-      // Local files behind a privileged scheme get heuristically cached by
-      // Electron, pinning index.html to stale asset hashes after a rebuild
-      // ("restarted dev, UI didn't change"). Reading from disk is cheap, so
-      // never cache.
-      const headers = new Headers(response.headers)
-      headers.set("Cache-Control", "no-store")
-      // The policy, and why each source is in it, lives in web_security.ts.
-      if (pathname === "/index.html") {
-        headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-      }
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      })
-    })
+    // The policy, and why each source is in it, lives in web_security.ts.
+    protocol.handle("app", (request) =>
+      rendererFile(frontendDistDir(), new URL(request.url).pathname, CONTENT_SECURITY_POLICY),
+    )
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)
     startup.progress?.destroy()
@@ -1593,6 +1588,8 @@ const permitQuit = createQuitCoordinator({
   shutdown: () => {
     void mcpHost?.stop()
     mcpHost = null
+    void webInterface?.stop()
+    webInterface = null
 
     // Two things can now need time before the database may close, so they are
     // collected rather than handled with two copies of the deferred-quit dance.
@@ -1645,6 +1642,9 @@ app.on("before-quit", (event) => {
 
 function closeDatabaseOnQuit(): void {
   if (database === null) return
+  // The MCP host has stopped, so no agent write can follow this.
+  pendingLayouts?.flush()
+  pendingLayouts = null
   // A purge still going stops at its next batch.
   storage?.dispose()
   // An installer waiting on this process should not wait for the vacuum too.

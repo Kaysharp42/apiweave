@@ -1,3 +1,5 @@
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
+import { CANVAS_LAYOUTS } from "../constants/CanvasLayouts";
 import { shortcutLabel } from "../constants/keyboardShortcuts";
 import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
@@ -93,6 +95,24 @@ export function createCanvasCommandRegistry(
       keywords: ["layout", "arrange", "diagram"],
       when: () => actions.isHydrated,
       run: actions.autoLayout,
+    },
+    ...(Object.keys(CANVAS_LAYOUTS) as CanvasLayout[]).map(
+      (layout): CanvasCommand => ({
+        id: `canvas.arrange-${layout}`,
+        title: CANVAS_LAYOUTS[layout].command,
+        group: "Canvas",
+        keywords: ["layout", "arrange", layout],
+        when: () => actions.isHydrated,
+        run: () => actions.arrange(layout),
+      }),
+    ),
+    {
+      id: "canvas.close-chapters",
+      title: "Close all chapters",
+      group: "Canvas",
+      keywords: ["map", "chapters", "fold", "collapse"],
+      when: () => actions.isHydrated && actions.isMap,
+      run: actions.closeAllChapters,
     },
     {
       id: "canvas.json-editor",

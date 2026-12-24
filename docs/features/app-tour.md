@@ -226,7 +226,7 @@ Closing the last tab, deleting or moving the open workflow, or opening a workflo
 | Group | Commands |
 | --- | --- |
 | **Workflow** | **Save workflow**, **Run workflow**, **Show runs** |
-| **Canvas** | **Auto-layout canvas**, **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
+| **Canvas** | **Auto-layout canvas**, **Arrange in rows**, **Arrange as a map**, **Arrange in one line**, **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Close all chapters** (on a map), **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
 | **Help** | **Open tutorials** |
 | **Add node** | **Add GET request node**, **Add POST request node**, **Add PUT request node**, **Add DELETE request node**, **Add PATCH request node**, **Add SSE stream node**, **Add WebSocket node**, **Add gRPC call node**, **Add Browser step node**, **Add Assertion node**, **Add Delay node**, **Add Merge node**, **Add Call workflow node**, **Add End node** |
 | **Application** | **About APIWeave**, **Keyboard shortcuts** |
@@ -289,6 +289,7 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 | App | **Network** | Proxy, trusted certificates and client certificates | [Network](network.md) |
 | App | **Storage** | How long history, screenshots, backups and logs are kept | [Storage settings](#storage-settings) |
 | App | **Updates** | Check for and install new versions | [Release and updates](../reference/release-and-updates.md) |
+| App | **Web interface** | Use APIWeave in your browser | [Web Interface](web-interface.md) |
 | App | **About** | Version, platform and where your data lives | [About](#about) |
 
 The **Updates** row is the one row whose subtitle changes: it names the new version when a release is available, says that version is ready to install once it has downloaded, and carries the same dot as the **Settings** navigation row.
@@ -309,6 +310,7 @@ Workspace rows act on the current workspace. App rows are per-machine: they appl
 
 | Row | What it does |
 | --- | --- |
+| **Default layout** | **Rows** (the default), **Map** or **Line**. Used by the wand, by imports, and by agents that do not choose one. See [Arranging a Workflow](canvas.md#arranging-a-workflow) |
 | **Left-drag on empty canvas** | **Pan** (the default) or **Box-select**. Holding Space always pans whichever is chosen, and middle-drag pans either way |
 | **Wheel zooms** | On, the scroll wheel zooms. Off, it pans and `Ctrl`+wheel zooms, which is what a trackpad wants |
 | **Snap to grid** | Dragged nodes land on the canvas grid. Off by default; shows **Grid size** when on |
@@ -316,7 +318,7 @@ Workspace rows act on the current workspace. App rows are per-machine: they appl
 | **Contextual canvas tips** | Shows a shortcut when the current selection unlocks an action. On by default |
 | **Show minimap** | The graph overview in the bottom-right corner. Off by default, which keeps the canvas clear |
 
-All of these are per-machine, not per-workspace: switching workspaces leaves them as they are. They are stored by the renderer, not in the workspace.
+All of these are per-machine, not per-workspace: switching workspaces leaves them as they are. None of them is stored in the workspace.
 
 ## Background settings
 
@@ -327,7 +329,7 @@ All of these are per-machine, not per-workspace: switching workspaces leaves the
 | **Keep running in the tray** | Closing the window hides it to the system tray instead of quitting, so the MCP server and git sync stay reachable. Quit from the tray menu |
 | **Open at login** | Starts APIWeave hidden in the tray when you sign in. On Linux it writes `~/.config/autostart/apiweave.desktop`; a bare compositor such as Hyprland or Sway needs `exec-once = apiweave --hidden` in its own config instead |
 
-The tray menu has two items: **Open APIWeave** and **Quit APIWeave**. It exists while the window can be hidden — that is, while **Keep running in the tray** is on, or when the app was started hidden. On a Linux desktop with no tray support the icon is simply invisible, and launching APIWeave again brings the window back.
+The tray menu has **Open APIWeave** and **Quit APIWeave**, plus **Open in browser** while the [web interface](web-interface.md) is on. It exists while the window can be hidden — that is, while **Keep running in the tray** is on, or when the app was started hidden. On a Linux desktop with no tray support the icon is simply invisible, and launching APIWeave again brings the window back.
 
 Background operation is what lets an agent keep working after you close the window; see [Coding Agents](coding-agents.md#keep-running-in-the-background).
 

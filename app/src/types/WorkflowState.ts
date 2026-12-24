@@ -1,4 +1,5 @@
 import type { WorkflowVariables } from "./WorkflowVariables";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 
 export interface WorkflowState {
@@ -10,4 +11,6 @@ export interface WorkflowState {
    * the graph and kept apart from `variables`, which is what a save writes.
    */
   extractorVariables: WorkflowVariables;
+  /** How the canvas was last arranged; a save writes it. */
+  canvasLayout: CanvasLayout | null;
 }

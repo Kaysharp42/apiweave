@@ -121,7 +121,7 @@ The local MCP bridge is opt-in. To enable it for a local AI agent:
 2. Turn on **Enable local MCP server**.
 3. The app binds a loopback HTTP server on `127.0.0.1` and writes a per-install token to the data directory. The **Server** card then shows the **Address** with **Copy address**, and a **Token** row that reads **Set · stored in your user data folder**. The **Manual setup** card holds two client configurations: the stdio launcher, which carries no token, and the direct HTTP one, which does. **Regenerate token…** asks for confirmation, replaces the token and closes sessions opened with the old one. See [MCP Integration](../features/mcp-integration.md) for setup recipes.
 
-If you do not enable the MCP bridge, nothing is listening on any port. The desktop app has no exposed network surface by default.
+If you enable neither the MCP bridge nor the [web interface](../features/web-interface.md), nothing is listening on any port. The desktop app has no exposed network surface by default.
 
 ## Updates
 

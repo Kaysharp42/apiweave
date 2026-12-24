@@ -6,6 +6,9 @@ import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { Input } from "../atoms/Input";
 import useCanvasPrefsStore from "../../stores/CanvasPrefsStore";
+import useCanvasSettingsStore from "../../stores/CanvasSettingsStore";
+import { CANVAS_LAYOUTS } from "../../constants/CanvasLayouts";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { AppContextType } from "../../types/AppContextType";
 import type { CanvasDragMode } from "../../types/CanvasDragMode";
 import type { SegmentedOption } from "../../types";
@@ -14,6 +17,10 @@ const DRAG_MODE_OPTIONS: readonly SegmentedOption<CanvasDragMode>[] = [
   { value: "pan", label: "Pan" },
   { value: "select", label: "Box-select" },
 ];
+
+const LAYOUT_OPTIONS: readonly SegmentedOption<CanvasLayout>[] = (
+  Object.keys(CANVAS_LAYOUTS) as CanvasLayout[]
+).map((value) => ({ value, label: CANVAS_LAYOUTS[value].name }));
 
 const GRID_MIN = 8;
 const GRID_MAX = 96;
@@ -38,6 +45,7 @@ export function CanvasSettingsPanel() {
     minimapVisible,
     setCanvasPrefs,
   } = useCanvasPrefsStore();
+  const { defaultLayout, setDefaultLayout } = useCanvasSettingsStore();
 
   return (
     <div className="space-y-4">
@@ -52,10 +60,23 @@ export function CanvasSettingsPanel() {
 
       <Card
         title="Canvas"
-        description="How the canvas responds to the mouse and trackpad."
+        description="How workflows are arranged, and how the canvas responds to the mouse and trackpad."
         flush
       >
         <div className="divide-y divide-border">
+          <SettingRow
+            title="Default layout"
+            description="Used by the wand, by imports, and by agents that do not choose one."
+            control={
+              <Segmented
+                options={LAYOUT_OPTIONS}
+                value={defaultLayout}
+                onChange={(next) => void setDefaultLayout(next)}
+                ariaLabel="Default layout"
+              />
+            }
+          />
+
           <SettingRow
             title="Left-drag on empty canvas"
             description={

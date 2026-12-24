@@ -1,3 +1,4 @@
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { CanvasNodeTemplate } from "./CanvasNodeTemplate";
 
 export interface CanvasCommandActions {
@@ -10,6 +11,10 @@ export interface CanvasCommandActions {
   save: () => void;
   run: () => void;
   autoLayout: () => void;
+  arrange: (layout: CanvasLayout) => void;
+  /** The canvas is showing the Map, whose chapters can be closed. */
+  isMap: boolean;
+  closeAllChapters: () => void;
   openJsonEditor: () => void;
   openImport: () => void;
   openRuns: () => void;

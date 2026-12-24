@@ -29,7 +29,8 @@ export function minimapNodeColor(node: Node<WorkflowCanvasNodeData>): string {
       return "var(--aw-status-warning)";
   }
 
-  if (node.type === "group") return FRAME_FILL;
+  // A folded chapter is what the map shows, so it is painted like a step.
+  if (node.type === "group" && !node.data?.folded) return FRAME_FILL;
   if (node.type === "note") return NOTE_FILL;
   return IDLE_FILL;
 }

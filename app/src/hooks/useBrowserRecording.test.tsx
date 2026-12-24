@@ -111,7 +111,7 @@ function createCanvas(nodes: CanvasNode[], edges: CanvasEdge[] = []): {
   };
   const adoptBrowser = vi.fn(() => ({ stored: {}, added: false }));
   return {
-    params: { workflowId: "wf", workspaceId: "ws", environmentId: null, isHydrated: true, isRunning: false, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser, saveWorkflowRef },
+    params: { workflowId: "wf", workspaceId: "ws", environmentId: null, isHydrated: true, isRunning: false, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser, saveWorkflowRef, revealStep: vi.fn() },
     nodes: () => graph.nodes,
     edges: () => graph.edges,
     setNodes,
@@ -221,6 +221,19 @@ describe("useBrowserRecording placement", () => {
     await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(2));
     expect(adoptBrowser).not.toHaveBeenCalled();
     expect(toastMocks.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the recording's chapter when its first step arrives, and not again", async () => {
+    const first = step("browser-recording-1-1", "https://dev.test/");
+    useBrowserRecordingStore.setState({ steps: [first] });
+    const canvas = createCanvas([startNode]);
+    mountRecording(canvas);
+
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(1));
+    act(() => useBrowserRecordingStore.setState({ steps: [first, step("browser-recording-1-2", "https://dev.test/login")] }));
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(2));
+    expect(canvas.params.revealStep).toHaveBeenCalledTimes(1);
+    expect(canvas.params.revealStep).toHaveBeenCalledWith(first.stepId);
   });
 
   it("says nothing when the workflow already has the browser settings", async () => {

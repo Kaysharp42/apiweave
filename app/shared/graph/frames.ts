@@ -12,6 +12,21 @@
 export const FRAME_NODE_TYPE = "group"
 export const NOTE_NODE_TYPE = "note"
 
+/** Breathing room between a frame's members and its edge. */
+export const GROUP_PAD = 28
+
+/** A frame with no size yet — a paste, or a hand-written workflow JSON. */
+export const FRAME_FALLBACK_WIDTH = 320
+export const FRAME_FALLBACK_HEIGHT = 220
+
+/**
+ * The smallest a frame may get. `GroupNode`'s resizer enforces it on a drag;
+ * auto-layout's refit honours the same floor, so a frame holding one small
+ * node does not shrink below a grabbable size.
+ */
+export const FRAME_MIN_WIDTH = 160
+export const FRAME_MIN_HEIGHT = 120
+
 export function isFrameNode(node: { readonly type?: string | undefined }): boolean {
   return node.type === FRAME_NODE_TYPE
 }
