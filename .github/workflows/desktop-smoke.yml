@@ -58,7 +58,7 @@ jobs:
 
       - name: Build renderer and main process
         working-directory: app
-        run: npm run build:app
+        run: npm run build:app:release
 
       - name: Package the app
         working-directory: app

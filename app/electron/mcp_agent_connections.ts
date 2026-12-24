@@ -2,6 +2,7 @@ import type { IpcMain, IpcMainInvokeEvent } from "electron"
 import type { AgentMcpConnections } from "@shared/types"
 import { AgentMcpConnectService } from "../core/mcp/connect/service"
 import { getLogger } from "../core/logging/logger"
+import { refuseInDevBuild } from "./dev_profile"
 
 const log = getLogger("mcp")
 
@@ -36,6 +37,7 @@ export function registerAgentConnectionHandlers(
   }
   const connect = (verb: string, run: (service: AgentMcpConnectService, clientId: string) => Promise<AgentMcpConnections>) =>
     guard((clientId: string) => {
+      refuseInDevBuild("change your agents' MCP configuration")
       log.info(`${verb} ${clientId} and the MCP launcher at the user's request`)
       return run(required(), clientId)
     })

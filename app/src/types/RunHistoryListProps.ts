@@ -11,6 +11,7 @@ export interface RunHistoryListProps {
   readonly markedLabel: string;
   readonly onSelectRun: (run: RunSummary) => void;
   readonly onRerunFailed?: (runId: string) => void;
+  readonly onWatch: (runId: string) => void;
   /** A control on the count line's row, e.g. "Clear history". */
   readonly headerExtra?: ReactNode;
 }

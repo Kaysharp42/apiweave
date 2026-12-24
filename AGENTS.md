@@ -2,6 +2,26 @@
 
 APIWeave is a local-first Electron desktop app for building, running and testing API workflows visually. Electron's main process runs the workflow executor, the IPC handler registry, the SQLite store and the local MCP bridge; the renderer is a ReactFlow canvas. There is no backend, worker or database server. [docs/reference/architecture.md](docs/reference/architecture.md) covers the moving parts.
 
+## Never touch the installed app
+
+The user runs a released APIWeave on this same computer, with real data. Development happens only in this checkout's own profile, `app/.dev-profile/`: database, keyfile, settings, logs and MCP files. Git ignores it, and it is deleted with the worktree.
+
+| To | Do |
+| --- | --- |
+| Run the app | `npm run dev` from `app/`, or `scripts/start` |
+| Test a packaged app | `npm run build`, then run it from `app/release/` |
+| Start with an empty database, or fix "user_version is newer" after changing branch | Quit the development app and delete this checkout's `app/.dev-profile/` |
+| Test MCP tools | Turn on the MCP server in the development app's Settings and use the URL and token shown there |
+
+Never:
+
+- **Open, copy, migrate, edit or delete the installed app's data folder**: `%APPDATA%\APIWeave`, `~/Library/Application Support/APIWeave` or `~/.config/APIWeave`. Copying its database into a development profile is not safe either: the copy keeps its Git remotes and syncs to them.
+- **Use the `apiweave` MCP server already configured in your client to test a change.** It is the installed app, and its tools edit the user's real workflows.
+- **Connect a development build to a Git remote the user really uses.** It can push a format the released app cannot read. Use a throwaway repository.
+- **Run or install the output of `npm run build:release`**, except through `node scripts/smoke-packaged.mjs`, which uses a throwaway profile. It is the real app and opens the real data.
+- **Stop, update or uninstall the installed app**, or kill processes by the name `APIWeave`. Stop only the process you started.
+- **Bypass `app/electron/dev_profile.ts`**, or share one profile between checkouts: a branch with a newer schema stops the others from starting.
+
 ## Engineering preferences
 
 - Do not preserve backward compatibility. Remove obsolete paths instead of adding compatibility layers, fallbacks, or migrations.
@@ -54,7 +74,7 @@ npm run audit:types
 - To cover commits too, name the branch this one is stacked on: `npm run test:changed -- <parent branch>`, or `origin/main`.
 - `test:changed` follows imports. A test that reaches your code through a file read from disk, a spawned process or a built bundle is not selected, so run it by path. A change to `package.json` or the Vitest/Vite config selects every test: run the relevant files by path instead.
 - Run each check once. Repeat it only if code it covers has changed since, or to confirm a timing-dependent fix.
-- Run `npm run build:app` only when bundling, entry points or dependencies changed, and `npm run build` only when packaging changed.
+- Run `npm run build:app` only when bundling, entry points or dependencies changed, and `npm run build` only when packaging changed. `npm run build` packages a development app into `app/release/`; `npm run build:release` makes the installers users get.
 
 `npm run dev` launches the app with no renderer HTTP server; restart it after source changes.
 
