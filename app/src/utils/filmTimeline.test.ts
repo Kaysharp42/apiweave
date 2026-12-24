@@ -61,7 +61,7 @@ describe("buildFilmTimeline", () => {
   it("gives a step's moving pictures room to play, sped up when it took long, and stops them before the scene ends", () => {
     const slow = { footageId: "f", durationMs: 30_000 };
     const scene = buildFilmTimeline(film([slow]), false).scenes[1]!;
-    const page = { durationMs: 31_000, frames: [], points: [] };
+    const page = { durationMs: 31_000, frames: [], start: null, points: [] };
     const end = sceneTimeOf(page, film([slow]).steps[0]!, scene.lengthMs)(page.durationMs);
 
     expect(scene.lengthMs).toBeLessThan(8_000);

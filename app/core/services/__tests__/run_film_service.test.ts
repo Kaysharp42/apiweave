@@ -140,6 +140,7 @@ describe("RunFilmService", () => {
       ["Pay order", "not-run"],
     ])
     expect(film.steps[0]!.caption).toBe("Create order · POST /orders · 201 in 240 ms")
+    expect([film.steps[0]!.statusText, film.steps[0]!.attempts]).toEqual(["Created", 1])
     expect(named(film.steps, "Check order").checks[0]).toEqual({ text: "total equals 42", outcome: "failed", expected: "42", received: "41" })
     expect(named(film.steps, "Pay order").note).toBe("Check order failed")
     expect(film.parts[0]!.note).toBe("Check order: total equals 42, received 41")

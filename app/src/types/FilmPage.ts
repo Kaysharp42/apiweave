@@ -5,5 +5,6 @@ export interface FilmPage {
   readonly durationMs: number;
   /** At least one, in order; each stands until the next. */
   readonly frames: readonly { readonly atMs: number; readonly image: ImageBitmap }[];
+  readonly start: BrowserFootage["start"];
   readonly points: BrowserFootage["points"];
 }

@@ -624,6 +624,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         step("open", { action: "navigate", url: `${base}/dashboard?user=Ada` }),
         step("query", { action: "fill", locator: role("textbox", "Query"), value: "shoes" }),
         step("delete", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
+        step("again", { action: "fill", locator: role("textbox", "Query"), value: "boots" }),
         step("secret", { action: "fill", locator: role("textbox", "Query"), value: "{{secrets.TEST_PASSWORD}}" }),
         step("shown", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
         step("leave", { action: "navigate", url: `${base}/arrived` }),
@@ -647,6 +648,11 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(points).toHaveLength(1)
     expect(points[0]!.x).toBeLessThan(0.5)
     expect(points[0]!.y).toBeLessThan(0.5)
+    // The element it clicked holds the place it clicked, and the next step's pointer starts from there.
+    const { box } = points[0]!
+    expect(box!.x).toBeLessThan(points[0]!.x)
+    expect(box!.x + box!.width).toBeGreaterThan(points[0]!.x)
+    expect(decodeFootage(footageOf("again")!.body).start).toEqual({ x: points[0]!.x, y: points[0]!.y })
   })
 
   it("passes a step whose moving pictures cannot be taken or stored", async () => {

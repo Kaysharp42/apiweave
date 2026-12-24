@@ -5,14 +5,15 @@ import { secretFieldCount, showsSensitive, within } from "./capture"
 import { serverHalf } from "./page_tracker"
 import { PAGE_VIEWPORT } from "./session"
 
-/** About eight pictures a second, set here: Playwright's own `fps` does not slow what it hands to `onFrame`. */
-const FRAME_GAP_MS = 125
+/** About twelve pictures a second, set here: Playwright's own `fps` does not slow what it hands to `onFrame`. */
+const FRAME_GAP_MS = 80
 /** A longer step keeps every other picture instead of more of them. */
-const MAX_FRAMES = 40
+const MAX_FRAMES = 60
 const JPEG_QUALITY = 60
 const CHECK_MS = 4_000
 
 type Frame = BrowserFootage["frames"][number]
+type Point = BrowserFootage["points"][number]
 
 /** The server half of a page, as far as watching where it is clicked goes. */
 interface ServerPage {
@@ -46,7 +47,10 @@ export function footageRecorder(page: Page): Promise<FootageRecorder | null> {
  */
 export class FootageRecorder {
   private frames: Frame[] = []
-  private points: { atMs: number; x: number; y: number }[] = []
+  private points: Point[] = []
+  /** Where the pointer rests between steps: a real one stays where it last clicked. */
+  private place: Place | null = null
+  private start: Place | null = null
   private gapMs = FRAME_GAP_MS
   /** The last step's screenshot, which is painted over where it must be: the next step's first picture. */
   private before: Uint8Array | undefined
@@ -62,8 +66,8 @@ export class FootageRecorder {
     const recorder = new FootageRecorder(page)
     const listener = {
       onBeforeInputAction: async (_progress: unknown, _target: unknown, point?: Place, box?: Box): Promise<void> => {
-        if (point !== undefined) recorder.pointed(point)
-        else if (box !== undefined) recorder.pointed({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
+        if (point !== undefined) recorder.pointed(point, box)
+        else if (box !== undefined) recorder.pointed({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, box)
       },
     }
     const { instrumentation } = serverHalf<ServerPage>(page)
@@ -84,6 +88,7 @@ export class FootageRecorder {
     this.secretFields = secretFieldCount(this.page)
     this.gapMs = FRAME_GAP_MS
     this.points = []
+    this.start = this.place
     this.frames = this.before === undefined ? [] : [{ atMs: 0, jpeg: this.before }]
     this.startedAt = Date.now()
   }
@@ -94,7 +99,7 @@ export class FootageRecorder {
    * the step's screenshot is taken.
    */
   public async end(sensitiveValues: readonly string[]): Promise<Uint8Array | null> {
-    const { frames, points, startedAt } = this
+    const { frames, points, start, startedAt } = this
     const durationMs = startedAt === null ? 0 : Date.now() - startedAt
     this.startedAt = null
     const safe =
@@ -102,7 +107,7 @@ export class FootageRecorder {
       secretFieldCount(this.page) === this.secretFields &&
       !(await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, true))
     if (!safe || frames.length === 0 || (frames.length === 1 && points.length === 0)) return null
-    return encodeFootage({ durationMs, frames, points })
+    return encodeFootage({ durationMs, frames, start, points })
   }
 
   /** The step's screenshot is taken, or could not be: what the page paints from now on belongs to the next step. */
@@ -126,12 +131,18 @@ export class FootageRecorder {
     this.gapMs *= 2
   }
 
-  private pointed({ x, y }: Place): void {
+  private pointed({ x, y }: Place, box: Box | undefined): void {
     if (this.startedAt === null) return
-    const place = { x: x / PAGE_VIEWPORT.width, y: y / PAGE_VIEWPORT.height }
+    const { width, height } = PAGE_VIEWPORT
+    const place = { x: x / width, y: y / height }
     const last = this.points.at(-1)
     // One click is announced more than once.
     if (last !== undefined && last.x === place.x && last.y === place.y) return
-    this.points.push({ atMs: Date.now() - this.startedAt, ...place })
+    this.place = place
+    this.points.push({
+      atMs: Date.now() - this.startedAt,
+      ...place,
+      ...(box === undefined ? {} : { box: { x: box.x / width, y: box.y / height, width: box.width / width, height: box.height / height } }),
+    })
   }
 }

@@ -26,9 +26,9 @@ async function loadScreenshot(workspaceId: string, step: RunFilmStep): Promise<I
 async function loadFootage(workspaceId: string, step: RunFilmStep, width?: number): Promise<FilmPage | null> {
   if (step.footageId === null) return null;
   try {
-    const { durationMs, frames, points } = decodeFootage(await loadArtifact(workspaceId, step.footageId));
+    const { durationMs, frames, start, points } = decodeFootage(await loadArtifact(workspaceId, step.footageId));
     const images = await Promise.all(frames.map(({ jpeg }) => decodeImage(jpeg, width)));
-    return { durationMs, points, frames: frames.map(({ atMs }, index) => ({ atMs, image: images[index]! })) };
+    return { durationMs, start, points, frames: frames.map(({ atMs }, index) => ({ atMs, image: images[index]! })) };
   } catch {
     return null;
   }
@@ -41,7 +41,7 @@ async function loadFootage(workspaceId: string, step: RunFilmStep, width?: numbe
 export async function loadFilmPage(workspaceId: string, step: RunFilmStep, width?: number): Promise<FilmPage | null> {
   const [footage, screenshot] = await Promise.all([loadFootage(workspaceId, step, width), loadScreenshot(workspaceId, step)]);
   if (screenshot === null) return footage;
-  if (footage === null) return { durationMs: 0, frames: [{ atMs: 0, image: screenshot }], points: [] };
+  if (footage === null) return { durationMs: 0, frames: [{ atMs: 0, image: screenshot }], start: null, points: [] };
   return { ...footage, frames: [...footage.frames, { atMs: footage.durationMs, image: screenshot }] };
 }
 

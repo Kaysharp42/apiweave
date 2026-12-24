@@ -19,6 +19,12 @@ export const RunFilmStepSchema = z
     caption: z.string().min(1),
     request: z.object({ method: z.string(), host: z.string(), path: z.string() }).strict().nullable(),
     statusCode: z.number().int().nullable(),
+    /** What the status code is called, such as `Created`. */
+    statusText: z.string().nullable(),
+    /** How many times a request was sent: above 1 when it was retried. */
+    attempts: z.number().int().positive(),
+    /** A browser step's page after it, as host and path: never its query string. */
+    page: z.string().nullable(),
     checks: z.array(RunFilmCheckSchema),
     /** Names of the variables the step saved, never their values. */
     saved: z.array(z.string()),

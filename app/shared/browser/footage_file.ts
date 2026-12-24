@@ -6,13 +6,14 @@ export const FOOTAGE_MIME = "application/x-apiweave-footage"
 type Header = {
   readonly durationMs: number
   readonly frames: readonly { readonly atMs: number; readonly size: number }[]
+  readonly start: BrowserFootage["start"]
   readonly points: BrowserFootage["points"]
 }
 
 /** The header's length in four bytes, the header as JSON, then every JPEG in order. */
-export function encodeFootage({ durationMs, frames, points }: BrowserFootage): Uint8Array {
+export function encodeFootage({ durationMs, frames, start, points }: BrowserFootage): Uint8Array {
   const header = new TextEncoder().encode(
-    JSON.stringify({ durationMs, points, frames: frames.map(({ atMs, jpeg }) => ({ atMs, size: jpeg.length })) } satisfies Header),
+    JSON.stringify({ durationMs, start, points, frames: frames.map(({ atMs, jpeg }) => ({ atMs, size: jpeg.length })) } satisfies Header),
   )
   const file = new Uint8Array(4 + header.length + frames.reduce((sum, { jpeg }) => sum + jpeg.length, 0))
   new DataView(file.buffer).setUint32(0, header.length)
@@ -33,5 +34,5 @@ export function decodeFootage(file: Uint8Array): BrowserFootage {
     offset += size
     return { atMs, jpeg }
   })
-  return { durationMs: header.durationMs, frames, points: header.points }
+  return { durationMs: header.durationMs, frames, start: header.start, points: header.points }
 }

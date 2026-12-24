@@ -1,3 +1,4 @@
+import { STATUS_CODES } from "node:http"
 import { assertionFailureMessage } from "@shared/analysis/assertion_failure"
 import { browserStepLabel } from "@shared/browser/browser_action_labels"
 import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
@@ -70,6 +71,9 @@ export function executedStep(
     caption: captionOf(name, result, request, statusCode, checks),
     request,
     statusCode,
+    statusText: statusCode === null ? null : (STATUS_CODES[statusCode] ?? null),
+    attempts: Math.max(1, result.attempts?.length ?? 1),
+    page: pageOf(result),
     checks,
     saved: savedNames(result, node),
     note: outcome === "failed" ? failureNote(run, result, statusCode, checks) : null,
@@ -103,6 +107,13 @@ function requestOf(result: RunResult): StepRequest | null {
   return { method, host: url.split(/[?#]/, 1)[0]!.replace(/^[^@/]*@/, ""), path: "" }
 }
 
+/** Where a browser step left the page, as a reader of an address bar expects it, without what follows `?` or `#`. */
+function pageOf(result: RunResult): string | null {
+  const parsed = URL.parse(result.browser?.url ?? "")
+  if (parsed === null || parsed.host === "") return null
+  return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`
+}
+
 function savedNames(result: RunResult, node: WorkflowNode | undefined): string[] {
   const names = (result.extractorOutcomes ?? []).filter((outcome) => outcome.matched).map((outcome) => outcome.variableName)
   const variable = result.browser?.action === "extract" && result.status === "passed" ? field(node?.config, "variable") : undefined
@@ -110,7 +121,11 @@ function savedNames(result: RunResult, node: WorkflowNode | undefined): string[]
 }
 
 function failureNote(run: Run, result: RunResult, statusCode: number | null, checks: readonly RunFilmCheck[]): string {
-  if (typeof result.error === "string" && result.error !== "") return result.error.replace(BROWSER_STEP_PREFIX, "").trim()
+  if (typeof result.error === "string" && result.error !== "") {
+    // A sentence of its own once the prefix is gone.
+    const reason = result.error.replace(BROWSER_STEP_PREFIX, "").trim()
+    return reason.charAt(0).toUpperCase() + reason.slice(1)
+  }
   if (checks.some((check) => check.outcome === "failed")) return failureMessage(result, run.nodeStatuses[result.nodeId])
   return statusCode !== null && statusCode >= 400 ? `The service answered ${statusCode}` : failureMessage(result, run.nodeStatuses[result.nodeId])
 }
