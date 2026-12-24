@@ -557,6 +557,13 @@ test.describe("Runs tab", () => {
     await expect(picture).toHaveAccessibleName(/1 of 2 checks passed/);
     await scan(page, "Watch dialog");
 
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      dialog.getByRole("button", { name: "Save video" }).click(),
+    ]);
+    expect(file.suggestedFilename()).toMatch(new RegExp(`^apiweave-run-${FINISHED_RUN_ID}\\.(mp4|webm)$`));
+    await expect(dialog.getByRole("button", { name: "Save video" })).toBeVisible();
+
     await dialog.getByRole("button", { name: "Show on canvas" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator('.react-flow__node.selected[data-id="assert-token"]')).toBeInViewport();

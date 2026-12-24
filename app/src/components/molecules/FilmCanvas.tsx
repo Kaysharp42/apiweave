@@ -30,7 +30,7 @@ export function FilmCanvas({ picture, timeMs, label }: FilmCanvasProps) {
       width={width}
       height={Math.round((width * FILM_HEIGHT) / FILM_WIDTH)}
       // Sized by whichever of the dialog's width and the window's height runs out first.
-      className="mx-auto block aspect-video w-full max-w-[calc((90vh-11rem)*16/9)] rounded-(--aw-radius-lg)"
+      className="mx-auto block aspect-video w-full max-w-[calc((90vh-13rem)*16/9)] rounded-(--aw-radius-lg)"
     />
   );
 }

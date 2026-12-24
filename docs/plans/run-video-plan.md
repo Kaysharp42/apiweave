@@ -169,13 +169,17 @@ Covers API and browser workflows. Browser steps use the screenshots already stor
 Tests: a passed, a failed and a partly reached run give the right scenes and captions; no body or
 header text appears in a film; a run of another workspace is refused.
 
-### Phase 2: Save as a video file
+### Phase 2: Save as a video file (built)
 
 1. Add `mediabunny`. Check how much it adds to the bundle.
 2. `src/utils/exportFilm.ts`: draw each frame, encode, write. Show progress and allow cancel.
 3. Choose H.264 or VP9 from what the machine supports.
 4. Save through the existing download path, extended from text to binary.
-5. Play the file in PowerPoint, Teams, QuickTime and Windows Media Player.
+5. Still to do by hand: play the file in PowerPoint, Teams, QuickTime and Windows Media Player, and save one on macOS and Linux.
+
+Measured on this PC in Electron 44: a 57 s video at 1920×1080 and 30 frames per second takes
+8.6 s to save and is 1.8 MB. `ffprobe` reads it as H.264 High, yuv420p, and it decodes
+without errors. `mediabunny` is loaded only when someone saves.
 
 Tests: format choice; cancelling leaves no file. The encoding itself is checked by hand.
 

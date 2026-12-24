@@ -171,6 +171,8 @@ The step's real duration is written in its caption; the time it stays on screen 
 
 Press **Space** to pause, **←** and **→** to move by step, or drag the slider, where red marks are failed steps. **Show on canvas** closes the video and opens the run with the current step in view.
 
+**Save video** makes a file of the video as it plays now, in the current theme and with the same grouping: a 1920×1080 MP4 without sound, or WebM on a computer that cannot make MP4. **Cancel saving** or closing the player stops it. Watch the video before you share it: page screenshots, paths and checked values can show private data.
+
 Nothing is recorded: the video is drawn from the stored run each time, so any run in history can be watched and it takes no extra disk space. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
 
 The video never shows bodies, headers or query strings. It does show request paths and hosts, checked values, error messages and page screenshots. A checked value is hidden when its name or content looks like a secret.

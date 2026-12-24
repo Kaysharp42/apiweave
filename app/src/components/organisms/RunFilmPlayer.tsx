@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { Crosshair, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Crosshair, Download, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import type { RunFilm } from "@shared/types/RunFilm";
+import { useFilmExport } from "../../hooks/useFilmExport";
 import { useFilmImages } from "../../hooks/useFilmImages";
 import { useFilmPlayer } from "../../hooks/useFilmPlayer";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -15,6 +16,7 @@ import { IconButton } from "../atoms/IconButton";
 import { Toggle } from "../atoms/Toggle";
 import { FilmCanvas } from "../molecules/FilmCanvas";
 import { FilmScrubber } from "../molecules/FilmScrubber";
+import { Notice } from "../molecules/Notice";
 import { Segmented } from "../molecules/Segmented";
 
 const SPEEDS: readonly SegmentedOption<string>[] = [
@@ -57,11 +59,10 @@ export function RunFilmPlayer({ film, workspaceId, onShowStep }: RunFilmPlayerPr
   const step = film.steps[sceneStep(film, scene)];
 
   const images = useFilmImages(film, workspaceId, scene.steps[0] ?? (scene.kind === "opening" ? 0 : film.steps.length));
-  const picture = useMemo(
-    () => ({ film, timeline, style: readFilmStyle(), images, still }),
-    // `fontsLoaded` redraws the frame: a canvas does not when a font arrives.
-    [film, timeline, images, still, fontsLoaded],
-  );
+  // `fontsLoaded` redraws the frame: a canvas does not when a font arrives.
+  const scenery = useMemo(() => ({ film, timeline, style: readFilmStyle(), still }), [film, timeline, still, fontsLoaded]);
+  const picture = useMemo(() => ({ ...scenery, images }), [scenery, images]);
+  const saving = useFilmExport(scenery, workspaceId);
 
   const playRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
@@ -127,17 +128,31 @@ export function RunFilmPlayer({ film, workspaceId, onShowStep }: RunFilmPlayerPr
             }}
           />
         )}
-        <Button
-          variant="secondary"
-          size="sm"
-          className="ml-auto"
-          icon={<Crosshair className="h-3.5 w-3.5" />}
-          disabled={step === undefined}
-          onClick={() => step !== undefined && onShowStep(step.nodeId)}
-        >
-          Show on canvas
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Crosshair className="h-3.5 w-3.5" />}
+            disabled={step === undefined}
+            onClick={() => step !== undefined && onShowStep(step.nodeId)}
+          >
+            Show on canvas
+          </Button>
+          {/* One button in one place, so focus survives the switch. */}
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={saving.progress === null ? <Download className="h-3.5 w-3.5" /> : undefined}
+            onClick={saving.progress === null ? saving.save : saving.cancel}
+          >
+            {saving.progress === null ? "Save video" : `Cancel saving (${Math.round(saving.progress * 100)}%)`}
+          </Button>
+        </div>
       </div>
+      {saving.error !== null && <Notice tone="error">{saving.error}</Notice>}
+      <p className="text-xs text-text-secondary">
+        Watch the video before you share it: page screenshots, paths and checked values can show private data.
+      </p>
     </div>
   );
 }
