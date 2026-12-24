@@ -111,8 +111,9 @@ export class WebHost {
           res.destroy()
           return
         }
-        const status = error instanceof HttpError ? error.status : 500
-        sendJson(res, status, { message: error instanceof Error ? error.message : String(error) })
+        // Only our own messages go out; the router logs why a call failed.
+        if (error instanceof HttpError) sendJson(res, error.status, { message: error.message })
+        else sendJson(res, 500, { message: "Something went wrong in APIWeave" })
       })
     })
     server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head))

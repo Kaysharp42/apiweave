@@ -34,6 +34,13 @@ function createHost(ports: readonly number[] = []): WebHost {
     output: z.string(),
     handle: () => "settings",
   })
+  router.register("workflows", "list", {
+    input: z.unknown(),
+    output: z.string(),
+    handle: () => {
+      throw new Error("ENOENT: C:\\Users\\someone\\apiweave.db")
+    },
+  })
   return new WebHost({
     router,
     ports,
@@ -164,6 +171,14 @@ describe("WebHost for a signed-in browser", () => {
     const message = new Promise((resolve) => socket.on("message", (data) => resolve(JSON.parse(String(data)))))
     host.publish("apiweave:run-started", { runId: "r1" })
     expect(await message).toEqual({ channel: "apiweave:run-started", payload: { runId: "r1" } })
+  })
+
+  it("keeps the details of an unexpected error out of the reply", async () => {
+    const headers = { Cookie: await signIn(), Origin: origin() }
+    const body = stringifyWithBytes({ domain: "workflows", action: "list", payload: undefined })
+    const reply = await send(WEB_INVOKE_PATH, { method: "POST", headers, body })
+    expect(reply.status).toBe(500)
+    expect(parseWithBytes(reply.body)).toEqual({ message: "Something went wrong in APIWeave" })
   })
 
   it("stays signed in across a restart, until the session expires or the interface is turned off", async () => {
