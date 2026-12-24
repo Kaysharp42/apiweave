@@ -57,7 +57,9 @@ export function untrackWarning(loss: GitUntrackLoss | null): string {
     counts.filter(([count]) => count > 0).map(([count, one, other]) => plural(count, one, other)),
   );
   const their = counts.reduce((total, [count]) => total + count, 0) === 1 ? "its" : "their";
-  return `${history} This also permanently deletes ${records} that ${loss.branch} does not have, with ${their} runs, versions and saved secrets. Only what ${loss.branch} has stays in the workspace.`;
+  // "On this device": the remote's copy of the open branch may be ahead, and hold one of them.
+  const kept = `${loss.branch} on this device`;
+  return `${history} This also permanently deletes ${records} that ${kept} does not have, with ${their} runs, versions and saved secrets. Only what ${kept} has stays in the workspace.`;
 }
 
 /**

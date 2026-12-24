@@ -96,6 +96,18 @@ describe("a merge waiting for the user", () => {
   })
 })
 
+describe("records kept for a branch out of sight", () => {
+  it("add up across disconnects, and are released when the open branch has them again", () => {
+    workspaceGit.clearRemote(workspaceId, ["a", "b"])
+    workspaceGit.clearRemote(workspaceId, ["b", "c"])
+    expect(workspaceGit.listKept(workspaceId)).toEqual(["a", "b", "c"])
+
+    workspaceGit.restoreParked(workspaceId, ["b", "d"])
+
+    expect(workspaceGit.listKept(workspaceId)).toEqual(["a", "c"])
+  })
+})
+
 describe("a failure, once its remote is gone", () => {
   it("goes with the remote when it was the remote's, and stays when it was the workspace's own", () => {
     const network = { code: "network_error" as const, message: "could not resolve host" }

@@ -9,7 +9,7 @@ import { RunRepository } from "../../repositories"
 import { readWorkspaceTree, writeWorkspaceTree } from "../workspace_tree"
 import { renameConflict, sharedPair } from "./git_sync_devices"
 import { openHarness, passthrough, type Harness } from "./git_sync_harness"
-import { makeBareRemote } from "./git_test_utils"
+import { makeBareRemote, rawGit } from "./git_test_utils"
 
 async function trackedHarness(): Promise<Harness> {
   const harness = openHarness()
@@ -55,6 +55,21 @@ function editWorkspace(files: Map<string, string>, edit: (workspace: Record<stri
   const workspace = JSON.parse(text) as Record<string, unknown>
   edit(workspace)
   files.set(WORKSPACE_FILE, fileText(workspace))
+}
+
+/** A connected workspace with a workflow and its run, deleted on main while only a branch of the remote still has it. */
+async function remoteOnlyHarness() {
+  const { harness, remote } = await connectedHarness()
+  const { workspaceId, sync, repositories, db } = harness
+  const workflow = repositories.workflows.create({ workspaceId, name: "Login" }).workflowId
+  const run = new RunRepository(db.kvStore).create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+  await sync.syncNow(workspaceId)
+  await addBranch(harness, "theirs", (files) => editWorkspace(files, (workspace) => (workspace["description"] = "Theirs")))
+  await sync.listBranches(workspaceId, true)
+  repositories.workflows.delete(workflow)
+  await sync.syncNow(workspaceId)
+  const runs = () => db.kvStore.query("SELECT id FROM runs WHERE workflow_id = ?", [workflow])
+  return { harness, remote, workflow, run, runs }
 }
 
 describe("GitSyncService branches", () => {
@@ -247,6 +262,62 @@ describe("GitSyncService branches", () => {
     expect(now).toMatchObject({ workflows: 1, environments: 1, presets: 1 })
     expect(await sync.untrack(workspaceId, now?.confirm)).toMatchObject({ tracked: false })
     expect(db.kvStore.query("SELECT key FROM secrets_metadata")).toEqual([])
+  })
+
+  it("counts a record only the open branch's remote copy holds before stopping tracking, and keeps it through a disconnect", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, sync, repositories } = harness
+    await sync.setMode(workspaceId, "manual")
+    await sync.createBranch(workspaceId, "feature")
+    const environment = repositories.environments.create({ workspaceId, name: "Staging" }).environmentId
+    await sync.syncNow(workspaceId)
+    // The pull request is merged on the host, which deletes the branch. Main here has not pulled.
+    execFileSync("git", ["update-ref", "refs/heads/main", "refs/heads/feature"], { cwd: remote.dir })
+    execFileSync("git", ["branch", "-D", "feature"], { cwd: remote.dir })
+    await sync.switchBranch(workspaceId, "main")
+    await sync.deleteBranch(workspaceId, "feature")
+
+    expect(await sync.untrackLoss(workspaceId)).toMatchObject({ branch: "main", environments: 1 })
+    await sync.disconnectRemote(workspaceId)
+    expect(repositories.workspaceGit.listKept(workspaceId)).toEqual([environment])
+  })
+
+  it("commits under a record folder the repository spells in another case, and keeps what a branch holds there", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories, sandbox, dir, db, git } = harness
+    const workflow = repositories.workflows.create({ workspaceId, name: "Login" }).workflowId
+    await sync.commitLocal(workspaceId)
+    // As a teammate renamed it; in two moves, for a disk that does not tell the names apart.
+    rawGit(dir, sandbox.env, "mv", "workflows", "renaming")
+    rawGit(dir, sandbox.env, "mv", "renaming", "Workflows")
+    await git.commit(dir, "Case")
+    repositories.workflows.update(workflow, { name: "Login v2" })
+    await sync.commitLocal(workspaceId)
+    await sync.createBranch(workspaceId, "feature")
+    await sync.switchBranch(workspaceId, "main")
+
+    repositories.workflows.delete(workflow)
+    await sync.commitLocal(workspaceId)
+
+    expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [workflow])).toEqual([{ id: workflow }])
+  })
+
+  it("names the branch whose .gitignore stops a merge, since undoing the merge takes the file away", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, sync, repositories, dir, git } = harness
+    await sync.createBranch(workspaceId, "feature")
+    await sync.switchBranch(workspaceId, "main")
+    repositories.environments.create({ workspaceId, name: "Theirs" })
+    await sync.commitLocal(workspaceId)
+    writeFileSync(path.join(dir, ".gitignore"), "environments/\n")
+    await git.add(dir, [".gitignore"])
+    await git.commit(dir, "Ignore")
+    await sync.switchBranch(workspaceId, "feature")
+    // A commit of its own, so that the update is a merge and not a fast-forward.
+    repositories.workflows.create({ workspaceId, name: "Mine" })
+    await sync.commitLocal(workspaceId)
+
+    await expect(sync.updateFromBase(workspaceId)).rejects.toThrow('Remove the rule "environments/" from .gitignore on main, then try again.')
   })
 
   it("does not switch away from an edit git ignores, which only the database holds", async () => {
@@ -631,6 +702,103 @@ describe("GitSyncService branches", () => {
     await harness.sync.discardLocalChanges(workspaceId)
 
     runSurvives()
+  })
+
+  it("keeps what only a disconnected repository's branch has, through a replacement, and brings it back with that repository", async () => {
+    const { harness, remote, workflow, run, runs } = await remoteOnlyHarness()
+    const { workspaceId, sync, repositories, db } = harness
+    const { workflows, workspaceGit } = repositories
+    // Set aside too, but a branch here holds it: that is protection enough, so it is not listed.
+    await sync.createBranch(workspaceId, "mine")
+    workflows.create({ workspaceId, name: "Local" })
+    await sync.commitLocal(workspaceId)
+    await sync.switchBranch(workspaceId, "main")
+
+    await sync.disconnectRemote(workspaceId)
+    expect(workspaceGit.listKept(workspaceId)).toEqual([workflow])
+    // The user's own delete after disconnecting still goes for good.
+    const gone = workflows.create({ workspaceId, name: "Gone" }).workflowId
+    await sync.commitLocal(workspaceId)
+    workflows.delete(gone)
+    await sync.commitLocal(workspaceId)
+    expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [gone])).toEqual([])
+    expect(runs()).toEqual([{ id: run }])
+
+    await sync.connectRemote(workspaceId, makeBareRemote(harness.sandbox, "another.git").url)
+    repositories.workspaces.update(workspaceId, { description: "Moved" })
+    await sync.syncNow(workspaceId)
+    expect(runs()).toEqual([{ id: run }])
+
+    await sync.disconnectRemote(workspaceId)
+    await sync.connectRemote(workspaceId, remote.url)
+    await sync.switchBranch(workspaceId, "theirs")
+
+    expect(workflows.getById(workflow)?.name).toBe("Login")
+    expect(runs()).toEqual([{ id: run }])
+  }, 60_000)
+
+  it("deletes a kept record once its repository is connected again and no branch holds it any more", async () => {
+    const { harness, remote, runs } = await remoteOnlyHarness()
+    const { workspaceId, sync, repositories } = harness
+    await sync.disconnectRemote(workspaceId)
+    await sync.connectRemote(workspaceId, remote.url)
+
+    execFileSync("git", ["branch", "-D", "theirs"], { cwd: remote.dir })
+    await sync.listBranches(workspaceId, true)
+    repositories.workspaces.update(workspaceId, { description: "Next" })
+    await sync.commitLocal(workspaceId)
+
+    expect(runs()).toEqual([])
+  })
+
+  it("counts a record kept for a disconnected repository in what stopping tracking deletes", async () => {
+    const { harness } = await remoteOnlyHarness()
+    const { workspaceId, sync } = harness
+
+    await sync.disconnectRemote(workspaceId)
+
+    expect(await sync.untrackLoss(workspaceId)).toMatchObject({ workflows: 1, projects: 0, environments: 0, presets: 0 })
+  })
+
+  it.each([
+    { where: "connected", connected: true },
+    { where: "never connected", connected: false },
+  ])("keeps what was set aside when a lost clone is recreated on the main branch, $where", async ({ connected }) => {
+    const harness = connected ? (await connectedHarness()).harness : await trackedHarness()
+    const { workspaceId, dir, repositories } = harness
+    const park = parkedRun(harness, () => harness.sync.syncNow(workspaceId))
+    // Only a branch on this device holds it, never pushed: it goes with the clone.
+    const runSurvives = await park(async () => {
+      await harness.sync.createBranch(workspaceId, "feature")
+      await harness.sync.switchBranch(workspaceId, "main")
+    })
+
+    rmSync(dir, { recursive: true, force: true })
+    await harness.restart()
+    await harness.sync.reconcile()
+    // Fetched, where there is a remote: its branches are known again, and none holds the record.
+    await harness.sync.listBranches(workspaceId, true)
+    repositories.workspaces.update(workspaceId, { description: "After" })
+    await harness.sync.commitLocal(workspaceId)
+
+    runSurvives()
+  })
+
+  it("deletes no set-aside record while a connected clone has fetched nothing", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, dir, repositories, db } = harness
+    const workflow = repositories.workflows.create({ workspaceId, name: "Login" }).workflowId
+    const run = new RunRepository(db.kvStore).create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+    await harness.sync.syncNow(workspaceId)
+
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(remote.dir, { recursive: true, force: true })
+    await harness.restart()
+    await harness.sync.reconcile()
+    repositories.workflows.delete(workflow)
+    await harness.sync.commitLocal(workspaceId)
+
+    expect(db.kvStore.query("SELECT id FROM runs WHERE id = ?", [run])).toEqual([{ id: run }])
   })
 
   it("neither connects nor syncs onto a remote branch that differs only in letter case", async () => {

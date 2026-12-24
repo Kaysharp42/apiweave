@@ -79,7 +79,7 @@ import { awaitWithin } from "./git_process"
 import type { GitService } from "./git_service"
 import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_status_facts"
 import { inProcessTreeWork, type GitTreeWork } from "./git_tree_work"
-import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry, GitTreeListing } from "./git_types"
+import type { GitAccountToken, GitAheadBehind, GitCredential, GitIgnoreRule, GitStatusEntry, GitTreeEntry, GitTreeListing } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
 import { blobId, describePendingChanges, diffTrees, recordIdOfFile } from "./pending_changes"
 import { FORMAT_PATHS, isFormatPath } from "./format_paths"
@@ -654,6 +654,8 @@ export class GitSyncService {
     const parked = workspaceGit.listParked(workspaceId)
     if (binding === undefined || parked.length === 0) return null
     const lost = new Set(await this.heldByOtherBranches(directory, binding, parked))
+    const kept = new Set(workspaceGit.listKept(workspaceId))
+    for (const id of parked) if (kept.has(id)) lost.add(id)
     if (lost.size === 0) return null
     const count = (table: Parameters<typeof workspaceGit.listParked>[1]): number =>
       workspaceGit.listParked(workspaceId, table).filter((id) => lost.has(id)).length
@@ -668,8 +670,9 @@ export class GitSyncService {
   }
 
   /**
-   * Those of `ids` that a branch other than the open one holds, here or on the
-   * remote. All of them when git cannot say: the main branch is unknown or not
+   * Those of `ids` that a branch other than the open one on this device holds:
+   * another here, or any on the remote, the open one's copy included, which may
+   * be ahead. All of them when git cannot say: the main branch is unknown or not
    * among the branches, as in a clone that was recreated, or one cannot be read.
    */
   private async heldByOtherBranches(
@@ -681,12 +684,25 @@ export class GitSyncService {
       const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
       const main = tips.has(`refs/heads/${baseBranch}`) || tips.has(`refs/remotes/${ORIGIN}/${baseBranch}`)
       if (damaged || !baseBranchKnown || !main) return ids
-      const open = new Set([`refs/heads/${branch}`, `refs/remotes/${ORIGIN}/${branch}`, `refs/remotes/${ORIGIN}/HEAD`])
       const unheld = new Set(ids)
-      await this.strikeHeld(directory, new Set([...tips].filter(([ref]) => !open.has(ref)).map(([, tip]) => tip)), unheld)
+      await this.strikeHeld(directory, new Set([...tips].filter(([ref]) => ref !== `refs/heads/${branch}`).map(([, tip]) => tip)), unheld)
       return ids.filter((id) => !unheld.has(id))
     } catch (error) {
       log.warn("could not tell which set-aside records other branches hold", error)
+      return ids
+    }
+  }
+
+  /** Those of `ids` that no branch of the clone's own holds, which a remote's may. All of them when git cannot say. */
+  private async unheldLocally(directory: string, ids: readonly string[]): Promise<readonly string[]> {
+    try {
+      const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
+      if (damaged) return ids
+      const unheld = new Set(ids)
+      await this.strikeHeld(directory, new Set([...tips].filter(([ref]) => ref.startsWith("refs/heads/")).map(([, tip]) => tip)), unheld)
+      return [...unheld]
+    } catch (error) {
+      log.warn("could not tell which set-aside records the local branches hold", error)
       return ids
     }
   }
@@ -760,6 +776,8 @@ export class GitSyncService {
       this.repositories.workspaceGit.setRemote(workspaceId, remoteUrl, targetBranch, account)
       await this.keepNewBranch(directory)
       if (theirCommit !== null) await this.startTwoWayMerge(workspaceId, directory, theirCommit)
+      // The remote's branches are in sight again: kept records they hold are released now, before one can be deleted there.
+      await this.dropUnheld(workspaceId, directory)
       return this.announce(workspaceId)
     })
   }
@@ -1722,13 +1740,15 @@ export class GitSyncService {
       const binding = this.repositories.workspaceGit.get(workspaceId)
       if (binding === undefined) throw new ConflictError(NOTHING_TO_DISCONNECT_MESSAGE)
       if (binding.remoteUrl === null) return this.status(workspaceId)
+      // The remote's branches go out of sight with `origin`: what none of ours holds is kept from here on.
+      const keep = await this.unheldLocally(directory, this.repositories.workspaceGit.listParked(workspaceId))
       try {
         await this.removeOrigin(directory)
       } catch (error) {
         // The goal is a clone with no `origin`; one that is gone is already there.
         if (!(error instanceof GitNotARepositoryError)) throw error
       }
-      this.repositories.workspaceGit.clearRemote(workspaceId)
+      this.repositories.workspaceGit.clearRemote(workspaceId, keep)
       this.resumeAutoCommit(workspaceId)
       return this.announce(workspaceId)
     })
@@ -2919,7 +2939,13 @@ export class GitSyncService {
    */
   private async prepareClone(workspaceId: string, directory: string, branch: string, request: WorkspaceGitCommitRequest): Promise<void> {
     await this.returnToDatabase(workspaceId, directory)
-    if (!(await isRepository(directory))) await this.git.init(directory, { initialBranch: branch })
+    if (!(await isRepository(directory))) {
+      // A lost clone's branches are gone with it, and the remote's are not fetched yet: what was set aside may be
+      // on any of them. Kept before the repository exists, so that a crash cannot come between the two.
+      const { workspaceGit } = this.repositories
+      workspaceGit.keepRecords(workspaceId, workspaceGit.listParked(workspaceId))
+      await this.git.init(directory, { initialBranch: branch })
+    }
     if (request.identity !== undefined) await this.git.setIdentity(directory, request.identity)
   }
 
@@ -3308,9 +3334,10 @@ export class GitSyncService {
       await this.git.mergeNoCommit(directory, merge.theirCommit, { allowUnrelated: merge.baseCommit === null })
       await this.writeMergedTree(directory, computation)
       await this.git.add(directory, ["."])
-      // The format's files only: a README someone typed a value for may have its line endings changed by `.gitattributes`.
-      await this.assertStaged(directory, [...splitMerged(directory, computation).texts].filter(([file]) => isFormatPath(file)))
       const { branch, baseBranch } = this.trackedBinding(workspaceId)
+      // The format's files only: a README someone typed a value for may have its line endings changed by `.gitattributes`.
+      const texts = [...splitMerged(directory, computation).texts].filter(([file]) => isFormatPath(file))
+      await this.assertStaged(directory, texts, merge.fromBase ? baseBranch : "the remote branch")
       const sides = merge.fromBase ? { ours: branch, theirs: baseBranch } : undefined
       await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject, sides))
       const imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), undefined, { requireIdle })
@@ -3554,14 +3581,17 @@ export class GitSyncService {
    * branch still has it is git's to say; with a single branch, a record a pull
    * or a commit deleted goes here, right after. Runs, versions and secrets go
    * with the record, so nothing is deleted on doubt: not when git cannot read
-   * every branch, not while the main branch is unknown, and not when it is not
-   * among them, as in a clone that was lost and recreated. Never the caller's
-   * failure: what is left waits for the next import or commit.
+   * every branch, not while the main branch is unknown or not among them, not
+   * while a connected clone has fetched nothing, and never a record kept for a
+   * branch out of sight ({@link WorkspaceGitRepository.listKept}), which is
+   * released once a visible branch holds it. Never the caller's failure: what
+   * is left waits for the next import or commit.
    */
   private async dropUnheld(workspaceId: string, directory: string): Promise<void> {
-    const unheld = new Set(this.repositories.workspaceGit.listParked(workspaceId))
-    const binding = this.repositories.workspaceGit.get(workspaceId)
-    if (unheld.size === 0 || binding?.baseBranchKnown !== true) return
+    const { workspaceGit } = this.repositories
+    const parked = workspaceGit.listParked(workspaceId)
+    const binding = workspaceGit.get(workspaceId)
+    if (parked.length === 0 || binding?.baseBranchKnown !== true) return
     const base = binding.baseBranch
     try {
       const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
@@ -3569,8 +3599,13 @@ export class GitSyncService {
         log.warn(`keeping the set-aside records of workspace ${workspaceId}: not all of its branches can be read`)
         return
       }
+      // Nothing fetched, as in a clone just recreated: what the remote's branches hold is not known.
+      if (binding.remoteUrl !== null && ![...tips.keys()].some((ref) => ref.startsWith(`refs/remotes/${ORIGIN}/`))) return
+      const unheld = new Set(parked)
       await this.strikeHeld(directory, new Set(tips.values()), unheld)
-      this.repositories.workspaceGit.deleteParked(workspaceId, [...unheld])
+      workspaceGit.releaseKept(workspaceId, parked.filter((id) => !unheld.has(id)))
+      for (const id of workspaceGit.listKept(workspaceId)) unheld.delete(id)
+      workspaceGit.deleteParked(workspaceId, [...unheld])
     } catch (error) {
       log.warn(`could not tell which records of workspace ${workspaceId} its branches still hold`, error)
     }
@@ -3580,7 +3615,9 @@ export class GitSyncService {
   private async strikeHeld(directory: string, tips: ReadonlySet<string>, unheld: Set<string>): Promise<void> {
     for (const tip of tips) {
       if (unheld.size === 0) return
-      for (const { path: file } of await this.git.lsTree(directory, tip, FORMAT_PATHS)) {
+      // The whole tree, not {@link FORMAT_PATHS}: a folder spelled `Workflows/` is read where the disk ignores case,
+      // and a pathspec would not match it, taking its records for ones the branch does not hold.
+      for (const { path: file } of await this.git.lsTree(directory, tip, ["."])) {
         const id = recordIdOfFile(file)
         if (id !== undefined) unheld.delete(id)
       }
@@ -3633,11 +3670,13 @@ export class GitSyncService {
    * also taken off the disk, where `clean` would leave it for an import to
    * read back; the database still holds what it said.
    */
-  private async assertStaged(directory: string, files: readonly (readonly [string, string])[]): Promise<void> {
+  private async assertStaged(directory: string, files: readonly (readonly [string, string])[], theirs?: string): Promise<void> {
     const index = await this.git.listIndex(directory)
     const staged = new Map(index.map(({ path: file, oid }) => [file, oid]))
+    // Where the disk ignores case, git keeps its own spelling of a folder renamed only in case, and stores ours under it.
+    const folded = (await exists(path.join(directory, ".GIT"))) ? new Map(index.map(({ path: file, oid }) => [file.toLowerCase(), oid])) : undefined
     const algorithm = index[0]?.oid.length === 64 ? "sha256" : "sha1"
-    const left = files.filter(([file, text]) => staged.get(file) !== blobId(text, algorithm)).map(([file]) => file)
+    const left = files.filter(([file, text]) => (staged.get(file) ?? folded?.get(file.toLowerCase())) !== blobId(text, algorithm)).map(([file]) => file)
     const [first] = left
     if (first === undefined) return
     const rules = await this.git.ignoreRules(directory, left)
@@ -3649,8 +3688,21 @@ export class GitSyncService {
         ? `Git did not store ${file}${others} as APIWeave wrote it, so nothing was committed. Your edits are still in APIWeave. ` +
             "A git attribute or filter that rewrites the file, or an assume-unchanged or skip-worktree mark on it, can cause this. Remove it, then try again."
         : `Git ignores ${file}${others}, so nothing was committed. Your edits are still in APIWeave. ` +
-            `Remove the rule "${rule.pattern}" on line ${rule.line} of ${path.resolve(directory, rule.source)}, then try again.`,
+            `Remove the rule "${rule.pattern}" ${await this.whereIsRule(directory, rule, theirs)}, then try again.`,
     )
+  }
+
+  /**
+   * Where the user finds `rule`. One a merge brought in with the other side's
+   * `.gitignore` leaves the clone when the merge is undone, so it is named on
+   * that side.
+   */
+  private async whereIsRule(directory: string, { source, line, pattern }: GitIgnoreRule, theirs: string | undefined): Promise<string> {
+    const inTree = !path.isAbsolute(source) && !source.startsWith(".git/")
+    if (theirs !== undefined && inTree && !(await this.git.show(directory, "HEAD", source))?.split(/\r?\n/).includes(pattern)) {
+      return `from ${source} on ${theirs}`
+    }
+    return `on line ${line} of ${path.resolve(directory, source)}`
   }
 
   /**

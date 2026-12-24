@@ -249,7 +249,7 @@ describe("VersionHistoryPanel", () => {
     );
     expect(
       await screen.findByText(
-        /permanently deletes 2 workflows and 1 environment that main does not have, with their runs, versions and saved secrets\. Only what main has stays/,
+        /permanently deletes 2 workflows and 1 environment that main on this device does not have, with their runs, versions and saved secrets\. Only what main on this device has stays/,
       ),
     ).toBeInTheDocument();
     await user.click(
