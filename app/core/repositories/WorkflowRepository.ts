@@ -7,6 +7,7 @@ import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
+import { inSavedOrder } from "@shared/order/saved_order"
 import { slugify } from "@shared/text/slugify"
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
 import { FRAME_NODE_TYPE, NOTE_NODE_TYPE } from "@shared/graph/frames"
@@ -24,6 +25,7 @@ import {
   queryMapped,
   toJson,
 } from "./helpers"
+import { readListOrder } from "./list_order"
 import { holdNotificationsUntilCommit, sendOrHoldNotification } from "./transactionNotifications"
 import type { WorkflowRevision } from "@shared/types/WorkflowRevision"
 import { WorkflowRevisionRepository, type WorkflowWriteSource } from "./WorkflowRevisionRepository"
@@ -279,14 +281,21 @@ export class WorkflowRepository {
     return { items, total: items.length }
   }
 
-  /** The sidebar's rows, newest first; `includeAttached=false` hides workflows already in a project. */
+  /**
+   * The sidebar's rows. `includeAttached=false` hides workflows already in a
+   * project and lists the rest in the workspace's saved order, those it does
+   * not name first; otherwise, and among those, newest first.
+   */
   public listItems(workspaceId: string, includeAttached = false): { items: readonly WorkflowListItem[]; total: number } {
-    const items = queryMapped(
+    const newestFirst = queryMapped(
       this.store,
       `${LIST_ITEMS_SQL}${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
       [workspaceId],
       rowToListItem,
     )
+    const items = includeAttached
+      ? newestFirst
+      : inSavedOrder(newestFirst, readListOrder(this.store, workspaceId).workflowOrder, (workflow) => workflow.workflowId)
     return { items, total: items.length }
   }
 

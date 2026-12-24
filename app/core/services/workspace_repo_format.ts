@@ -6,6 +6,7 @@ import type { NodePreset } from "@shared/types/NodePreset"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { Workspace } from "@shared/types/Workspace"
+import type { WorkspaceListOrder } from "@shared/types/WorkspaceListOrder"
 import type { WorkspacePendingChangeKind } from "@shared/types/WorkspacePendingChangeKind"
 import { baseEnvironmentProblem } from "@shared/environments/environment_chain"
 import {
@@ -96,7 +97,7 @@ export interface WorkspaceSnapshot {
 
 /** One workspace's rows, as its repositories return them: what a snapshot is built from. */
 export interface WorkspaceRecords {
-  readonly workspace: Workspace
+  readonly workspace: Workspace & Partial<WorkspaceListOrder>
   readonly projects: readonly Collection[]
   readonly workflows: readonly Workflow[]
   /** Every environment of the workspace; user-scoped ones are left out of the snapshot here. */

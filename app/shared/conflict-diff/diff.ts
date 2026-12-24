@@ -7,6 +7,7 @@ import { itemsByKey, joinPath, keyedArray, splitPath } from "../workspace-repo/p
 const ITEM_LABELS: Readonly<Record<string, string>> = {
   nodes: "Node",
   edges: "Edge",
+  projectOrder: "Project",
   workflowOrder: "Workflow",
   tags: "Tag",
   variables: "Variable",

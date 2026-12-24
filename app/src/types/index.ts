@@ -237,6 +237,7 @@ export type { WorkflowAction } from "./WorkflowAction";
 export type { WorkflowItemProps } from "./WorkflowItemProps";
 export type { WorkflowItemBadgesProps } from "./WorkflowItemBadgesProps";
 export type { WorkflowRowLabels } from "./WorkflowRowLabels";
+export type { RowReorder } from "./RowReorder";
 export type { WorkflowListProps } from "./WorkflowListProps";
 export type { ProjectDeleteDialogProps } from "./ProjectDeleteDialogProps";
 export type { ProjectItemProps } from "./ProjectItemProps";

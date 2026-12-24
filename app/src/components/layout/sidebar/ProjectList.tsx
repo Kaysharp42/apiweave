@@ -1,6 +1,7 @@
 import { FolderKanban } from "lucide-react";
 import { ProjectItem } from "./ProjectItem";
 import { SidebarListEmptyState } from "./SidebarListEmptyState";
+import { useRowReorder } from "../../../hooks/useRowReorder";
 import type { ProjectListProps } from "../../../types";
 
 /**
@@ -13,8 +14,14 @@ export function ProjectList({
   expandedProjects,
   onToggleProject,
   onCreateProject,
+  onReorderProjects,
   ...itemProps
 }: ProjectListProps) {
+  const { listProps, rowReorder } = useRowReorder(
+    projects.map((project) => project.collectionId),
+    onReorderProjects,
+  );
+
   // fallow-ignore-next-line code-duplication -- the empty-state-or-rows shape WorkflowList shares is the whole of a sidebar list; the empty state itself is shared as SidebarListEmptyState, and the rows differ.
   if (projects.length === 0) {
     return (
@@ -30,12 +37,16 @@ export function ProjectList({
   }
 
   return (
-    <ul className="w-full list-none space-y-1 px-0.5 font-sans">
+    <ul
+      className="w-full list-none space-y-1 px-0.5 font-sans"
+      {...listProps}
+    >
       {projects.map((project) => (
         <ProjectItem
           key={project.collectionId}
           project={project}
           isExpanded={expandedProjects.has(project.collectionId)}
+          reorder={rowReorder(project.collectionId)}
           onToggle={onToggleProject}
           {...itemProps}
         />

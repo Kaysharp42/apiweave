@@ -15,4 +15,6 @@ export interface WorkflowListProps {
   onMoveWorkflowToProject: (workflow: WorkflowListItem) => void;
   onMoveWorkflowToWorkspace: (workflow: WorkflowListItem) => void;
   onCreateWorkflow: () => void;
+  /** Absent while the list is filtered. */
+  onReorderWorkflows?: ((workflowIds: string[]) => void) | undefined;
 }

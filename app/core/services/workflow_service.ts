@@ -537,7 +537,7 @@ export class WorkflowService {
     return this.workflows.listByWorkspace(workspaceId, includeAttached)
   }
 
-  /** The sidebar's graph-free rows; same scope, order and attachment filter as {@link list}. */
+  /** The sidebar's graph-free rows; same scope and attachment filter as {@link list}, in the saved order. */
   async listItems(
     workspaceId: string,
     includeAttached = false,

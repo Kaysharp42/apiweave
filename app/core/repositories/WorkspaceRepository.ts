@@ -1,9 +1,11 @@
 // fallow-ignore-file code-duplication -- the row interface, the COLUMNS projection and the insert-then-mustExist(getById(id)) create are the shape every sibling repository carries: that mirroring is the convention (persistence models and SQLite rows intentionally track each other), not behaviour to extract, and a generic base repository is the abstraction this codebase deliberately does without. The clones are long-standing; this file is re-flagged only because origin and syncMode left it, which moved the fingerprint, not because new duplication was written. Two clone groups land on different line ranges and fallow 2.104 has no range form, so file-level is the narrowest marker available.
 import type { KVStore, SqliteRow } from "../db"
 import type { Workspace } from "@shared/types/Workspace"
+import type { WorkspaceListOrder } from "@shared/types/WorkspaceListOrder"
 import { generateId } from "../id"
 import { deleteSetting, getSetting, setSetting } from "./settings_table"
 import { mustExist, parseJson, toJson } from "./helpers"
+import { readListOrder } from "./list_order"
 import { holdNotificationsUntilCommit, notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
 export type WorkspaceCreate = Pick<Workspace, "name" | "slug"> & Partial<Pick<Workspace, "workspaceId" | "description" | "isPersonal">>
@@ -96,6 +98,20 @@ export class WorkspaceRepository {
     this.clearCodeFolder(workspaceId)
     if (deleted) this.notifyChanged(workspaceId)
     return deleted
+  }
+
+  /** Kept off {@link Workspace}: every read of a workspace would carry the id of everything in it. */
+  public getListOrder(workspaceId: string): WorkspaceListOrder {
+    return readListOrder(this.store, workspaceId)
+  }
+
+  public setListOrder(workspaceId: string, order: Partial<WorkspaceListOrder>): void {
+    const current = this.getListOrder(workspaceId)
+    const next = { ...current, ...order }
+    const [projects, workflows] = [toJson(next.projectOrder), toJson(next.workflowOrder)]
+    if (projects === toJson(current.projectOrder) && workflows === toJson(current.workflowOrder)) return
+    this.store.set("UPDATE workspaces SET project_order = ?, workflow_order = ? WHERE id = ?", [projects, workflows, workspaceId])
+    this.notifyChanged(workspaceId)
   }
 
   // The folder of the user's code is a path on this computer: kept in

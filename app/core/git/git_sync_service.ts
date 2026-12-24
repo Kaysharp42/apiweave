@@ -3625,7 +3625,7 @@ export class GitSyncService {
     const workspace = workspaces.getById(workspaceId)
     if (workspace === undefined) throw new NotFoundError(`workspace ${workspaceId} not found`)
     return {
-      workspace,
+      workspace: { ...workspace, ...workspaces.getListOrder(workspaceId) },
       projects: collections.listByWorkspace(workspaceId).items,
       workflows: workflows.listByWorkspace(workspaceId, true).items,
       environments: environments.listByWorkspace(workspaceId).items,

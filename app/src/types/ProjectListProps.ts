@@ -26,4 +26,9 @@ export interface ProjectListProps {
   onCreateProject: () => void;
   onAddWorkflowToProject: (projectId: string) => void;
   onAssignWorkflowToProject: (projectId: string, workflowId: string) => void;
+  /** Absent while the list is filtered. */
+  onReorderProjects?: ((projectIds: string[]) => void) | undefined;
+  onReorderProjectWorkflows?:
+    | ((projectId: string, workflowIds: string[]) => void)
+    | undefined;
 }

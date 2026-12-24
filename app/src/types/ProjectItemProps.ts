@@ -1,3 +1,4 @@
+import type { RowReorder } from "./RowReorder";
 import type { WorkflowListItem } from "./WorkflowListItem";
 import type { Project } from "./Project";
 import type { ScopedEnvironment } from "./ScopedEnvironment";
@@ -5,6 +6,8 @@ import type { ScopedEnvironment } from "./ScopedEnvironment";
 export interface ProjectItemProps {
   project: Project;
   isExpanded: boolean;
+  /** Absent where the row cannot be moved: a filtered list, or its only row. */
+  reorder?: RowReorder | undefined;
   workflows: WorkflowListItem[];
   environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
@@ -24,4 +27,7 @@ export interface ProjectItemProps {
   onMoveWorkflowToWorkspace: (workflow: WorkflowListItem) => void;
   onAddWorkflowToProject: (projectId: string) => void;
   onAssignWorkflowToProject: (projectId: string, workflowId: string) => void;
+  onReorderProjectWorkflows?:
+    | ((projectId: string, workflowIds: string[]) => void)
+    | undefined;
 }

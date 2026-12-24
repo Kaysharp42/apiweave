@@ -187,6 +187,21 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
       collections.update(workspaceId, collectionId, patch),
   })
 
+  const collectionIds = z.array(z.string().min(1))
+  router.register("projects", "reorder", {
+    input: z
+      .object({
+        workspaceId: ws,
+        collectionIds: collectionIds.min(1).describe("Projects in the order to list them. Projects left out follow in their present order."),
+      })
+      .strict(),
+    output: z.object({ collectionIds }).strict(),
+    handle: async (i) => {
+      const listed = (await collections.list(i.workspaceId)).items.map((project) => project.collectionId)
+      return { collectionIds: await deps.workspaces.reorder(i.workspaceId, "projectOrder", i.collectionIds, listed) }
+    },
+  })
+
   router.register("projects", "reorderWorkflows", {
     input: idInput
       .extend({

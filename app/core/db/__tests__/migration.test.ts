@@ -355,7 +355,7 @@ describe("database migrations", () => {
           collections: onOpenBranch("collections"),
           environments: onOpenBranch("environments"),
           node_presets: onOpenBranch("node_presets"),
-          workspaces: (before["workspaces"] ?? []).map(({ origin: _origin, syncMode: _syncMode, ...row }) => row),
+          workspaces: (before["workspaces"] ?? []).map(({ origin: _origin, syncMode: _syncMode, ...row }) => ({ ...row, project_order: "[]", workflow_order: "[]" })),
           app_settings: (before["app_settings"] ?? []).filter((row) => !String(row["key"]).startsWith("cloud.")),
           // Added after the fixture's version: an existing run's revision is unknown.
           // Node statuses moved from a column to `run_node_statuses` after it too.
@@ -394,7 +394,7 @@ describe("database migrations", () => {
         const workspaceColumns = upgraded.kvStore.query("SELECT name FROM pragma_table_info('workspaces')").map((row) => row["name"])
         expect(workspaceColumns).not.toContain("origin")
         expect(workspaceColumns).not.toContain("syncMode")
-        expect(workspaceColumns).toEqual(["id", "name", "slug", "settings_json", "rev", "createdAt", "updatedAt"])
+        expect(workspaceColumns).toEqual(["id", "name", "slug", "settings_json", "rev", "createdAt", "updatedAt", "project_order", "workflow_order"])
       } finally {
         upgraded.close()
       }

@@ -21,7 +21,7 @@ A repository is also a format other tools can read: `apiweave run` takes a folde
 ```text
 .apiweave/format.json              {"format": "apiweave-workspace", "version": 3}
 .gitattributes                     * text=auto eol=lf
-workspace.json                     workspace id, name, description
+workspace.json                     workspace id, name, description, and the order of the sidebar's projects (projectOrder) and workflows outside a project (workflowOrder) once someone has changed it
 projects/<slug>--<id>.json         name, description, color, workflow order (workflowId, enabled, continueOnFail)
 workflows/<slug>--<id>.json        one file per workflow, including workflows in no project
 environments/<slug>--<id>.json     workspace-scoped environments: name, description, swaggerDocUrl, baseEnvironmentId, isDefault, variables

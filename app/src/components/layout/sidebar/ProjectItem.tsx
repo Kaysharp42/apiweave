@@ -1,4 +1,6 @@
 import { ChevronDown, ChevronRight, FolderKanban, FolderOpen } from "lucide-react";
+import { projectOrder } from "@shared/order/project_order";
+import { inSavedOrder } from "@shared/order/saved_order";
 import { Badge } from "../../atoms/Badge";
 import { AgentLaunchButton } from "../../organisms/AgentLaunchButton";
 import { SidebarAction } from "./SidebarAction";
@@ -11,6 +13,7 @@ import { contextMenuKeyPoint, projectRowMenuItems } from "./rowContextMenus";
 import {
   ROW_BUTTON_FOCUS,
   ROW_FOCUS_RING,
+  rowDragState,
   rowIconColor,
   rowSurface,
 } from "./rowStyles";
@@ -20,6 +23,7 @@ import type { ProjectItemProps } from "../../../types";
 export function ProjectItem({
   project,
   isExpanded,
+  reorder,
   workflows,
   onToggle,
   onOpenProject,
@@ -32,9 +36,14 @@ export function ProjectItem({
 }: ProjectItemProps) {
   const contextMenu = useContextMenu();
   const projectId = project.collectionId;
-  const projectWorkflows = Array.isArray(workflows)
+  const members = Array.isArray(workflows)
     ? workflows.filter((wf) => wf.collectionId === projectId)
     : [];
+  const projectWorkflows = inSavedOrder(
+    members,
+    projectOrder(project, members).map((row) => row.workflowId),
+    (wf) => wf.workflowId,
+  );
   const unassignedWorkflows = Array.isArray(workflows)
     ? workflows.filter(
         (wf) => !wf.collectionId || wf.collectionId !== projectId,
@@ -53,11 +62,13 @@ export function ProjectItem({
   return (
     <li>
       <div
+        {...reorder?.dragProps}
         onContextMenu={contextMenu.openAt}
         className={[
           "group relative flex items-center gap-2 rounded-(--aw-radius-md) border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(false, contextMenu.isOpen),
           ROW_FOCUS_RING,
+          rowDragState(reorder),
         ].join(" ")}
       >
         <button
@@ -148,7 +159,7 @@ export function ProjectItem({
             onAddWorkflowToProject,
             onExportProject,
             onDeleteProject,
-          })}
+          }, reorder)}
         />
       )}
 

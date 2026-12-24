@@ -1,9 +1,11 @@
 import type { KVStore, SqliteRow } from "../db"
 import type { Collection } from "@shared/types/Collection"
 import type { WorkflowOrderItem } from "@shared/types/WorkflowOrderItem"
+import { inSavedOrder } from "@shared/order/saved_order"
 import { slugify } from "@shared/text/slugify"
 import { generateId } from "../id"
 import { deleteRow, moveToWorkspace, mustExist, parkRow, parseJson, removeFromWorkspace, toJson } from "./helpers"
+import { readListOrder } from "./list_order"
 import { holdNotificationsUntilCommit, notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
 export type CollectionCreate = Pick<Collection, "workspaceId" | "name"> &
@@ -71,13 +73,15 @@ export class CollectionRepository {
     return row === undefined ? undefined : rowToCollection(row)
   }
 
+  /** A workspace's projects in its saved order, those it does not name first, newest first. */
   public listByWorkspace(workspaceId: string): { items: readonly Collection[]; total: number } {
-    const items = this.store
+    const newestFirst = this.store
       .query<CollectionRow>(
         `SELECT ${COLUMNS} FROM collections WHERE workspace_id = ? AND parked = 0 ORDER BY createdAt DESC, id DESC`,
         [workspaceId],
       )
       .map(rowToCollection)
+    const items = inSavedOrder(newestFirst, readListOrder(this.store, workspaceId).projectOrder, (project) => project.collectionId)
     return { items, total: items.length }
   }
 

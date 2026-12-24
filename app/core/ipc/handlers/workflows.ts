@@ -443,6 +443,21 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
     },
   })
 
+  const workflowIds = z.array(z.string().min(1))
+  router.register("workflows", "reorder", {
+    input: z
+      .object({
+        workspaceId: ws,
+        workflowIds: workflowIds.min(1).describe("Workflows outside a project, in the order to list them. Workflows left out follow in their present order."),
+      })
+      .strict(),
+    output: z.object({ workflowIds }).strict(),
+    handle: async (i) => {
+      const listed = (await workflows.listItems(i.workspaceId)).items.map((workflow) => workflow.workflowId)
+      return { workflowIds: await deps.workspaces.reorder(i.workspaceId, "workflowOrder", i.workflowIds, listed) }
+    },
+  })
+
   router.register("workflows", "duplicate", {
     input: idInput,
     output: WorkflowSchema,

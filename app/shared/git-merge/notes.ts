@@ -10,6 +10,8 @@ export function describeMergeNote(note: GitMergeNote, sides?: { readonly ours: s
       return `${workflow}: kept ${theirs}'s position for ${plural(note.nodeIds.length, "node")} both copies moved (${note.nodeIds.join(", ")})`
     case "order":
       return `project "${note.name}": kept ${theirs}'s workflow order, with ${ours} new workflows after it`
+    case "listOrder":
+      return `workspace "${note.name}": kept ${theirs}'s order of the sidebar, with ${ours} new items after it`
     case "droppedEdge":
       return `${workflow}: dropped edge ${note.edgeId}, whose ${note.end} ${note.nodeId} was deleted`
     case "freedNode":

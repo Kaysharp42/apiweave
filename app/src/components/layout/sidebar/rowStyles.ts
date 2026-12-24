@@ -1,3 +1,5 @@
+import type { RowReorder } from "../../../types";
+
 /**
  * The class sets the two sidebar row types share, so a workflow listed under a
  * project and a project itself look the same in the same state.
@@ -54,6 +56,21 @@ export const ROW_FOCUS_RING =
  * into view rather than only the button inside it.
  */
 export const ROW_BUTTON_FOCUS = "focus-visible:outline-none scroll-my-2.5";
+
+/**
+ * The row while its list is reordered: the dragged one is dimmed, and the one
+ * it would land beside carries a line on that side.
+ */
+export function rowDragState(reorder: RowReorder | undefined): string {
+  if (reorder?.isDragged) return "opacity-50";
+  if (reorder?.dropSide === "before") {
+    return "before:absolute before:inset-x-1 before:top-0 before:h-0.5 before:rounded-full before:bg-primary";
+  }
+  if (reorder?.dropSide === "after") {
+    return "after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary";
+  }
+  return "";
+}
 
 /** The row's icon: primary on the selected row, muted on every other. */
 export function rowIconColor(isActive: boolean): string {

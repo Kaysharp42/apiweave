@@ -7,7 +7,7 @@ import type {
   WorkflowRepository,
 } from "../repositories"
 import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
-import { projectOrder } from "./project_order"
+import { projectOrder } from "@shared/order/project_order"
 import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 

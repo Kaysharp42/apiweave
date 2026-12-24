@@ -315,6 +315,18 @@ describe("a project's workflow order", () => {
   })
 })
 
+describe("the order of a workspace's lists", () => {
+  it("both copies reordered the projects: the remote copy's order, your additions after it, noted", () => {
+    const workspace = (...projectOrder: string[]): Json => ({ workspaceId: "ws1", name: "Acme", description: null, projectOrder })
+
+    const result = mergeRecord("workspace", workspace("a", "b", "c"), workspace("c", "a", "b", "d"), workspace("b", "a", "c"))
+
+    expect(result.merged).toEqual(workspace("b", "a", "c", "d"))
+    expect(result.conflicts).toEqual([])
+    expect(result.notes).toEqual([{ type: "listOrder", recordId: "ws1", name: "Acme" }])
+  })
+})
+
 describe("what the other copy's deletion leaves pointing at nothing", () => {
   const base = chain()
   const withoutN3 = { ...base, nodes: base.nodes.slice(0, 3), edges: base.edges.slice(0, 2) }

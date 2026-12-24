@@ -302,6 +302,7 @@ the branch it moved to when it reconnects. Reading is not refused. It does not c
 - `workflows_delete`
 - `workflows_listRevisions`
 - `workflows_attachToCollection`
+- `workflows_reorder`
 - `workflows_setEnvironment`
 - `workflows_moveToWorkspace`
 
@@ -434,6 +435,7 @@ an older one gets the usual conflict. A layout replaces a hand-made arrangement;
 - `projects_get`
 - `projects_create`
 - `projects_update`
+- `projects_reorder`
 - `projects_reorderWorkflows`
 - `projects_delete`
 - `projects_run`
@@ -458,6 +460,10 @@ its workflows run in, and each one's `enabled` and `continueOnFail`. The
 workflows it names go first; the others follow in their present order, and a
 setting it leaves out is kept. `projects_delete` refuses a project that still
 has workflows.
+
+`projects_reorder` sets the order the sidebar lists the projects in, and
+`workflows_reorder` the order of the workflows outside a project. Both also take
+only the ones to move to the top.
 
 ### Environments
 

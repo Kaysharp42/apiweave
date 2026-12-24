@@ -52,6 +52,8 @@ export class WorkspaceRepoImporter {
     if (workspace.name !== snapshot.workspace.name || workspace.description !== snapshot.workspace.description) {
       this.workspaces.update(workspaceId, { name: snapshot.workspace.name, description: snapshot.workspace.description })
     }
+    const { projectOrder = [], workflowOrder = [] } = snapshot.workspace
+    this.workspaces.setListOrder(workspaceId, { projectOrder, workflowOrder })
     const chosenDefault = chooseDefaultEnvironment(snapshot)
     this.upsertProjects(workspaceId, snapshot)
     this.upsertEnvironments(workspaceId, snapshot, chosenDefault)

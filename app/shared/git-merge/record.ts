@@ -187,13 +187,15 @@ function mergePosition(at: readonly string[], base: Held, ours: RecordDocument, 
   return remote
 }
 
-/** The notes for what this record's rules settled: the positions taken from the remote copy, and a project order merged. */
+/** The notes for what this record's rules settled: the positions taken from the remote copy, and a project or list order merged. */
 function settledNotes(named: Named, scope: MergeScope): GitMergeNote[] {
   const { recordId, name } = named
   const nodeIds = scope.settled.filter((entry) => entry.rule === "position").map((entry) => entry.at[1] ?? "")
   const notes: GitMergeNote[] = []
   if (nodeIds.length > 0) notes.push({ type: "positions", recordId, name, nodeIds: nodeIds.sort(compare) })
-  if (scope.settled.some((entry) => entry.rule === "order" && entry.at[0] === "workflowOrder")) notes.push({ type: "order", recordId, name })
+  const reordered = (field: string) => scope.settled.some((entry) => entry.rule === "order" && entry.at[0] === field)
+  if (named.kind === "workspace" && (reordered("projectOrder") || reordered("workflowOrder"))) notes.push({ type: "listOrder", recordId, name })
+  if (named.kind === "project" && reordered("workflowOrder")) notes.push({ type: "order", recordId, name })
   return notes
 }
 
