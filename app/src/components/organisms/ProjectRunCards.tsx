@@ -1,4 +1,4 @@
-import { Download, Square } from "lucide-react";
+import { Download, Play, Square } from "lucide-react";
 import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { ProjectRunItem } from "@shared/types/ProjectRunItem";
 import { Button } from "../atoms/Button";
@@ -49,7 +49,7 @@ function runFigures(run: ProjectRun): FigureItem[] {
  * history once there is more than one. Both read one `useProjectRun` result;
  * the page above owns the environment picker and Run.
  */
-export function ProjectRunCards({ run: state, onOpenRun }: ProjectRunCardsProps) {
+export function ProjectRunCards({ run: state, onOpenRun, onWatch }: ProjectRunCardsProps) {
   const { selected, runs, selectRun, cancelRun, exportReport, environmentName } =
     state;
 
@@ -84,6 +84,16 @@ export function ProjectRunCards({ run: state, onOpenRun }: ProjectRunCardsProps)
                 onClick={() => void cancelRun(selected.projectRunId)}
               >
                 Cancel
+              </Button>
+            )}
+            {isFinished && (
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<Play className="h-3.5 w-3.5" />}
+                onClick={() => onWatch(selected.projectRunId)}
+              >
+                Watch
               </Button>
             )}
             {isFinished && (

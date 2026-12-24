@@ -161,6 +161,30 @@ export function rememberSecretField(page: Page, element: Locator): void {
   else known.push(element)
 }
 
+/** How many fields of the page a secret was typed into so far, gone ones included. */
+export function secretFieldCount(page: Page): number {
+  return secretFields.get(page)?.length ?? 0
+}
+
+/**
+ * Whether the page shows anything a screenshot would paint over for its value:
+ * a field a secret was typed into, or text holding one of `sensitiveValues`.
+ * Also true for a browser's own error page, which can quote the whole address
+ * it failed to open, and for a page or frame that cannot be read. Changes
+ * nothing on the page.
+ */
+export async function showsSensitive(page: Page, sensitiveValues: readonly string[]): Promise<boolean> {
+  const fields = await secretFieldMasks(page)
+  if (fields === null || fields.length > 0) return true
+  const address = await pageAddress(page)
+  const frames = page.frames()
+  if (address === null || isErrorPageUrl(address) || frames.some((frame) => isErrorPageUrl(frame.url()))) return true
+  const values = sensitiveValues.filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
+  if (values.length === 0) return false
+  const shown = await Promise.all(frames.map((frame) => within<string[] | null>(frame.evaluate(readShownText, null), FRAME_ANSWER_MS, null)))
+  return shown.some((texts) => texts === null || texts.some((text) => values.some((value) => text.includes(value))))
+}
+
 const FRAME_ANSWER_MS = 2_000
 const FRAME_MARK_VALUE = "frame"
 const MARK_CHECK_MS = 1_000
@@ -407,12 +431,13 @@ async function clearMarks(frames: readonly Frame[]): Promise<void> {
 /**
  * In the page: number every element under `body` showing text (a field's value,
  * or its own text nodes) with the mark, and return those texts in that order.
+ * Without a mark it only reads.
  *
  * Open shadow roots are walked, because a web component's text is in one and is
  * on screen all the same. A closed shadow root cannot be reached from script,
  * and a child frame is a document of its own, read by a call of its own.
  */
-function readShownText(mark: string): string[] {
+function readShownText(mark: string | null): string[] {
   const texts: string[] = []
   // A field's value, or an element's own text nodes. Kept apart from the walk
   // so the traversal below is a loop, a text check and a descend, not a nest.
@@ -428,7 +453,7 @@ function readShownText(mark: string): string[] {
     for (const element of Array.from(root.querySelectorAll("*"))) {
       const text = shownText(element)
       if (text.trim() !== "") {
-        element.setAttribute(mark, String(texts.length))
+        if (mark !== null) element.setAttribute(mark, String(texts.length))
         texts.push(text)
       }
       if (element.shadowRoot !== null) walk(element.shadowRoot)

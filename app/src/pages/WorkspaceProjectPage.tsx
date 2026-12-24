@@ -13,6 +13,7 @@ import { ListRow } from "../components/molecules/ListRow";
 import { PromptDialog } from "../components/molecules/PromptDialog";
 import { RowList } from "../components/molecules/RowList";
 import { ProjectRunCards } from "../components/organisms/ProjectRunCards";
+import { RunFilmDialog } from "../components/organisms/RunFilmDialog";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -23,6 +24,7 @@ import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { useShowWorkflow } from "../hooks/useShowWorkflow";
 import { toast } from "sonner";
+import useCanvasStore from "../stores/CanvasStore";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
 import type { WorkflowListItem } from "../types/WorkflowListItem";
@@ -67,6 +69,7 @@ export function WorkspaceProjectPage() {
 
   const projectRun = useProjectRun(wsId, projectId ?? "");
   const openWorkflow = useOpenWorkflowRun(wsId);
+  const [watchedRunId, setWatchedRunId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!currentWorkspace?.workspaceId || !projectId) return;
@@ -325,6 +328,17 @@ export function WorkspaceProjectPage() {
         <ProjectRunCards
           run={projectRun}
           onOpenRun={(workflowId, runId) => void openWorkflow(workflowId, runId)}
+          onWatch={setWatchedRunId}
+        />
+        <RunFilmDialog
+          source={watchedRunId === null ? null : { kind: "project", id: watchedRunId }}
+          onClose={() => setWatchedRunId(null)}
+          onShowStep={(workflowId, runId, nodeId) => {
+            setWatchedRunId(null);
+            void openWorkflow(workflowId, runId).then((opened) => {
+              if (opened) useCanvasStore.getState().focusNode(workflowId, nodeId);
+            });
+          }}
         />
 
         <Card

@@ -420,7 +420,8 @@ function runCase(run: Run): ReportCase {
   }
 }
 
-function field(value: unknown, key: string): unknown {
+/** `value[key]` of a plain object; undefined for anything else. */
+export function field(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)[key]
     : undefined
@@ -433,12 +434,12 @@ function statusOf(entry: unknown): string | undefined {
   return typeof status === "string" ? status : undefined
 }
 
-function statusCodeOf(result: RunResult | undefined): number | undefined {
+export function statusCodeOf(result: RunResult | undefined): number | undefined {
   const code = field(result?.response, "statusCode")
   return typeof code === "number" ? code : undefined
 }
 
-function failureMessage(result: RunResult | undefined, entry: unknown): string {
+export function failureMessage(result: RunResult | undefined, entry: unknown): string {
   const failedRules = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").length
   // An http-request node that failed its responseSchemas says so in its error.
   if (failedRules > 0 && !result?.error) {

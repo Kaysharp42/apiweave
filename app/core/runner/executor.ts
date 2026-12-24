@@ -70,7 +70,9 @@ import {
   type BrowserLaunchSettings,
 } from "./browser/session"
 import { lateWindowFailure, runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
+import type { FOOTAGE_MIME } from "@shared/browser/footage_file"
 import { capturePage } from "./browser/capture"
+import { footageRecorder, type FootageRecorder } from "./browser/footage"
 import { settle } from "./browser/settle"
 
 /**
@@ -229,6 +231,11 @@ export interface ExecutorDeps {
   readonly browserSession?: BrowserSession
   /** Stores each browser step's screenshot and returns its artifact id. Absent: screenshots are not kept. */
   readonly saveArtifact?: (artifact: RunArtifactInput) => string | undefined
+  /**
+   * Stores a browser step's moving pictures for the run's video and returns their
+   * artifact id, or undefined when the run has no room left. Absent: none are taken.
+   */
+  readonly saveFootage?: (nodeId: string, body: Buffer) => string | undefined
   /** OAuth 2.0 tokens fetched so far — shared across runs when the caller keeps one. Absent: per executor. */
   readonly oauthTokens?: OAuthTokenCache
   /** The run's masker, shared with the scheduler so a new token is masked without rebuilding. */
@@ -263,8 +270,8 @@ export interface ExecutorDeps {
 export interface RunArtifactInput {
   readonly runId: string
   readonly nodeId: string
-  readonly kind: "screenshot"
-  readonly mime: "image/jpeg"
+  readonly kind: "screenshot" | "footage"
+  readonly mime: "image/jpeg" | typeof FOOTAGE_MIME
   readonly body: Buffer
 }
 
@@ -1424,6 +1431,8 @@ export class WorkflowExecutor {
     try {
       return await this.browserSession.run(async (pages): Promise<NodeResult> => {
         const { page } = pages
+        const recorder: FootageRecorder | null = this.deps.saveFootage === undefined ? null : await footageRecorder(page)
+        await recorder?.begin(this.maskedValues())
         let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
         // one of its network codes; it never fails a step on its own.
@@ -1431,7 +1440,7 @@ export class WorkflowExecutor {
         if (explanation !== undefined) outcome = { ...outcome, error: `${BROWSER_STEP_PREFIX} ${explanation}` }
         // Evidence is kept for every step that ran, pass or fail; a cancelled
         // run's browser is already closed, so there is no page to capture.
-        const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, cancelSignal)
+        const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, recorder, cancelSignal)
         // Windows can also open while the page settles. Closed after a failed
         // step too, so the next step is not blamed for one.
         const late = cancelSignal?.aborted === true ? undefined : await lateWindowFailure(pages)
@@ -1487,8 +1496,9 @@ export class WorkflowExecutor {
     page: Page,
     nodeId: string,
     passed: boolean,
+    recorder: FootageRecorder | null,
     cancelSignal: AbortSignal | undefined,
-  ): Promise<Pick<BrowserStepResult, "ariaSnapshot" | "screenshotArtifactId" | "evidenceNote" | "url" | "title">> {
+  ): Promise<Pick<BrowserStepResult, "ariaSnapshot" | "screenshotArtifactId" | "footageArtifactId" | "evidenceNote" | "url" | "title">> {
     // Settle first: a click that signs in navigates a moment later, and a
     // page fills in once its data arrives, so reading at once would store the
     // page before either. Settle never throws and returns no snapshot when
@@ -1507,11 +1517,14 @@ export class WorkflowExecutor {
     // page. Only of a page that could still be read: a browser that died under
     // the step keeps the step's own facts.
     const facts = settled.ariaSnapshot !== undefined ? await pageFacts(page) : {}
+    // Before the screenshot, which paints over the page as it is taken.
+    const footage = (await recorder?.end(this.maskedValues())) ?? null
     const evidence = await capturePage(
       page,
       this.maskedValues(),
       { screenshot: true, mask: (text) => this.masker(text), ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
     )
+    recorder?.resume(evidence.screenshot)
     const notes: string[] = []
     // Two reads disagreed: the page really was still changing, and what
     // follows is one moment of a moving page, which the reader must not take
@@ -1535,11 +1548,22 @@ export class WorkflowExecutor {
         notes.push("The screenshot could not be stored.")
       }
     }
+    const footageArtifactId = footage === null ? undefined : this.storeFootage(nodeId, footage)
     return {
+      ...(footageArtifactId !== undefined ? { footageArtifactId } : {}),
       ...(evidence.ariaSnapshot !== undefined ? { ariaSnapshot: evidence.ariaSnapshot } : {}),
       ...(screenshotArtifactId !== undefined ? { screenshotArtifactId } : {}),
       ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}),
       ...facts,
+    }
+  }
+
+  /** Without it the video shows the screenshot, so a failure needs no note. */
+  private storeFootage(nodeId: string, footage: Uint8Array): string | undefined {
+    try {
+      return this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+    } catch {
+      return undefined
     }
   }
 
@@ -3087,7 +3111,7 @@ export class WorkflowExecutor {
   ): Promise<NodeResult> {
     const input = this.resolveInputVariables(inputMapping)
     if ("error" in input) return { status: "error", error: input.error }
-    const { output, runId } = await this.runChildIteration(targetWorkflowId, target, input.variables, cancelSignal)
+    const { output, runId } = await this.runChildIteration(targetWorkflowId, target, input.variables, true, cancelSignal)
     const childOutput = output
 
     for (const [callerVarName, subVarName] of Object.entries(outputMapping)) {
@@ -3223,7 +3247,7 @@ export class WorkflowExecutor {
         if (forEach.itemVariable) inputVariables[forEach.itemVariable] = capped[index]
         if (forEach.indexVariable) inputVariables[forEach.indexVariable] = index
 
-        const { output, runId } = await this.runChildIteration(targetWorkflowId, target, inputVariables, cancelSignal)
+        const { output, runId } = await this.runChildIteration(targetWorkflowId, target, inputVariables, false, cancelSignal)
         const outcome: ForEachIterationOutcome = {
           index,
           status: output.status,
@@ -3310,11 +3334,15 @@ export class WorkflowExecutor {
     targetWorkflowId: string,
     target: ResolvedSubWorkflow,
     inputVariables: Record<string, unknown>,
+    // A run's video shows a for-each call as one step, never the steps inside it.
+    inVideo: boolean,
     cancelSignal?: AbortSignal,
   ): Promise<{ output: ExecutorOutput; runId?: string }> {
     const sub = this.deps.subRun?.begin(targetWorkflowId)
+    const { saveFootage, ...deps } = sub?.deps ?? this.deps
     const childExecutor = new WorkflowExecutor({
-      ...(sub?.deps ?? this.deps),
+      ...deps,
+      ...(inVideo && saveFootage !== undefined ? { saveFootage } : {}),
       cookieJar: this.cookieJar,
       browserSession: this.browserSession,
     })

@@ -56,6 +56,7 @@ import {
   secretStateOf,
   type RunInputGate,
   ProjectRunService,
+  RunFilmService,
   RunOverviewService,
   SecretService,
   ProjectExportService,
@@ -852,6 +853,7 @@ if (!hasSingleInstanceLock) {
       // A failed browser step's screenshot (migration 033) is stored by the
       // executor's evidence path and read back by `runs.getArtifact`.
       saveArtifact: (artifact) => runArtifacts.save(artifact),
+      keepFootage: () => storageSettings.read().keepFootage,
       // Settings > Browser, read at launch. The scheduler forces headless for an
       // agent-started run, so `showBrowser` only ever affects the user's own.
       browser: () => ({ ...browserLaunch(), headless: !browserSettings.get().showBrowser }),
@@ -941,6 +943,7 @@ if (!hasSingleInstanceLock) {
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
     const onboarding = new OnboardingService(appSettings)
     onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
+    const projectRunService = new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate)
     const deps: HandlerDeps = {
       onboarding,
       // About describes this process; none of it is configurable from there.
@@ -981,7 +984,8 @@ if (!hasSingleInstanceLock) {
       ),
       imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
       grpcDiscovery: new GrpcDiscoveryService(http),
-      projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
+      projectRuns: projectRunService,
+      runFilm: new RunFilmService({ runs: runService, workflows, environments, projectRuns: projectRunService, collections }),
       runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
     }
     registerAllHandlers(ipcRouter, deps)

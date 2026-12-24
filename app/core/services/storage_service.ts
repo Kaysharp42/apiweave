@@ -33,10 +33,10 @@ export interface StorageServiceDeps {
 }
 
 const RUN_BATCH = 10
-const SCREENSHOT_BATCH = 100
+const ARTIFACT_BATCH = 100
 const STARTUP_DELAY_MS = 10_000
 const DAY_MS = 24 * 60 * 60 * 1000
-const KINDS: readonly StorageDataKind[] = ["runs", "screenshots", "backups", "logs"]
+const KINDS: readonly StorageDataKind[] = ["runs", "screenshots", "footage", "backups", "logs"]
 
 /**
  * Settings › Storage: the limits, what takes up space, and deleting it. Large
@@ -101,15 +101,18 @@ export class StorageService {
     const { retention } = this.deps
     let runs = 0
     let screenshots = 0
+    let footage = 0
     for (const workflowId of retention.workflowIds()) {
       runs += retention.expiredRunIds(workflowId, settings).length
       screenshots += retention.countExpiredScreenshots(workflowId, settings)
+      footage += retention.oldFootageIds(workflowId, settings).length
       await this.yield()
     }
     const now = new Date()
     return {
       runs,
       screenshots,
+      footage,
       backups: expiredBackups(this.deps.databasePath, settings.backupMaxAgeDays).length,
       logs: this.logFiles((_day, name) => isExpiredLogFile(name, now, settings.logMaxAgeDays)).length,
     }
@@ -133,7 +136,11 @@ export class StorageService {
       const deleted =
         kind === "runs"
           ? await this.inBatches(retention.finishedRunIds(), RUN_BATCH, (ids) => retention.deleteRuns(ids))
-          : await this.inBatches(retention.finishedScreenshotIds(), SCREENSHOT_BATCH, (ids) => retention.deleteScreenshots(ids))
+          : await this.inBatches(
+              retention.finishedArtifactIds(kind === "footage" ? "footage" : "screenshot"),
+              ARTIFACT_BATCH,
+              (ids) => retention.deleteArtifacts(ids),
+            )
       if (kind === "runs" && deleted > 0) this.deps.onRunsDeleted()
       await this.returnSpace()
       return { deleted }
@@ -153,16 +160,15 @@ export class StorageService {
     const settings = this.getSettings()
     deleteExpiredBackups(databasePath, () => settings.backupMaxAgeDays, undefined, log)
     let runs = 0
-    let screenshots = 0
+    let artifacts = 0
     for (const workflowId of retention.workflowIds()) {
       runs += await this.inBatches(retention.expiredRunIds(workflowId, settings), RUN_BATCH, (ids) => retention.deleteRuns(ids))
-      screenshots += await this.inBatches(retention.oldScreenshotIds(workflowId, settings), SCREENSHOT_BATCH, (ids) =>
-        retention.deleteScreenshots(ids),
-      )
+      const old = [...retention.oldScreenshotIds(workflowId, settings), ...retention.oldFootageIds(workflowId, settings)]
+      artifacts += await this.inBatches(old, ARTIFACT_BATCH, (ids) => retention.deleteArtifacts(ids))
       await this.yield()
     }
     if (runs > 0) this.deps.onRunsDeleted()
-    if (runs + screenshots > 0) await this.returnSpace()
+    if (runs + artifacts > 0) await this.returnSpace()
   }
 
   private async inBatches(

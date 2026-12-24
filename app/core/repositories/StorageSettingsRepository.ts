@@ -14,7 +14,7 @@ export class StorageSettingsRepository {
     return Object.fromEntries(
       KEYS.map((key) => {
         const stored = getSetting(this.store, `storage.${key}`)
-        const choices: readonly (number | null)[] = STORAGE_LIMIT_CHOICES[key]
+        const choices: readonly (number | boolean | null)[] = STORAGE_LIMIT_CHOICES[key]
         const value = choices.find((choice) => JSON.stringify(choice) === stored)
         return [key, value === undefined ? DEFAULT_STORAGE_SETTINGS[key] : value]
       }),
