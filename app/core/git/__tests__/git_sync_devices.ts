@@ -7,6 +7,7 @@ import { CollectionRepository, EnvironmentRepository, NodePresetRepository, Work
 import { serializeWorkspace, workspaceSnapshot, type WorkspaceSnapshot } from "../../services/workspace_repo_format"
 import { GitCommandError, GitNetworkError, GitNonFastForwardError, type GitFailureDetails } from "../git_errors"
 import { GitService } from "../git_service"
+import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import { GitSyncService, type GitSyncGit, type GitSyncRepositories } from "../git_sync_service"
 import { passthrough } from "./git_sync_harness"
 import { makeBareRemote, makeSandbox, rawGit, type GitSandbox } from "./git_test_utils"
@@ -32,6 +33,8 @@ export interface Device {
   readonly env: NodeJS.ProcessEnv
   /** Every workspace the service said it imported into, in order. */
   readonly imports: string[]
+  /** Every status the service announced, in order. */
+  readonly announced: WorkspaceGitStatus[]
   /** Quit the service and start another over this database and clone, as the app restarting does. */
   readonly restart: () => Promise<void>
 }
@@ -55,7 +58,7 @@ export function openDevice(sandbox: GitSandbox, name: string, wrap?: (git: GitSe
     collections: new CollectionRepository(db.kvStore, note),
     workflows: new WorkflowRepository(db.kvStore, (event) => sync?.workflowChanged(event)),
     environments: new EnvironmentRepository(db.kvStore, note),
-    presets: new NodePresetRepository(db.kvStore),
+    presets: new NodePresetRepository(db.kvStore, note),
     workspaceGit: new WorkspaceGitRepository(db.kvStore),
   }
   // Devices are different computers: each one commits under its own identity, so a clone's history says which machine wrote what.
@@ -66,8 +69,15 @@ export function openDevice(sandbox: GitSandbox, name: string, wrap?: (git: GitSe
   })
   const cloneRoot = path.join(sandbox.root, `${name}-clones`)
   const imports: string[] = []
+  const announced: WorkspaceGitStatus[] = []
   const start = (): GitSyncService =>
-    new GitSyncService({ cloneRoot, git: wrap?.(git) ?? git, repositories, onImported: (workspaceId) => imports.push(workspaceId) })
+    new GitSyncService({
+      cloneRoot,
+      git: wrap?.(git) ?? git,
+      repositories,
+      onImported: (workspaceId) => imports.push(workspaceId),
+      onStatusChanged: (status) => announced.push(status),
+    })
   sync = start()
   const device: Device = {
     db,
@@ -77,6 +87,7 @@ export function openDevice(sandbox: GitSandbox, name: string, wrap?: (git: GitSe
     cloneRoot,
     env: sandbox.env,
     imports,
+    announced,
     restart: async () => {
       await device.sync.dispose()
       sync = start()

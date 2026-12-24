@@ -21,10 +21,11 @@ import type { WorkspaceGitCommit } from "@shared/types/WorkspaceGitCommit"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
 import type { WorkspaceGitError } from "@shared/types/WorkspaceGitError"
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
+import type { WorkspaceGitState } from "@shared/types/WorkspaceGitState"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange"
 import { describeMergeNote } from "@shared/git-merge/notes"
-import { GitMergeInputError, mergeTree, type GitMergeTreeResult } from "@shared/git-merge/tree"
+import type { GitMergeTreeResult } from "@shared/git-merge/tree"
 import { FORMAT_FILE, FormatFileSchema, RecordIdSchema, WORKSPACE_FILE, WorkspaceFileSchema, issueText } from "@shared/workspace-repo/format"
 import { assertNoSecretValues } from "@shared/workspace-repo/secret_storage"
 import { canonicalizeRecord, recordIdOf } from "@shared/conflict-diff/canonicalize"
@@ -42,9 +43,6 @@ import type {
 } from "../repositories"
 import {
   MAX_FILE_BYTES,
-  parseWorkspace,
-  serializeWorkspace,
-  workspaceSnapshot,
   type WorkspaceRecords,
   type WorkspaceSnapshot,
 } from "../services/workspace_repo_format"
@@ -65,6 +63,7 @@ import {
 import { awaitWithin } from "./git_process"
 import type { GitService } from "./git_service"
 import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_status_facts"
+import { inProcessTreeWork, type GitTreeWork } from "./git_tree_work"
 import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
 import { describePendingChanges, diffTrees } from "./pending_changes"
@@ -117,6 +116,7 @@ const WORKING_COPY_MESSAGE =
   "That repository is a working copy, not a bare repository, so git cannot push to its checked-out branch. " +
   "Create a bare or empty repository on your host and connect to that."
 const NOT_CONNECTED_MESSAGE = "This workspace is not connected to a remote, so there is no remote state to restore."
+const EDITED_DURING_DISCARD_MESSAGE = "The workspace changed while its local changes were being discarded. Try again."
 const NOT_CONNECTED_ACCOUNT_MESSAGE = "This workspace is not connected to a remote. Choose the account when you connect one."
 const NO_REMOTE_BRANCH_MESSAGE = "The remote does not have this workspace's branch yet, so there is no remote state to restore."
 
@@ -301,6 +301,8 @@ export interface GitSyncServiceOptions {
   readonly cloneRoot: string
   readonly git: GitSyncGit
   readonly repositories: GitSyncRepositories
+  /** Where trees are serialized, parsed and merged; disposed with the service. Defaults to the calling thread. */
+  readonly treeWork?: GitTreeWork
   /** Defaults to {@link AUTO_COMMIT_DELAY_MS}. */
   readonly autoCommitDelayMs?: number
   /** Defaults to {@link SYNC_INTERVAL_MS}; {@link GitSyncService.start} polls at this rate. */
@@ -370,6 +372,7 @@ export interface GitSyncServiceOptions {
 export class GitSyncService {
   private readonly repositories: GitSyncRepositories
   private readonly git: GitSyncGit
+  private readonly treeWork: GitTreeWork
   private readonly delayMs: number
   private readonly intervalMs: number
   private readonly disposeWaitMs: number
@@ -400,6 +403,7 @@ export class GitSyncService {
   public constructor(private readonly options: GitSyncServiceOptions) {
     this.repositories = options.repositories
     this.git = watchingWrites(options.git, this.statusFacts)
+    this.treeWork = options.treeWork ?? inProcessTreeWork
     this.delayMs = options.autoCommitDelayMs ?? AUTO_COMMIT_DELAY_MS
     this.intervalMs = options.syncIntervalMs ?? SYNC_INTERVAL_MS
     this.disposeWaitMs = options.disposeWaitMs ?? DISPOSE_WAIT_MS
@@ -965,7 +969,7 @@ export class GitSyncService {
     let imported: boolean
     try {
       await this.git.checkout(directory, branch, tip)
-      imported = await this.importRemoteTree(workspaceId, directory, true, branch)
+      imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId), branch)
     } catch (error) {
       await this.rollBackTo(workspaceId, directory, head)
       throw error
@@ -1091,7 +1095,7 @@ export class GitSyncService {
       await this.git.setIdentity(this.cloneDir(workspaceId), identity)
     } catch (error) {
       if (!(error instanceof GitError)) throw error
-      this.repositories.workspaceGit.setState(workspaceId, "merging", describeError(error))
+      this.recordFailure(workspaceId, "merging", error)
       return
     }
     if (binding.lastError?.code === "identity_missing") this.repositories.workspaceGit.setState(workspaceId, "merging", null)
@@ -1114,6 +1118,8 @@ export class GitSyncService {
       // An earlier move that never imported: `head` below must be where the database is.
       // A waiting merge is cleared by the import below, in its own transaction: a discard
       // that fails before importing leaves the workspace exactly as the merge left it.
+      // Edits up to here are what the user asked to discard; one that arrives later is not.
+      const discarding = this.writeCount(workspaceId)
       await this.returnToDatabase(workspaceId, directory)
       await this.fetchOrigin(workspaceId, directory)
       if (binding.remoteUrl !== null) await this.assertNoRemoteTwin(directory, binding.branch, binding.remoteUrl, binding.account)
@@ -1129,7 +1135,9 @@ export class GitSyncService {
         // back as if the remote held it, and a file a merge wrote would be
         // committed later as this device's.
         await this.git.clean(directory, ["."])
-        await this.importRemoteTree(workspaceId, directory)
+        // With no commit there is nothing to put the clone back on, so the import goes ahead.
+        const imported = await this.importRemoteTree(workspaceId, directory, head === undefined ? undefined : discarding)
+        if (!imported) throw new ConflictError(EDITED_DURING_DISCARD_MESSAGE)
       } catch (error) {
         // The reset moved the clone but the import did not take; left there, a
         // later cycle would push the local tree over the remote's. Put it back
@@ -1409,7 +1417,7 @@ export class GitSyncService {
    */
   private noteMergeFailure(workspaceId: string, error: unknown): void {
     if (this.repositories.workspaceGit.getMerge(workspaceId) !== undefined) {
-      this.repositories.workspaceGit.setState(workspaceId, "merging", describeError(error))
+      this.recordFailure(workspaceId, "merging", error)
     } else {
       this.recordCycleFailure(workspaceId, error, false)
     }
@@ -1458,7 +1466,7 @@ export class GitSyncService {
     })
   }
 
-  /** A repository write to the workspace committed. Wire to the Collection, Environment and Workspace repositories' `onChanged`. */
+  /** A repository write to the workspace committed. Wire to the Collection, Environment, NodePreset and Workspace repositories' `onChanged`. */
   public workspaceChanged(workspaceId: string): void {
     if (this.disposed) return
     const wasCommitted = !this.uncommittedWrites(workspaceId)
@@ -1516,7 +1524,11 @@ export class GitSyncService {
     void this.inOpenQueue(() => this.sweepOpenScratch())
     const bindings = this.repositories.workspaceGit.listAll()
     const results = await Promise.allSettled(
-      bindings.map((binding) => this.queued(binding.workspaceId, () => this.reconcileOne(binding))),
+      bindings.map(({ workspaceId }) => this.queued(workspaceId, async () => {
+        // Read under the lock: a call ahead of this one may have changed the binding, or untracked the workspace.
+        const binding = this.repositories.workspaceGit.get(workspaceId)
+        if (binding !== undefined) await this.reconcileOne(binding)
+      })),
     )
     for (const result of results) {
       if (result.status === "rejected") log.warn("could not reconcile a workspace repository", result.reason)
@@ -1536,6 +1548,8 @@ export class GitSyncService {
    * mode it only fetches, so the status can report incoming changes.
    */
   public async start(): Promise<void> {
+    // The app can quit before it gets to starting this.
+    if (this.disposed) return
     await this.reconcile()
     if (this.disposed || this.started) return
     this.started = true
@@ -1617,7 +1631,7 @@ export class GitSyncService {
   /** A failed fetch's outcome: `diverged` and `merging` keep their state, since a fetch cannot change either; anything else becomes `error`. */
   private recordFetchFailure(workspaceId: string, error: unknown): void {
     const state = this.repositories.workspaceGit.get(workspaceId)?.state
-    this.repositories.workspaceGit.setState(workspaceId, state === "diverged" || state === "merging" ? state : "error", describeError(error))
+    this.recordFailure(workspaceId, state === "diverged" || state === "merging" ? state : "error", error)
   }
 
   /**
@@ -1644,6 +1658,7 @@ export class GitSyncService {
     if (!settled) {
       log.warn(`gave up waiting ${this.disposeWaitMs} ms for running sync calls to settle; they carry on in the background`)
     }
+    this.treeWork.dispose()
   }
 
   private inOpenQueue<T>(work: () => Promise<T>): Promise<T> {
@@ -1720,7 +1735,7 @@ export class GitSyncService {
     await this.git.clone(remoteUrl, scratch, { credential, ...(branch === undefined ? {} : { branch }) })
     this.assertNotDisposed()
     await this.assertCheckedOut(scratch)
-    const snapshot = parseWorkspace(await readWorkspaceTree(scratch))
+    const snapshot = await this.treeWork.parse(await readWorkspaceTree(scratch))
     const workspaceId = snapshot.workspace.workspaceId
     const existing = workspaces.getById(workspaceId)
     if (existing !== undefined) return { kind: "duplicate", workspaceId, slug: existing.slug, name: existing.name }
@@ -1843,12 +1858,12 @@ export class GitSyncService {
     const directory = this.cloneDir(binding.workspaceId)
     const missing = !(await isRepository(directory))
     if (!missing) {
-      // Safe here and nowhere else. Every git command on this clone is this
-      // service's, run behind this workspace's lock — which this holds — and
-      // none has run on it yet in this process; the single-instance lock rules
-      // out a second app. So a lock file now was left by a git process that
-      // died with the app, and would refuse every later commit until someone
-      // found and deleted it by hand.
+      // Safe here and nowhere else. Every git command that takes this lock file
+      // is this service's, run behind this workspace's lock, which this holds,
+      // and reconcile runs once per process; the single-instance lock rules out
+      // a second app. So a lock file now was left by a git process that died,
+      // and would refuse every later commit until someone found and deleted it
+      // by hand.
       await rm(path.join(directory, ".git", "index.lock"), { force: true })
       // The row claims this clone, so a marker an open left on it is stale, and must not later get the clone swept.
       await rm(openMarker(directory), { force: true })
@@ -1910,11 +1925,12 @@ export class GitSyncService {
       // resolve's job, which redoes the merge on top of them.
       await this.seedUncommitted(workspaceId, directory, binding.branch)
       this.repositories.workspaceGit.setState(workspaceId, "merging", null)
-      return true
     } catch (error) {
-      this.repositories.workspaceGit.setState(workspaceId, "merging", describeError(error))
+      this.recordFailure(workspaceId, "merging", error)
       throw error
     }
+    await this.announce(workspaceId)
+    return true
   }
 
   /** A manual workspace's startup: nothing is committed for it, but the clone is made right and its waiting edits are counted. */
@@ -1922,7 +1938,7 @@ export class GitSyncService {
     try {
       await this.returnToDatabase(binding.workspaceId, directory)
     } catch (error) {
-      this.repositories.workspaceGit.setState(binding.workspaceId, "error", describeError(error))
+      this.recordFailure(binding.workspaceId, "error", error)
       await this.announce(binding.workspaceId)
       throw error
     }
@@ -1930,6 +1946,7 @@ export class GitSyncService {
     if (binding.state === "syncing") this.settleIdle(binding.workspaceId)
     // Not committed, as an auto workspace's were just now: still waiting, and the status must say so.
     await this.seedUncommitted(binding.workspaceId, directory, binding.branch)
+    await this.announce(binding.workspaceId)
   }
 
   /** The workspace's binding, or `refusal`: by default, what a remote operation on an untracked workspace says. */
@@ -2065,7 +2082,7 @@ export class GitSyncService {
       this.repositories.workspaceGit.startMerge(workspaceId, null, head, theirCommit, [])
       this.repositories.workspaceGit.setState(workspaceId, "merging", null)
     } catch (error) {
-      this.repositories.workspaceGit.setState(workspaceId, "error", describeError(error))
+      this.recordFailure(workspaceId, "error", error)
       if (!(error instanceof GitError || error instanceof AppError)) throw error
       log.warn(`the two-way merge of workspace ${workspaceId} could not be prepared`, error)
     }
@@ -2160,7 +2177,7 @@ export class GitSyncService {
       else this.settleIdle(workspaceId)
       return sha
     } catch (error) {
-      this.repositories.workspaceGit.setState(workspaceId, diverged ? "diverged" : "error", describeError(error))
+      this.recordFailure(workspaceId, diverged ? "diverged" : "error", error)
       throw error
     } finally {
       await this.announce(workspaceId)
@@ -2230,7 +2247,7 @@ export class GitSyncService {
       log.warn(`the host refused the push of workspace ${workspaceId}`, error.refusal)
       return
     }
-    this.repositories.workspaceGit.setState(workspaceId, stillDiverged ? "diverged" : "error", describeError(error))
+    this.recordFailure(workspaceId, stillDiverged ? "diverged" : "error", error)
     if (!(error instanceof GitError || error instanceof AppError)) throw error
     log.warn(`the sync cycle of workspace ${workspaceId} failed`, error)
   }
@@ -2381,7 +2398,7 @@ export class GitSyncService {
     let imported: boolean
     try {
       await this.git.mergeFastForward(directory, remoteRef)
-      imported = await this.importRemoteTree(workspaceId, directory, head !== undefined)
+      imported = await this.importRemoteTree(workspaceId, directory, head === undefined ? undefined : this.committedCount(workspaceId))
     } catch (error) {
       // The clone moved to the remote's tip but the database kept its own
       // tree. Left there, a later cycle would serialize that tree and push a
@@ -2418,17 +2435,12 @@ export class GitSyncService {
     const base = baseTree === null ? null : withoutPaths(baseTree.files, entries.paths)
     const ours = withoutPaths(ourTree.files, entries.paths)
     const theirs = withoutPaths(theirTree.files, entries.paths)
-    try {
-      // A tree APIWeave cannot read is never merged over: report which copy and
-      // which file, rather than committing a guess.
-      return {
-        result: mergeTree(base, ours, theirs, merge.picks),
-        copies: base === null ? [ours, theirs] : [base, ours, theirs],
-        entryRemovals: entries.removals,
-      }
-    } catch (error) {
-      if (error instanceof GitMergeInputError) throw new ValidationError(error.message)
-      throw error
+    // A tree APIWeave cannot read is never merged over: the merge reports which
+    // copy and which file, rather than committing a guess.
+    return {
+      result: await this.treeWork.merge(base, ours, theirs, merge.picks),
+      copies: base === null ? [ours, theirs] : [base, ours, theirs],
+      entryRemovals: entries.removals,
     }
   }
 
@@ -2463,7 +2475,8 @@ export class GitSyncService {
     for (let attempt = 0; attempt < MAX_MERGE_ATTEMPTS; attempt++) {
       const stored = this.repositories.workspaceGit.getMerge(workspaceId)
       if (stored === undefined) throw new ConflictError(NOT_MERGING_MESSAGE)
-      if (this.uncommittedWrites(workspaceId)) await this.writeAndCommit(workspaceId, directory)
+      // Always: right after a start the write counters may not have seen the edits yet. A clean tree commits nothing.
+      await this.writeAndCommit(workspaceId, directory)
       const merge = await this.moveMergeToHead(workspaceId, stored, directory)
       const computation = await this.computeMerge(merge, directory)
       if (computation.result.conflicts.length > 0) {
@@ -2505,7 +2518,7 @@ export class GitSyncService {
       await this.writeMergedTree(directory, computation)
       await this.git.add(directory, ["."])
       await this.git.commit(directory, mergeCommitMessage(computation.result.notes, subject))
-      const imported = await this.importRemoteTree(workspaceId, directory, true)
+      const imported = await this.importRemoteTree(workspaceId, directory, this.committedCount(workspaceId))
       if (!imported) await this.returnTo(workspaceId, directory, head)
       return imported
     } catch (error) {
@@ -2569,9 +2582,27 @@ export class GitSyncService {
     if (this.repositories.workspaceGit.get(workspaceId)?.state === "merging") throw new ConflictError(COMMIT_WHILE_MERGING_MESSAGE)
   }
 
+  /**
+   * A failure, as the workspace's state. Not once disposed: a call the quit cut
+   * off did not fail. `diverged` is still put back, because losing it would let
+   * the next start merge a workspace that only the user may merge.
+   */
+  private recordFailure(workspaceId: string, state: WorkspaceGitState, error: unknown): void {
+    if (!this.disposed || state === "diverged") this.repositories.workspaceGit.setState(workspaceId, state, describeError(error))
+  }
+
   /** Whether the workspace's repositories announced a write its last commit did not include. */
   private uncommittedWrites(workspaceId: string): boolean {
-    return (this.writes.get(workspaceId) ?? 0) !== (this.committedWrites.get(workspaceId) ?? 0)
+    return this.writeCount(workspaceId) !== this.committedCount(workspaceId)
+  }
+
+  private writeCount(workspaceId: string): number {
+    return this.writes.get(workspaceId) ?? 0
+  }
+
+  /** The write count the last commit holds. */
+  private committedCount(workspaceId: string): number {
+    return this.committedWrites.get(workspaceId) ?? 0
   }
 
   /**
@@ -2680,17 +2711,17 @@ export class GitSyncService {
    * what a fast-forward or a discard left there. Warnings are the importer's
    * withheld-credential notes, which only an open surfaces to the user.
    *
-   * With `unlessWritten`, a write the last commit does not hold makes it apply
-   * nothing and resolve false. Reading the tree is the last await, so nothing
+   * `replaceable` is the write count the import may replace: with any write since,
+   * it applies nothing and resolves false. Parsing the tree is the last await, so nothing
    * can land between that check and the transaction; the writes the import
    * announces are then the clone's tree, and count as committed.
    *
    * The transaction also clears `integratingFrom`: the database and the clone
    * agree again at the same instant the import commits.
    */
-  private async importRemoteTree(workspaceId: string, directory: string, unlessWritten = false, branch?: string): Promise<boolean> {
-    const snapshot = parseWorkspace(await readWorkspaceTree(directory))
-    if (unlessWritten && this.uncommittedWrites(workspaceId)) return false
+  private async importRemoteTree(workspaceId: string, directory: string, replaceable?: number, branch?: string): Promise<boolean> {
+    const snapshot = await this.treeWork.parse(await readWorkspaceTree(directory))
+    if (replaceable !== undefined && this.writeCount(workspaceId) !== replaceable) return false
     // A switch, checked again here: a run can have started since it began, and nothing awaits before the import.
     if (branch !== undefined) this.assertNotBusy(workspaceId)
     const { workspaces, collections, workflows, environments, presets, workspaceGit } = this.repositories
@@ -2763,9 +2794,12 @@ export class GitSyncService {
    */
   private async writeAndCommit(workspaceId: string, directory: string, message?: string): Promise<string | undefined> {
     if ((await this.git.revParse(directory, "HEAD")) !== undefined) await this.assertWorkspaceFormat(directory, "HEAD")
-    // Read and serialized synchronously, so the commit holds one consistent state of the database.
+    // The count and the rows are read together, with no await between them, and
+    // `serialize` copies the rows before it yields: the commit holds one
+    // consistent state of the database, and a later edit stays uncommitted.
     const seen = this.writes.get(workspaceId) ?? 0
-    await writeWorkspaceTree(directory, serializeWorkspace(workspaceSnapshot(this.records(workspaceId))))
+    const files = await this.treeWork.serialize(this.records(workspaceId))
+    await writeWorkspaceTree(directory, files)
     await this.git.add(directory, ["."])
     const { entries } = await this.git.status(directory)
     const subject = message?.trim() ?? ""
@@ -2789,7 +2823,7 @@ export class GitSyncService {
     await this.prepareClone(workspaceId, directory, branch, {})
     const born = (await this.git.revParse(directory, "HEAD")) !== undefined
     if (born) await this.assertWorkspaceFormat(directory, "HEAD")
-    const tree = serializeWorkspace(workspaceSnapshot(this.records(workspaceId)))
+    const tree = await this.treeWork.serialize(this.records(workspaceId))
     const head = born ? await this.git.lsTree(directory, "HEAD", FORMAT_PATHS) : []
     return { tree, head }
   }

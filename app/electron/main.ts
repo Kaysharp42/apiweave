@@ -688,7 +688,7 @@ if (!hasSingleInstanceLock) {
     const runArtifacts = new RunArtifactRepository(database.kvStore)
     const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
     const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
-    const nodePresets = new NodePresetRepository(database.kvStore)
+    const nodePresets = new NodePresetRepository(database.kvStore, noteWorkspaceWrite)
     const snapshots = new SnapshotRepository(database.kvStore)
     const agents = new AgentRepository(database.kvStore)
     const secretStore = new SecretRepository(database.kvStore)
@@ -1354,7 +1354,6 @@ if (!hasSingleInstanceLock) {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
     })
-    sync.start().catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so
@@ -1529,6 +1528,12 @@ if (!hasSingleInstanceLock) {
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)
     startup.progress?.destroy()
+    // Only now, so reading the database and starting git do not compete with
+    // the first paint. A hidden start loads too, and a failed load still syncs.
+    void windowLoaded
+      .catch(() => false)
+      .then(() => sync.start())
+      .catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
     const hasUserDataDir =
       app.commandLine.hasSwitch("user-data-dir") ||
       process.argv.some((arg) => arg === "--user-data-dir" || arg.startsWith("--user-data-dir="))

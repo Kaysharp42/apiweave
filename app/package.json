@@ -182,6 +182,7 @@
       "node_modules/node-pty/**/*",
       "dist/desktop/script-worker.cjs",
       "dist/desktop/database-worker.cjs",
+      "dist/desktop/git-worker.cjs",
       "dist/desktop/migrations/*.sql"
     ],
     "win": {

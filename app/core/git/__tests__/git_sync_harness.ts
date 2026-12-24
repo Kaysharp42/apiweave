@@ -56,6 +56,8 @@ export interface HarnessOptions {
   readonly onOpened?: (workspaceId: string) => void
   /** Why the workspace's records may not be replaced now, or null. */
   readonly busyWith?: GitSyncServiceOptions["busyWith"]
+  /** Where trees are serialized; the calling thread unless a test holds it. */
+  readonly treeWork?: GitSyncServiceOptions["treeWork"]
 }
 
 /** A database whose repositories report their writes to a sync service over real git in a temporary root. */
@@ -70,7 +72,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
     collections: new CollectionRepository(db.kvStore, note),
     workflows: new WorkflowRepository(db.kvStore, (event) => sync?.workflowChanged(event)),
     environments: new EnvironmentRepository(db.kvStore, note),
-    presets: new NodePresetRepository(db.kvStore),
+    presets: new NodePresetRepository(db.kvStore, note),
     workspaceGit: new WorkspaceGitRepository(db.kvStore),
   }
   const workspaceId = repositories.workspaces.create({ name: "Acme QA", slug: "acme-qa" }).workspaceId
@@ -86,6 +88,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
       onImported: options.onImported,
       onOpened: options.onOpened,
       busyWith: options.busyWith,
+      treeWork: options.treeWork,
     })
   sync = start()
   const harness: Harness = {

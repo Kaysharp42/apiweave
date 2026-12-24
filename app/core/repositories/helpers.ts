@@ -80,7 +80,7 @@ export function insertAndRead<Mapped>(
 }
 
 /** The tables whose rows belong to one workspace through `workspace_id`, and are scoped by a `scopeId` that mirrors it. */
-type WorkspaceScopedTable = "collections" | "environments"
+type WorkspaceScopedTable = "collections" | "environments" | "node_presets"
 
 /**
  * The tables whose rows a branch may lack. A row the open branch does not have

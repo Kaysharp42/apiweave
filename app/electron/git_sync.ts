@@ -1,6 +1,7 @@
 // fallow-ignore-file code-duplication -- this is a registration table of parallel one-line `handleWorkspace(...)` calls; each channel's handler has its own signature, so a loop would lose the per-channel typing, and `handleWorkspace` already owns the sender guard.
 import { mkdirSync } from "node:fs"
 import path from "node:path"
+import { Worker } from "node:worker_threads"
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron"
 import { z } from "zod"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
@@ -20,6 +21,7 @@ import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
 import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
+import { TreeWorkerClient } from "../core/git/tree_worker_client"
 import { GIT_CHANNELS } from "../core/ipc/channels"
 import { getLogger } from "../core/logging/logger"
 
@@ -62,6 +64,10 @@ export function createGitSync(
     cloneRoot: path.join(userDataPath, "git"),
     git: new GitService({ hooksDir }),
     repositories,
+    // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
+    treeWork: new TreeWorkerClient(
+      () => new Worker(path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)),
+    ),
     onStatusChanged,
     onImported: (workspaceId) => {
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId })

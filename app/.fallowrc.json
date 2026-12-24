@@ -8,6 +8,7 @@
     "electron/browser_install_host.ts",
     "core/cli/bin.ts",
     "core/db/startup_worker.ts",
+    "core/git/tree_worker.ts",
     "core/mcp/launcher/bin.ts",
     "core/runner/script_worker.ts",
     "scripts/check-cli.mjs",
