@@ -333,6 +333,8 @@ describe("WorkflowRepository", () => {
         { nodeId: "c3", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-2" } },
         { nodeId: "c4", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: null } },
         { nodeId: "s1", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "g1", type: "group", position: { x: 0, y: 0 } },
+        { nodeId: "t1", type: "note", position: { x: 0, y: 0 } },
       ],
     })
     const plain = workflows.create({ workspaceId, name: "plain" })

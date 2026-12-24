@@ -317,9 +317,8 @@ interface UseWorkflowPollingParams {
   }[];
   setNodes: (updater: (nds: Node[]) => Node[]) => void;
   selectedEnvironment: string | null | undefined;
-  reactFlowInstanceRef: MutableRefObject<{
-    setCenter: (x: number, y: number, opts: { zoom: number }) => void;
-  } | null> | null;
+  /** Brings a step into view, opening its chapter on a map. */
+  showStepRef?: MutableRefObject<(nodeId: string) => void>;
   // Latest canvas-save fn, kept in a ref because it's defined after this hook
   // is called in WorkflowCanvas. Awaited before a run so the scheduler loads
   // the current graph, not a copy stale by up to one autosave debounce.
@@ -381,7 +380,7 @@ export default function useWorkflowPolling({
   edges,
   setNodes,
   selectedEnvironment,
-  reactFlowInstanceRef,
+  showStepRef,
   saveWorkflowRef,
   camera,
   ...settings
@@ -800,20 +799,8 @@ export default function useWorkflowPolling({
           ),
         );
 
-        const instance = reactFlowInstanceRef?.current;
         const firstId = invalidIds.values().next().value;
-        if (instance && firstId) {
-          const target = nodes.find((n) => n.id === firstId);
-          if (target) {
-            try {
-              instance.setCenter(target.position.x, target.position.y, {
-                zoom: 1.2,
-              });
-            } catch {
-              // ignore
-            }
-          }
-        }
+        if (firstId) showStepRef?.current(firstId);
 
         const details = blocking
           .map((d, index) => {
@@ -925,7 +912,7 @@ export default function useWorkflowPolling({
       selectedEnvironment,
       nodes,
       edges,
-      reactFlowInstanceRef,
+      showStepRef,
       clearCanvasForRun,
       attachToRun,
       announceLoadResult,

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
 import {
   CollectionSchema,
   JsonValueSchema,
@@ -61,6 +62,7 @@ const ExportedWorkflowSchema = z
     selectedEnvironmentId: z.string().nullable(),
     browser: WorkflowBrowserSettingsSchema.optional(),
     nodeTemplates: z.array(JsonValueSchema).optional(),
+    canvasLayout: CanvasLayoutSchema.nullable().optional(),
   })
   .strict()
 
@@ -312,7 +314,12 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     projectName: z.string().optional(),
   }).strict()
   const convertPostman = (i: z.infer<typeof postmanInput>) =>
-    convertPostmanCollection(i.collection, { workspaceId: i.workspaceId, mode: i.mode, environment: i.environment })
+    convertPostmanCollection(i.collection, {
+      workspaceId: i.workspaceId,
+      mode: i.mode,
+      environment: i.environment,
+      layout: deps.imports.defaultLayout(),
+    })
 
   router.register("projects", "previewPostman", {
     input: postmanInput,

@@ -1,35 +1,44 @@
-import { FRAME_NODE_TYPE, isFrameNode } from "@shared/graph/frames";
+import {
+  FRAME_FALLBACK_HEIGHT,
+  FRAME_FALLBACK_WIDTH,
+  FRAME_MIN_HEIGHT,
+  FRAME_MIN_WIDTH,
+  FRAME_NODE_TYPE,
+  GROUP_PAD,
+  isFrameNode,
+} from "@shared/graph/frames";
 import {
   NODE_FALLBACK_HEIGHT,
   NODE_FALLBACK_WIDTH,
-} from "@shared/layout/dagreLayout";
+} from "@shared/layout/layoutGraph";
 import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { GroupOutcome } from "../types/GroupOutcome";
 import { nodeBounds } from "./nodeBounds";
 
-export { FRAME_NODE_TYPE, isFrameNode };
-
-/** Breathing room between the selection's bounding box and the frame edge. */
-// fallow-ignore-next-line code-duplication -- frame geometry constants share syntax, not behavior, with unrelated camera tuning constants.
-export const GROUP_PAD = 28;
-
-/** A frame with no size yet — a paste, or a hand-written workflow JSON. */
-export const FRAME_FALLBACK_WIDTH = 320;
-export const FRAME_FALLBACK_HEIGHT = 220;
-
-/**
- * The smallest a frame may get. `GroupNode`'s resizer enforces it on a drag;
- * auto-layout's refit honours the same floor, so a frame holding one small
- * node does not shrink below a grabbable size.
- */
-export const FRAME_MIN_WIDTH = 160;
-export const FRAME_MIN_HEIGHT = 120;
+export {
+  FRAME_FALLBACK_HEIGHT,
+  FRAME_FALLBACK_WIDTH,
+  FRAME_MIN_HEIGHT,
+  FRAME_MIN_WIDTH,
+  FRAME_NODE_TYPE,
+  GROUP_PAD,
+  isFrameNode,
+};
 
 function nodeSize(node: CanvasNode): { width: number; height: number } {
   return {
     width: node.measured?.width ?? node.width ?? NODE_FALLBACK_WIDTH,
     height: node.measured?.height ?? node.height ?? NODE_FALLBACK_HEIGHT,
+  };
+}
+
+/** {@link nodeSize}, except that a frame nothing has sized is a frame's fallback size. */
+export function sizeWithFrames(node: CanvasNode): { width: number; height: number } {
+  const frame = isFrameNode(node);
+  return {
+    width: node.measured?.width ?? node.width ?? (frame ? FRAME_FALLBACK_WIDTH : NODE_FALLBACK_WIDTH),
+    height: node.measured?.height ?? node.height ?? (frame ? FRAME_FALLBACK_HEIGHT : NODE_FALLBACK_HEIGHT),
   };
 }
 

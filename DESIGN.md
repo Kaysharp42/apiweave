@@ -557,6 +557,11 @@ Governed by §7. Component-level form:
   35 points, up to the full tint: 80% or 100%. The Catppuccin violet tint is the
   theme's mauve (`--aw-group-tint-violet`), because its branch-edge lavender
   reads as the info blue once it is only a dashed edge.
+- **Frame bar:** one 28px key plate on the frame's top border, its left edge in
+  line with the steps: tint dot and name, the close arrow on a Map, then, while
+  selected, a hairline, the six tints as 12px dots in 20×24px targets, a
+  hairline and Ungroup. The current tint has a ring. No control has a plate of
+  its own.
 - **Notes share one text edge:** the note's glyph is a 32px gutter; its title
   and body start on the same line. The body grows with its content and shows no
   native resize grip.
@@ -568,9 +573,28 @@ Governed by §7. Component-level form:
 - **One fact, one rendering:** one 16px status affordance plus the border and
   glow that state implies.
 
+### Canvas layouts and detail
+
+- **Layout menu:** the wand in the bottom-left controls applies the default
+  layout; pointing at it, right-click or a long press opens a menu of **Rows**,
+  **Map** and **Line**, in that order, that stays open after a choice.
+- **Chapter card (Map):** a 300×132 slab for one folded frame: tint dot, name,
+  step count (`done of total` once it runs) and open arrow; up to three lines of
+  what it calls, name left and `POST /orders` right in mono, each different call
+  once; and along the bottom one mark per step in the order they run, 10px tall
+  for a call and 4px for a check, neutral at rest and in the step's own state
+  colour after. It takes a step's state border, wash, glow and glyph
+  (`NODE_STATUS_STYLES`), and a failed card names the step that failed.
+- **Detail levels:** from 62% zoom a step shows everything; from 20% its icon,
+  name and status; below that a status block. A step never changes size.
+
 ### Connections (ReactFlow)
 
-- **Path:** bezier; edges leaving one node fan out from one source point.
+- **Path:** bezier while it is clear; edges leaving one node fan out from one
+  source point. An edge the curve would draw behind a step or card, steeply
+  across rows, backwards, or in or out of an open frame runs in right angles
+  with 16px corners, only in the space between rows and columns. Edges from one
+  step, or into one, share a line there; others keep 10px apart.
 - **State is what the path carried:** idle stroke in `--aw-edge-idle`, which
   clears 3:1 against the canvas ground in every theme; active 1.5px amber with
   one travelling dot; traversed green at 55%; failed red; skipped dashed. An

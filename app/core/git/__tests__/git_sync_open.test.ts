@@ -444,7 +444,7 @@ describe("GitSyncService.openFromGit", () => {
 
     it("refuses a newer format version, saying so", async () => {
       const files = validTree()
-      files.set(".apiweave/format.json", `${JSON.stringify({ format: "apiweave-workspace", version: 3 })}\n`)
+      files.set(".apiweave/format.json", `${JSON.stringify({ format: "apiweave-workspace", version: 4 })}\n`)
       const target = openHarness()
 
       await expect(target.sync.openFromGit(await publishFiles(target, "newer", files))).rejects.toThrow(

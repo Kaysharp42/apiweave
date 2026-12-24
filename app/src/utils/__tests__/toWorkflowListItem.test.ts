@@ -49,7 +49,7 @@ describe("toWorkflowListItem", () => {
     });
   });
 
-  it("counts nodes and gathers every targeted Call node, keeping duplicates", () => {
+  it("counts steps and gathers every targeted Call node, keeping duplicates", () => {
     const item = toWorkflowListItem(
       workflow({
         description: "desc",
@@ -60,6 +60,8 @@ describe("toWorkflowListItem", () => {
           node("http-request"),
           node("workflow", { targetWorkflowId: "wf-3" }),
           node("workflow", { targetWorkflowId: "wf-2" }),
+          node("group"),
+          node("note"),
         ],
       }),
     );

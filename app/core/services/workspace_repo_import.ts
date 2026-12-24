@@ -143,6 +143,7 @@ export class WorkspaceRepoImporter {
       selectedEnvironmentId: incoming.selectedEnvironmentId,
       browser: incoming.browser ?? {},
       nodeTemplates: keepWithheldNodeTemplates(stored, incoming.nodeTemplates),
+      canvasLayout: incoming.canvasLayout,
     }
     const warning = withheldPlaceholderWarning(incoming.name, stored, fields)
     if (warning !== undefined) warnings.push(warning)
@@ -285,6 +286,7 @@ function workflowFileFromSnapshot(incoming: WorkspaceSnapshot["workflows"][numbe
     selectedEnvironmentId: incoming.selectedEnvironmentId,
     ...(incoming.browser !== undefined ? { browser: incoming.browser } : {}),
     nodeTemplates: incoming.nodeTemplates,
+    canvasLayout: incoming.canvasLayout,
   }
 }
 

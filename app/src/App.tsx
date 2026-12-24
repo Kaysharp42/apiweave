@@ -25,6 +25,7 @@ import { apiweave, desktop } from "./utils/apiweaveClient";
 import { getLastWorkspaceSlug } from "./utils/workspacePreference";
 import type { Workspace } from "./types/Workspace";
 import useCanvasSurfaceStore from "./stores/CanvasSurfaceStore";
+import useCanvasSettingsStore from "./stores/CanvasSettingsStore";
 import { AppContext } from "./contexts/AppContext";
 import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
@@ -277,6 +278,11 @@ function App() {
       return true;
     }
   });
+
+  // Read once: the wand needs the default layout before Settings is ever opened.
+  useEffect(() => {
+    void useCanvasSettingsStore.getState().load();
+  }, []);
 
   // The theme is painted before first paint by the inline script in
   // `index.html`; this keeps it current after a switch (and after the OS

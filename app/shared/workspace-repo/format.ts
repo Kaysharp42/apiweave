@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { slugify } from "../text/slugify"
+import type { CanvasLayout } from "../types/CanvasLayout"
 import type { JsonValue } from "../types/JsonValue"
+import { CanvasLayoutSchema } from "../zod-schemas/CanvasLayoutSchema"
 import type { WorkflowBrowserSettings } from "../types/WorkflowBrowserSettings"
 import type { Workspace } from "../types/Workspace"
 import { WorkflowBrowserSettingsSchema } from "../zod-schemas/WorkflowBrowserSettingsSchema"
@@ -13,7 +15,7 @@ import { WorkflowNodeSchema } from "../zod-schemas/WorkflowNodeSchema"
 /**
  * A workspace as a tree of JSON files, the repository git sync commits:
  *
- *   .apiweave/format.json            {"format": "apiweave-workspace", "version": 2}
+ *   .apiweave/format.json            {"format": "apiweave-workspace", "version": 3}
  *   .gitattributes                   * text eol=lf
  *   workspace.json                   id, name, description
  *   projects/<slug>--<id>.json       name, description, color, workflow order
@@ -53,7 +55,9 @@ import { WorkflowNodeSchema } from "../zod-schemas/WorkflowNodeSchema"
  *
  * An environment may extend one other environment in the same workspace
  * (`baseEnvironmentId`). Version 2 writes the id; version 1 holds no such field
- * and every environment extends none. A tree must not name a base it does not
+ * and every environment extends none. Version 3 writes a workflow's
+ * `canvasLayout`; versions 1 and 2 hold none, and every workflow reads as
+ * never arranged. A tree must not name a base it does not
  * hold, extend itself, or form a chain deeper than
  * `MAX_BASE_ENVIRONMENT_CHAIN_DEPTH`. Node presets travel too: their stable id,
  * name, node type and sanitized config, with no revision or timestamps.
@@ -69,12 +73,13 @@ import { WorkflowNodeSchema } from "../zod-schemas/WorkflowNodeSchema"
 export const WORKSPACE_FORMAT = "apiweave-workspace"
 /**
  * The format this build writes. Version 2 added `baseEnvironmentId` to an
- * environment file; version 1 is still read, with every environment extending
- * none. A version above this one was written by a newer APIWeave and is refused
- * rather than guessed at.
+ * environment file and version 3 `canvasLayout` to a workflow file; older
+ * versions are still read, with every environment extending none (1) and every
+ * workflow never arranged (1 and 2). A version above this one was written by a
+ * newer APIWeave and is refused rather than guessed at.
  */
-export const WORKSPACE_FORMAT_VERSION = 2
-const READABLE_FORMAT_VERSIONS: readonly number[] = [1, WORKSPACE_FORMAT_VERSION]
+export const WORKSPACE_FORMAT_VERSION = 3
+const READABLE_FORMAT_VERSIONS: readonly number[] = [1, 2, WORKSPACE_FORMAT_VERSION]
 export const FORMAT_FILE = ".apiweave/format.json"
 export const ATTRIBUTES_FILE = ".gitattributes"
 /** What `.gitattributes` always holds: every file is text with LF endings, whatever a checkout's settings say. */
@@ -120,7 +125,7 @@ export const FormatFileSchema = z
   .object({
     format: z.literal(WORKSPACE_FORMAT, { message: "this is not an APIWeave workspace repository" }),
     version: z.number().int().refine((version) => READABLE_FORMAT_VERSIONS.includes(version), {
-      message: `this repository was written by a newer APIWeave (only format versions ${READABLE_FORMAT_VERSIONS.join(" and ")} are supported); update APIWeave to open it`,
+      message: `this repository was written by a newer APIWeave (only format versions ${READABLE_FORMAT_VERSIONS.join(", ")} are supported); update APIWeave to open it`,
     }),
   })
   .strict()
@@ -176,8 +181,12 @@ export const WorkflowFileSchema = z
     nodes: z.array(conforming(WorkflowNodeSchema)),
     edges: z.array(conforming(WorkflowEdgeSchema)),
     nodeTemplates: z.array(JsonValueSchema),
+    canvasLayout: CanvasLayoutSchema.nullable(),
   })
   .strict()
+
+/** A version-1 or version-2 workflow file: the same without `canvasLayout`. Read as never arranged. */
+export const WorkflowFileV2Schema = WorkflowFileSchema.omit({ canvasLayout: true })
 
 export const EnvironmentFileSchema = z
   .object({
@@ -246,6 +255,7 @@ interface WorkflowFileContent {
   readonly nodes: readonly JsonValue[]
   readonly edges: readonly JsonValue[]
   readonly nodeTemplates?: readonly JsonValue[] | undefined
+  readonly canvasLayout?: CanvasLayout | null | undefined
 }
 
 /** What an environment file holds besides its default flag. */
@@ -340,6 +350,7 @@ export function workflowDocument(workflow: WorkflowFileContent, head: Readonly<R
     description: workflow.description ?? "",
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
     ...(workflow.browser !== undefined ? { browser: browserDocument(workflow.browser) } : {}),
+    canvasLayout: workflow.canvasLayout ?? null,
     tags: [...workflow.tags],
     variables: workflow.variables,
     nodes: sortNodes(workflow.nodes.map(roundPosition)),

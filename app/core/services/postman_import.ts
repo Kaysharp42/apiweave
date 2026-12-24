@@ -1,10 +1,13 @@
 import { z } from "zod"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview"
 import type { PostmanRequiredSecret } from "@shared/types/PostmanRequiredSecret"
 import { ValidationError } from "../ipc/errors"
-import { chainEdges, makeEndNode, makeStartNode, positionForIndex } from "./import_parsers"
+import { chainRequests, UNPLACED } from "./import_parsers"
 import { SCHEMA_VERSION, type ExportedEnvironment, type ExportedWorkflow, type ProjectBundle } from "./project_export_service"
+import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
+import { ROW_GAP } from "@shared/layout/wrapRows"
 import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
 import { safeName } from "@shared/env-file/envFile"
 
@@ -28,6 +31,8 @@ export interface PostmanImportOptions {
   readonly mode?: PostmanImportMode | undefined
   /** A Postman environment export, layered over the collection variables. */
   readonly environment?: unknown
+  /** The layout the new workflows are arranged with and remember; rows when absent. */
+  readonly layout?: CanvasLayout | undefined
 }
 
 export interface PostmanConversion {
@@ -359,6 +364,7 @@ class PostmanConverter {
       edges: workflow.edges,
       variables: this.workflowVariables(workflow.setVariables),
       tags: ["postman-import"],
+      canvasLayout: this.options.layout ?? "rows",
       selectedEnvironmentId: environmentId,
       nodeTemplates: [],
     }))
@@ -445,25 +451,21 @@ class PostmanConverter {
   // -------- Building a workflow with Postman-style {{placeholders}} --------
 
   private buildWorkflow(plan: PlannedWorkflow): BuiltWorkflow {
-    const start = makeStartNode()
-    const httpNodes: JsonValue[] = []
-    const httpIds: string[] = []
+    const httpNodes: ReturnType<PostmanConverter["buildRequestNode"]>[] = []
     const setVariables = new Set<string>()
     const notes: string[] = []
-    plan.requests.forEach((request, index) => {
-      const node = this.buildRequestNode(request, index, setVariables, notes, plan.name)
-      httpNodes.push(node.node)
-      httpIds.push(node.nodeId)
-    })
+    for (const request of plan.requests) {
+      httpNodes.push(this.buildRequestNode(request, setVariables, notes, plan.name))
+    }
     for (const name of setVariables) if (!this.setAnywhere.has(name)) this.setAnywhere.set(name, plan.name)
-    const end = makeEndNode(plan.requests.length)
-    const nodes: JsonValue[] = [toJson(start), ...httpNodes, toJson(end)]
+    const chain = chainRequests(httpNodes, this.options.layout)
+    const nodes: JsonValue[] = chain.nodes.map(toJson)
     if (notes.length > 0) {
       nodes.push({
         nodeId: this.nextNodeId(),
         type: "note",
         label: "Postman scripts",
-        position: { x: 100, y: end.position.y + 300 },
+        position: { x: 0, y: bottomOf(chain.nodes) + ROW_GAP },
         config: {
           content: `Postman scripts APIWeave did not convert. They are kept for reference; nothing in this note runs.\n\n${notes.join("\n\n")}`,
         },
@@ -473,7 +475,7 @@ class PostmanConverter {
       name: plan.name,
       description: plan.description,
       nodes,
-      edges: chainEdges(start.nodeId, httpIds, end.nodeId).map(toJson),
+      edges: chain.edges.map(toJson),
       setVariables,
       requestCount: plan.requests.length,
     }
@@ -481,11 +483,10 @@ class PostmanConverter {
 
   private buildRequestNode(
     planned: PlannedRequest,
-    index: number,
     setVariables: Set<string>,
     notes: string[],
     workflowName: string,
-  ): { node: JsonValue; nodeId: string } {
+  ): { nodeId: string; type: "http-request"; label: string; position: { x: number; y: number }; config: Record<string, JsonValue> } {
     const name = planned.item.name?.trim() || "Request"
     const request = typeof planned.item.request === "string" ? { url: planned.item.request } : planned.item.request ?? {}
     const where = `"${workflowName}" › "${name}"`
@@ -506,10 +507,7 @@ class PostmanConverter {
     this.convertScripts(planned.item.event ?? [], name, where, setVariables, notes, config)
 
     const nodeId = this.nextNodeId()
-    return {
-      nodeId,
-      node: { nodeId, type: "http-request", label: name, position: positionForIndex(index), config },
-    }
+    return { nodeId, type: "http-request", label: name, position: UNPLACED, config }
   }
 
   private convertMethod(method: string | undefined, where: string): string {
@@ -915,4 +913,10 @@ function toJson(value: unknown): JsonValue {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** The lowest edge of an arranged graph. A framed node is relative to its frame, which covers it. */
+function bottomOf(nodes: readonly { readonly position: { readonly y: number }; readonly parentId?: string | undefined; readonly config?: object | undefined }[]): number {
+  return Math.max(...nodes.filter((node) => node.parentId === undefined).map((node) =>
+    node.position.y + ((node.config as { height?: number } | undefined)?.height ?? NODE_FALLBACK_HEIGHT)))
 }

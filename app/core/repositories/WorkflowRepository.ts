@@ -9,6 +9,7 @@ import type { AssertionItem } from "@shared/types/AssertionItem"
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { slugify } from "@shared/text/slugify"
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
+import { FRAME_NODE_TYPE, NOTE_NODE_TYPE } from "@shared/graph/frames"
 import { generateId } from "../id"
 import { getLogger } from "../logging/logger"
 import {
@@ -41,13 +42,14 @@ export type WorkflowCreate = Pick<Workflow, "workspaceId" | "name"> &
       | "selectedEnvironmentId"
       | "browser"
       | "nodeTemplates"
+      | "canvasLayout"
     >
   >
 
 export type WorkflowUpdate = Partial<
   Pick<
     Workflow,
-    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "browser" | "nodeTemplates"
+    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "browser" | "nodeTemplates" | "canvasLayout"
   >
 >
 
@@ -100,14 +102,16 @@ const COLLECTION_ID = "json_extract(settings_json, '$.collectionId')"
 
 /**
  * `listItems`: the sidebar's rows, projected inside SQLite so no graph crosses
- * into JS. `json_array_length` counts nodes; the subquery gathers each Call
- * Workflow node's string target (mirrors the renderer's `departingCallTargets`).
+ * into JS. The first subquery counts steps, leaving out groups and notes; the
+ * second gathers each Call Workflow node's string target. Both mirror the
+ * renderer's `toWorkflowListItem`.
  */
 const LIST_ITEMS_SQL = `SELECT id, workspace_id, name, rev,
   json_extract(settings_json, '$.description') AS description,
   ${COLLECTION_ID} AS collection_id,
   json_extract(settings_json, '$.selectedEnvironmentId') AS selected_environment_id,
-  COALESCE(json_array_length(graph_json, '$.nodes'), 0) AS node_count,
+  (SELECT count(*) FROM json_each(graph_json, '$.nodes') AS node
+     WHERE json_extract(node.value, '$.type') NOT IN ('${FRAME_NODE_TYPE}', '${NOTE_NODE_TYPE}')) AS node_count,
   (SELECT json_group_array(json_extract(node.value, '$.config.targetWorkflowId'))
      FROM json_each(graph_json, '$.nodes') AS node
      WHERE json_extract(node.value, '$.type') = 'workflow'
@@ -168,6 +172,8 @@ interface WorkflowSettings {
   readonly selectedEnvironmentId: string | null
   readonly nodeTemplates: readonly JsonValue[]
   readonly browser?: WorkflowBrowserSettings | undefined
+  /** Left out while null, so a row stored before the field existed still serializes to the same text. */
+  readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
 interface WorkflowSettingsInput {
@@ -177,8 +183,10 @@ interface WorkflowSettingsInput {
   readonly selectedEnvironmentId?: string | null | undefined
   readonly nodeTemplates?: readonly JsonValue[] | undefined
   readonly browser?: WorkflowBrowserSettings | undefined
+  readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
+/** The stored settings of a row: everything not given, empty. */
 function settingsOf(fields: WorkflowSettingsInput): WorkflowSettings {
   const browser = storedBrowser(fields.browser)
   return {
@@ -188,6 +196,7 @@ function settingsOf(fields: WorkflowSettingsInput): WorkflowSettings {
     selectedEnvironmentId: fields.selectedEnvironmentId ?? null,
     nodeTemplates: requestTemplates(fields.nodeTemplates),
     ...(browser !== undefined ? { browser } : {}),
+    ...(fields.canvasLayout ? { canvasLayout: fields.canvasLayout } : {}),
   }
 }
 
@@ -662,6 +671,7 @@ function rowToWorkflow(row: WorkflowRow): Workflow {
     selectedEnvironmentId: settings.selectedEnvironmentId,
     ...(browser !== undefined ? { browser } : {}),
     nodeTemplates: [...settings.nodeTemplates],
+    canvasLayout: settings.canvasLayout ?? null,
     rev: row.rev,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

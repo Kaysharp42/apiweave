@@ -282,6 +282,7 @@ describe("useStepReplay", () => {
         edges,
         variables: {},
         browser: {},
+        canvasLayout: null,
         resetKey: 0,
         enabled: true,
         apply: (entry) => {

@@ -36,6 +36,10 @@ const WORKFLOW_ID = "wf-node-canvas-visual";
 const KINDS_WORKFLOW_ID = "wf-node-canvas-kinds";
 const SWAGGER_WORKFLOW_ID = "wf-node-canvas-swagger";
 
+// Wide enough that the fitted graph stays above the zoom where steps drop to
+// their names, so the cases below can reach a step's content.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 type CanvasTheme = "light" | "dark" | "catppuccin-mocha";
 
 /** Owner decision (brief §10 Q14): Mocha covers the interface-theme path. */
@@ -982,6 +986,57 @@ for (const theme of THEMES) {
       await page.waitForTimeout(900);
       await shootCanvas(page, `current-kinds-finished-${theme}`);
     });
+  });
+}
+
+async function canvasZoom(page: Page): Promise<number> {
+  return page
+    .locator(".react-flow__viewport")
+    .evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a);
+}
+
+/** Zooms out with the Controls button until the canvas is at or below `zoom`. */
+async function zoomOutTo(page: Page, zoom: number): Promise<void> {
+  const button = page.locator(".react-flow__controls-zoomout").first();
+  while ((await canvasZoom(page)) > zoom) {
+    await button.click({ force: true });
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(400);
+}
+
+/** Every node's box in canvas pixels, which the viewport transform does not touch. */
+async function nodeSizes(page: Page): Promise<string[]> {
+  return page
+    .locator(".react-flow__node")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const element = node as HTMLElement;
+        return `${element.dataset.id} ${element.offsetWidth}x${element.offsetHeight}`;
+      }),
+    );
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`names stay readable zoomed out, and no node changes size (${theme})`, async ({
+    page,
+  }) => {
+    await installRunnableIpc(page, { workflow: WORKFLOW, theme });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+
+    const canvas = page.getByLabel("Workflow canvas");
+    const zoomIn = page.locator(".react-flow__controls-zoomin").first();
+    while ((await canvasZoom(page)) < 0.65) await zoomIn.click({ force: true });
+    await expect(canvas).toHaveAttribute("data-detail", "full");
+    const sizes = await nodeSizes(page);
+
+    await zoomOutTo(page, 0.34);
+    await expect(canvas).toHaveAttribute("data-detail", "name");
+    expect(await nodeSizes(page)).toEqual(sizes);
+    const name = page.locator('.react-flow__node[data-id="login"] .aw-node-far__name');
+    await expect(name).toBeVisible();
+    expect((await name.boundingBox())!.height).toBeGreaterThanOrEqual(8);
+    await shootCanvas(page, `current-canvas-far-names-${theme}`);
   });
 }
 

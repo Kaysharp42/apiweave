@@ -23,6 +23,7 @@ import {
   WORKSPACE_FORMAT,
   WORKSPACE_FORMAT_VERSION,
   WorkflowFileSchema,
+  WorkflowFileV2Schema,
   WorkspaceFileSchema,
   compare,
   environmentDocument,
@@ -115,6 +116,7 @@ interface WorkflowContent {
   readonly selectedEnvironmentId?: string | null | undefined
   readonly browser?: WorkflowBrowserSettings | undefined
   readonly nodeTemplates?: readonly unknown[] | undefined
+  readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
 interface TreeFile {
@@ -185,7 +187,12 @@ export function parseWorkspace(files: ReadonlyMap<string, string>): WorkspaceSna
   const snapshot: WorkspaceSnapshot = {
     workspace: readFile(files, WORKSPACE_FILE, WorkspaceFileSchema),
     projects: readRecords(files, "projects", ProjectFileSchema, (project) => project.projectId),
-    workflows: readRecords(files, "workflows", WorkflowFileSchema, (workflow) => workflow.workflowId),
+    workflows: readRecords<z.infer<typeof WorkflowFileV2Schema> | z.infer<typeof WorkflowFileSchema>>(
+      files,
+      "workflows",
+      format.version < 3 ? WorkflowFileV2Schema : WorkflowFileSchema,
+      (workflow) => workflow.workflowId,
+    ).map(withCanvasLayout),
     environments,
     presets: readRecords(files, "presets", PresetFileSchema, (preset) => preset.presetId),
   }
@@ -211,7 +218,7 @@ function fileSummary(kind: WorkspacePendingChangeKind, name: string, id: string)
  */
 const RECORD_SUMMARIES: Readonly<Record<string, (path: string, text: string) => RecordFileSummary>> = {
   projects: (path, text) => { const { projectId, name } = decode(path, text, ProjectFileSchema); return fileSummary("project", name, projectId) },
-  workflows: (path, text) => { const { workflowId, name } = decode(path, text, WorkflowFileSchema); return fileSummary("workflow", name, workflowId) },
+  workflows: (path, text) => { const { workflowId, name } = decodeWorkflowFile(path, text); return fileSummary("workflow", name, workflowId) },
   environments: (path, text) => { const { environmentId, name } = decodeEnvironmentFile(path, text); return fileSummary("environment", name, environmentId) },
   presets: (path, text) => { const { presetId, name } = decode(path, text, PresetFileSchema); return fileSummary("preset", name, presetId) },
 }
@@ -246,6 +253,7 @@ export function exportWorkflow(workflow: WorkflowContent): ExportedWorkflow {
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
     ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeTemplates: (workflow.nodeTemplates ?? []).map((template) => sanitizeExportValue(toPlain(template))),
+    canvasLayout: workflow.canvasLayout ?? null,
   }
 }
 
@@ -318,22 +326,32 @@ function repoPresetDocument(preset: PresetContent): Record<string, JsonValue> {
 
 /** An environment file of either version: a version-1 file holds no base, so it extends none. */
 function decodeEnvironmentFile(path: string, text: string): z.infer<typeof EnvironmentFileSchema> {
-  const value = parseJsonText(path, text)
-  try {
-    assertNoSecretValues(value as JsonValue)
-  } catch (error) {
-    throw new ValidationError(`${path}: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  const current = EnvironmentFileSchema.safeParse(value)
+  return decodeAnyVersion(path, text, EnvironmentFileSchema, EnvironmentFileV1Schema, withBaseEnvironment)
+}
+
+/** A workflow file of any version: one before version 3 holds no layout. */
+function decodeWorkflowFile(path: string, text: string): z.infer<typeof WorkflowFileSchema> {
+  return decodeAnyVersion(path, text, WorkflowFileSchema, WorkflowFileV2Schema, withCanvasLayout)
+}
+
+/** One file read without its tree's `format.json`: as the current version, else as the older one. */
+function decodeAnyVersion<T, L>(path: string, text: string, schema: z.ZodType<T>, legacySchema: z.ZodType<L>, upgrade: (legacy: L) => T): T {
+  const value = parseSecretFree(path, text)
+  const current = schema.safeParse(value)
   if (current.success) return current.data
-  const legacy = EnvironmentFileV1Schema.safeParse(value)
-  if (legacy.success) return { ...legacy.data, baseEnvironmentId: null }
+  const legacy = legacySchema.safeParse(value)
+  if (legacy.success) return upgrade(legacy.data)
   throw new ValidationError(`${path}: ${issueText(current.error)}`)
 }
 
 /** A version-1 environment as the current one reads it: it extends none. */
 function withBaseEnvironment(environment: z.infer<typeof EnvironmentFileV1Schema> | z.infer<typeof EnvironmentFileSchema>): z.infer<typeof EnvironmentFileSchema> {
   return "baseEnvironmentId" in environment ? environment : { ...environment, baseEnvironmentId: null }
+}
+
+/** A workflow from before version 3 as the current one reads it: never arranged. */
+function withCanvasLayout(workflow: z.infer<typeof WorkflowFileV2Schema> | z.infer<typeof WorkflowFileSchema>): z.infer<typeof WorkflowFileSchema> {
+  return "canvasLayout" in workflow ? workflow : { ...workflow, canvasLayout: null }
 }
 
 /** A repository's base-environment links must name environments in the same tree, and must not form a cycle. */
@@ -381,13 +399,18 @@ function readFile<T>(files: ReadonlyMap<string, string>, path: string, schema: z
 }
 
 function decode<T>(path: string, text: string, schema: z.ZodType<T>): T {
+  return checked(path, schema, parseSecretFree(path, text))
+}
+
+/** A file's JSON, refused when it holds a secret value. */
+function parseSecretFree(path: string, text: string): unknown {
   const value = parseJsonText(path, text)
   try {
     assertNoSecretValues(value as JsonValue)
   } catch (error) {
     throw new ValidationError(`${path}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return checked(path, schema, value)
+  return value
 }
 
 /** Every file of one record folder: directly inside it, named `<slug>--<id>.json` after the id it holds, each id once. */

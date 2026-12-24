@@ -7,6 +7,7 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - It calls the same handlers and services as the renderer. It never has its own service implementation and never calls an HTTP endpoint.
 - `tools.ts` is an explicit whitelist: a new handler reaches agents only once it is added there. Tests assert that the exclusions stay excluded.
 - Read and export tools redact persisted secrets in the response.
+- Layout is mandatory for agents: it runs once after the edits, through `workflows_layout` or `pendingLayouts.ts` two minutes later, and has no opt-out.
 - The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused.
 
 ## Stdio launcher (`launcher/`)

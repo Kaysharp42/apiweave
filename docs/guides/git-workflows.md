@@ -19,7 +19,7 @@ A repository is also a format other tools can read: `apiweave run` takes a folde
 ## Repository layout
 
 ```text
-.apiweave/format.json              {"format": "apiweave-workspace", "version": 2}
+.apiweave/format.json              {"format": "apiweave-workspace", "version": 3}
 .gitattributes                     * text eol=lf
 workspace.json                     workspace id, name, description
 projects/<slug>--<id>.json         name, description, color, workflow order (workflowId, enabled, continueOnFail)
@@ -29,7 +29,7 @@ presets/<slug>--<id>.json          node presets: name, nodeType, sanitized confi
 ```
 
 - A folder holding `.apiweave/format.json` is a workspace repository; `apiweave run` detects one that way.
-- **Version 2 adds the base environment and node presets.** Version 1 is still read, with every environment extending none and no presets. A repository written by a newer APIWeave is refused with a message to update the app.
+- **Version 2 adds the base environment and node presets.** Version 1 is still read, with every environment extending none and no presets. **Version 3 adds each workflow's `canvasLayout`** (how auto-layout arranged it); versions 1 and 2 are still read, with none. A repository written by a newer APIWeave is refused with a message to update the app.
 - **The folders are flat.** Moving a workflow between projects edits two JSON fields (the workflow's `projectId` and the projects' `workflowOrder`) and moves no file.
 - A file is named `<slug>--<id>.json`. The slug is the name in lowercase (`Orders / list` → `orders-list`) and is only cosmetic: the id inside the file is the identity, and the name must end in it. Renaming a workflow renames its file; git's rename detection and the id keep that a clean change.
 - Only the files above belong to APIWeave. A `README.md`, CI configuration or any other file you keep in the repository is left alone.

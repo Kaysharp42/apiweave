@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import useTabStore from "../stores/TabStore";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 
 interface UseAutoSaveParams {
   workflowId: string | undefined;
@@ -18,6 +19,7 @@ interface UseAutoSaveParams {
    * written anywhere else.
    */
   selectedEnvironment: string | null;
+  canvasLayout: CanvasLayout | null;
   saveWorkflow: (silent: boolean) => Promise<unknown>;
 }
 
@@ -27,6 +29,7 @@ interface Snapshot {
   vars: Record<string, unknown> | null;
   env: string | null;
   browser: string | null;
+  layout: CanvasLayout | null;
 }
 
 /** A snapshot holding nothing yet: the canvas has not shown a workflow. */
@@ -45,7 +48,8 @@ function isSameSnapshot(left: Snapshot, right: Snapshot): boolean {
     left.edges === right.edges &&
     left.vars === right.vars &&
     left.env === right.env &&
-    left.browser === right.browser
+    left.browser === right.browser &&
+    left.layout === right.layout
   );
 }
 
@@ -74,6 +78,7 @@ export default function useAutoSave({
   workflowVariables,
   workflowBrowser,
   selectedEnvironment,
+  canvasLayout,
   saveWorkflow,
 }: UseAutoSaveParams): () => Promise<void> {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -90,6 +95,7 @@ export default function useAutoSave({
     vars: null,
     env: null,
     browser: null,
+    layout: null,
   });
   /**
    * The signature the previous tracked render showed. Compared with the current
@@ -170,6 +176,7 @@ export default function useAutoSave({
     edges: edgesSig,
     vars: workflowVariables,
     env: selectedEnvironment,
+    layout: canvasLayout,
     browser: browserSig,
   });
   currentSnapshotRef.current = {
@@ -177,6 +184,7 @@ export default function useAutoSave({
     edges: edgesSig,
     vars: workflowVariables,
     env: selectedEnvironment,
+    layout: canvasLayout,
     browser: browserSig,
   };
 
@@ -259,6 +267,7 @@ export default function useAutoSave({
     workflowVariables,
     browserSig,
     selectedEnvironment,
+    canvasLayout,
     autoSaveEnabled,
     workflowId,
     isHydrated,

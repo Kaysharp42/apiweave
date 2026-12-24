@@ -2,7 +2,7 @@ import type { Rect } from "@xyflow/react";
 import {
   NODE_FALLBACK_HEIGHT,
   NODE_FALLBACK_WIDTH,
-} from "@shared/layout/dagreLayout";
+} from "@shared/layout/layoutGraph";
 
 /**
  * The box a set of nodes occupies in flow coordinates.

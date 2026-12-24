@@ -1,13 +1,17 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { useStore, type ReactFlowState } from "@xyflow/react";
 import { shallow } from "zustand/shallow";
+import { RealEdgesContext } from "../contexts/RealEdgesContext";
 import type { BranchInfo } from "../types/BranchInfo";
 
 /** How many edges leave this node. A primitive, so the node re-renders only when it changes. */
 export function useOutgoingBranchCount(nodeId: string): number {
+  const real = useContext(RealEdgesContext);
   return useStore(
     (state: ReactFlowState) =>
-      state.connectionLookup.get(`${nodeId}-source`)?.size ?? 0,
+      real?.filter((edge) => edge.source === nodeId).length ??
+      state.connectionLookup.get(`${nodeId}-source`)?.size ??
+      0,
   );
 }
 
@@ -17,21 +21,22 @@ export function useOutgoingBranchCount(nodeId: string): number {
  * a source label or an edge label actually changes — not on every drag.
  */
 export function useIncomingBranches(nodeId: string): BranchInfo[] {
+  const real = useContext(RealEdgesContext);
   const flat = useStore((state: ReactFlowState) => {
+    const incoming = real
+      ? real.filter((edge) => edge.target === nodeId)
+      : [...(state.connectionLookup.get(`${nodeId}-target`)?.values() ?? [])].map((connection) => ({
+          source: connection.source,
+          label: state.edgeLookup.get(connection.edgeId)?.label,
+        }));
     const out: string[] = [];
-    for (const connection of state.connectionLookup
-      .get(`${nodeId}-target`)
-      ?.values() ?? []) {
-      const edgeLabel = state.edgeLookup.get(connection.edgeId)?.label;
-      const sourceData = state.nodeLookup.get(connection.source)?.internals
-        .userNode.data;
+    for (const { source, label } of incoming) {
+      const sourceData = state.nodeLookup.get(source)?.internals.userNode.data;
       const sourceLabel = sourceData?.label;
       out.push(
-        connection.source,
-        typeof sourceLabel === "string" && sourceLabel
-          ? sourceLabel
-          : connection.source,
-        typeof edgeLabel === "string" ? edgeLabel : "",
+        source,
+        typeof sourceLabel === "string" && sourceLabel ? sourceLabel : source,
+        typeof label === "string" ? label : "",
       );
     }
     return out;

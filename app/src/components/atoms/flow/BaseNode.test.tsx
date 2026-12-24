@@ -71,6 +71,14 @@ describe("BaseNode state matrix", () => {
     expect(container.querySelector("[data-node-glow]")).not.toBeNull();
   });
 
+  it("carries the name on a far layer that assistive tech skips", () => {
+    const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
+    const layer = container.querySelector(".aw-node-far");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+    expect(layer).toHaveAttribute("title", "Login");
+    expect(layer?.querySelector("[data-name]")).toHaveAttribute("data-name", "Login");
+  });
+
   it("renders no glow layer at all when idle", () => {
     const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
     expect(container.querySelector("[data-node-glow]")).toBeNull();
@@ -706,12 +714,11 @@ describe("node layer motion is reduced-motion safe", () => {
    * looping animation with no reduced-motion escape — is invisible until someone
    * with the setting enabled opens the canvas.
    */
-  const FLOW_DIR = join("src", "components", "atoms", "flow");
 
-  it.each(["BaseNode.tsx", "NodeRunStrip.tsx"])(
+  it.each(["constants/NodeStatusStyles.ts", "components/atoms/flow/NodeRunStrip.tsx"])(
     "pairs every animation in %s with a reduced-motion escape",
     (fileName) => {
-      const source = readFileSync(join(FLOW_DIR, fileName), "utf-8");
+      const source = readFileSync(join("src", fileName), "utf-8");
       const animations = source.match(/\banimate-(?!none\b)[a-z-]+/g) ?? [];
 
       expect(animations.length).toBeGreaterThan(0);

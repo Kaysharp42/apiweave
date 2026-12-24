@@ -13,6 +13,7 @@
 - [Workflows and Tabs](#workflows-and-tabs)
 - [Building a Workflow](#building-a-workflow)
 - [The Toolbar](#the-toolbar)
+- [Arranging a Workflow](#arranging-a-workflow)
 - [The Add Nodes Panel](#the-add-nodes-panel)
 - [The Quick-Add Menu](#the-quick-add-menu)
 - [Connecting Nodes](#connecting-nodes)
@@ -90,6 +91,44 @@ Two more controls sit at the right end of the bar:
 - The agent launch button reads **Set folder** until the workflow or project has a folder, then shows the preferred agent's name with **Agent options** beside it. See [Coding Agents](coding-agents.md).
 
 A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, and **Move to project…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
+
+## Arranging a Workflow
+
+The wand in the controls at the bottom-left of the canvas arranges your workflow for you. Click it to use your default layout.
+
+There are three layouts:
+
+- **Rows** reads like a page. The flow runs left to right and wraps onto the next row. This is the default.
+- **Map** folds a large workflow into chapters you can open. See [Map](#map).
+- **Line** is one long line, left to right.
+
+To pick a layout, point at the wand. A menu opens beside it. You can also right-click the wand, press and hold it, or focus it and press the right arrow. The menu marks your default and the layout this workflow uses now.
+
+The menu stays open after you choose, so you can try one layout and then another. Each try is one step of [undo](#undo-and-redo), so `Ctrl+Z` takes you back. In the menu, the up and down arrows move, `Enter` applies, and `Escape` closes it.
+
+The command palette has **Auto-layout canvas** (your default), **Arrange in rows**, **Arrange as a map** and **Arrange in one line**.
+
+To change the default, choose **Change default…** in the menu, or open **Settings › Canvas › Default layout**. Imports that build a new workflow from requests use it too; an imported APIWeave file keeps its own layout. So do agents, when they create a workflow and do not choose a layout. A workflow keeps its own layout after it is arranged.
+
+When you zoom out, each step shows only its name, in larger text, with its status colour. Further out only the colour is left. A step you select keeps its details. An arranged workflow that fits on screen with readable names opens showing all of it.
+
+### Map
+
+**Map** groups related steps into chapters, such as **Auth**, **Cart** and **Payments**. Each chapter is shown as one card. The card has the chapter's name, the number of steps, the requests it makes, and a row of marks along the bottom: one for each step in the order they run, tall for a request and short for a check. During a run each mark takes the colour of its step, so you can see where a chapter is and where it failed. A workflow with only one subject gets no chapters and looks like **Rows**.
+
+A chapter is a [frame](nodes/note-and-frame.md). APIWeave finds them when you choose **Map**, and finds them again each time you choose it. Frames you drew are kept.
+
+- To open a chapter, click its arrow, double-click the card, or select it and press `Enter`. Do the same on its title bar arrow to close it.
+- Several chapters can be open. **Close all chapters** is in the right-click menu and the command palette.
+- In an open chapter you move, edit and connect steps as usual. To connect steps in two chapters, open both.
+- Cards cannot be dragged, and `Delete` does not remove them. To remove a chapter and keep its steps, select it and choose **Ungroup**.
+- A new step dropped on an open chapter joins it. Anywhere else it stays on its own.
+
+Rename a chapter, or change its colour, and it becomes yours. APIWeave then keeps it in every layout.
+
+Switching from **Map** to another layout removes the chapters APIWeave made, so it asks first. Your steps stay. Choose **Keep the map** to change nothing. `Ctrl+Z` brings the chapters back.
+
+During a run, each card shows how many of its steps are done. A card turns red when a step fails and names that step. Click the name to open the chapter at it. No chapter opens or closes by itself.
 
 ## The Add Nodes Panel
 
@@ -265,7 +304,7 @@ The minimap in the bottom-right corner is the graph overview. It is off by defau
 
 Turn it on, then drag inside it to pan the canvas and use the wheel over it to zoom.
 
-**Settings › Canvas** also holds **Auto-save**, **Left-drag on empty canvas** (**Pan** or **Box-select**), **Wheel zooms**, **Snap to grid** with **Grid size**, and **Contextual canvas tips**. These are per-machine settings. The full table is in [Canvas settings](app-tour.md#canvas-settings).
+**Settings › Canvas** also holds **Auto-save**, **Default layout** (see [Arranging a Workflow](#arranging-a-workflow)), **Left-drag on empty canvas** (**Pan** or **Box-select**), **Wheel zooms**, **Snap to grid** with **Grid size**, and **Contextual canvas tips**. These are per-machine settings. The full table is in [Canvas settings](app-tour.md#canvas-settings).
 
 ## Search and Shortcuts
 

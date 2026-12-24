@@ -130,6 +130,7 @@ async function saveDraft(id: string): Promise<void> {
         edges: draft.edges,
         variables: draft.variables,
         browser: draft.browser ?? {},
+        canvasLayout: draft.canvasLayout ?? null,
         selectedEnvironmentId: draft.selectedEnvironmentId ?? null,
         // The draft was cut from the tab's workflow at this revision; a
         // newer one on the server is someone else's edit, not ours to replace.

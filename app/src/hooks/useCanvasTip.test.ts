@@ -1,5 +1,6 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { useCanvasTip } from "./useCanvasTip";
 import type { CanvasTipContext } from "../types/CanvasTipContext";
 
@@ -14,6 +15,16 @@ const idleContext: CanvasTipContext = {
 describe("useCanvasTip", () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it("shows a tip in development too, where React runs updaters twice", async () => {
+    const { result, rerender } = renderHook(useCanvasTip, {
+      initialProps: idleContext,
+      wrapper: StrictMode,
+    });
+    rerender({ ...idleContext, canGroup: true });
+
+    await waitFor(() => expect(result.current.tip?.id).toBe("group-selection"));
   });
 
   it("clears the tip as soon as a run starts", () => {

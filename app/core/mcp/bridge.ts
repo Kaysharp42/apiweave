@@ -62,7 +62,6 @@ const advertisedNodeFields = {
   nodeId: z.string().min(1),
   label: z.string().nullable().optional(),
   parentId: z.string().min(1).nullable().optional().describe("Group node this node sits inside; null takes it out (patch only)."),
-  position: z.looseObject({ x: z.number().optional(), y: z.number().optional() }).optional(),
   config: z
     .record(z.string(), z.unknown())
     .optional()
@@ -91,7 +90,13 @@ const ADVERTISED_NODE_INPUT: ReadonlyMap<string, { readonly field: string; reado
  */
 const ADVERTISED_INPUT_OMITTED: ReadonlyMap<string, readonly string[]> = new Map([
   ["workflows_importOpenapi", ["dryRun"]],
+  // `workflows_layout` is the only way an agent arranges a canvas.
+  ["workflows_create", ["canvasLayout"]],
 ])
+
+/** What an agent is told when a graph write still carries a layout setting. */
+const LAYOUT_KEYS = new Set(["layout", "canvasLayout"])
+const LAYOUT_KEY_ERROR = "workflows_create and workflows_patch do not arrange the canvas and take no layout setting. Remove it. If you change steps or edges, call workflows_layout once after your last edit."
 
 /** `_meta` key Claude Code reads to load a tool up front instead of behind tool search. */
 const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const
@@ -181,7 +186,11 @@ function advertisedInput(name: string, input: z.ZodObject): z.ZodObject {
   if (loose === undefined) return base
   const description = base.shape[loose.field]?.description
   const list = z.array(loose.node).optional()
-  return base.extend({ [loose.field]: description === undefined ? list : list.describe(description) })
+  const { shape } = base.extend({ [loose.field]: description === undefined ? list : list.describe(description) })
+  // Still strict; only the message for a layout setting differs.
+  return z.strictObject(shape, {
+    error: (issue) => (issue.code === "unrecognized_keys" && issue.keys.some((key) => LAYOUT_KEYS.has(key)) ? LAYOUT_KEY_ERROR : undefined),
+  })
 }
 
 // fallow-ignore-next-line complexity
@@ -194,17 +203,8 @@ async function dispatchAsTool(
 ): Promise<CallToolResult> {
   // Copy: the SDK owns `args`, and the defaults below must not write into it.
   const payload = { ...args }
-  // MCP default: topology-aware auto-layout is on unless the caller opts out
-  // with `layout: false`. The service itself defaults to preserving positions
-  // (the renderer omits the key), so this default lives on the MCP transport —
-  // the one caller that never reasons about canvas coordinates — while the
-  // revision-aware layout decision lives in `WorkflowService` on the snapshot
-  // being saved, never on a redacted or pre-dispatch copy.
-  if (spec.autoLayout === true && payload["layout"] === undefined) {
-    payload["layout"] = true
-  }
   // MCP default: `runs_create` waits up to 10s so an agent gets the outcome in
-  // one call. Same reasoning as `layout` above — the service (and therefore the
+  // one call. The service (and therefore the
   // renderer, which observes runs over the per-run progress topic) defaults to
   // returning the queued snapshot immediately, so this agent-facing policy
   // lives on the MCP transport, never on the shared IPC handler.
@@ -226,11 +226,19 @@ async function dispatchAsTool(
     payload["view"] = "outline"
   }
 
+  let layoutPending = false
   let result
   try {
     result = await router.dispatch(
       { domain: spec.domain, action: spec.action, payload },
-      { redactSecrets: true, agent, ...(signal !== undefined ? { signal } : {}) },
+      {
+        redactSecrets: true,
+        agent,
+        layoutPending: () => {
+          layoutPending = true
+        },
+        ...(signal !== undefined ? { signal } : {}),
+      },
     )
   } catch (error) {
     // A cancelled wait is client-side cancellation (disconnect, explicit cancel,
@@ -260,7 +268,7 @@ async function dispatchAsTool(
       })
     }
     if (spec.resultProjection === "workflowWrite") {
-      const projected = projectWorkflowWrite(spec, payload, result.data)
+      const projected = projectWorkflowWrite(spec, payload, result.data, layoutPending)
       if (projected === undefined) {
         return { content: [{ type: "text", text: "internal error" }], isError: true }
       }

@@ -11,6 +11,7 @@ import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
 import { openAbout } from "../../stores/AboutStore";
 import { openShortcutsHelp } from "../../stores/ShortcutsHelpStore";
+import { useUncoverCanvas } from "../../hooks/useUncoverCanvas";
 import { shortcutLabel } from "../../constants/keyboardShortcuts";
 import type {
   CanvasCommand,
@@ -85,6 +86,7 @@ export function CommandPalette({
   workspaceId,
   onClose,
 }: CommandPaletteProps) {
+  const uncoverCanvas = useUncoverCanvas();
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<readonly CommandPaletteItem[]>([]);
   const [searching, setSearching] = useState(false);
@@ -166,7 +168,8 @@ export function CommandPalette({
     if (item.kind === "node") {
       useCanvasStore.getState().focusNode(workflowId, item.node.nodeId);
     }
-    showWorkflow(workspaceId, workflowId).catch(() => {
+    // The palette also opens over Home and the other pages, which would hide the tab.
+    showWorkflow(workspaceId, workflowId).then(uncoverCanvas, () => {
       useCanvasStore.getState().clearPendingFocus();
       toast.error("That workflow could not be opened.");
     });

@@ -72,6 +72,7 @@ function mountEditedCanvas(
         edges: canvas.edges,
         variables: edit ? { token: "abc" } : {},
         browser: canvas.browser,
+        canvasLayout: null,
       }),
     }),
   );

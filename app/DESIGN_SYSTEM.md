@@ -374,6 +374,8 @@ Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved 
 | `SocketLabel`     | `atoms/flow/SocketLabel.tsx`    | A socket's name on a key plate, rendered as a child of the Handle and revealed by hovering or focusing that socket. |
 | `NodeHandle`      | `atoms/flow/NodeHandle.tsx`     | Typed connection handle (8px socket, 20px pseudo-element hit area, optional label). |
 | `OpenNodeEditorButton` | `atoms/flow/OpenNodeEditorButton.tsx` | Opens the node modal: a ghost `Button` by default, or a bare `frame` around arbitrary content (the browser screenshot). |
+| `ChapterCard`     | `nodes/ChapterCard.tsx`         | A folded chapter on the Map, drawn by `GroupNode`. Status styles come from `constants/NodeStatusStyles.ts`, shared with `BaseNode`. |
+| `LayoutMenu`      | `molecules/LayoutMenu.tsx`      | The wand control and its menu of layouts (**Rows**, **Map**, **Line**); names and icons in `constants/CanvasLayouts.ts`. |
 | `RunMiniMap`      | `components/RunMiniMap.tsx`     | The canvas minimap, forked from ReactFlow's: state-only node paint through an inline `style.fill` (a presentation attribute loses to the stylesheet), frozen while the run camera moves. |
 | `HTTPRequestNode` | `nodes/HTTPRequestNode.tsx`     | HTTP request node with method, URL, headers, body, extractors. |
 | `AssertionNode`   | `nodes/AssertionNode.tsx`       | Assertion node for response validation. Its outcome comes from the run's `executionResult.assertions`, read through `utils/assertionEvaluations.ts` (shared with `NodeModal`) and dropped when the configured rules no longer match it. |
