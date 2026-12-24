@@ -145,6 +145,8 @@ Which of those the app can actually carry out depends on the platform and, on ma
 - **macOS (signed and notarized)**: can download and stage an update themselves, applied on restart. The app checks its own Developer ID signature at startup; Squirrel.Mac cannot install an update into an unsigned bundle.
 - **macOS (unsigned), and the `.deb`/`.rpm`/`.pacman` Linux packages**: the app cannot self-update (Squirrel.Mac requires a signed bundle, and the package formats are owned by the OS package manager, not the app). These platforms only ever show a **new version available** notice with a link to the release page, so **Automatic** is not offered.
 
+AppImage managers that read embedded update information, such as AppImageUpdate and [AppManager](https://github.com/kem-a/AppManager), can also find and install new AppImage releases, downloading only the parts that changed. They replace the file without the app's signature check and do not follow the setting above.
+
 When there is something to act on, a dot appears on the **Settings** row in the sidebar and on the **Updates** row in the Settings list. A banner across the top of the window says what it is and offers the next step:
 
 | State | Banner |
