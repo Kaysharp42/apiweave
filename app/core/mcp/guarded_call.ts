@@ -23,6 +23,18 @@ const FINISHED_RUN = new Set(["completed", "failed", "cancelled", "interrupted"]
 
 type Payload = Readonly<Record<string, unknown>>
 
+/** Runs the tool. A branch tool is told the branch the caller works on, when that is remembered. */
+type Dispatch = (agentBranch?: string) => Promise<ContractResult<unknown>>
+
+/** Who calls a branch tool. */
+interface Caller {
+  readonly guard: AgentBranchGuard
+  readonly client: string | undefined
+  readonly launchedAs: string | undefined
+  /** The client's self-reported name. */
+  readonly agent: string
+}
+
 /**
  * Run one tool call behind the branch guard. A refusal is a `conflict`, given
  * before anything is dispatched.
@@ -33,7 +45,7 @@ export async function guardedCall(
   spec: McpToolSpec,
   payload: Payload,
   agent: string,
-  dispatch: () => Promise<ContractResult<unknown>>,
+  dispatch: Dispatch,
   signal?: AbortSignal,
 ): Promise<ContractResult<unknown>> {
   if (session === undefined) return dispatch()
@@ -45,8 +57,9 @@ export async function guardedCall(
   for (const id of workspaceIds) guard.see(client, id, session.launchedAs)
 
   const tool = `${spec.domain}.${spec.action}`
-  if (tool === "branches.use") return useBranch(guard, client, agent, payload, dispatch, signal)
-  if (tool === "branches.merge") return mergeBranch(guard, client, agent, payload, dispatch, signal)
+  const caller: Caller = { guard, client, launchedAs: session.launchedAs, agent }
+  if (tool === "branches.use") return useBranch(caller, payload, dispatch, signal)
+  if (tool === "branches.merge") return mergeBranch(caller, payload, dispatch, signal)
   if (spec.intent !== "write" || rereads || UNGUARDED_WRITES.has(tool)) return dispatch()
 
   for (const id of workspaceIds) {
@@ -75,13 +88,13 @@ export async function guardedCall(
  * `branches_use`: one switch at a time; joining the open branch moves nothing.
  * A cancelled call that finishes all the same leaves the agent's branch as it
  * was, since the agent never hears of the switch: its next write is refused.
+ * The agent is then on the branch the call opened, which the remote may spell
+ * in another case than was asked for.
  */
 async function useBranch(
-  guard: AgentBranchGuard,
-  client: string | undefined,
-  agent: string,
+  { guard, client, launchedAs, agent }: Caller,
   payload: Payload,
-  dispatch: () => Promise<ContractResult<unknown>>,
+  dispatch: Dispatch,
   signal: AbortSignal | undefined,
 ): Promise<ContractResult<unknown>> {
   const { workspaceId, branch } = payload
@@ -90,9 +103,9 @@ async function useBranch(
   const claim = guard.claimSwitch(workspaceId)
   if ("refusal" in claim && !joining) return conflict(claim.refusal)
   try {
-    const result = await dispatch()
+    const result = await dispatch(guard.branchOf(client, workspaceId))
     if (result.ok) {
-      if (signal?.aborted !== true) guard.setBranch(client, workspaceId, branch)
+      if (signal?.aborted !== true) guard.moveTo(client, workspaceId, (result.data as { branch: string }).branch, launchedAs)
       if (!joining) guard.changed(client, agent, workspaceId, null)
     }
     return result
@@ -103,11 +116,9 @@ async function useBranch(
 
 /** `branches_merge`: refused like a write once the workspace moved; a merge takes the agent to main with it. */
 async function mergeBranch(
-  guard: AgentBranchGuard,
-  client: string | undefined,
-  agent: string,
+  { guard, client, launchedAs, agent }: Caller,
   payload: Payload,
-  dispatch: () => Promise<ContractResult<unknown>>,
+  dispatch: Dispatch,
   signal: AbortSignal | undefined,
 ): Promise<ContractResult<unknown>> {
   const { workspaceId } = payload
@@ -117,9 +128,10 @@ async function mergeBranch(
   const claim = guard.claimSwitch(workspaceId)
   if ("refusal" in claim) return conflict(claim.refusal)
   try {
-    const result = await dispatch()
+    // The handler reads the open branch after this check: told the agent's, it refuses one opened in between.
+    const result = await dispatch(guard.branchOf(client, workspaceId))
     if (result.ok) {
-      if (signal?.aborted !== true) guard.setBranch(client, workspaceId, (result.data as { branch: string }).branch)
+      if (signal?.aborted !== true) guard.moveTo(client, workspaceId, (result.data as { branch: string }).branch, launchedAs)
       guard.changed(client, agent, workspaceId, null)
     }
     return result

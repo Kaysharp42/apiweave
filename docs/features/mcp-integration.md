@@ -248,9 +248,11 @@ and these four tools are the only git an agent reaches.
   (`merged` marks one whose work is already on the main branch) and what the
   open branch changes against it, up to 50 of each.
 - `branches_use` opens a branch by name, and creates it when it does not exist,
-  from the open branch or from the one `from` names. Creating one first commits
+  from the branch the agent works on or from the one `from` names. That is the
+  open branch, unless the workspace has moved since. Creating one first commits
   the uncommitted edits to the branch being left; a branch started from the open
-  one holds them too.
+  one holds them too. The result names the branch that is open afterwards, which
+  the remote may spell in another case than the agent asked for.
 - `branches_merge` merges the open branch into the main one, updating it from
   the main branch first, and leaves the main branch open. Conflicts come back to
   the agent, which calls again with `picks` to settle them, or with `cancel` to
@@ -277,9 +279,10 @@ edits; if anything in the window stays unsaved, the call is refused.
 
 **The wrong-branch refusal.** APIWeave remembers which branch each agent is
 working on. If the workspace has moved since, because you switched or another
-agent did, the agent's next change or run is refused with a `conflict` naming
-both branches, and nothing happens. The agent can then call `branches_use` to go
-back to its branch. Reading is not refused. It does not cover
+agent did, the agent's next change, run or `branches_merge` is refused with a
+`conflict` naming both branches, and nothing happens. The agent can then call
+`branches_use` to go back to its branch. An agent launched from APIWeave keeps
+the branch it moved to when it reconnects. Reading is not refused. It does not cover
 [every client](../reference/known-limitations.md#mcp-and-agents).
 
 ### Workflows
