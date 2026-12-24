@@ -121,6 +121,22 @@ async function removeFetchLocks(repoDir: string, remote: string): Promise<void> 
 /** The modes of a plain file: a regular one and an executable one. */
 const FILE_MODES: ReadonlySet<string> = new Set(["100644", "100755"])
 
+/** Refused, with {@link ValidationError}, when the files to be read are over a cap, by the sizes git listed. */
+function assertWithinByteLimits(entries: readonly GitTreeListing[], rev: string, limits: GitTreeLimits): void {
+  let totalBytes = 0
+  for (const entry of entries) {
+    if (entry.size > limits.maxFileBytes) {
+      throw new ValidationError(`${entry.path} at ${rev} is ${entry.size} bytes; at most ${limits.maxFileBytes} are read from one file`)
+    }
+    totalBytes += entry.size
+    if (totalBytes > limits.maxTotalBytes) {
+      throw new ValidationError(
+        `${entry.path} pushes the tree at ${rev} over its ${limits.maxTotalBytes}-byte limit (${totalBytes} bytes in total); at most ${limits.maxTotalBytes} are read`,
+      )
+    }
+  }
+}
+
 /** Split tree entries into batches a `cat-file` can hold: by file count and by the blobs' own sizes. */
 function batchesBySize(entries: readonly GitTreeListing[]): GitTreeListing[][] {
   const batches: GitTreeListing[][] = []
@@ -492,18 +508,7 @@ export class GitService {
       throw new ValidationError(`the tree at ${rev} holds ${entries.length} files; at most ${limits.maxFiles} are read`)
     }
     const read = limits.readsText === undefined ? entries : entries.filter((entry) => limits.readsText!(entry.path))
-    let totalBytes = 0
-    for (const entry of read) {
-      if (entry.size > limits.maxFileBytes) {
-        throw new ValidationError(`${entry.path} at ${rev} is ${entry.size} bytes; at most ${limits.maxFileBytes} are read from one file`)
-      }
-      totalBytes += entry.size
-      if (totalBytes > limits.maxTotalBytes) {
-        throw new ValidationError(
-          `${entry.path} pushes the tree at ${rev} over its ${limits.maxTotalBytes}-byte limit (${totalBytes} bytes in total); at most ${limits.maxTotalBytes} are read`,
-        )
-      }
-    }
+    assertWithinByteLimits(read, rev, limits)
     const files = new Map<string, string>()
     for (const batch of batchesBySize(read)) {
       const blobs = await this.readBlobs(repoDir, batch.map((entry) => entry.oid))

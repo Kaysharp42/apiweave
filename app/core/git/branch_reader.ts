@@ -21,7 +21,7 @@ import {
   recordIdOfFile,
   treeFingerprint,
 } from "./pending_changes"
-import { FORMAT_PATHS } from "./workspace_tree"
+import { FORMAT_PATHS } from "./format_paths"
 
 const log = getLogger("git-sync")
 
@@ -112,27 +112,34 @@ export class BranchReader {
     if (main === undefined) return "open"
     const known = this.standings.get(tip, [main])
     if (known !== undefined) return known
-    const { git, computeMerge } = this.options
-    let standing: BranchStanding = "open"
+    const { git } = this.options
+    let standing: BranchStanding | undefined = "open"
     const base = await this.mergeBase(directory, main, tip)
     if (base === tip) {
       standing = (await git.firstParentLine(directory, main)).has(tip) ? "no_work" : "merged"
     } else if (base !== undefined) {
-      try {
-        const merge = { workspaceId: "", baseCommit: base, ourCommit: main, theirCommit: tip, fromBase: false, picks: [] }
-        const { result, copies } = await computeMerge(merge, directory)
-        const [before, onMain, onBranch] = copies
-        // A merge is computed from files alone, so a link or a submodule the branch changed is looked for separately.
-        if (mergeAddsNothing(result, onMain!) && !(await this.holdsBackEntry(directory, base, main, tip))) standing = sameFiles(before!, onBranch!) ? "no_work" : "merged"
-      } catch (error) {
-        if (!(error instanceof ValidationError || error instanceof GitError)) throw error
-        log.warn(`could not compare ${tip} with the main branch`, error)
-        // Git failing may pass; a tree the format refuses will not.
-        if (error instanceof GitError) return "open"
-      }
+      standing = await this.comparedStanding(directory, base, main, tip)
     }
+    if (standing === undefined) return "open"
     this.standings.set(tip, [main], standing)
     return standing
+  }
+
+  /** Where a tip off the main branch stands, by what merging it would change; undefined when git failed, which may pass. */
+  private async comparedStanding(directory: string, base: string, main: string, tip: string): Promise<BranchStanding | undefined> {
+    try {
+      const merge = { workspaceId: "", baseCommit: base, ourCommit: main, theirCommit: tip, fromBase: false, picks: [] }
+      const { result, copies } = await this.options.computeMerge(merge, directory)
+      const [before, onMain, onBranch] = copies
+      // A merge is computed from files alone, so a link or a submodule the branch changed is looked for separately.
+      if (!mergeAddsNothing(result, onMain!) || (await this.holdsBackEntry(directory, base, main, tip))) return "open"
+      return sameFiles(before!, onBranch!) ? "no_work" : "merged"
+    } catch (error) {
+      if (!(error instanceof ValidationError || error instanceof GitError)) throw error
+      log.warn(`could not compare ${tip} with the main branch`, error)
+      // A tree the format refuses will not pass.
+      return error instanceof GitError ? undefined : "open"
+    }
   }
 
   /** Whether `tip` changed a link or a submodule since `base` that `main` does not hold as `tip` does. */

@@ -240,7 +240,6 @@ describe("a binary file in the repository", () => {
     upload(pair, { "docs": "a file\n", "notes/one.md": "one\n", "logo.png": png(1), "icon.png": png(2) })
     await b.sync.syncNow(opened)
     upload(pair, { "docs/index.md": "a folder\n", "notes": "a file now\n", "Logo.png": png(1) }, [], ["docs", "notes/one.md", "logo.png"])
-    fs.renameSync(path.join(dirOf(b, opened), "icon.png"), path.join(dirOf(b, opened), "Icon.png"))
     rawGit(dirOf(b, opened), sandbox.env, "mv", "-f", "icon.png", "Icon.png")
     b.repositories.workflows.create({ workspaceId: opened, name: "Mine" })
 
