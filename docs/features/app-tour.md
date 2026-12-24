@@ -289,6 +289,7 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 | App | **Network** | Proxy, trusted certificates and client certificates | [Network](network.md) |
 | App | **Storage** | How long history, screenshots, backups and logs are kept | [Storage settings](#storage-settings) |
 | App | **Updates** | Check for and install new versions | [Release and updates](../reference/release-and-updates.md) |
+| App | **Web interface** | Use APIWeave in your browser | [Web Interface](web-interface.md) |
 | App | **About** | Version, platform and where your data lives | [About](#about) |
 
 The **Updates** row is the one row whose subtitle changes: it names the new version when a release is available, says that version is ready to install once it has downloaded, and carries the same dot as the **Settings** navigation row.
@@ -328,7 +329,7 @@ All of these are per-machine, not per-workspace: switching workspaces leaves the
 | **Keep running in the tray** | Closing the window hides it to the system tray instead of quitting, so the MCP server and git sync stay reachable. Quit from the tray menu |
 | **Open at login** | Starts APIWeave hidden in the tray when you sign in. On Linux it writes `~/.config/autostart/apiweave.desktop`; a bare compositor such as Hyprland or Sway needs `exec-once = apiweave --hidden` in its own config instead |
 
-The tray menu has two items: **Open APIWeave** and **Quit APIWeave**. It exists while the window can be hidden — that is, while **Keep running in the tray** is on, or when the app was started hidden. On a Linux desktop with no tray support the icon is simply invisible, and launching APIWeave again brings the window back.
+The tray menu has **Open APIWeave** and **Quit APIWeave**, plus **Open in browser** while the [web interface](web-interface.md) is on. It exists while the window can be hidden — that is, while **Keep running in the tray** is on, or when the app was started hidden. On a Linux desktop with no tray support the icon is simply invisible, and launching APIWeave again brings the window back.
 
 Background operation is what lets an agent keep working after you close the window; see [Coding Agents](coding-agents.md#keep-running-in-the-background).
 

@@ -66,6 +66,10 @@ const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
     () => import("../components/organisms/UpdateSettingsPanel"),
     "UpdateSettingsPanel",
   ),
+  "web-interface": lazyNamed(
+    () => import("../components/organisms/WebInterfaceSettingsPanel"),
+    "WebInterfaceSettingsPanel",
+  ),
 };
 
 export function AppSettingsPage() {

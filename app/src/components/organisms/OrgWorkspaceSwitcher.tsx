@@ -21,6 +21,7 @@ import { GitSyncKindIcon } from "../molecules/GitSyncKindIcon";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 import { describeGitSync, GIT_SYNC_INTENT_TEXT } from "../../utils/gitSync";
 import type { Workspace, WorkspaceItemProps } from "../../types";
+import { isWebInterface } from "../../utils/isWebInterface";
 
 const OpenWorkspaceFromGitModal = lazy(() =>
   import("./OpenWorkspaceFromGitModal").then((module) => ({
@@ -222,19 +223,21 @@ export function OrgWorkspaceSwitcher() {
                   >
                     New workspace
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    fullWidth
-                    className="justify-start"
-                    icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
-                    onClick={() => {
-                      close();
-                      setOpenFromGitOpen(true);
-                    }}
-                  >
-                    Open from git…
-                  </Button>
+                  {!isWebInterface() && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      fullWidth
+                      className="justify-start"
+                      icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
+                      onClick={() => {
+                        close();
+                        setOpenFromGitOpen(true);
+                      }}
+                    >
+                      Open from git…
+                    </Button>
+                  )}
                 </div>
               </PopoverPanel>
             </>

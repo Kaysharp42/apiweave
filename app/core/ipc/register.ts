@@ -7,13 +7,14 @@ import { INVOKE_CHANNEL, runProgressChannel } from "./channels"
 
 export { runProgressChannel }
 
-const invokeRequestSchema = z.object({
+/** One router call as a client sends it, over IPC or from the web interface. */
+export const invokeRequestSchema = z.object({
   domain: z.string().min(1),
   action: z.string().min(1),
   payload: z.unknown(),
 })
 
-export function emitRunProgress(webContents: WebContents, event: RunProgressEvent): void {
+export function emitRunProgress(webContents: Pick<WebContents, "send">, event: RunProgressEvent): void {
   webContents.send(runProgressChannel(event.runId), event)
 }
 

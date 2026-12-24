@@ -5,4 +5,6 @@ export interface AppSettingsSectionMeta {
   readonly icon: LucideIcon;
   readonly title: string;
   readonly subtitle: string;
+  /** Needs a privileged bridge, so the web interface leaves it out. */
+  readonly desktopOnly?: true;
 }
