@@ -18,6 +18,7 @@ import {
   type RequestId,
   type Result,
 } from "@modelcontextprotocol/sdk/types.js"
+import { promptsForClient } from "../task_words"
 import { loadTokenInfo } from "../token-file"
 import {
   HIDDEN_ARG,
@@ -159,7 +160,10 @@ export class McpLauncher {
     if (list !== undefined && catalog !== null) {
       this.answeredFromCatalog = true
       this.connectInBackground()
-      this.reply(request.id, catalog[list])
+      this.reply(
+        request.id,
+        list === "prompts" ? promptsForClient(catalog.prompts, this.initParams?.clientInfo.name) : catalog[list],
+      )
       return
     }
     try {

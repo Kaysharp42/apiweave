@@ -44,11 +44,12 @@ afterEach(async () => {
 })
 
 /** An agent connected to a launcher over an in-memory pair, as an agent is over stdio. */
-async function connectAgent(options: { startApp?: () => void; startTimeoutMs?: number } = {}): Promise<Client> {
+async function connectAgent(options: { startApp?: () => void; startTimeoutMs?: number; name?: string } = {}): Promise<Client> {
+  const { name = "launcher-test-agent", ...launcherOptions } = options
   const [agentSide, launcherSide] = InMemoryTransport.createLinkedPair()
-  launcher = new McpLauncher({ agent: launcherSide as never, dataDir, retryIntervalMs: 20, ...options })
+  launcher = new McpLauncher({ agent: launcherSide as never, dataDir, retryIntervalMs: 20, ...launcherOptions })
   await launcher.start()
-  agent = new Client({ name: "launcher-test-agent", version: "1" })
+  agent = new Client({ name, version: "1" })
   await agent.connect(agentSide as never)
   return agent
 }
@@ -103,6 +104,17 @@ describe("McpLauncher", () => {
     const live = await client.listTools()
 
     expect(live.tools).toEqual(readCatalog(join(dataDir, MCP_CATALOG_FILE))?.tools.tools)
+  })
+
+  it("lists the e2e prompt's word slots to a client that splits on spaces, with the app closed or open", async () => {
+    await appRanBefore()
+    const client = await connectAgent({ name: "opencode", startApp: () => void host.start() })
+    const slotCount = async (): Promise<number | undefined> =>
+      (await client.listPrompts()).prompts.find((prompt) => prompt.name === "e2e")?.arguments?.length
+
+    expect(await slotCount()).toBe(200)
+    await client.callTool({ name: "server_info", arguments: {} })
+    expect(await slotCount()).toBe(200)
   })
 
   it("opens a new session when the app restarts underneath it", async () => {

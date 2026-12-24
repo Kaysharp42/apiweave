@@ -138,11 +138,11 @@ async function dispatchOk<T = unknown>(domain: string, action: string, payload?:
 }
 
 /** Connect an in-memory MCP client to a fresh bridge server over the same router. */
-async function connectClient(): Promise<Client> {
+async function connectClient(name = "test-client"): Promise<Client> {
   const server = createMcpServer(router, "test")
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport as never)
-  const client = new Client({ name: "test-client", version: "1.0.0" })
+  const client = new Client({ name, version: "1.0.0" })
   await client.connect(clientTransport as never)
   return client
 }
@@ -3474,7 +3474,7 @@ describe("MCP prompts — /apiweave:e2e", () => {
     expect(textOfPrompt("invoice")).toContain("only its first word")
     // OpenCode 1.x sends `$1` and substitutes the full text into the output itself.
     expect(textOfPrompt("$1")).toContain("> $1")
-    expect(textOfPrompt("$1")).not.toContain("only its first word")
+    expect(textOfPrompt("$1")).not.toContain("only its first")
   })
 
   it("keeps the test-integrity and secret rules", () => {
@@ -3503,6 +3503,26 @@ describe("MCP prompts — /apiweave:e2e", () => {
     const result = await client.getPrompt({ name: "e2e", arguments: { task: "pets crud" } })
     const text = result.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("")
     expect(text).toContain("> pets crud")
+    await client.close()
+  })
+
+  it.each(["claude-code", "opencode"])("keeps a whole unquoted sentence from %s, which sends one word per argument", async (name) => {
+    const client = await connectClient(name)
+    const { prompts } = await client.listPrompts()
+    const slots = prompts.find((p) => p.name === "e2e")?.arguments ?? []
+    const promptFor = async (typed: string): Promise<string> => {
+      const words = typed.split(" ")
+      const args = Object.fromEntries(slots.slice(0, words.length).map((slot, index) => [slot.name, words[index] ?? ""]))
+      const result = await client.getPrompt({ name: "e2e", arguments: args })
+      return result.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("")
+    }
+
+    const sentence = "i need E2E testing to make sure the logic is correct. Find the kyra workflows and start testing."
+    const text = await promptFor(sentence)
+    expect(text).toContain(`> ${sentence}\n`)
+    expect(text).not.toContain("may be only its first")
+
+    expect(await promptFor(Array(slots.length + 1).fill("word").join(" "))).toContain("may be only its first 200 words")
     await client.close()
   })
 })
