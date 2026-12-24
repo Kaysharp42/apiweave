@@ -1,6 +1,6 @@
 # Run videos: watch a run and review what was tested
 
-Status, 2026-12-24: phases 1, 2, 3 and 5 are built. Phase 4 is not started.
+Status, 2026-12-24: phases 1, 2, 3, 5 and 6 are built. Phase 4 is not started.
 
 ## 1. Goal
 
@@ -35,25 +35,23 @@ What this gives us:
 
 ```text
 ┌───────────────────────────────────────────────────────────────┐
-│ Checkout · staging · 24 Dec 2026                       3 of 9 │
-├──────────────────────────────────────────┬────────────────────┤
-│                                          │ ✓ Sign in          │
-│   STAGE                                  │ ✓ Create customer  │
-│   Browser step: the real page            │ ▶ Create order     │
-│   API step: the request travelling       │ ○ Pay order        │
-│   to the service and its answer          │ ○ Refund order     │
-│                                          │                    │
-├──────────────────────────────────────────┴────────────────────┤
-│ Create order · POST /orders · 201 in 240 ms                   │
-│ ✓ status is 201   ✓ total is 42.00                            │
+│ Checkout · staging · 24 Dec 2026                  Step 3 of 9 │
+│ ▬▬▬▬▬▬ ▬▬▬▬▬▬ ▬▬▬▬▬▬ ────── ────── ────── ────── ────── ────── │
+│                                                               │
+│   STAGE                                                       │
+│   Browser step: the page in a browser window, with its        │
+│   address and the pointer                                     │
+│   API step: the request card, and its checks beside it        │
+│                                                               │
+│ ▶ Create order · POST /orders · 201 in 240 ms        APIWeave │
 └───────────────────────────────────────────────────────────────┘
 ```
 
-1. **Opening card**: workflow, environment, date, number of steps.
-2. **The steps**, one scene each, with a caption under each.
-3. **Closing card**: what worked, what failed and why in one line, and what was
-   **not reached**. Steps that did not run are never shown as working.
-
+1. **Opening card**: workflow, the result with its counts, environment, date, duration.
+2. **The steps**, one scene each, with a caption under each and one piece of the strip each.
+3. **Closing card**: what worked, what failed and why in one line, what was
+   **not reached**, the checks that passed, the duration and the slowest step, beside
+   the page a browser step failed on. Steps that did not run are never shown as working.
 ### Ideas for the API scenes
 
 | Idea | What it shows | Verdict |
@@ -133,6 +131,8 @@ PowerPoint or Teams.
 | D5 | **Export is MP4 (H.264), or WebM (VP9) where H.264 is missing.** WebCodecs encodes and `mediabunny` writes the file (MPL-2.0, no native code). Remotion is ruled out by its company licence, and bundling ffmpeg by its size and packaging. |
 | D6 | **The graph is the version that ran**, read from the run's workflow revision, not today's canvas. If that version is gone, the steps are shown without the map. |
 | D7 | **Load runs have no video.** A data-driven run has one per iteration. |
+| D8 | **A video has one look, the dark theme's, in every theme** (`FILM_STYLE`), and `APIWeave` in its corner. It is sent to people who never open the app, so two videos must not differ by who saved them. |
+| D9 | **The whole page stays in view.** Moving in on the pointer was built and removed: it cut a message in the page's corner out of the picture. The clicked element is outlined instead. |
 
 ### Secrets in browser footage
 
@@ -197,7 +197,7 @@ Tests: format choice; cancelling leaves no file. The encoding itself is checked 
 Built differently from the plan in three places. The recorder is its own file, `core/runner/browser/footage.ts`,
 because the secret check needs the start and end of each step. A step's first picture is the previous
 step's masked screenshot, since a still page sends none. Playwright's `fps` does not slow what it hands
-to `onFrame`, so pictures are thinned here, to 8 per second and at most 40 per step.
+to `onFrame`, so pictures are thinned here, to 12 per second and at most 60 per step (8 and 40 before phase 6).
 
 Measured on this PC, on a six-step shop page: 47 to 97 KB for a quick click, about 520 KB for a 5 s wait on a moving
 page (1.1 MB in Firefox), and no measurable difference in run time. Chrome, Edge and Firefox all send pictures and
@@ -227,9 +227,27 @@ Browser steps with footage play one by one there too, unless their workflow has 
 
 Tests: a passed, a failed, a skipped and a deleted run in one project; a left-out failure is named; **Watch** only on a finished run.
 
+### Phase 6: A look made for sharing (built)
+
+The first videos read as a moving test report: the pointer started each step in the middle of the page, the page took
+two thirds of the frame, the same facts were written three times on an API scene, and the cards said little.
+
+1. The pointer carries on from where the last step left it. The recorder stores that place and the clicked element's box with each step's footage.
+2. A browser step plays in a browser window with the page's address (host and path), and the clicked element is outlined.
+3. An API step is one card: method, path, host, status with its name, time against the run's slowest request, retries and saved names, beside its checks.
+4. The step list became a strip in the header, one piece for each step or workflow.
+5. The first card gives the result and its counts. The last adds checks, duration, the slowest step and the page a browser step failed on.
+6. One look in every theme (D8), and the file is named after the workflow and the day.
+
+Measured on this PC at 12 pictures a second, on a made-up shop: 90 to 185 KB for a click or a page load, and 420 KB for 1.5 s of typing.
+Example videos are in `docs/media/run-videos/`. They were made by a script outside the repository, which runs the footage recorder on that shop,
+builds the steps with `executedStep`, and saves them with `exportFilm`; their requests are scripted, not sent.
+
+Tests: a step's footage starts where the step before it clicked and holds the clicked element; a step carries its status text and attempts; the file name.
+
 ### Later
 
-Comparison with the previous release, narration, a logo on the cards, a video from
+Comparison with the previous release, narration, a video from
 `apiweave run` in CI, sentences rewritten by an agent, a GIF for chat.
 
 ## 8. Answers
@@ -243,4 +261,4 @@ Comparison with the previous release, narration, a logo on the cards, a video fr
 | Moving footage or the release video first? | Moving footage |
 | Silent video with captions? | Yes, and the captions use no AI |
 
-Phases 1 to 3 and 5 are built. What comes next is not decided.
+Phases 1 to 3, 5 and 6 are built. What comes next is not decided.

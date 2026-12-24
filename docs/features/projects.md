@@ -173,10 +173,16 @@ An agent connected over MCP can start a project run with `projects_run` and foll
 
 **Watch** plays every workflow of a finished project run in one short video, for a release review or a ticket.
 
+[![A project run's video: a failed payment request, 503 where 200 was expected](../media/run-videos/release-project.jpg)](../media/run-videos/release-project.mp4)
+
+This example was made on a made-up shop. Click the picture to play it.
+
+- **The first card** gives the result at once, with how many workflows passed, failed and did not run.
+- **A strip under the title** has one piece for each workflow, and fills in green or red as they play.
 - **A workflow that passed** is one scene with the list of its steps.
 - **A browser workflow** shows the page moving, step by step, with a pointer where each step clicked or typed. When it has more than 40 steps, or its moving pictures are no longer kept, its passed steps are one scene with the list and the page they ended on.
 - **A workflow that failed** shows its passed steps together, then the failed step by itself, with the expected and the received value.
-- **The last card** lists the workflows that failed and why, those that did not run, and those that passed.
+- **The last card** counts the workflows and the checks that passed and the time from start to end, then lists the workflows that failed and why, those that did not run, and those that passed.
 
 Type a **Video title**, such as `Release 2.4`, to replace the project's name on the first card. **Workflows** chooses which ones to show. The last card names the ones you left out with their results, failures first, and the overall result stays the project run's own.
 
