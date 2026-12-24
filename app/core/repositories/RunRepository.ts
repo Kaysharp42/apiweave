@@ -1,6 +1,7 @@
 import type { KVStore, SqliteRow, SqliteValue } from "../db"
 import { BLOB_THRESHOLD_BYTES } from "../db/constants"
 import { compressText, decompressText, hashText } from "../db/blobs"
+import { RESULT_METADATA, STATUS_METADATA } from "../db/node_metadata"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
@@ -621,7 +622,7 @@ export class RunRepository {
         "json_extract(n.result_json, '$.status') AS status, " +
         "json_extract(n.result_json, '$.duration') AS duration_ms, " +
         "row_number() OVER (PARTITION BY n.run_id ORDER BY n.rowid) - 1 AS step_order " +
-        "FROM run_node_results n JOIN runs r ON r.id = n.run_id " +
+        `FROM ${RESULT_METADATA} n JOIN runs r ON r.id = n.run_id ` +
         `WHERE r.workspace_id = ? AND r.workflow_id = ? AND ${SHOWN} AND r.id IN (${placeholders}) ` +
         "ORDER BY n.run_id, n.rowid",
       [workspaceId, workflowId, workspaceId, ...ids],
@@ -665,7 +666,7 @@ export class RunRepository {
         "json_extract(n.result_json, '$.nodeId') AS node_id, " +
         "json_extract(n.result_json, '$.status') AS status, " +
         "json_extract(n.result_json, '$.duration') AS duration_ms " +
-        "FROM picked p JOIN run_node_results n ON n.run_id = p.id " +
+        `FROM picked p JOIN ${RESULT_METADATA} n ON n.run_id = p.id ` +
         "WHERE p.pick = 1 ORDER BY p.at ASC, p.id ASC, n.rowid ASC",
       params,
     )
@@ -710,7 +711,7 @@ export class RunRepository {
         "WHERE g.incomplete_count = 0 AND g.at >= ? AND g.at <= ?" +
         ") SELECT json_extract(n.result_json, '$.nodeId') AS node_id, " +
         "json_extract(n.result_json, '$.duration') AS duration_ms " +
-        "FROM picked p JOIN run_node_results n ON n.run_id = p.id " +
+        `FROM picked p JOIN ${RESULT_METADATA} n ON n.run_id = p.id ` +
         "WHERE p.pick = 1 AND json_extract(n.result_json, '$.status') = 'passed' " +
         "ORDER BY p.id, n.rowid",
       params,
@@ -868,7 +869,7 @@ export class RunRepository {
   ): void {
     this.store.transaction((tx) => {
       const updated = tx.set(
-        "UPDATE runs SET extracted_variables_json = json(?), " +
+        "UPDATE runs SET extracted_variables_json = ?, " +
           "response_metadata_json = json_set(response_metadata_json, '$.failedNodes', json(?), '$.failureMessage', ?) WHERE id = ?",
         [toJson(evidence.extractedVariables), toJson(evidence.failedNodes), evidence.failureMessage, runId],
       )
@@ -1185,7 +1186,7 @@ function readSnapshotNodeStatuses(tx: KVStore, runId: string): RunSnapshotSource
     "SELECT node_id, json_type(entry_json) AS entry_type, " +
       "CASE WHEN json_type(entry_json) = 'text' THEN entry_json ->> '$' END AS bare, " +
       "entry_json -> '$.status' AS status_json, entry_json -> '$.statusCode' AS status_code_json " +
-      "FROM run_node_statuses WHERE run_id = ? ORDER BY rowid",
+      `FROM ${STATUS_METADATA} WHERE run_id = ? ORDER BY rowid`,
     [runId],
   )
   const entries: Array<[string, string | { status?: string; statusCode?: number }]> = []
@@ -1213,7 +1214,7 @@ function readSnapshotResults(tx: KVStore, runId: string): RunSnapshotResultRow[]
     "SELECT result_json -> '$.nodeId' AS node_id_json, result_json -> '$.status' AS status_json, " +
       "result_json -> '$.duration' AS duration_json, result_json -> '$.response.statusCode' AS status_code_json, " +
       "result_json -> '$.expectedStatus' AS expected_status_json " +
-      "FROM run_node_results WHERE run_id = ? ORDER BY rowid",
+      `FROM ${RESULT_METADATA} WHERE run_id = ? ORDER BY rowid`,
     [runId],
   )
   const results: RunSnapshotResultRow[] = []

@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { runMigrations } from "./migrations"
+import { nodeMetadata } from "./node_metadata"
 import {
   assertIntact,
   backupDatabase,
@@ -47,6 +48,7 @@ export function openDatabase(options: InitDatabaseOptions | string): Database {
     // Shrinks the write log after a large write instead of leaving it at its peak.
     database.pragma("journal_size_limit = 67108864")
     database.pragma("foreign_keys = ON")
+    database.function("node_metadata", { deterministic: true }, nodeMetadata)
     return database
   } catch (error) {
     // A failed pragma (a damaged file, a read-only one) still holds an open
@@ -87,7 +89,7 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
         // A fresh file (version 0) has nothing to lose.
         if (onDisk && currentVersion > 0) {
           if (typeof options !== "string") options.beforeUpgrade?.()
-          backupPath = timed(log, "backup (VACUUM INTO)", () => backupDatabase(opened, databasePath, currentVersion))
+          backupPath = backupDatabase(opened, databasePath, currentVersion, log)
         }
       }, log)
     } catch (error) {

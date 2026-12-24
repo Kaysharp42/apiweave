@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { JsonValueSchema } from "./JsonValueSchema"
+import { RunJsonValueSchema } from "./RunJsonValueSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
 import { TimestampSchema } from "./TimestampSchema"
 import { AssertionEvaluationSchema } from "./AssertionEvaluationSchema"
@@ -32,8 +32,8 @@ export const RunResultSchema = z
     // Empty means none were sent; absent means nothing was recorded (a request
     // that never left, or a run recorded before this field existed).
     sentCookies: z.array(SentCookieSchema).optional(),
-    request: JsonValueSchema.nullable().optional(),
-    response: JsonValueSchema.nullable().optional(),
+    request: RunJsonValueSchema.nullable().optional(),
+    response: RunJsonValueSchema.nullable().optional(),
     error: z.string().nullable().optional(),
     // Configured `expectedStatus` (http-request), echoed back so a matched
     // negative test (e.g. a passed node showing a 409) is legible without

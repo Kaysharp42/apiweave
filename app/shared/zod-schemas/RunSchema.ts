@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { JsonValueSchema } from "./JsonValueSchema"
+import { RunJsonValueSchema } from "./RunJsonValueSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { ResolvedSecretInfoSchema } from "./ResolvedSecretInfoSchema"
 import { RunIterationSchema } from "./RunIterationSchema"
@@ -17,7 +17,7 @@ export const RunSchema = z
     trigger: z.enum(["manual", "schedule"]),
     /** Who started the run: the user, an agent, a project run or a calling run. Null on a run recorded before it was tracked. */
     startedBy: RunStartedBySchema.nullable().optional(),
-    variables: z.record(z.string(), JsonValueSchema).default({}),
+    variables: z.record(z.string(), RunJsonValueSchema).default({}),
     results: z.array(RunResultSchema).default([]),
     startedAt: TimestampSchema.nullable().optional(),
     completedAt: TimestampSchema.nullable().optional(),
@@ -25,7 +25,7 @@ export const RunSchema = z
     error: z.string().nullable().optional(),
     failedNodes: z.array(z.string()).nullable().optional(),
     failureMessage: z.string().nullable().optional(),
-    nodeStatuses: z.record(z.string(), JsonValueSchema).default({}),
+    nodeStatuses: z.record(z.string(), RunJsonValueSchema).default({}),
     resumeFromRunId: z.string().nullable().optional(),
     resumeFromNodeIds: z.array(z.string()).nullable().optional(),
     resumeMode: z.enum(["single", "all-failed"]).nullable().optional(),

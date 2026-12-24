@@ -6,9 +6,11 @@
 DROP TRIGGER run_node_statuses_touch_update;
 
 -- Entries may be strings or other non-objects; only objects holding the key are rewritten.
+-- Leave entries beyond SQLite's JSON depth limit intact for the JavaScript reader.
 UPDATE run_node_statuses
 SET entry_json = json_remove(entry_json, '$.variables')
-WHERE json_type(entry_json) = 'object' AND json_type(entry_json, '$.variables') IS NOT NULL;
+WHERE CASE WHEN json_valid(entry_json)
+  THEN json_type(entry_json) = 'object' AND json_type(entry_json, '$.variables') IS NOT NULL END;
 
 CREATE TRIGGER run_node_statuses_touch_update AFTER UPDATE ON run_node_statuses
 BEGIN
