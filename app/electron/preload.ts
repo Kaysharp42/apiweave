@@ -18,6 +18,8 @@ import type { UpdatesBridge, UpdateStatus } from "@shared/types/UpdateStatus"
 import type { OAuthBridge } from "@shared/types/OAuthBridge"
 import type { NetworkBridge } from "@shared/types/NetworkBridge"
 import type { StorageBridge } from "@shared/types/StorageBridge"
+import type { WebInterfaceBridge } from "@shared/types/WebInterfaceBridge"
+import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus"
 import type { BrowserBridge } from "@shared/types/BrowserBridge"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
@@ -48,6 +50,7 @@ import {
   SCREEN_READER_ARG,
   STORAGE_CHANNELS,
   UPDATE_STATUS_CHANGED_CHANNEL,
+  WEB_INTERFACE_CHANNELS,
   WINDOW_CLOSE_ACK_CHANNEL,
   WINDOW_CLOSE_REPLY_CHANNEL,
   WINDOW_CLOSE_REQUEST_CHANNEL,
@@ -273,6 +276,15 @@ const storageBridge: StorageBridge = {
 }
 
 contextBridge.exposeInMainWorld("__APIWEAVE_STORAGE__", storageBridge)
+
+/** Settings › Web interface. */
+const webInterfaceBridge: WebInterfaceBridge = {
+  getStatus: call<WebInterfaceStatus>(WEB_INTERFACE_CHANNELS.getStatus),
+  setEnabled: invokeBridge<[boolean], WebInterfaceStatus>(WEB_INTERFACE_CHANNELS.setEnabled),
+  openInBrowser: call<void>(WEB_INTERFACE_CHANNELS.openInBrowser),
+}
+
+contextBridge.exposeInMainWorld("__APIWEAVE_WEB__", webInterfaceBridge)
 
 /** Settings > Browser and recording — privileged for the same reason, and because it opens windows and sees typing. */
 const browserBridge: BrowserBridge = {

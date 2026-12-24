@@ -1,0 +1,76 @@
+# Web Interface
+
+*Use APIWeave in your own browser, on the computer it runs on. Off by default; you turn it on in Settings › Web interface.*
+
+## Prerequisites
+
+- The desktop app is running. It can be hidden in the tray: see [Background settings](app-tour.md#background-settings).
+- Chrome, Edge or Firefox, or Safari on macOS 26 or later.
+
+## Table of Contents
+
+- [Turn it on](#turn-it-on)
+- [The address](#the-address)
+- [What works in the browser](#what-works-in-the-browser)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [Related](#related)
+
+## Turn it on
+
+1. In the desktop app, open **Settings › Web interface** and turn on **Enable the web interface**.
+2. Click **Open in browser**. This opens your default browser and signs it in for 30 days.
+3. From then on, type `apiweave.localhost` in that browser.
+
+While the interface is on, the tray menu has **Open in browser** too.
+
+To use another browser, make it your default and click **Open in browser** again. The link works once, for one minute.
+
+## The address
+
+APIWeave takes the first of these it can get, and shows the result under **Address**:
+
+| Address | When |
+| --- | --- |
+| `http://apiweave.localhost` | Port 80 is free. This is usual on Windows. macOS and Linux normally reserve port 80 for administrators. |
+| `http://apiweave.localhost:47280` | Port 80 is taken or not allowed. |
+| `http://apiweave.localhost:<port>` | Both are taken. APIWeave remembers the port and tries it again next time. |
+
+It chooses again each time it starts. If the address changed, a notice names the new one and every browser has to be signed in again.
+
+If another program has port 80, `apiweave.localhost` without a port opens that program. **Open in browser** always opens the right address.
+
+## What works in the browser
+
+Building, editing and running workflows, projects, environments, secrets, run history, imports and exports, tutorials and themes. The desktop window and the browser can be open together: runs and workflow edits show up in both as they happen. Other changes, such as a new environment, may need a page reload in the other one.
+
+These need the desktop app:
+
+- Embedded agents and their terminals
+- Version history, branches and git accounts
+- Recording browser steps, and re-picking an element. Browser steps still run.
+- Signing in with OAuth 2.0. A stored token is still used by runs.
+- Settings for the background, browser, MCP server, network, storage, updates and the web interface itself
+
+## Security
+
+- **This computer only.** APIWeave listens on `127.0.0.1` and `::1`, so other devices on your network cannot reach it.
+- **Signed-in browsers only.** A browser that was not opened from the desktop app gets a message and nothing else. The database keeps a hash of each sign-in, never the sign-in itself.
+- **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
+- **Secret values are never shown**, as in the desktop app.
+- **Turning it off** closes every connection and signs out every browser.
+
+Anyone who can use your signed-in browser profile can edit and run your workflows, including runs that send your secrets. Browser extensions that can read every site can do the same.
+
+## Troubleshooting
+
+- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, and when you turn the interface off.
+- **If the page says "Not connected to APIWeave"**, start the app. The page reconnects by itself.
+- **If another program can't use port 80, or `localhost` shows a message from APIWeave**, turn the interface off, start that program, then turn it on again. APIWeave moves to another port.
+- **If Safari can't find the address**, use Chrome, Edge or Firefox. Safari only resolves `.localhost` names on macOS 26 or later.
+
+## Related
+
+- [Tour of the App](app-tour.md)
+- [Environments and Secrets](environments-and-secrets.md)
+- [Architecture](../reference/architecture.md)

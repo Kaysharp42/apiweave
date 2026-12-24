@@ -467,3 +467,11 @@ test("drops Resolve merge once the merge is gone, and opens the next one", async
   await page.getByRole("button", { name: "Update from main" }).click();
   await expect(page.getByRole("heading", { name: `Update ${BRANCH} from main` })).toBeVisible();
 });
+
+test("the review page gives way to Home without git, as in the web interface", async ({
+  page,
+}) => {
+  await installDesktopIpc(page);
+  await navigateDesktop(page, "/personal/personal/review");
+  await expect(page).toHaveURL(/\/personal\/personal\/home$/);
+});

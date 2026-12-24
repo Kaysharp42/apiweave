@@ -121,7 +121,7 @@ The local MCP bridge is opt-in. To enable it for a local AI agent:
 2. Turn on **Enable local MCP server**.
 3. The app binds a loopback HTTP server on `127.0.0.1` and writes a per-install token to the data directory. The **Server** card then shows the **Address** with **Copy address**, and a **Token** row that reads **Set · stored in your user data folder**. The **Manual setup** card holds two client configurations: the stdio launcher, which carries no token, and the direct HTTP one, which does. **Regenerate token…** asks for confirmation, replaces the token and closes sessions opened with the old one. See [MCP Integration](../features/mcp-integration.md) for setup recipes.
 
-If you do not enable the MCP bridge, nothing is listening on any port. The desktop app has no exposed network surface by default.
+If you enable neither the MCP bridge nor the [web interface](../features/web-interface.md), nothing is listening on any port. The desktop app has no exposed network surface by default.
 
 ## Updates
 
@@ -144,6 +144,8 @@ Which of those the app can actually carry out depends on the platform and, on ma
 - **Windows** and **Linux (AppImage)**: can download and stage an update themselves, applied on restart.
 - **macOS (signed and notarized)**: can download and stage an update themselves, applied on restart. The app checks its own Developer ID signature at startup; Squirrel.Mac cannot install an update into an unsigned bundle.
 - **macOS (unsigned), and the `.deb`/`.rpm`/`.pacman` Linux packages**: the app cannot self-update (Squirrel.Mac requires a signed bundle, and the package formats are owned by the OS package manager, not the app). These platforms only ever show a **new version available** notice with a link to the release page, so **Automatic** is not offered.
+
+AppImage managers that read embedded update information, such as AppImageUpdate and [AppManager](https://github.com/kem-a/AppManager), can also find and install new AppImage releases, downloading only the parts that changed. They replace the file without the app's signature check and do not follow the setting above.
 
 When there is something to act on, a dot appears on the **Settings** row in the sidebar and on the **Updates** row in the Settings list. A banner across the top of the window says what it is and offers the next step:
 

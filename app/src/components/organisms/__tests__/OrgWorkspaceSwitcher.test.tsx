@@ -224,7 +224,7 @@ describe("OrgWorkspaceSwitcher", () => {
     });
   });
 
-  it("offers workspace creation and opening from git, and nothing else", async () => {
+  it("offers only workspace creation without git, as in the web interface", async () => {
     const user = userEvent.setup();
     const personalWs = makeWorkspace({ isPersonal: true });
     setContext({
@@ -239,10 +239,7 @@ describe("OrgWorkspaceSwitcher", () => {
       screen.getByRole("button", { name: "New workspace" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Open from git…" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Manage workspaces" }),
+      screen.queryByRole("button", { name: "Open from git…" }),
     ).not.toBeInTheDocument();
   });
 
@@ -319,6 +316,7 @@ describe("OrgWorkspaceSwitcher", () => {
       availableWorkspaces: [personalWs],
       currentWorkspace: personalWs,
     });
+    installGitBridge(trackedStatus());
 
     renderSwitcher();
     expect(

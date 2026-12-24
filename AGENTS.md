@@ -29,6 +29,7 @@ Each area's rules sit beside its code. Read the guide before changing the files 
 
 - **One process owns the data.** Do not add a second process that opens SQLite or calls a service.
 - **SQLite goes through `app/core/repositories/`.** Raw `better-sqlite3` queries belong only there and in `app/core/db/`.
+- **The web interface (`app/core/web/`) serves the renderer and the router over loopback HTTP.** A signed-in browser is trusted like the window and reaches only the router, never a privileged preload bridge. Every request passes the Host and session checks, and every call and event socket the Origin check. Renderer code tells the two apart with `isWebInterface()`.
 - **New operations go in `app/core/ipc/handlers/<domain>.ts`**, registered in `handlers/index.ts`. The renderer and the MCP bridge share that router, so a local agent can reach any handler that `app/core/mcp/tools.ts` publishes.
 - **Anything a local agent must never invoke stays off the router**: spawning a process, installing an update, editing another app's files. See `app/electron/AGENTS.md`.
 - **Secrets never leave through exports or reads.** `.aweproject` bundles and read APIs carry references only: no values, ciphertext, private keys or tokens.

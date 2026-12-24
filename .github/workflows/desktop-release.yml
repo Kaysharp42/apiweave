@@ -157,7 +157,7 @@ jobs:
 
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot libarchive-tools rpm
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot libarchive-tools rpm zsync
 
       - name: Install dependencies
         working-directory: app
@@ -293,6 +293,29 @@ jobs:
           Compress-Archive -LiteralPath $exe.FullName -DestinationPath $zip -Force
           gh release upload "$env:GITHUB_REF_NAME" $zip --repo "$env:GITHUB_REPOSITORY" --clobber
 
+      # AppImageUpdate, AppManager and similar tools find a release through the
+      # update information app/scripts/embed-appimage-update-info.mjs wrote into
+      # the AppImage, and download only the changed blocks through this file.
+      # The check compares the two: a pattern that does not match the published
+      # name would leave every such tool unable to update.
+      - name: Publish AppImage zsync file
+        if: matrix.id == 'linux-x64'
+        working-directory: app/release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          appimage="$(echo *.AppImage)"
+          info="$("./$appimage" --appimage-updateinformation)"
+          # The pattern stays unquoted so that its * matches the version.
+          # shellcheck disable=SC2053
+          if [[ "$info" != "gh-releases-zsync|"* || "$appimage.zsync" != ${info##*|} ]]; then
+            echo "::error::The AppImage's update information does not name $appimage.zsync: '$info'" >&2
+            exit 1
+          fi
+          zsyncmake -u "$appimage" "$appimage"
+          gh release upload "$GITHUB_REF_NAME" "$appimage.zsync" --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Upload build output (audit trail; the release itself already has these)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -304,6 +327,7 @@ jobs:
             app/release/*.dmg
             app/release/*-mac-*.zip
             app/release/*.AppImage
+            app/release/*.AppImage.zsync
             app/release/*.deb
             app/release/*.rpm
             app/release/*.pacman
@@ -454,6 +478,7 @@ jobs:
             'assets/*-mac-x64.zip'
             'assets/*-mac-arm64.zip'
             'assets/*.AppImage'
+            'assets/*.AppImage.zsync'
             'assets/*.deb'
             'assets/*.rpm'
             'assets/*.pacman'

@@ -354,17 +354,19 @@ export function WorkspaceSwitcherMenu({
             >
               New workspace
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => {
-                close();
-                onOpenFromGit();
-              }}
-            >
-              Open from git…
-            </Button>
+            {hasGit && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => {
+                  close();
+                  onOpenFromGit();
+                }}
+              >
+                Open from git…
+              </Button>
+            )}
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Kbd>{shortcutLabel("switchBranch")}</Kbd>

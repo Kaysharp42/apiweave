@@ -8,6 +8,7 @@ import type { UseStepReplayParams } from "../types/UseStepReplayParams";
 import type { UseStepReplayResult } from "../types/UseStepReplayResult";
 import { canRepickNeedsReviewReason } from "@shared/browser/needs_review_repick";
 import { canRecordAfter, canRepick, canRerecordFrom, rerecordScope } from "../utils/stepReplay";
+import { isWebInterface } from "../utils/isWebInterface";
 
 const stamp = (): string => new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const rerecordLabel = (): string => `Re-recorded ${stamp()}`;
@@ -43,7 +44,7 @@ export function useStepReplay(params: UseStepReplayParams): UseStepReplayResult 
   const { workflowId, workspaceId, environmentId, isHydrated, isRunning, nodesRef, edgesRef, setNodes, saveWorkflowRef } = params;
   const idle = useBrowserRecordingStore((state) => state.phase === "idle");
   const picked = useBrowserRecordingStore((state) => state.picked);
-  const ready = idle && isHydrated && !isRunning && workflowId !== undefined && workspaceId !== undefined;
+  const ready = !isWebInterface() && idle && isHydrated && !isRunning && workflowId !== undefined && workspaceId !== undefined;
 
   const graph = useCallback(() => ({ nodes: nodesRef.current, edges: edgesRef.current }), [edgesRef, nodesRef]);
 

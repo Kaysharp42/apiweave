@@ -84,6 +84,7 @@
     "@xterm/xterm": "^6.0.0",
     "@xyflow/react": "^12.12.1",
     "allotment": "^1.20.6",
+    "app-builder-lib": "^26.18.0",
     "axe-core": "^4.14.0",
     "baseline-browser-mapping": "^2.11.44",
     "d3-selection": "^3.0.1",
@@ -150,6 +151,7 @@
       }
     ],
     "npmRebuild": false,
+    "artifactBuildCompleted": "./scripts/embed-appimage-update-info.mjs",
     "electronFuses": {
       "runAsNode": false,
       "enableCookieEncryption": true,
@@ -217,6 +219,16 @@
         "!node_modules/node-pty/prebuilds/**"
       ],
       "icon": "build/icon.png"
+    },
+    "appImage": {
+      "desktop": {
+        "entry": {
+          "X-AppImage-Name": "APIWeave",
+          "X-AppImage-Arch": "x86_64",
+          "X-AppImage-Homepage": "https://github.com/Kaysharp42/apiweave",
+          "X-AppImage-UpdateURL": "https://github.com/Kaysharp42/apiweave"
+        }
+      }
     },
     "pacman": {
       "depends": [

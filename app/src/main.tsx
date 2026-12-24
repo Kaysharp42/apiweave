@@ -15,13 +15,25 @@ import "@fontsource/jetbrains-mono/latin-600.css";
 // @ts-expect-error - CSS module type declaration handled by Vite
 import "./index.css";
 import { desktop } from "./utils/apiweaveClient";
-import { confirmCloseAll } from "./stores/PendingEditsStore";
+import { isDesktopShell } from "./utils/isDesktopShell";
+import { isWebInterface } from "./utils/isWebInterface";
+import { installWebBridge } from "./utils/webBridge";
+import { confirmCloseAll, hasUnsavedEdits } from "./stores/PendingEditsStore";
 import { ErrorBoundary } from "./components/molecules/ErrorBoundary";
 import { UnsavedChangesDialog } from "./components/organisms/UnsavedChangesDialog";
 
 // The frameless window draws its own title bar and reserves its height from
 // the viewport via the .desktop-shell CSS in index.css.
-document.documentElement.classList.add("desktop-shell");
+if (isDesktopShell()) document.documentElement.classList.add("desktop-shell");
+
+// In a browser there is no preload: the bridge is HTTP, and the browser's own
+// prompt stands in for main's question before a close.
+if (isWebInterface()) {
+  installWebBridge();
+  window.addEventListener("beforeunload", (event) => {
+    if (hasUnsavedEdits()) event.preventDefault();
+  });
+}
 
 // Main asks before the window closes or the app quits. Registered here, outside
 // React, so it answers even when the tree failed to render.

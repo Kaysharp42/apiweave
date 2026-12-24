@@ -8,6 +8,7 @@ import { useUpdateStatus } from "../../../contexts/UpdateStatusContext";
 import { APP_SETTINGS_SECTIONS } from "../../../constants/appSettingsSections";
 import { RELEASE_SETTINGS } from "../../../constants/releaseSettings";
 import useOnboardingStore from "../../../stores/OnboardingStore";
+import { isWebInterface } from "../../../utils/isWebInterface";
 
 const settingItemClass = [
   "group flex w-full items-center gap-3 rounded-(--aw-radius-md) px-3 py-2 text-left",
@@ -139,6 +140,8 @@ export function SettingsContent({
       ).length,
   );
 
+  const inBrowser = isWebInterface();
+
   const orgSlug = currentOrg?.slug ?? params.orgSlug ?? "personal";
   const workspaceSlug =
     currentWorkspace?.slug ?? params.workspaceSlug ?? "personal";
@@ -183,13 +186,15 @@ export function SettingsContent({
           current={currentSection === "secrets"}
           onClick={() => onNavigate(`${wsBase}/settings/secrets`)}
         />
-        <SettingItem
-          icon={GitBranch}
-          title="Version history (git)"
-          description="Keep this workspace's history in git"
-          current={currentSection === "version-history"}
-          onClick={() => onNavigate(`${wsBase}/settings/version-history`)}
-        />
+        {!inBrowser && (
+          <SettingItem
+            icon={GitBranch}
+            title="Version history (git)"
+            description="Keep this workspace's history in git"
+            current={currentSection === "version-history"}
+            onClick={() => onNavigate(`${wsBase}/settings/version-history`)}
+          />
+        )}
       </ul>
 
       {/* App-scoped settings */}
@@ -199,7 +204,9 @@ export function SettingsContent({
       {/* Straight off the page table, so a row's label and the page header it
           opens can't drift — only Updates says anything the table doesn't. */}
       <ul className="w-full px-2 space-y-1">
-        {Object.entries(APP_SETTINGS_SECTIONS).map(([slug, section]) => (
+        {Object.entries(APP_SETTINGS_SECTIONS)
+          .filter(([, section]) => !(inBrowser && section.desktopOnly))
+          .map(([slug, section]) => (
           <SettingItem
             key={slug}
             icon={section.icon}

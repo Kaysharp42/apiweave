@@ -297,6 +297,13 @@ export async function settleTabsForSwitch(
   };
 }
 
+/** Whether any open tab holds work that closing the page would lose. */
+export function hasUnsavedEdits(): boolean {
+  return useTabStore
+    .getState()
+    .tabs.some((tab) => pendingEditsFor(tab.id)?.isUnsaved() === true);
+}
+
 /**
  * The quit and sign-out path: every open tab, in every workspace, settled
  * before its work may be dropped.

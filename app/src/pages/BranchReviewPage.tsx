@@ -18,6 +18,7 @@ import useBranchActionStore, {
 } from "../stores/BranchActionStore";
 import { useBranchReview } from "../hooks/useBranchReview";
 import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
+import { git } from "../utils/apiweaveClient";
 import { settleWorkspaceTabs } from "../utils/confirmCloseWorkspaceTabs";
 
 function changeCount({ changes, files }: BranchReview): string {
@@ -177,8 +178,13 @@ export function BranchReviewPage() {
       : state.statuses.get(currentWorkspace.workspaceId),
   );
 
-  // Nothing to review on the main branch: a merge ends here too.
-  if (status !== undefined && (!status.tracked || status.branch === status.baseBranch))
+  // Nothing to review without git (the web interface) or on the main branch: a
+  // merge ends here too.
+  if (
+    !git.isAvailable() ||
+    (status !== undefined &&
+      (!status.tracked || status.branch === status.baseBranch))
+  )
     return <Navigate to={`/${orgSlug}/${workspaceSlug}/workflows`} replace />;
 
   const head = (

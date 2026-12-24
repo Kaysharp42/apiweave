@@ -14,6 +14,7 @@ it.*
 - [Network](#network)
 - [Browser Steps](#browser-steps)
 - [Execution](#execution)
+- [Web Interface](#web-interface)
 - [MCP and Agents](#mcp-and-agents)
 - [Secrets and Local Data](#secrets-and-local-data)
 
@@ -49,6 +50,9 @@ recommended artifact.
   `.pacman` packages are notice-only: the operating system's package manager
   owns those installs, so the app links to the release page instead of replacing
   them.
+- **AppImage managers skip the app's update checks.** AppImageUpdate, AppManager
+  and similar tools install the latest release without verifying the update
+  signature or following a staged rollout.
 - **`version.json` is not signed.** It only carries the version and tag for the
   notice shown on platforms that cannot self-update; it never drives an
   install.
@@ -480,6 +484,16 @@ browser, and a wildcard host entry is skipped there.
   and passed steps' screenshots only for the newest 10 of them; Settings ›
   Storage changes both. Each project keeps its newest 50 project runs. Older
   finished runs are deleted with their node results.
+
+## Web Interface
+
+- **This computer only.** There is no way to open the web interface from another
+  device, and no setting for one.
+- **It is not the whole app.** Agents, version history, recording, OAuth sign-in
+  and most app settings need the desktop window. See
+  [Web Interface](../features/web-interface.md#what-works-in-the-browser).
+- **Safari needs macOS 26 or later**, the first version that resolves
+  `.localhost` names.
 
 ## MCP and Agents
 
