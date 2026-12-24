@@ -1446,7 +1446,7 @@ if (!hasSingleInstanceLock) {
       focus: () => {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
-    }, (workspaceId) => agentGuard.atWork(workspaceId), codeLink)
+    }, (workspaceId) => agentGuard.atWork(workspaceId), codeLink, publishDataRefresh)
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so

@@ -224,6 +224,7 @@ export function registerGitHandlers(
   signInPorts: GitSignInPorts,
   agentAtWork: (workspaceId: string) => AgentAtWork | null,
   codeLink: CodeLink,
+  publishRefresh: (event: AgentWriteEvent) => void,
 ): GitSignIns {
   const handleWorkspace = (channel: string, call: (workspaceId: string) => Promise<unknown>): void => {
     ipcMain.handle(channel, guard((workspaceId: unknown) => call(workspaceIdOf(workspaceId))))
@@ -312,13 +313,17 @@ export function registerGitHandlers(
   )
   ipcMain.handle(
     GIT_CHANNELS.createBranch,
-    guard((workspaceId: unknown, branch: unknown, from: unknown) =>
-      gitSync.createBranch(
-        workspaceIdOf(workspaceId),
+    guard(async (workspaceId: unknown, branch: unknown, from: unknown) => {
+      const id = workspaceIdOf(workspaceId)
+      const status = await gitSync.createBranch(
+        id,
         BranchSchema.parse(branch),
         from === undefined || from === null ? undefined : BranchSchema.parse(from),
-      ),
-    ),
+      )
+      // A branch started from the open one imports nothing, but lists by branch changed: its runs are not the new one's.
+      for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId: id })
+      return status
+    }),
   )
   ipcMain.handle(
     GIT_CHANNELS.branchReview,

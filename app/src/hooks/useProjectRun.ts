@@ -5,6 +5,7 @@ import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { ReportFormat } from "@shared/types/ReportFormat";
 import useEnvironmentStore from "../stores/EnvironmentStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
+import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import { apiweave, onProjectRunChanged } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
 import { refusedRunInputs } from "../utils/refusedRunInputs";
@@ -103,6 +104,10 @@ function useProjectRunFeed(
   projectId: string,
   setRuns: Dispatch<SetStateAction<ProjectRun[]>>,
 ): void {
+  // The runs are the open branch's: a switch, or a new branch, reads them again.
+  const branch = useWorkspaceSwitcherStore(
+    (state) => state.statuses.get(workspaceId)?.branch,
+  );
   useEffect(() => {
     if (workspaceId === "" || projectId === "") return;
     let current = true;
@@ -117,7 +122,7 @@ function useProjectRunFeed(
     return () => {
       current = false;
     };
-  }, [workspaceId, projectId, setRuns]);
+  }, [workspaceId, projectId, setRuns, branch]);
 
   useEffect(
     () =>

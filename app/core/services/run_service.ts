@@ -450,11 +450,15 @@ export class RunService {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const run = this.mustGet(workspaceId, runId)
     if (!this.runs.delete(runId, workspaceId)) {
-      throw new ConflictError(`run ${runId} is ${run.status}; cancel it before deleting it`)
+      if (run.status === "pending" || run.status === "running") {
+        throw new ConflictError(`run ${runId} is ${run.status}; cancel it before deleting it`)
+      }
+      // Finished, yet not deleted: it is another branch's, or its workflow is not on this one.
+      throw new NotFoundError(`run ${runId} is not on the branch that is open`)
     }
   }
 
-  /** Delete the finished runs of a workflow that its list shows, the open branch's; live runs are kept. */
+  /** Delete the finished runs of a workflow on the open branch; live runs are kept, and so are unlabelled ones off the main branch. */
   async clearHistory(workspaceId: string, workflowId: string): Promise<{ deleted: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return { deleted: this.runs.deleteByWorkflow(workflowId, workspaceId) }

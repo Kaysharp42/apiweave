@@ -135,7 +135,7 @@ A failed run with failed nodes has a rerun icon: **Rerun failed branches**. Ever
 - **Export HTML report**
 - **Delete run…**, confirmed before the run and its results are removed.
 
-**Clear history** sits above the list. It deletes the finished runs in the list; runs still pending or running are left alone, and so are runs made on another branch of a [git-tracked workspace](workspaces.md#open-a-workspace-from-git), which the list does not show. Neither a delete nor a clear can be undone. With no runs yet, the list says **No runs yet**.
+**Clear history** sits above the list. It deletes the finished runs in the list; runs still pending or running are left alone, and so are runs made on another branch of a [git-tracked workspace](workspaces.md#open-a-workspace-from-git), which the list does not show. Runs made before version history was turned on show on every branch and belong to the main one: **Clear history** deletes them only while the main branch is open. Neither a delete nor a clear can be undone. With no runs yet, the list says **No runs yet**.
 
 ## The Run View
 
