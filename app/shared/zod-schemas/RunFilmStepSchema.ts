@@ -1,0 +1,27 @@
+import { z } from "zod"
+import { RunFilmCheckSchema } from "./RunFilmCheckSchema"
+
+/** One step of a run film. Never a body, a header or a query string: a film is a file that leaves the app. */
+export const RunFilmStepSchema = z
+  .object({
+    /** Unique in the film; a called workflow's steps carry their own run's id. */
+    id: z.string().min(1),
+    /** The node on the watched workflow's canvas: for a called workflow's step, the node that called it. */
+    nodeId: z.string().min(1),
+    name: z.string().min(1),
+    type: z.string().min(1),
+    outcome: z.enum(["passed", "failed", "not-run"]),
+    durationMs: z.number().int().nonnegative(),
+    /** The frame, found chapter or called workflow the step belongs to. */
+    chapter: z.string().nullable(),
+    caption: z.string().min(1),
+    request: z.object({ method: z.string(), host: z.string(), path: z.string() }).strict().nullable(),
+    statusCode: z.number().int().nullable(),
+    checks: z.array(RunFilmCheckSchema),
+    /** Names of the variables the step saved, never their values. */
+    saved: z.array(z.string()),
+    /** Why the step failed or did not run. */
+    note: z.string().nullable(),
+    screenshotId: z.string().min(1).nullable(),
+  })
+  .strict()

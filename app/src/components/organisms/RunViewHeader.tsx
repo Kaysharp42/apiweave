@@ -3,6 +3,7 @@ import {
   FileCode,
   FileSpreadsheet,
   FileText,
+  Play,
   RotateCcw,
   Timer,
   Trash2,
@@ -15,7 +16,8 @@ import {
   formatRunRelativeTime,
 } from "../../utils/formatRunTime";
 import { formatRunIteration } from "../../utils/formatRunIteration";
-import { isLiveRunStatus } from "../../utils/runViewFacts";
+import { hasRunFilm, isLiveRunStatus } from "../../utils/runViewFacts";
+import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { ActionMenu } from "../molecules/ActionMenu";
 import { StatusBadge } from "../molecules/StatusBadge";
@@ -66,11 +68,22 @@ function RunViewActions({
   runId,
   facts,
   onRerunFailed,
+  onWatch,
   onExport,
   onRequestDelete,
 }: Omit<RunViewHeaderProps, "headingRef">) {
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {hasRunFilm(facts) && (
+        <Button
+          variant="secondary"
+          size="xs"
+          icon={<Play className="h-3.5 w-3.5" />}
+          onClick={() => onWatch(runId)}
+        >
+          Watch
+        </Button>
+      )}
       {facts.status === "failed" && facts.failedCount > 0 && (
         <IconButton
           onClick={() => onRerunFailed(runId, true)}

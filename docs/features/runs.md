@@ -12,6 +12,7 @@
 - [Run and Cancel](#run-and-cancel)
 - [Home: Every Workflow's Latest Runs](#home-every-workflows-latest-runs)
 - [Open the Runs Tab](#open-the-runs-tab)
+- [Watch a Run](#watch-a-run)
 - [The Run List](#the-run-list)
 - [The Run View](#the-run-view)
 - [Rerun Part of a Workflow](#rerun-part-of-a-workflow)
@@ -131,6 +132,7 @@ Each row shows the run's status, how long ago it ran, its duration, and its outc
 
 A failed run with failed nodes has a rerun icon: **Rerun failed branches**. Every finished row has a `⋯` menu with:
 
+- **Watch**, which plays the run as a video. See [Watch a Run](#watch-a-run).
 - **Export JUnit XML**
 - **Export HTML report**
 - **Delete run…**, confirmed before the run and its results are removed.
@@ -143,7 +145,7 @@ Selecting a row opens the run view in the same panel. **All runs** returns to th
 
 ![A selected run in the Runs tab, its waterfall beside the workflow canvas and All runs above it](https://apiweave.app/media/screens/runs-list-and-view.webp)
 
-The header shows the run's status, when it ran, its duration and any iteration or rerun marker. It has the same actions as a row: **Rerun failed branches** on a failed run, and the `⋯` menu for the reports and **Delete run…**.
+The header shows the run's status, when it ran, its duration and any iteration or rerun marker. It has the same actions as a row: **Watch**, **Rerun failed branches** on a failed run, and the `⋯` menu for the reports and **Delete run…**.
 
 Below the header:
 
@@ -155,6 +157,25 @@ Below the header:
 Click a waterfall row to open its detail card and frame that node on the canvas. Click it again to clear the selection.
 
 A live run with no results yet shows **Waiting for the first node to finish…** until it has a result to report. A finished run with no node results shows **No execution data**.
+
+## Watch a Run
+
+**Watch** plays a finished run as a short video, slowed to a speed you can follow: what was sent, what came back, what was checked and what failed. Use it to review a test, or to show someone what it covers. It is in the run view's header and in a row's `⋯` menu.
+
+- **An API step** shows the request going to the service and its answer coming back, then its checks one by one. A failed check shows the expected and the received value.
+- **A browser step** shows the step's screenshot. When the screenshot is no longer kept, the video says so.
+- **A called workflow** plays its own steps when its run is still in history.
+- **The last card** counts what passed, what failed and why, and lists the steps that did not run.
+
+The step's real duration is written in its caption; the time it stays on screen is for reading. In a run of more than 40 steps, the passed steps of a chapter play as one scene. Turn on **Every step** to play them all.
+
+Press **Space** to pause, **←** and **→** to move by step, or drag the slider, where red marks are failed steps. **Show on canvas** closes the video and opens the run with the current step in view.
+
+Nothing is recorded: the video is drawn from the stored run each time, so any run in history can be watched and it takes no extra disk space. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
+
+The video never shows bodies, headers or query strings. It does show request paths and hosts, checked values, error messages and page screenshots. A checked value is hidden when its name or content looks like a secret.
+
+A load run's iterations have no video.
 
 ## Rerun Part of a Workflow
 

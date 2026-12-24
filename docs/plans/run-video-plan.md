@@ -1,0 +1,227 @@
+# Run videos: watch a run and review what was tested
+
+Status: design agreed, 2026-12-24. Nothing is built. Section 8 has the answers and one open question.
+
+## 1. Goal
+
+After a run, click **Watch** and see a short video of what was tested, what worked
+and what did not. Save it as a file for a review, a ticket or a release meeting. It
+must work for browser workflows, API-only workflows and workflows that mix both.
+
+It is made for **testers and reviewers**: they know what a status code is, and they
+want to see what was sent where, what was checked, and why a step failed.
+
+First one workflow, then a whole project as one release video.
+
+## 2. The main idea: build the video from the run, don't film the screen
+
+Filming works for a browser. It does not work for APIs: ten requests finish in two
+seconds, and a screen capture of that is a flicker of green boxes.
+
+APIWeave already stores what is needed to tell the story afterwards: each step's
+start time, duration, status, checks, extracted values and, for browser steps, a
+screenshot. So the video is **drawn from the stored run** when someone clicks
+**Watch**, at a speed a person can follow.
+
+What this gives us:
+
+- **API videos take no extra disk space.** Nothing is saved until you export a file.
+- **Any run still in history can be watched**, not only the last one.
+- Only moving browser footage takes space, and at most two runs per workflow keep it (D4).
+- Improving the design later improves the videos of old runs too.
+- The player and the exported file use the same drawing code, so they match.
+
+## 3. What the viewer sees
+
+```text
+┌───────────────────────────────────────────────────────────────┐
+│ Checkout · staging · 24 Dec 2026                       3 of 9 │
+├──────────────────────────────────────────┬────────────────────┤
+│                                          │ ✓ Sign in          │
+│   STAGE                                  │ ✓ Create customer  │
+│   Browser step: the real page            │ ▶ Create order     │
+│   API step: the request travelling       │ ○ Pay order        │
+│   to the service and its answer          │ ○ Refund order     │
+│                                          │                    │
+├──────────────────────────────────────────┴────────────────────┤
+│ Create order · POST /orders · 201 in 240 ms                   │
+│ ✓ status is 201   ✓ total is 42.00                            │
+└───────────────────────────────────────────────────────────────┘
+```
+
+1. **Opening card**: workflow, environment, date, number of steps.
+2. **The steps**, one scene each, with a caption under each.
+3. **Closing card**: what worked, what failed and why in one line, and what was
+   **not reached**. Steps that did not run are never shown as working.
+
+### Ideas for the API scenes
+
+| Idea | What it shows | Verdict |
+|---|---|---|
+| **The journey** | The request travels from the step to a box named after the service and comes back with its status and time | Build: this replaces the browser page on the stage |
+| **The checklist** | Checks tick one by one as they were evaluated. A failed one stops the video and shows expected against received | Build: this is what a reviewer looks for |
+| **Follow the value** | `orderId` leaves "Create order" and flies into "Pay order" and "Refund order". It proves the steps really work together, which a list of green ticks does not | Build in phase 4: the strongest idea, and only a workflow tool can show it |
+| **Slow motion on failure** | Passing steps go by quickly; a failing one gets the time and the detail | Build: part of the pacing |
+| **Before and after** | "Last release: 9 of 11 worked. This one: 11 of 11" | Later, with release videos |
+| **Spoken narration** | A voice reads the sentences | Later: captions already work with the sound off |
+| **An invented app screen** for API steps | Looks like a real product being used | Rejected: it would show managers something that never happened |
+
+### Captions, without AI
+
+A caption is a fill-in-the-blanks sentence. Every blank is a fact the run or the
+workflow already holds, so a caption cannot invent anything, and the same run always
+gives the same text.
+
+| Step | Pattern | Example |
+|---|---|---|
+| API request | name · method and path · status in time | Create order · POST /orders · 201 in 240 ms |
+| Browser step | the title the canvas already shows (`browserStepLabel`) | Click Sign in |
+| Check, passed | field, rule, value | total equals 42.00 |
+| Check, failed | field, expected, received | status: expected 201, received 500 |
+| Saved value | saved name from step | Saved orderId from Create order |
+| Not reached | name, reason | Refund order did not run: Pay order failed |
+
+- A step with a good name gives a good caption. An unnamed request falls back to its method and path.
+- Why a check failed comes from `assertionFailureMessage`, which the canvas already uses.
+- The stored check holds no values. The expected one is read from the workflow version that ran, the received one from the stored, masked response. If that response was cut short, the caption says only that the check failed.
+
+### Pacing
+
+Real time is wrong in both directions: requests are too fast and waits too slow.
+
+- Each step gets at least about 1.5 s on screen; long waits are shortened. The real
+  duration is always written on screen.
+- A failed step gets about 5 s.
+- Long workflows are grouped with the existing chapters (`findChapters`): passed
+  chapters go by as one scene, and a chapter with a failure is shown step by step.
+- Target length: 30 to 90 s. **Every step** turns grouping off.
+
+## 4. Where it goes in the app
+
+The bar on the right is the **right panel**, and its tab is **Runs**.
+
+- The run view's header gets a **Watch** button, and each finished row a **Watch** item in its `⋯` menu.
+- It opens a large dialog with play, pause, a scrubber with one mark per step
+  (red for failures), speed, and **Save video**.
+- Later, the project page's **Latest run** card gets the same button.
+
+Do not call it "Recording". The **Record** button already means recording browser
+steps, and two meanings would confuse people. Use **Watch** and **Video**.
+
+## 5. What was checked
+
+Tested on this Windows PC, 2026-12-24, with Playwright 1.66.0 and Electron 44.12.2.
+
+| Question | Result |
+|---|---|
+| Can we get browser frames without a download? | Yes. `page.screencast` with `onFrame` works in headless Chrome and Edge with no ffmpeg |
+| Can we use Playwright's normal `.webm` video? | No. It fails without Playwright's own ffmpeg, which users would have to download |
+| How many frames come? | About 90 per second while the page moves (185 in 2 s, 2 MB, on a very simple page), so they must be thinned |
+| Can the app make an MP4 itself? | H.264 encoding works. A simple 30 s, 1280×720 test clip took 1.3 s and 750 KB. Writing the MP4 file was not tested |
+
+Not tested: macOS, Linux, Firefox frames, real heavy pages, and playing the file in
+PowerPoint or Teams.
+
+## 6. Decisions
+
+| # | Decision |
+|---|---|
+| D1 | **The video is drawn from the stored run.** One function draws the frame for a given time; the player and the export both call it. |
+| D2 | **The scene list is built in core** (`runs.film`), so the request and response bodies never reach the video code. It holds names, captions, methods, paths, statuses, times and checked values. It is not published to MCP agents. |
+| D3 | **Method, path, status and checked values are shown. Bodies, headers and query strings are not.** The HTML report already withholds those because it leaves the app, and a video leaves it too. In the app, a paused scene can open its step on the canvas, where the full detail is. |
+| D4 | **Moving browser footage is kept for two runs of each workflow: the last finished one and the last one that passed.** Often they are the same run. Other runs fall back to their screenshots. |
+| D5 | **Export is MP4 (H.264), or WebM (VP9) where H.264 is missing.** WebCodecs encodes and `mediabunny` writes the file (MPL-2.0, no native code). Remotion is ruled out by its company licence, and bundling ffmpeg by its size and packaging. |
+| D6 | **The graph is the version that ran**, read from the run's workflow revision, not today's canvas. If that version is gone, the steps are shown without the map. |
+| D7 | **Load runs have no video.** A data-driven run has one per iteration. |
+
+### Secrets in browser footage
+
+This is the hardest part of the feature. Screenshots are painted over before they are
+taken. Moving frames cannot be: they show whatever was on the page at that moment,
+such as a token typed into a normal text field.
+
+So a step's footage is kept only if the page showed no secret **before and after** the
+step, using the check screenshots already do, and the step typed no secret. Otherwise
+the video uses the masked screenshot for that step. If the check cannot be completed,
+the footage is dropped.
+
+What remains: a secret that appears and disappears within one step would be kept. The
+docs must say so, and **Save video** must remind people to watch it before sharing.
+
+## 7. Phases
+
+Each phase works on its own and is committed separately.
+
+### Phase 1: Watch one run (built)
+
+Covers API and browser workflows. Browser steps use the screenshots already stored.
+
+1. `shared/types/RunFilm.ts` and `RunFilmStep.ts`: the steps with their outcome, caption, checks and optional screenshot id.
+2. `core/services/run_film_service.ts`: run + revision → film, with chapters, called workflows and steps that did not run.
+3. `core/services/run_film_steps.ts`: the caption patterns from section 3, and what a check may show. Pacing is in `src/utils/filmTimeline.ts`.
+4. `runs.film` handler in `core/ipc/handlers/runs.ts`, with the same workspace check as `runs.get`.
+5. `src/utils/drawFilm.ts`: draws the film at time `t` on a canvas: cards, stage, step list, caption. Colours come from the theme tokens.
+6. `RunFilmDialog` with the player controls, **Show on canvas** for the current step, keyboard support, and cuts instead of motion under reduced motion.
+7. **Watch** in the run view header and in the row menu.
+8. Called workflows play as a chapter inside their caller.
+9. Docs: `runs.md` and the design system inventory.
+
+Tests: a passed, a failed and a partly reached run give the right scenes and captions; no body or
+header text appears in a film; a run of another workspace is refused.
+
+### Phase 2: Save as a video file
+
+1. Add `mediabunny`. Check how much it adds to the bundle.
+2. `src/utils/exportFilm.ts`: draw each frame, encode, write. Show progress and allow cancel.
+3. Choose H.264 or VP9 from what the machine supports.
+4. Save through the existing download path, extended from text to binary.
+5. Play the file in PowerPoint, Teams, QuickTime and Windows Media Player.
+
+Tests: format choice; cancelling leaves no file. The encoding itself is checked by hand.
+
+### Phase 3: Moving browser footage
+
+1. Measure frame sizes and run slowdown on a real browser workflow **before** choosing limits. Starting point: 8 frames per second, 50 MB per run, then screenshots only.
+2. Start the screencast in `BrowserSession`, and drop repeated frames.
+3. Apply the secret rule from section 6.
+4. Store one `footage` item per step in `run_artifacts`, so it is deleted with its run.
+5. Keep the last finished and the last passed run. The screenshot retention queries do not filter by kind today, so they must, or they would count and delete footage as screenshots.
+6. Store where each step clicked, and draw the pointer in the video.
+7. A switch and a "Videos" line in Settings › Storage.
+8. Skip load runs, replays and inspections.
+
+Tests: a step that types a secret keeps no footage; a failed run keeps the last passed
+run's footage; a new passed run removes the older footage but not the screenshots;
+footage failure never fails a step.
+
+### Phase 4: Follow the value
+
+1. Find where each extracted value is used later, from the extractors and placeholders.
+2. Draw it travelling between steps. Show its name, and its value only if a check shows it.
+3. Limit it to the few most reused values, or the picture becomes noise.
+
+### Phase 5: Release video for a project
+
+1. **Watch** on the project's **Latest run** card.
+2. Opening card with a title you can type, such as "Release 2.4".
+3. One short part per workflow; failed ones get more time.
+4. Closing scoreboard: worked, failed with the reason, not reached.
+5. Pick which workflows to include.
+
+### Later
+
+Comparison with the previous release, narration, a logo on the cards, a video from
+`apiweave run` in CI, sentences rewritten by an agent, a GIF for chat.
+
+## 8. Answers
+
+| Question | Answer (2026-12-24) |
+|---|---|
+| Keep the last passing run's footage too? | Yes |
+| Who is it for? | Testers and reviewers |
+| May checked values, such as `total equals 42.00`, appear? | Yes |
+| Record browser footage on every run? | Yes, with a switch in Settings |
+| Moving footage or the release video first? | Moving footage |
+| Silent video with captions? | Yes, and the captions use no AI |
+
+After phase 2 comes moving browser footage (phase 3). The rest is decided then.

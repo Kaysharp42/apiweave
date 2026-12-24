@@ -56,6 +56,7 @@ import {
   secretStateOf,
   type RunInputGate,
   ProjectRunService,
+  RunFilmService,
   RunOverviewService,
   SecretService,
   ProjectExportService,
@@ -984,6 +985,7 @@ if (!hasSingleInstanceLock) {
       imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
       grpcDiscovery: new GrpcDiscoveryService(http),
       projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
+      runFilm: new RunFilmService({ runs: runService, workflows, environments }),
       runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
     }
     registerAllHandlers(ipcRouter, deps)

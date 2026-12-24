@@ -8,6 +8,7 @@ export interface RunViewHeaderProps {
   readonly facts: RunViewFacts;
   readonly headingRef: Ref<HTMLHeadingElement>;
   readonly onRerunFailed: (runId: string, openRerun: boolean) => void;
+  readonly onWatch: (runId: string) => void;
   readonly onExport: (runId: string, format: ReportFormat) => void;
   readonly onRequestDelete: (runId: string) => void;
 }

@@ -316,6 +316,8 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `EmptyState`          | `molecules/EmptyState.tsx`          | Reusable empty state with `icon`, `title`, `description`, `action`.                                                         |
 | `ShortcutHints`       | `molecules/ShortcutHints.tsx`       | Row of everyday shortcut key hints (New, Cycle, Close, Shortcuts).                                                         |
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
+| `FilmCanvas`          | `molecules/FilmCanvas.tsx`          | A run film's frame at one moment, drawn by `utils/drawFilm.ts` from the theme's tokens at the size it is shown. |
+| `FilmScrubber`        | `molecules/FilmScrubber.tsx`        | The film's position: a native range slider with a mark at each step, red and taller for a failed one. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
@@ -329,6 +331,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `RunsPanel`             | `RunsPanel.tsx`                       | The right panel's Runs tab: the run list, then a drill-in run view with **All runs** back. A row select asks the canvas to load that run; a live run owns the canvas, so a past run is shown with a notice instead. |
 | `RunHistoryList`        | `organisms/RunHistoryList.tsx`        | The Runs tab's list: count line, `ListRow`s with status, age, meta and actions, paging, and the loading/error/empty states. Its `@container` moves the status badge into the meta line under 480px. |
 | `RunTimeline`           | `organisms/RunTimeline.tsx`           | One run's run view: `FigureStrip`, secrets used, and the waterfall (two lines under a 480px container, the single-line layout above it) with the selected row's detail card. A row click frames its node on the canvas. |
+| `RunFilmDialog`         | `organisms/RunFilmDialog.tsx`         | **Watch** for one finished run: loads its film and holds `RunFilmPlayer` (picture, slider, play, step, speed, **Show on canvas**). |
 | `TabBar`                | `organisms/TabBar.tsx`                | Workspace tab strip with scroll overflow, context menu, close buttons.                 |
 | `KeyboardShortcutsHelp` | `organisms/KeyboardShortcutsHelp.tsx` | Modal displaying all keyboard shortcuts. Uses DaisyUI `kbd` elements.                  |
 | `AboutDialog`           | `organisms/AboutDialog.tsx`           | Modal shell around `AboutContent`; opened from the sidebar footer's version entry and the command palette. |

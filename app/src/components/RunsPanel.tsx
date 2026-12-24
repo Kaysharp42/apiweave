@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import useCanvasStore from "../stores/CanvasStore";
 import { useWorkflow } from "../contexts/WorkflowContext";
 import { useRunsPanelController } from "../hooks/useRunsPanelController";
 import { Button } from "./atoms/Button";
+import { RunFilmDialog } from "./organisms/RunFilmDialog";
 import { RunHistoryList } from "./organisms/RunHistoryList";
 import { RunView } from "./organisms/RunView";
 
@@ -50,6 +53,7 @@ export default function RunsPanel() {
     handleBack,
     handleRerunFailed,
   } = useRunsPanelController(workflowId);
+  const [watchedRunId, setWatchedRunId] = useState<string | null>(null);
 
   const clearHistory =
     history.runs.length > 0 ? (
@@ -72,6 +76,7 @@ export default function RunsPanel() {
           {...(shownRunId !== null ? { markedRunId: shownRunId } : {})}
           onSelectRun={handleSelectRun}
           onRerunFailed={handleRerunFailed}
+          onWatch={setWatchedRunId}
           {...(clearHistory !== undefined ? { headerExtra: clearHistory } : {})}
         />
       ) : (
@@ -85,9 +90,21 @@ export default function RunsPanel() {
           notice={notice}
           onBack={handleBack}
           onRerunFailed={handleRerunFailed}
+          onWatch={setWatchedRunId}
           onConfirmDelete={handleConfirmDelete}
         />
       )}
+      <RunFilmDialog
+        runId={watchedRunId}
+        onClose={() => setWatchedRunId(null)}
+        onShowStep={(runId, nodeId) => {
+          setWatchedRunId(null);
+          if (!workflowId) return;
+          const canvas = useCanvasStore.getState();
+          if (shownRunId !== runId) canvas.openWorkflowRun(workflowId, runId);
+          canvas.focusNode(workflowId, nodeId);
+        }}
+      />
     </section>
   );
 }
