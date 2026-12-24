@@ -6,10 +6,36 @@ export const WORKSPACE_SWITCHER_TRIGGER = "data-workspace-switcher";
  * sidebar is collapsed (its body, and the button in it, are inert then).
  */
 export function workspaceSwitcherTrigger(): HTMLElement | null {
+  const trigger = workspaceSwitcherAnchor();
+  return trigger !== null && inertDepth(trigger) === 0 ? trigger : null;
+}
+
+/**
+ * The same button for placing the menu under it. An open dialog makes the
+ * whole app inert, so the button on screen is the one inside the fewest inert
+ * regions; it may not take focus.
+ */
+export function workspaceSwitcherAnchor(): HTMLElement | null {
   const triggers = document.querySelectorAll<HTMLElement>(
     `[${WORKSPACE_SWITCHER_TRIGGER}]`,
   );
-  return [...triggers].find((el) => el.closest("[inert]") === null) ?? null;
+  let anchor: HTMLElement | null = null;
+  for (const el of triggers) {
+    if (anchor === null || inertDepth(el) < inertDepth(anchor)) anchor = el;
+  }
+  return anchor;
+}
+
+function inertDepth(el: HTMLElement): number {
+  let depth = 0;
+  for (
+    let at = el.closest("[inert]");
+    at !== null;
+    at = at.parentElement?.closest("[inert]") ?? null
+  ) {
+    depth += 1;
+  }
+  return depth;
 }
 
 let opener: HTMLElement | null = null;

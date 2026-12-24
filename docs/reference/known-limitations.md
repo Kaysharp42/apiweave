@@ -103,9 +103,17 @@ platform can self-install.
   change. A switch is also refused while a merge is waiting, or when the target
   holds another workspace. A branch that holds a record you have since moved to another
   workspace cannot be opened until you move the record back.
+- **Deleting a branch needs the remote.** When the workspace has a remote, it
+  must be reachable, even for a branch that was never pushed.
 - **The limit on kept runs counts every branch.** A workflow keeps a set number
   of runs across all its branches, so many runs on one branch can push out the
   oldest ones of another.
+- **Snapshot baselines are shared by every branch.** A `matchesSnapshot`
+  baseline is kept per workflow, step and rule in the local database, like a
+  secret's value, not per branch. Accepting a snapshot on one branch changes
+  what the next run of that workflow compares against on every other branch,
+  the main one included. After switching back, accept the snapshot again on the
+  branch you are on.
 - **A typed-in credential can be lost between branches.** A password typed
   straight into a request is never written to git. If the other branch has the
   same workflow without that request, the request comes back with `<SECRET>` in

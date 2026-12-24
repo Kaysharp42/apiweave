@@ -166,7 +166,7 @@ describe("the offer to follow the code's branch", () => {
     // The two now match: nothing more is offered.
     open("feat/a");
     await move({});
-    expect(offered("Feat/A")).toBeNull();
+    await gone("Feat/A");
   });
 
   it("offers the review when the code is back on main before the branch is merged", async () => {
