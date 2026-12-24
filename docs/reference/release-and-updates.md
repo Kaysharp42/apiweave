@@ -16,6 +16,8 @@ Two paths, depending on whether the app can install its own update.
 | Linux AppImage | electron-updater | `latest-linux.yml` | Yes |
 | Linux deb/rpm/pacman | notice only | `version.json` | No — the OS package manager owns the install |
 
+AppImage managers are a separate path that does not involve the app: see [AppImage managers](#appimage-managers).
+
 Every one of those files is fetched through the same documented GitHub permalink:
 
 ```text
@@ -25,6 +27,16 @@ https://github.com/Kaysharp42/apiweave/releases/latest/download/<asset>
 `/releases/latest` resolves to the newest release that is **not a draft and not a prerelease**. That single fact is what makes the kill switch below work.
 
 Nothing reads `api.github.com` (60 requests/hour per IP, unauthenticated — a corporate NAT exhausts it) and nothing parses `releases.atom` or an HTML page. `build.publish` in `app/package.json` lists electron-builder's **generic** provider first for exactly this reason; see the header comment in `app/electron/updater.ts` for the full rationale.
+
+### AppImage managers
+
+AppImageUpdate, [AppManager](https://github.com/kem-a/AppManager) and similar tools update the AppImage from outside the app. They need three things:
+
+- **Update information** in the AppImage's `.upd_info` section: `gh-releases-zsync|Kaysharp42|apiweave|latest|APIWeave-*-linux-x86_64.AppImage.zsync`. `app/scripts/embed-appimage-update-info.mjs`, an electron-builder hook, writes it from the `github` entry in `build.publish` and the artifact name, then rebuilds the block map and sha512 that the in-app updater relies on. To read it back, run the AppImage with `--appimage-updateinformation`.
+- **`<name>.AppImage.zsync`** beside the AppImage in the release. The Linux build job makes it with `zsyncmake`, after checking that the update information matches its name.
+- **`X-AppImage-*` keys** in the desktop entry. electron-builder writes the version from `app/package.json`; the rest are under `build.appImage.desktop`.
+
+These tools do not check the [update signature](#update-signatures) and ignore `stagingPercentage`. Only [moving the permalink back](#2-move-the-permalink-back--every-platform) stops them from offering a release.
 
 ## Before you tag
 
@@ -41,7 +53,7 @@ The app ships [`CHANGELOG.md`](../../CHANGELOG.md) and shows it under **Settings
 Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
 
 1. **validate** — checks the tag shape, that `app/package.json` and `app/package-lock.json` agree with it, and that the tag is on `main`. Checks that the `UPDATE_SIGNING_PRIVATE_KEY` secret exists and matches the public key the commit embeds ([Update signatures](#update-signatures)) — a missing secret or a commit still carrying the placeholder fails here, before anything is built. Creates the draft release, so the three build jobs can only ever *find* it rather than race to create it.
-2. **build** (×3) — each job packages and publishes its own installers straight to the draft. Publishing is what makes electron-builder write `latest.yml` / `latest-linux.yml` / `latest-mac.yml` and the differential blockmaps; `--publish never` produces none of them. The Windows job additionally uploads a `.zip` wrapping its installer — the download a person takes — while the bare `.exe` stays in the release because `latest.yml` names it and electron-updater cannot consume an archive. The single macOS job builds both x64 and arm64 in one invocation (`--x64 --arm64`), so electron-builder writes one `latest-mac.yml` listing both zip architectures instead of one half-manifest per runner. Each job then launches the unpacked app it just packaged with `--smoke-test` in a throwaway profile (`app/scripts/smoke-packaged.mjs`); the app exits 0 only once its database has opened, its window has loaded `app://local/`, its PTY host has started a process, and Playwright Firefox has installed into the throwaway profile and launched, and the wrapper fails if that Firefox log line is missing. A failure fails the job, so the draft is never made public; an outage at the Firefox download server blocks a release until the smoke check is rerun. The same check runs on every pull request that touches `app/`, on all three OSes (`.github/workflows/desktop-smoke.yml`).
+2. **build** (×3) — each job packages and publishes its own installers straight to the draft. Publishing is what makes electron-builder write `latest.yml` / `latest-linux.yml` / `latest-mac.yml` and the differential blockmaps; `--publish never` produces none of them. The Windows job additionally uploads a `.zip` wrapping its installer — the download a person takes — while the bare `.exe` stays in the release because `latest.yml` names it and electron-updater cannot consume an archive. The Linux job additionally uploads the AppImage's `.zsync` file ([AppImage managers](#appimage-managers)). The single macOS job builds both x64 and arm64 in one invocation (`--x64 --arm64`), so electron-builder writes one `latest-mac.yml` listing both zip architectures instead of one half-manifest per runner. Each job then launches the unpacked app it just packaged with `--smoke-test` in a throwaway profile (`app/scripts/smoke-packaged.mjs`); the app exits 0 only once its database has opened, its window has loaded `app://local/`, its PTY host has started a process, and Playwright Firefox has installed into the throwaway profile and launched, and the wrapper fails if that Firefox log line is missing. A failure fails the job, so the draft is never made public; an outage at the Firefox download server blocks a release until the smoke check is rerun. The same check runs on every pull request that touches `app/`, on all three OSes (`.github/workflows/desktop-smoke.yml`).
 3. **cli** — builds the headless package once and uploads both `apiweave-cli-<version>.tgz` and the stable `apiweave-cli.tgz` alias to the draft. See [Run Tests in CI](../guides/ci.md#install-the-cli).
 4. **cli-checks** — installs the tarball the `cli` job uploaded, not a rebuild, on Linux, macOS and Windows, and runs real workflows with it ([Release checks](#release-checks)). `publish` waits on it.
 5. **publish** — verifies the full asset set landed, verifies the manifests are internally true (below), signs them, writes `version.json`, checksums everything, then flips the release live. The job runs in the `release` environment; put a required reviewer on that environment and it waits there, with the complete draft available, until someone approves. That is the release-candidate gate: test the draft installers and the upgrade path, then approve. Without protection rules the job runs immediately.
@@ -210,7 +222,7 @@ electron-updater compares a hash of a GUID it persists per install against `stag
 - Buckets are **stable per install**. Raising 10 → 50 only ever adds installs; it never revokes one.
 - Anyone who already updated stays updated. Staging gates *new* updates; it is not a rollback.
 
-This only governs the platforms that read the manifests: Windows, AppImage, and a signed macOS build. An unsigned macOS build and deb/rpm/pacman read `version.json`, which carries no staging — a bad release costs those users a notice they have not acted on, not a broken install.
+This only governs the platforms that read the manifests: Windows, AppImage, and a signed macOS build. An unsigned macOS build and deb/rpm/pacman read `version.json`, which carries no staging — a bad release costs those users a notice they have not acted on, not a broken install. [AppImage managers](#appimage-managers) ignore it too, and do install the release: use lever 2 for them.
 
 Use the same workflow to stage a release deliberately: publish, set `10`, wait, then `100`.
 

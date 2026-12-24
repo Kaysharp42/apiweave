@@ -50,6 +50,9 @@ recommended artifact.
   `.pacman` packages are notice-only: the operating system's package manager
   owns those installs, so the app links to the release page instead of replacing
   them.
+- **AppImage managers skip the app's update checks.** AppImageUpdate, AppManager
+  and similar tools install the latest release without verifying the update
+  signature or following a staged rollout.
 - **`version.json` is not signed.** It only carries the version and tag for the
   notice shown on platforms that cannot self-update; it never drives an
   install.
