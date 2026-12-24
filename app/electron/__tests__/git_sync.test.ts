@@ -20,10 +20,12 @@ const NO_PORTS: GitSignInPorts = {
   focus: () => undefined,
 }
 
+const published = vi.fn()
+
 function handlersOf(gitSync: GitSyncService, hostCli = {} as HostCliService, ports = NO_PORTS): Map<string, Handler> {
   const handlers = new Map<string, Handler>()
   const ipcMain = { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain
-  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null, {} as CodeLink)
+  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null, {} as CodeLink, published)
   return handlers
 }
 
@@ -51,7 +53,7 @@ describe("the git bridge's registration", () => {
     const refuse = (): never => {
       throw new Error("untrusted sender")
     }
-    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null, {} as CodeLink)
+    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null, {} as CodeLink, () => undefined)
 
     expect([...handlers.keys()].sort()).toEqual(Object.values(GIT_CHANNELS).sort())
     for (const [channel, handler] of handlers) {
@@ -84,7 +86,10 @@ describe("the account a remote is reached as", () => {
     await call(GIT_CHANNELS.listRemoteBranches, URL, ACCOUNT)
     await call(GIT_CHANNELS.listBranches, "ws-1")
     await call(GIT_CHANNELS.switchBranch, "ws-1", "feature")
+    published.mockClear()
     await call(GIT_CHANNELS.createBranch, "ws-1", "fix", "main")
+    // A new branch imports nothing, so the handler says that lists by branch changed.
+    expect(published).toHaveBeenCalledWith({ domain: "workflows", action: "gitImport", workspaceId: "ws-1" })
     await call(GIT_CHANNELS.connectRemote, "ws-1", URL, ACCOUNT, "feature")
 
     expect(connectRemote.mock.calls).toEqual([
