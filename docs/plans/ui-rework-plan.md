@@ -1,7 +1,7 @@
 # UI rework plan — the OpenMouse look for APIWeave (app + website + videos)
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
-> `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
+> `apiweave-website` repo, on a fresh branch off its `origin/main`.
 > **Last updated:** 2026-12-03, round (d) brief written.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
@@ -50,7 +50,7 @@ look 1:1 but write every line ourselves.
 | 3 | Themes to carry: **dark (default), light, OLED, mono, Catppuccin Frappé / Macchiato / Mocha.** Skip `miku` and `nier-automata` (third-party character IP). |
 | 4 | **Keep 700ms autosave + Save button + Ctrl+S.** No staged Apply/Revert. OpenMouse's floating pending-changes bar is reused as a *display-only* status bar. |
 | 5 | Core features stay the same; anything that would break the canvas etc. is reported first. |
-| 6 | Website = `apiweave-cloud/apps/web`. Scope: full rework **plus a video rework** (all videos and stills re-shot in the new UI). |
+| 6 | Website = `apiweave-website/apps/web`. Scope: full rework **plus a video rework** (all videos and stills re-shot in the new UI). |
 | 7 | **No top bar, 1:1.** `MainHeader` goes away: drag region → top of the sidebar; native window controls float in the corner with content insets; Save/Run → canvas-local toolbar; global nav → sidebar. Autosave/Save/Ctrl+S behaviour unchanged — only the button moves. Needs testing on Windows, macOS, Linux. |
 | 8 | **Neutral selection, green = passed.** Green is the chrome accent. On the canvas, selection/focus/handles/connection line use a neutral ink (`--aw-select`); green only ever means "passed". |
 | 9 | Website notes may live in this public repo with local paths scrubbed. |
@@ -674,7 +674,7 @@ polish slice.
 
 ### Website (W1–W3)
 
-Repo: private `apiweave-cloud`, `apps/web` (Next.js 16 static export on Cloudflare Pages). Spec: [`03-website.md`](ui-rework/03-website.md) (OpenMouse site), [`05-apiweave-website-current.md`](ui-rework/05-apiweave-website-current.md) (ours at `origin/main` `a2a4b27`).
+Repo: private `apiweave-website`, `apps/web` (Next.js 16 static export on Cloudflare Pages). Spec: [`03-website.md`](ui-rework/03-website.md) (OpenMouse site), [`05-apiweave-website-current.md`](ui-rework/05-apiweave-website-current.md) (ours at `origin/main` `a2a4b27`).
 
 - [ ] **Start from a fresh branch/worktree off `origin/main`** — the original working checkout was on `feat/web-post-1.0` with untracked files; don't build on it.
 - [ ] **W1 — doctrine + tokens:** rewrite `apps/web/DESIGN.md` ("Electric Trace" → new look), `app/globals.css` tokens, fonts (DM Sans + JetBrains Mono via `next/font` or `@fontsource`), and the guard scripts (`check-tokens.sh`, `check-contrast.mjs`).
@@ -706,11 +706,12 @@ git clone https://github.com/OpenMouse-Project/openmouse-landing-page.git ref/op
 git -C ref/openmouse-landing-page checkout a28a8ea
 
 # Website (when you reach W1)
-git -C <apiweave-cloud> fetch origin
-git -C <apiweave-cloud> worktree add ../apiweave-cloud-ui-rework -b ui-rework origin/main
+git -C <apiweave-website> fetch origin
+git -C <apiweave-website> worktree add ../apiweave-website-ui-rework -b ui-rework origin/main
 ```
 
-In the reports, `<openmouse>`, `<openmouse-landing-page>`, `<apiweave-cloud>` and
+In the reports, `<openmouse>`, `<openmouse-landing-page>`, `<apiweave-cloud>`
+(the website repo, since renamed `apiweave-website`) and
 `<media-workspace>` stand for those local checkouts/folders.
 
 ## 8. Research reports
@@ -721,7 +722,7 @@ In the reports, `<openmouse>`, `<openmouse-landing-page>`, `<apiweave-cloud>` an
 | [`02-app-shell-and-components.md`](ui-rework/02-app-shell-and-components.md) | GLM-5.3 | openmouse `d81f493` | IA, shell anatomy + wireframes, every primitive (props, DOM, states, ARIA), staged-changes model, microinteractions, a11y, i18n, translation table to APIWeave (§7) |
 | [`03-website.md`](ui-rework/03-website.md) | Sonnet | openmouse-landing-page `a28a8ea` | Stack, site map, chrome, tokens, home section by section, ASCII field algorithm, every page, motion catalog, asset licences, APIWeave adaptation (§10) |
 | [`04-apiweave-current-ui.md`](ui-rework/04-apiweave-current-ui.md) | Sonnet | apiweave `0e062390` | Our renderer before the rework: stack, tokens, screens, components, constraints, reskin size, UI tests |
-| [`05-apiweave-website-current.md`](ui-rework/05-apiweave-website-current.md) | Sonnet | apiweave-cloud `a2a4b27` | Our website: stack, routes, tokens, home copy, components, full media inventory, video pipeline, tests that gate a redesign |
+| [`05-apiweave-website-current.md`](ui-rework/05-apiweave-website-current.md) | Sonnet | apiweave-website `a2a4b27` | Our website: stack, routes, tokens, home copy, components, full media inventory, video pipeline, tests that gate a redesign |
 | [`06-core-feature-impact.md`](ui-rework/06-core-feature-impact.md) | GLM-5.3 | apiweave `0e062390` | Each adopted OpenMouse element vs core features: NONE/LOW/BREAKS, hazards with evidence, what not to adopt on the canvas, phase order |
 
 Reports 01–04 and 06 describe the state **before** Phases 0–1; values they
