@@ -36,6 +36,22 @@ describe("ButtonSelect", () => {
     expect(onChange).toHaveBeenCalledWith("env-dev");
   });
 
+  it("runs its action without changing the value", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <ButtonSelect options={OPTIONS} value="env-dev" onChange={onChange} action={{ label: "Settings", icon: null, onSelect }} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Development" }));
+    await user.keyboard("{End}{Enter}");
+
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Development" })).toBeInTheDocument();
+  });
+
   it("closes on Escape and returns focus to the trigger", async () => {
     const user = userEvent.setup();
     render(<ButtonSelect options={OPTIONS} value="env-dev" />);

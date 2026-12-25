@@ -967,6 +967,13 @@ div.sash::before {
   box-shadow: var(--aw-shadow-float);
 }
 
+/* A long message scrolls inside its toast instead of covering the canvas:
+   six lines, then a scrollbar. */
+[data-sonner-toast] [data-content] {
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+
 /* ──────────────────────────────────────────────
    Group frames (#4)
    ──────────────────────────────────────────────

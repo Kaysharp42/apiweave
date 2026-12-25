@@ -3,10 +3,13 @@ import { Dialog, Transition } from "@headlessui/react";
 import { FileText } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import { Button } from "../atoms/Button";
+import { Input } from "../atoms/Input";
+import { TemplateInput } from "./TemplateAutocomplete";
 import { useUnappliedChanges } from "../../hooks/useUnappliedChanges";
 import { recordChanged } from "../../utils/recordFields";
 import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
 import type { PromptDialogProps } from "../../types";
+import type { TemplateInputProps } from "../../types/TemplateInputProps";
 
 export function PromptDialog({
   open = false,
@@ -19,6 +22,7 @@ export function PromptDialog({
   submitLabel = "Create",
   cancelLabel = "Cancel",
   icon: Icon = FileText,
+  completeReferences = false,
   workspaceId,
   readCurrent,
 }: PromptDialogProps) {
@@ -83,14 +87,13 @@ export function PromptDialog({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5">
-              <input
-                ref={inputRef}
-                type="text"
+              <PromptField
+                completeReferences={completeReferences}
+                inputRef={inputRef}
                 value={value}
-                onChange={(e) => setValue(e.target.value)}
+                onValueChange={setValue}
                 placeholder={placeholder}
                 aria-label={title}
-                className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
               />
 
               <div className="flex justify-end gap-2 mt-4">
@@ -116,5 +119,25 @@ export function PromptDialog({
         </div>
       </Dialog>
     </Transition>
+  );
+}
+
+/** The dialog's one field, which completes `{{…}}` references when the answer may hold them. */
+function PromptField({
+  completeReferences,
+  inputRef,
+  onValueChange,
+  ...rest
+}: TemplateInputProps & { readonly completeReferences: boolean }) {
+  if (completeReferences) {
+    return <TemplateInput inputRef={inputRef} onValueChange={onValueChange} {...rest} />;
+  }
+  return (
+    <Input
+      ref={inputRef}
+      type="text"
+      onChange={(event) => onValueChange(event.target.value)}
+      {...rest}
+    />
   );
 }
