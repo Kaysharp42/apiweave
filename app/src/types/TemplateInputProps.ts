@@ -9,5 +9,5 @@ export interface TemplateInputProps extends Omit<
   value: string;
   onValueChange: (next: string) => void;
   /** The input element, for a dialog that focuses it on opening. */
-  inputRef?: RefObject<HTMLInputElement | null>;
+  inputRef?: RefObject<HTMLInputElement | null> | undefined;
 }

@@ -9,6 +9,7 @@ import { useUnappliedChanges } from "../../hooks/useUnappliedChanges";
 import { recordChanged } from "../../utils/recordFields";
 import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
 import type { PromptDialogProps } from "../../types";
+import type { TemplateInputProps } from "../../types/TemplateInputProps";
 
 export function PromptDialog({
   open = false,
@@ -86,24 +87,14 @@ export function PromptDialog({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5">
-              {completeReferences ? (
-                <TemplateInput
-                  inputRef={inputRef}
-                  value={value}
-                  onValueChange={setValue}
-                  placeholder={placeholder}
-                  aria-label={title}
-                />
-              ) : (
-                <Input
-                  ref={inputRef}
-                  type="text"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder={placeholder}
-                  aria-label={title}
-                />
-              )}
+              <PromptField
+                completeReferences={completeReferences}
+                inputRef={inputRef}
+                value={value}
+                onValueChange={setValue}
+                placeholder={placeholder}
+                aria-label={title}
+              />
 
               <div className="flex justify-end gap-2 mt-4">
                 <Button
@@ -128,5 +119,25 @@ export function PromptDialog({
         </div>
       </Dialog>
     </Transition>
+  );
+}
+
+/** The dialog's one field, which completes `{{…}}` references when the answer may hold them. */
+function PromptField({
+  completeReferences,
+  inputRef,
+  onValueChange,
+  ...rest
+}: TemplateInputProps & { readonly completeReferences: boolean }) {
+  if (completeReferences) {
+    return <TemplateInput inputRef={inputRef} onValueChange={onValueChange} {...rest} />;
+  }
+  return (
+    <Input
+      ref={inputRef}
+      type="text"
+      onChange={(event) => onValueChange(event.target.value)}
+      {...rest}
+    />
   );
 }

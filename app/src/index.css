@@ -969,7 +969,7 @@ div.sash::before {
 
 /* A long message scrolls inside its toast instead of covering the canvas:
    six lines, then a scrollbar. */
-[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-content] {
+[data-sonner-toast] [data-content] {
   max-height: 7.5rem;
   overflow-y: auto;
 }
