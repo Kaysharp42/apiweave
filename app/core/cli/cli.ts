@@ -37,10 +37,11 @@ import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
-import { buildConsoleReport, buildReport, type ReportInput, type ReportOrigin, type SingleReportInput } from "../runner/reporters"
+import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
 import { ArtifactFiles } from "./artifact_files"
 import { readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
+import { workflowsNotRun } from "./not_run"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
@@ -468,7 +469,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   const rows = readIterationRows(options)
   // Read first: a wrong value must stop the run before anything is sent.
   const testsFolder = repository === undefined ? path.dirname(options.file) : options.file
-  const origin = mask(readRunOrigin(io.env, await readCheckedOutCommit(testsFolder), options.shard))
+  const origin = readRunOrigin(io.env, await readCheckedOutCommit(testsFolder), options.shard)
   const envFileVariables = options.envFile === undefined ? {} : readKeyValueFile(options.envFile, "--env-file")
   // A Postman environment is the collection's own environment, converted with it, not overrides.
   const postmanEnvironment = isPostmanCollection(bundle) && isPostmanEnvironment(envFileVariables) ? envFileVariables : undefined
@@ -558,13 +559,23 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     scheduler = runScheduler
     const runTarget = (target: CliTarget, data?: IterationRow): Promise<SingleReportInput> =>
       runOnce(runScheduler, target, workspaceId, environmentId, repos, data)
+    const frameOf = (input: ReportInput): ReportFrame => mask({
+      origin,
+      notRun: workflowsNotRun(input, {
+        workspaceId,
+        projectIds: new Set(targets.flatMap((target) => (target.kind === "project" ? [target.projectId] : []))),
+        pickedWorkflow: options.workflow !== undefined,
+        bail: options.bail,
+      }, repos),
+      ranWith: [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers],
+    })
     if (options.concurrency !== undefined) {
       const target = targets[0]!
       if (imported.title !== undefined || targets.length !== 1 || target.kind !== "workflow") {
         throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
       }
       const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
-      writeReports(mask(input), options, io, { origin, browsers })
+      writeReports(mask(input), options, io, frameOf(input))
       return input.loadRun.status === "completed" ? EXIT_PASSED : EXIT_FAILED
     }
     const { input, passed } = imported.title === undefined
@@ -585,7 +596,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
             loadRun: (runId) => mask(repos.runs.getById(runId)),
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
           })
-    writeReports(masked, options, io, { origin, browsers }, evidence)
+    writeReports(masked, options, io, frameOf(input), evidence)
     if (evidence !== undefined && evidence.missingScreenshots > 0) {
       io.stderr.write(`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
     }
@@ -933,21 +944,14 @@ function statusOf(one: SingleReportInput): string {
 }
 
 /** The reports asked for; evidence files are named relative to the HTML file's folder in HTML, and to the working directory elsewhere. */
-function writeReports(
-  masked: ReportInput,
-  options: CliOptions,
-  io: CliIo,
-  { origin, browsers }: { readonly origin: ReportOrigin; readonly browsers: ReadonlySet<string> },
-  evidence?: WrittenEvidence,
-): void {
-  const ranWith = [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers]
+function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, frame: ReportFrame, evidence?: WrittenEvidence): void {
   const color = io.stdout.isTTY === true && io.env["NO_COLOR"] === undefined
   const fromCwd = evidence?.relativeTo(io.cwd)
   if (options.reporters.has("cli")) io.stdout.write(buildConsoleReport(masked, color, fromCwd))
   for (const [format, filePath] of [["junit", options.junitPath], ["html", options.htmlPath]] as const) {
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, { origin, ranWith }), "utf8")
+    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, frame), "utf8")
     if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }
