@@ -1,0 +1,215 @@
+import { containsCredentialMaterial } from "@shared/credentials/credentials"
+import { extractorWarnings } from "@shared/extractors/extractorWarnings"
+import type { RunBundleLoad, RunBundleRun, RunBundleStep, RunBundleWorkflow } from "@shared/run-bundle/format"
+import type { ContractMode } from "@shared/types/ContractMode"
+import type { LoadRun } from "@shared/types/LoadRun"
+import type { Run } from "@shared/types/Run"
+import type { RunResult } from "@shared/types/RunResult"
+import type { Workflow } from "@shared/types/Workflow"
+import { OpenApiNodeMetaSchema } from "@shared/zod-schemas/OpenApiNodeMetaSchema"
+import { stableJson } from "@shared/workspace-repo/format"
+import { effectiveContract } from "../runner/executor"
+import { failureKind, field, reachedSteps, type ReachedStep } from "../runner/reporters"
+import { executedStep, stepName } from "../services/run_film_steps"
+import { SECRET_PLACEHOLDER } from "../services/secret_utils"
+import { repoWorkflowDocument } from "../services/workspace_repo_format"
+
+export type Mask = <T>(value: T) => T
+
+/** What a run left behind, as the bundle reads it back. */
+export interface BundleRecords {
+  /** `--contract`. */
+  readonly contract: ContractMode | undefined
+  /** Every run, called ones and data rows included, the oldest first. */
+  readonly runIds: () => readonly string[]
+  readonly run: (runId: string) => Run | undefined
+  /** As it is in its file: with its own environment, whatever `--var` did. */
+  readonly workflow: (workflowId: string) => Workflow | undefined
+  readonly environmentName: (environmentId: string | null) => string | null
+}
+
+/** Where a run stands in the invocation. */
+export type RunPlace = Pick<RunBundleRun, "projectRunId" | "iteration">
+
+/** The step that started each called run, by the id of the called run. */
+export type Callers = Map<string, NonNullable<RunBundleRun["calledBy"]>>
+
+/** `runs/<runId>.json`. A run comes after the one that called it, which has put it in `callers` by then. */
+export function runFile(runId: string, place: RunPlace | undefined, callers: Callers, records: BundleRecords, mask: Mask): RunBundleRun {
+  const run = records.run(runId)!
+  for (const result of run.results) {
+    for (const call of callsOf(result)) callers.set(call.runId, { runId, nodeId: result.nodeId, item: call.item })
+  }
+  const workflow = records.workflow(run.workflowId)
+  const steps = stepsOf(run, workflow, records.contract, mask)
+  return {
+    runId,
+    workflowId: run.workflowId,
+    workflowName: mask(workflow?.name ?? run.workflowId),
+    projectId: orNull(workflow?.collectionId),
+    environmentName: mask(records.environmentName(orNull(run.selectedEnvironmentId))),
+    status: run.status,
+    startedAt: orNull(run.startedAt),
+    completedAt: orNull(run.completedAt),
+    durationMs: orNull(run.duration),
+    error: mask(orNull(run.error)),
+    failureMessage: mask(orNull(run.failureMessage)),
+    failedNodes: run.failedNodes ?? [],
+    failureKind: orNull(steps.find((step) => step.status === "failed")?.failureKind),
+    ...(place ?? { projectRunId: null, iteration: null }),
+    calledBy: callers.get(runId) ?? firstCaller(run),
+    secretNames: mask([...new Set((run.resolvedSecrets ?? []).map((secret) => secret.name))].sort()),
+    steps,
+  }
+}
+
+const orNull = <T>(value: T | null | undefined): T | null => value ?? null
+
+/** A call that was stopped is in no step. The run then only knows the one its chain of calls began with. */
+function firstCaller({ startedBy }: Run): RunBundleRun["calledBy"] {
+  return startedBy?.kind === "call" ? { runId: startedBy.parentRunId, nodeId: null, item: null } : null
+}
+
+/** `load/<loadRunId>.json`. */
+export function loadFile({ workspaceId: _, firstFailures, ...loadRun }: LoadRun, { workflow, contract }: BundleRecords, mask: Mask): RunBundleLoad {
+  const ran = workflow(loadRun.workflowId)
+  return {
+    ...loadRun,
+    settings: { ...loadRun.settings, thresholds: mask(loadRun.settings.thresholds) },
+    breachedThresholds: mask(loadRun.breachedThresholds),
+    nodeStats: loadRun.nodeStats.map((stats) => ({ ...stats, label: mask(stats.label) })),
+    firstFailures: Object.fromEntries(
+      Object.entries(firstFailures).flatMap(([nodeId, result]) => stepsOf({ results: [result], nodeStatuses: {} }, ran, contract, mask).map((step) => [nodeId, step])),
+    ),
+  }
+}
+
+/**
+ * `workflows/<workflowId>.json`: the workflow in the repository's own format.
+ * Its hash answers whether a test changed, so equal content must give equal
+ * bytes: keys are sorted, and what `--var` changed is not in it.
+ */
+export function workflowFile(workflowId: string, { workflow }: BundleRecords, mask: Mask): RunBundleWorkflow {
+  const own = workflow(workflowId)!
+  const document = JSON.parse(stableJson(repoWorkflowDocument({ ...own, projectId: own.collectionId ?? null }))) as RunBundleWorkflow
+  return {
+    ...document,
+    name: mask(document.name),
+    description: mask(document.description),
+    tags: mask(document.tags),
+    // Under its own name, so that the masker also finds a secret that is a number.
+    variables: mask({ variables: document.variables }).variables,
+    nodes: document.nodes.map((node) => ({ ...node, label: mask(node.label), config: mask(node.config) })),
+    edges: document.edges.map((edge) => ({ ...edge, label: mask(edge.label) })),
+    nodeTemplates: mask(document.nodeTemplates),
+  }
+}
+
+function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow | undefined, contract: ContractMode | undefined, mask: Mask): RunBundleStep[] {
+  return reachedSteps(run, workflow ?? null).map((step): RunBundleStep => {
+    const { nodeId, node, type, outcome, result, message } = step
+    // The film's own account of the step, so that both count the same checks.
+    const told = result === undefined ? undefined : executedStep(run, result, node)
+    const checked = (wanted: "passed" | "failed" | "skipped"): number => told?.checks.filter((check) => check.outcome === wanted).length ?? 0
+    return {
+      nodeId,
+      name: mask(told?.name ?? stepName(node, nodeId)),
+      type,
+      status: outcome,
+      startedAt: result?.startedAt ?? null,
+      durationMs: result?.duration ?? 0,
+      error: mask(message),
+      failureKind: outcome === "failed" ? failureKind(result) : null,
+      ...addressOf(type, result, mask),
+      ...(told?.statusCode == null ? {} : { statusCode: told.statusCode }),
+      ...(result?.attempts === undefined ? {} : { attempts: result.attempts.length }),
+      checks: { passed: checked("passed"), failed: checked("failed"), skipped: checked("skipped") },
+      ...contractOf(step, contract),
+      warnings: outcome === "passed" ? warningsOf(result) : 0,
+      ...openapiOf(node, mask),
+      ...(result?.subWorkflow === undefined ? {} : { calls: callsOf(result).map((call) => call.runId) }),
+    }
+  })
+}
+
+type Address = Pick<RunBundleStep, "method" | "host" | "path" | "queryNames" | "queryNamesHidden">
+
+/** Where the request went, or the page a browser step ended on. Never a query value. */
+function addressOf(type: string, result: RunResult | undefined, mask: Mask): Address {
+  const page = result?.browser?.url
+  const url = page ?? field(result?.request, "url")
+  if (typeof url !== "string") return {}
+  const [, host, path = ""] = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?([^/?#]+)([^?#]*)/i.exec(url) ?? []
+  if (host === undefined || url.startsWith("about:")) return {}
+  const method = field(result?.request, "method")
+  return {
+    ...(page === undefined && typeof method === "string" ? { method: method.toUpperCase() } : {}),
+    host: mask(host),
+    ...(type === "grpc" ? {} : { path: mask(path || "/") }),
+    ...(type === "http-request" ? queryNamesOf(url, mask) : {}),
+  }
+}
+
+const MAX_QUERY_NAMES = 100
+const MAX_QUERY_NAME_LENGTH = 100
+
+/**
+ * The names of the query parameters of an address, never their values. What
+ * may not be a name at all, or may name a person or a secret, is only counted.
+ */
+export function queryNamesOf(url: string, mask: Mask): { queryNames: string[]; queryNamesHidden: number } {
+  const parts = (/\?([^#]*)/.exec(url)?.[1] ?? "").split("&").filter((part) => part !== "")
+  const names = parts.map((part) => publicName(part, mask))
+  const known = [...new Set(names.filter((name) => name !== undefined))].sort()
+  return {
+    queryNames: known.slice(0, MAX_QUERY_NAMES),
+    queryNamesHidden: names.filter((name) => name === undefined).length + Math.max(0, known.length - MAX_QUERY_NAMES),
+  }
+}
+
+function publicName(part: string, mask: Mask): string | undefined {
+  const [raw, value] = part.split("=", 2) as [string, string | undefined]
+  // Without a `=` it may be a token, and nobody can tell.
+  if (value === undefined) return undefined
+  let name: string
+  try {
+    name = decodeURIComponent(raw.replace(/\+/g, " "))
+  } catch {
+    return undefined
+  }
+  const isPublic = name !== "" && name.length <= MAX_QUERY_NAME_LENGTH && !name.includes("@") && !name.includes(SECRET_PLACEHOLDER) && mask(name) === name
+  return isPublic && !containsCredentialMaterial(name) ? name : undefined
+}
+
+function contractOf({ type, node, result }: ReachedStep, override: ContractMode | undefined): Pick<RunBundleStep, "contract"> {
+  if (type !== "http-request") return {}
+  const mode = effectiveContract(node?.config, override)
+  if (mode === "off") return {}
+  // An http-request step has no other rules than the contract's.
+  const rules = result?.assertions ?? []
+  const violations = rules.reduce((sum, rule) => sum + (rule.outcome === "fail" ? Math.max(1, rule.schemaErrors?.length ?? 0) : 0), 0)
+  return { contract: { mode, checked: rules.length > 0, violations } }
+}
+
+/** An API description's own addresses may be internal, and nobody needs them to match an endpoint. */
+const PublicOpenApiMeta = OpenApiNodeMetaSchema.omit({ definitionSpecUrl: true, sourceUiUrl: true }).strip()
+
+/** Which operation of an API description the step was imported from. */
+function openapiOf(node: ReachedStep["node"], mask: Mask): Pick<RunBundleStep, "openapi"> {
+  const meta = PublicOpenApiMeta.safeParse(field(node?.config, "openapiMeta")).data
+  if (meta === undefined) return {}
+  const { source, method, fingerprint, ...names } = meta
+  return { openapi: { source, method, fingerprint, ...mask(names) } }
+}
+
+/** The runs a step started: its one call, or one for each item. */
+function callsOf({ subWorkflow }: RunResult): { readonly runId: string; readonly item: number | null }[] {
+  const calls = [{ runId: subWorkflow?.runId, item: null }, ...(subWorkflow?.forEach?.iterations ?? []).map(({ runId, index }) => ({ runId, item: index }))]
+  return calls.flatMap(({ runId, item }) => (runId === undefined ? [] : [{ runId, item }]))
+}
+
+/** What a step that passed should still be looked at for: a contract that did not hold, a value not found, a warning in a called workflow. */
+function warningsOf(result: RunResult | undefined): number {
+  const broken = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").length
+  return broken + extractorWarnings(result?.extractorOutcomes).length + (result?.subWorkflow?.warningCount === undefined ? 0 : 1)
+}

@@ -1,12 +1,12 @@
 # Run Bundle
 
-*The one file `apiweave run --bundle <file>` writes: which workflows ran, which did not and why, how the run ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
+*The one file `apiweave run --bundle <file>` writes: every run with its steps, which workflows did not run and why, how it ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
 
 ```bash
 apiweave run ./tests --bundle results/apiweave-results.awb
 ```
 
-It does not hold the single steps, pictures or requests. For those use the [reports and the evidence folder](../guides/ci.md#evidence).
+It does not hold pictures, headers or bodies. For those use the [reports and the evidence folder](../guides/ci.md#evidence).
 
 ## Container
 
@@ -19,7 +19,12 @@ tar -xzOf apiweave-results.awb manifest.json
 | File | Holds |
 |---|---|
 | `manifest.json` | What the file is, where the run came from, how it ended, and every other file with its size and SHA-256. Always the first entry |
-| `report.json` | The projects, every workflow of the source, and the runs |
+| `report.json` | The projects, every workflow of the source, and which runs there are |
+| `runs/<runId>.json` | One run and its steps. Runs of called workflows and of each data row have their own file |
+| `load/<loadRunId>.json` | The figures of a load run. Its single runs are not kept |
+| `workflows/<workflowId>.json` | A workflow as it ran, once, however often it ran |
+
+Only the manifest has a fixed place. A workflow id names a file here, so `--bundle` refuses one with more than 64 characters, or with others than letters, digits, `-` and `_`, before anything runs.
 
 The name of the bundle is up to you. It appears only once it is complete.
 
@@ -39,7 +44,7 @@ The name of the bundle is up to you. It appears only once it is complete.
 | `outcome` | `passed`, `failed` or `cancelled`, and the exit code |
 | `evidence` | `none` |
 | `masking` | How many secrets the run was given, and how many of them are too short (under 4 characters) to be masked |
-| `counts` | By workflow. One that ran several times passed only when every run did. `notRun` counts the workflows that were meant to run and did not |
+| `counts` | By workflow. One that ran several times passed only when every run did. `notRun` counts the workflows that were meant to run and did not. `runs` and `steps` count what is in `runs/` |
 | `files` | `path`, `size`, `sha256` and `mediaType` of every other file |
 
 ### `context`
@@ -75,6 +80,7 @@ By default `<ci>:<host>/<repository>:<number of the CI run>`, for example `githu
 | `plan` | Every workflow of the source, below |
 | `projectRuns` | One for each project and data row, with its workflows in run order |
 | `runIds`, `loadRunIds` | The runs started directly, in order |
+| `hosts` | `host` and `steps`: the systems the steps called or whose pages they showed. Empty for a load run |
 
 An entry of `plan`:
 
@@ -86,9 +92,49 @@ An entry of `plan`:
 | `state` | `ran`, `not-run` (selected, but it never ran) or `not-selected`. A workflow that only ran because another one called it is `ran` and not selected |
 | `reason` | `disabled`, `no-project`, `filtered`, `earlier-failure`, `bail` or `cancelled`. Null when it ran |
 
+## `runs/<runId>.json`
+
+| Field | Meaning |
+|---|---|
+| `runId`, `workflowId`, `workflowName`, `projectId` | `projectId` is null for a workflow in no project |
+| `environmentName` | Null when the workflow has no environment, also when `--var` gave it values |
+| `status` | `completed`, `failed`, `cancelled` or `interrupted` |
+| `startedAt`, `completedAt`, `durationMs` | Null when it never got that far |
+| `error`, `failureMessage`, `failedNodes` | Why it did not complete |
+| `failureKind` | That of the first failed step |
+| `projectRunId`, `iteration` | Its project run and its data row, `index` of `count` from 1. Both null for a called run. The values of the row are not in the bundle |
+| `calledBy` | For a called run the `runId` and `nodeId` that called it, and `item`, the index in a for-each from 0. When the call was stopped, `nodeId` is null and `runId` is the run the chain of calls began with |
+| `secretNames` | The secrets it used, by name |
+| `steps` | In the order they ran, without Start and End |
+
+A step. What does not apply to it is absent:
+
+| Field | Meaning |
+|---|---|
+| `nodeId`, `name`, `type` | |
+| `status` | `passed`, `failed` or `skipped`. A step that never finished is `skipped`, and `error` says so |
+| `startedAt`, `durationMs`, `error` | |
+| `failureKind` | `status`, `check`, `no_answer`, `timeout`, `element_not_found`, `element_not_ready`, `page`, `script`, `called_workflow`, `could_not_start` or `other`. Null unless it failed |
+| `method`, `host`, `path` | Of the request; `host` and `path` also of the page a browser step ended on. Without the query |
+| `queryNames`, `queryNamesHidden` | The names of the query parameters of an HTTP request, never their values. A part without `=`, and a name that looks like a secret or an email address, is only counted. At most 100 |
+| `statusCode`, `attempts` | `attempts` for a step that may retry |
+| `checks` | How many `passed`, `failed` and were `skipped` |
+| `contract` | The check against `responseSchemas`: its `mode`, whether an answer was `checked`, and how many `violations` were recorded |
+| `warnings` | How many a step that passed has |
+| `openapi` | The operation it was imported from |
+| `calls` | The runs it started |
+
+## `load/<loadRunId>.json`
+
+`loadRunId`, `workflowId`, `status`, `startedAt`, `completedAt`, `durationMs`, `iterationCount`, the `settings`, `nodeStats` with the times and errors of each node, `breachedThresholds`, and `firstFailures`: for each node that failed, its first failure as a step like above.
+
+## `workflows/<workflowId>.json`
+
+The fields of a workflow in a workspace repository. Credentials are withheld as in the repository, and known secrets are masked. What `--var` changed is not in it, so for tests from a repository the same workflow has the same SHA-256 in every bundle.
+
 ## Secrets
 
-Names of workspaces, projects, workflows, environments, CI jobs and machines are masked like in the reports. Ids, hashes, times and fixed words are not, and neither are the repository, branch and pipeline key: they are compared with those of other bundles. A login in an address is removed.
+Text is masked like in the reports: names of workspaces, projects, workflows, steps, environments, CI jobs and machines, error messages, hosts, paths, and everything a workflow file says. Ids, hashes, times and fixed words are not, and neither are the repository, branch and pipeline key: they are compared with those of other bundles. A login in an address is removed.
 
 ## Changes to the format
 

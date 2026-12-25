@@ -1,8 +1,12 @@
 import { z } from "zod"
+import { LoadRunSchema } from "../zod-schemas/LoadRunSchema"
+import { OpenApiNodeMetaSchema } from "../zod-schemas/OpenApiNodeMetaSchema"
 import { ProjectRunItemSchema } from "../zod-schemas/ProjectRunItemSchema"
 import { ProjectRunSchema } from "../zod-schemas/ProjectRunSchema"
 import { RunIterationSchema } from "../zod-schemas/RunIterationSchema"
+import { RunSchema } from "../zod-schemas/RunSchema"
 import { TimestampSchema } from "../zod-schemas/TimestampSchema"
+import { WorkflowEdgeSchema } from "../zod-schemas/WorkflowEdgeSchema"
 
 /**
  * The run bundle: one gzip-compressed tar file with what a CLI run produced,
@@ -18,7 +22,10 @@ const CountSchema = z.number().int().nonnegative()
 const StatedSchema = z.string().min(1).nullable()
 
 /** Complete paths only: whoever unpacks a bundle can refuse anything else. */
-const BundlePathSchema = z.string().regex(/^report\.json$/)
+const BundlePathSchema = z.string().regex(/^(?:report|(?:runs|load|workflows)\/[A-Za-z0-9_][A-Za-z0-9_-]{0,63})\.json$/)
+
+/** Whether an id can name a file of a bundle. */
+export const fitsBundle = (id: string): boolean => BundlePathSchema.safeParse(`workflows/${id}.json`).success
 
 const PipelineSchema = z.object({
   /** Joins the bundles of one CI run. */
@@ -88,7 +95,16 @@ export const RunBundleManifestSchema = z.object({
   evidence: z.enum(["all", "failed", "none"]),
   masking: z.object({ version: z.literal(1), secrets: CountSchema, unmaskedShortSecrets: CountSchema }),
   /** By workflow: one that ran several times passed only when every run did. `notRun` are the chosen ones that never ran. */
-  counts: z.object({ workflows: CountSchema, passed: CountSchema, failed: CountSchema, cancelled: CountSchema, notRun: CountSchema }),
+  counts: z.object({
+    workflows: CountSchema,
+    passed: CountSchema,
+    failed: CountSchema,
+    cancelled: CountSchema,
+    notRun: CountSchema,
+    /** The files in `runs/`, and the steps in them. */
+    runs: CountSchema,
+    steps: CountSchema,
+  }),
   files: z.array(z.object({ path: BundlePathSchema, size: CountSchema, sha256: Sha256Schema, mediaType: z.string() })),
 })
 
@@ -122,7 +138,93 @@ export const RunBundleReportSchema = z.object({
   /** The runs that were started directly, in order. */
   runIds: z.array(z.string()),
   loadRunIds: z.array(z.string()),
+  /** The systems the steps called or whose pages they showed, the most used first. */
+  hosts: z.array(z.object({ host: z.string(), steps: CountSchema })),
+})
+
+/** One step of a run. No body, header, query value or page text. A field that does not apply is absent. */
+const StepSchema = z.object({
+  nodeId: z.string(),
+  name: z.string(),
+  type: z.string(),
+  /** `skipped` is also a step that never finished; `error` then says so. */
+  status: z.enum(["passed", "failed", "skipped"]),
+  startedAt: TimestampSchema.nullable(),
+  durationMs: CountSchema,
+  error: z.string().nullable(),
+  /** Null unless it failed. */
+  failureKind: z
+    .enum(["status", "check", "no_answer", "timeout", "element_not_found", "element_not_ready", "page", "script", "called_workflow", "could_not_start", "other"])
+    .nullable(),
+  method: z.string().optional(),
+  /** Of the request, or of the page a browser step ended on. */
+  host: z.string().optional(),
+  path: z.string().optional(),
+  /** Decoded, each once, sorted. Empty when none was sent, absent when it is not known. */
+  queryNames: z.array(z.string()).optional(),
+  queryNamesHidden: CountSchema.optional(),
+  statusCode: z.number().int().optional(),
+  /** Requests sent, for a step that may retry. */
+  attempts: CountSchema.optional(),
+  checks: z.object({ passed: CountSchema, failed: CountSchema, skipped: CountSchema }),
+  /** The check against the API description. `checked` is false when no answer or no schema was there to compare. */
+  contract: z.object({ mode: z.enum(["warn", "fail"]), checked: z.boolean(), violations: CountSchema }).optional(),
+  warnings: CountSchema,
+  openapi: OpenApiNodeMetaSchema.omit({ definitionSpecUrl: true, sourceUiUrl: true }).optional(),
+  /** The runs it started, in order. */
+  calls: z.array(z.string()).optional(),
+})
+
+/** `runs/<runId>.json`: one run, also of a workflow that another one called. */
+export const RunBundleRunSchema = RunSchema.pick({ runId: true, workflowId: true, status: true }).extend({
+  workflowName: z.string(),
+  projectId: z.string().nullable(),
+  environmentName: z.string().nullable(),
+  startedAt: TimestampSchema.nullable(),
+  completedAt: TimestampSchema.nullable(),
+  durationMs: CountSchema.nullable(),
+  error: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  failedNodes: z.array(z.string()),
+  /** That of the first failed step. */
+  failureKind: StepSchema.shape.failureKind,
+  /** Both null for a called run: they are those of the run it was called from. */
+  projectRunId: z.string().nullable(),
+  iteration: RunIterationSchema.pick({ index: true, count: true }).nullable(),
+  /**
+   * `item` counts the items of a for-each from 0, else null. `nodeId` is null
+   * for a call that was stopped: `runId` is then the run the calls began with.
+   */
+  calledBy: z.object({ runId: z.string(), nodeId: z.string().nullable(), item: CountSchema.nullable() }).nullable(),
+  secretNames: z.array(z.string()),
+  steps: z.array(StepSchema),
+})
+
+/** `load/<loadRunId>.json`: the figures, and the first failure of each node as a step. */
+export const RunBundleLoadSchema = LoadRunSchema.omit({ workspaceId: true, firstFailures: true }).extend({ firstFailures: z.record(z.string(), StepSchema) })
+
+/**
+ * `workflows/<workflowId>.json`: the fields of a workspace repository's file.
+ * Looser than that one, because a masked value need not fit its field.
+ */
+export const RunBundleWorkflowSchema = z.object({
+  workflowId: z.string(),
+  projectId: z.string().nullable(),
+  name: z.string(),
+  description: z.string(),
+  selectedEnvironmentId: z.string().nullable(),
+  browser: z.record(z.string(), z.json()).optional(),
+  canvasLayout: z.json(),
+  tags: z.array(z.string()),
+  variables: z.record(z.string(), z.json()),
+  nodes: z.array(z.looseObject({ nodeId: z.string(), type: z.string(), label: z.string().nullish(), config: z.record(z.string(), z.json()).optional() })),
+  edges: z.array(WorkflowEdgeSchema),
+  nodeTemplates: z.array(z.json()),
 })
 
 export type RunBundleManifest = z.infer<typeof RunBundleManifestSchema>
 export type RunBundleReport = z.infer<typeof RunBundleReportSchema>
+export type RunBundleStep = z.infer<typeof StepSchema>
+export type RunBundleRun = z.infer<typeof RunBundleRunSchema>
+export type RunBundleLoad = z.infer<typeof RunBundleLoadSchema>
+export type RunBundleWorkflow = z.infer<typeof RunBundleWorkflowSchema>

@@ -39,6 +39,7 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
 }
 
 type StepRequest = NonNullable<RunFilmStep["request"]>
+type StoredResults = Pick<Run, "results" | "nodeStatuses">
 
 export function stepName(node: WorkflowNode | undefined, nodeId: string, request: StepRequest | null = null): string {
   const label = node?.label?.trim()
@@ -54,7 +55,7 @@ export function durationText(ms: number): string {
 
 /** Everything a film says about one step that ran. Its id and place are the caller's. */
 export function executedStep(
-  run: Run,
+  run: StoredResults,
   result: RunResult,
   node: WorkflowNode | undefined,
 ): Omit<RunFilmStep, "id" | "part" | "nodeId"> {
@@ -120,7 +121,7 @@ function savedNames(result: RunResult, node: WorkflowNode | undefined): string[]
   return typeof variable === "string" && variable !== "" ? [...names, variable] : names
 }
 
-function failureNote(run: Run, result: RunResult, statusCode: number | null, checks: readonly RunFilmCheck[]): string {
+function failureNote(run: StoredResults, result: RunResult, statusCode: number | null, checks: readonly RunFilmCheck[]): string {
   if (typeof result.error === "string" && result.error !== "") {
     // A sentence of its own once the prefix is gone.
     const reason = result.error.replace(BROWSER_STEP_PREFIX, "").trim()
@@ -148,7 +149,7 @@ function browserChecks(result: RunResult, name: string, outcome: "passed" | "fai
   return [{ text: name, outcome, ...compared("expected", valueText(step.expected)), ...compared("received", valueText(step.actual)) }]
 }
 
-function ruleChecks(run: Run, result: RunResult, node: WorkflowNode | undefined): RunFilmCheck[] {
+function ruleChecks(run: StoredResults, result: RunResult, node: WorkflowNode | undefined): RunFilmCheck[] {
   const rules: unknown = field(node?.config, "assertions")
   return (result.assertions ?? []).map((rule) => {
     const written = Array.isArray(rules) ? field(rules[rule.ruleIndex], "expectedValue") : undefined
@@ -231,7 +232,7 @@ function namesSecret(rule: AssertionEvaluation): boolean {
  * it cannot be read back: a response stored cut short, or a variable, whose
  * stored value is the run's last and not the one compared.
  */
-function receivedText(run: Run, rule: AssertionEvaluation): string | undefined {
+function receivedText(run: StoredResults, rule: AssertionEvaluation): string | undefined {
   if (rule.actualState === "missing") return "nothing"
   if (rule.actualState !== "present" || rule.source === "variables") return undefined
   const response = run.results.find((result) => result.nodeId === rule.sourceNodeId)?.response

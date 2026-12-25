@@ -226,18 +226,39 @@ function combine(
   }
 }
 
-function runSuite(name: string, run: Run, workflow: ReportWorkflow | null, evidence: ReportEvidenceLookup): ReportSuite {
+/** One step a run reached: what ran, how it ended, and why it did not pass. */
+export interface ReachedStep {
+  readonly nodeId: string
+  /** Undefined when the workflow no longer has it. */
+  readonly node: ReportWorkflow["nodes"][number] | undefined
+  readonly type: string
+  readonly outcome: Outcome
+  readonly result: RunResult | undefined
+  /** The failure, or that it never finished; null when there is nothing to say. */
+  readonly message: string | null
+}
+
+/** The steps a run reached, in the order they ran. Start, End, frames and notes are none. */
+export function reachedSteps(run: Pick<Run, "results" | "nodeStatuses">, workflow: Pick<ReportWorkflow, "nodes"> | null): ReachedStep[] {
   const nodes = new Map((workflow?.nodes ?? []).map((node) => [node.nodeId, node]))
   const results = new Map(run.results.map((result) => [result.nodeId, result]))
   // Recorded statuses are in the order nodes ran; a result without one still counts.
   const nodeIds = [...new Set([...Object.keys(run.nodeStatuses), ...results.keys()])]
-  const cases: ReportCase[] = []
-  for (const nodeId of nodeIds) {
+  return nodeIds.flatMap((nodeId) => {
     const node = nodes.get(nodeId)
     const type = node?.type ?? "node"
-    if (NOT_TEST_NODES.has(type)) continue
-    cases.push(nodeCase(node?.label || nodeId, type, results.get(nodeId), run.nodeStatuses[nodeId], evidence(run.runId, nodeId)))
-  }
+    if (NOT_TEST_NODES.has(type)) return []
+    const result = results.get(nodeId)
+    const entry = run.nodeStatuses[nodeId]
+    const recorded = statusOf(entry) ?? result?.status ?? "idle"
+    const outcome: Outcome = recorded === "passed" || recorded === "failed" ? recorded : "skipped"
+    const unfinished = outcome === "skipped" && recorded !== "skipped" ? `Did not finish (${recorded})` : null
+    return [{ nodeId, node, type, outcome, result, message: outcome === "failed" ? failureMessage(result, entry) : unfinished }]
+  })
+}
+
+function runSuite(name: string, run: Run, workflow: ReportWorkflow | null, evidence: ReportEvidenceLookup): ReportSuite {
+  const cases = reachedSteps(run, workflow).map((step) => nodeCase(step, evidence(run.runId, step.nodeId)))
   if (run.status !== "completed" && !cases.some((testCase) => testCase.outcome === "failed")) cases.push(runCase(run))
   return {
     name,
@@ -368,21 +389,14 @@ function consoleLoadTable(loadRun: LoadRun): string[] {
   return rows.map((row) => row.map((cell, column) => (column === 0 ? String(cell).padEnd(widths[column]!) : String(cell).padStart(widths[column]!))).join("  "))
 }
 
-function nodeCase(name: string, type: string, result: RunResult | undefined, entry: unknown, evidence: readonly ReportEvidence[] | undefined): ReportCase {
-  const recorded = statusOf(entry) ?? result?.status ?? "idle"
-  const outcome: Outcome = recorded === "passed" || recorded === "failed" ? recorded : "skipped"
+function nodeCase({ nodeId, node, type, outcome, result, message }: ReachedStep, evidence: readonly ReportEvidence[] | undefined): ReportCase {
   return {
-    name,
+    name: node?.label || nodeId,
     type,
     outcome,
     ...(outcome === "failed" ? { kind: failureKind(result) } : {}),
     durationMs: result?.duration ?? 0,
-    message:
-      outcome === "failed"
-        ? failureMessage(result, entry)
-        : outcome === "skipped" && recorded !== "skipped"
-          ? `Did not finish (${recorded})`
-          : null,
+    message,
     details: details(result, outcome),
     attempts: result?.attempts?.length ?? null,
     logs: (result?.scripts ?? []).flatMap((script) => script.logs),

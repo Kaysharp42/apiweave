@@ -10,6 +10,7 @@ import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
+import { fitsBundle } from "@shared/run-bundle/format"
 import { WORKSPACE_FORMAT_VERSION, nameSlug } from "@shared/workspace-repo/format"
 import { version } from "../../package.json"
 import { initDatabase } from "../db"
@@ -41,6 +42,7 @@ import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, ty
 import { ArtifactFiles } from "./artifact_files"
 import { maskingFacts, writeBundle, type BundleFacts } from "./bundle"
 import { checkBundleTarget } from "./bundle_files"
+import type { BundleRecords } from "./bundle_runs"
 import { readBundleContext, readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { planWorkflows, workflowsNotRun, type PlannedWorkflow } from "./not_run"
@@ -512,6 +514,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       : importRepository(repository, options, rows !== undefined, workspaceId, repos)
     for (const note of imported.notes) io.stderr.write(mask(`apiweave: ${note}\n`))
     const { targets } = imported
+    if (options.bundle !== undefined) requireBundleIds(repos.workflows.listIdentities(workspaceId))
 
     // -------- Environment --------
     // `--env` runs everything against that environment. Without it each
@@ -524,13 +527,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(postmanEnvironment === undefined ? envFileVariables : {}),
       ...Object.fromEntries(parsePairs(options.vars, "--var")),
     }
-    layerOverrides(
-      overrides,
-      available,
-      environmentId,
-      workspaceId,
-      repos,
-    )
+    const overridesEnvironmentId = layerOverrides(overrides, available, environmentId, workspaceId, repos)
 
     // -------- Inputs: refuse to start a run that would send a placeholder --------
     await checkBeforeRun(targets, options.env === undefined, where, workspaceId, environmentId, secrets, repos)
@@ -601,7 +598,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
         options: bundleOptions(options, available.find((environment) => environment.environmentId === environmentId), Object.keys(overrides)),
         outcome: outcomeOf(passed, io.stop),
         masking: maskingFacts(secrets.values(), MIN_MASKED_SECRET_LENGTH),
-      })
+      }, bundleRecords(workspaceId, options.contract, overridesEnvironmentId, repos))
       return passed ? EXIT_PASSED : EXIT_FAILED
     }
     if (options.concurrency !== undefined) {
@@ -655,10 +652,31 @@ function requireBundleTarget(target: string): void {
   }
 }
 
+/** Before anything runs: an id names a file in the bundle, so one that cannot is a usage error too. */
+function requireBundleIds(workflows: readonly { readonly workflowId: string; readonly name: string }[]): void {
+  const unfit = workflows.find(({ workflowId }) => !fitsBundle(workflowId))
+  if (unfit !== undefined) throw new UsageError(`--bundle: the id of workflow '${unfit.name}' must have at most 64 letters, digits, '-' and '_'`)
+}
+
+/** What the bundle reads back once the tests have run. The environment that only holds `--var` values is the CLI's own, so it is none. */
+function bundleRecords(workspaceId: string, contract: ContractMode | undefined, overridesEnvironmentId: string | undefined, { runs, workflows, environments }: CliRepositories): BundleRecords {
+  const own = (environmentId: string | null | undefined): string | null => (environmentId === overridesEnvironmentId ? null : environmentId ?? null)
+  return {
+    contract,
+    runIds: () => runs.listRunSummaries(workspaceId, {}, undefined, 1_000_000_000).items.map((run) => run.runId).reverse(),
+    run: (runId) => runs.getById(runId),
+    workflow: (workflowId) => {
+      const workflow = workflows.getById(workflowId)
+      return workflow && { ...workflow, selectedEnvironmentId: own(workflow.selectedEnvironmentId) }
+    },
+    environmentName: (environmentId) => environments.getById(own(environmentId) ?? "")?.name ?? null,
+  }
+}
+
 /** The tests have run by now: a bundle that cannot be written does not change how they ended. */
-async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts): Promise<void> {
+async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, records: BundleRecords): Promise<void> {
   try {
-    await writeBundle(options.bundle!, input, plan, facts, mask)
+    await writeBundle(options.bundle!, input, plan, facts, records, mask)
     if (options.reporters.has("cli")) io.stdout.write(`Run bundle: ${options.bundle}\n`)
   } catch (error) {
     io.stderr.write(mask(`apiweave: the run bundle could not be written: ${errorMessage(error)}\n`))
@@ -866,21 +884,21 @@ function pickEnvironment(available: readonly Environment[], wanted: string, wher
   return matches[0]!.environmentId
 }
 
-/** `--env-file` and `--var` on the environment that will be used, or on every one when `--env` is not given. */
+/** `--env-file` and `--var` on the environment that will be used, or on every one when `--env` is not given. Returns the environment made for workflows that have none. */
 function layerOverrides(
   overrides: Record<string, JsonValue>,
   available: readonly Environment[],
   environmentId: string | undefined,
   workspaceId: string,
   { workflows, environments }: CliRepositories,
-): void {
-  if (Object.keys(overrides).length === 0) return
+): string | undefined {
+  if (Object.keys(overrides).length === 0) return undefined
   for (const environment of available) {
     if (environmentId === undefined || environment.environmentId === environmentId) {
       environments.update(environment.environmentId, { variables: { ...environment.variables, ...overrides } })
     }
   }
-  if (environmentId !== undefined) return
+  if (environmentId !== undefined) return undefined
   // A workflow saved without an environment gets one holding just the overrides.
   let cliEnvironmentId: string | undefined
   for (const workflow of workflows.listByWorkspace(workspaceId, true).items) {
@@ -888,6 +906,7 @@ function layerOverrides(
     cliEnvironmentId ??= environments.create({ workspaceId, name: "CLI", variables: overrides }).environmentId
     workflows.update(workflow.workflowId, { selectedEnvironmentId: cliEnvironmentId })
   }
+  return cliEnvironmentId
 }
 
 /**

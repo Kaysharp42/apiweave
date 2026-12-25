@@ -1,7 +1,19 @@
-import { RUN_BUNDLE_VERSION, RunBundleManifestSchema, RunBundleReportSchema, type RunBundleManifest, type RunBundleReport } from "@shared/run-bundle/format"
+import {
+  RUN_BUNDLE_VERSION,
+  RunBundleLoadSchema,
+  RunBundleManifestSchema,
+  RunBundleReportSchema,
+  RunBundleRunSchema,
+  RunBundleWorkflowSchema,
+  type RunBundleManifest,
+  type RunBundleReport,
+  type RunBundleRun,
+} from "@shared/run-bundle/format"
 import type { ProjectRunItem } from "@shared/types/ProjectRunItem"
-import type { ReportInput } from "../runner/reporters"
+import { compare } from "@shared/workspace-repo/format"
+import type { ReportInput, SingleReportInput } from "../runner/reporters"
 import { BundleFiles } from "./bundle_files"
+import { loadFile, runFile, workflowFile, type BundleRecords, type Callers, type Mask, type RunPlace } from "./bundle_runs"
 import { projectRunsOf, type PlannedWorkflow } from "./not_run"
 
 /** What a run bundle says besides the results. Names in it may still hold a secret. */
@@ -13,21 +25,60 @@ export interface BundleFacts extends Pick<RunBundleManifest, "bundleId" | "gener
 }
 
 /**
- * `--bundle`: one file with what the run produced. Only names are masked. A
- * secret such as `pass` would otherwise rewrite the word `passed`, and one such
- * as `main` the branch that a later run is compared with.
+ * `--bundle`: one file with what the run produced. Only names and other text
+ * are masked. A secret such as `pass` would otherwise rewrite the word
+ * `passed`, and one such as `main` the branch that a later run is compared with.
  */
-export async function writeBundle(target: string, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): Promise<void> {
+export async function writeBundle(target: string, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, records: BundleRecords, mask: Mask): Promise<void> {
   const files = new BundleFiles()
   try {
-    files.addJson("report.json", RunBundleReportSchema.parse(report(input, plan, facts, mask)))
-    await files.write(target, (listed) => RunBundleManifestSchema.parse({ ...manifest(input, plan, facts, mask), files: listed }))
+    const totals = { runs: 0, steps: 0 }
+    const hosts = new Map<string, number>()
+    const places = placesOf(input, facts.rows)
+    const callers: Callers = new Map()
+    // One at a time: together the runs may not fit in memory. A load run keeps its figures, not its runs.
+    for (const runId of input.kind === "load" ? [] : records.runIds()) {
+      const run = RunBundleRunSchema.parse(runFile(runId, places.get(runId), callers, records, mask))
+      files.addJson(`runs/${runId}.json`, run)
+      countRun(run, totals, hosts)
+    }
+    if (input.kind === "load") files.addJson(`load/${input.loadRun.loadRunId}.json`, RunBundleLoadSchema.parse(loadFile(input.loadRun, records, mask)))
+    for (const { workflowId, reason } of plan) {
+      if (reason === null) files.addJson(`workflows/${workflowId}.json`, RunBundleWorkflowSchema.parse(workflowFile(workflowId, records, mask)))
+    }
+    files.addJson("report.json", RunBundleReportSchema.parse({ ...report(input, plan, facts, mask), hosts: mostUsed(hosts) }))
+    const { counts, ...rest } = manifest(input, plan, facts, mask)
+    await files.write(target, (listed) => RunBundleManifestSchema.parse({ ...rest, counts: { ...counts, ...totals }, files: listed }))
   } finally {
     files.remove()
   }
 }
 
-function manifest(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): Omit<RunBundleManifest, "files"> {
+/** Where each run stands that the invocation started itself: its project run and data row. */
+function placesOf(input: ReportInput, rows: number): Map<string, RunPlace> {
+  const places = new Map<string, RunPlace>()
+  const place = (one: SingleReportInput, iteration: RunPlace["iteration"]): void => {
+    if (one.kind === "run") places.set(one.run.runId, { projectRunId: null, iteration })
+    else for (const { runId } of one.projectRun.items) if (runId !== null) places.set(runId, { projectRunId: one.projectRun.projectRunId, iteration })
+  }
+  if (input.kind === "iterations") input.iterations.forEach((one, index) => place(one, { index: index + 1, count: rows }))
+  else if (input.kind === "projects") input.projects.forEach((one) => place(one, null))
+  else if (input.kind !== "load") place(input, null)
+  return places
+}
+
+function countRun(run: RunBundleRun, totals: { runs: number; steps: number }, hosts: Map<string, number>): void {
+  totals.runs += 1
+  totals.steps += run.steps.length
+  for (const { host } of run.steps) if (host !== undefined) hosts.set(host, (hosts.get(host) ?? 0) + 1)
+}
+
+const mostUsed = (hosts: ReadonlyMap<string, number>): RunBundleReport["hosts"] =>
+  [...hosts].map(([host, steps]) => ({ host, steps })).sort((left, right) => right.steps - left.steps || compare(left.host, right.host))
+
+type WorkflowCounts = Omit<RunBundleManifest["counts"], "runs" | "steps">
+
+function manifest(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: Mask): Omit<RunBundleManifest, "files" | "counts"> & { readonly counts: WorkflowCounts } {
   const { generator, pipeline, context, options, outcome, masking } = facts
   const { ci } = context
   const { selection, environment } = options
@@ -54,7 +105,7 @@ function manifest(input: ReportInput, plan: readonly PlannedWorkflow[], facts: B
   }
 }
 
-function report(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): RunBundleReport {
+function report(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: Mask): Omit<RunBundleReport, "hosts"> {
   const { source, workspace, projects, rows } = facts
   return {
     kind: input.kind,
@@ -108,7 +159,7 @@ function startedRuns(input: ReportInput): readonly StartedRun[] {
 }
 
 /** Each workflow once: failed when one of its runs did, else cancelled when one was, else passed. */
-function countWorkflows(input: ReportInput, plan: readonly PlannedWorkflow[]): RunBundleManifest["counts"] {
+function countWorkflows(input: ReportInput, plan: readonly PlannedWorkflow[]): WorkflowCounts {
   const statuses = new Map<string, Set<string>>()
   for (const { workflowId, status } of input.kind === "load" ? [input.loadRun] : startedRuns(input)) {
     const known = statuses.get(workflowId)
