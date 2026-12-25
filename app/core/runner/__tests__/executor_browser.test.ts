@@ -678,6 +678,10 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     start.mockRestore()
     expect(untaken.status).toBe("completed")
     expect(artifacts.map((artifact) => artifact.kind)).toEqual(["screenshot", "screenshot"])
+
+    // The browser's error page cannot be checked, which is not the same as showing a secret.
+    const unloaded = await run(create([step("down", { action: "navigate", url: "http://127.0.0.1:1/" })]))
+    expect(storedBrowser(unloaded, "down")).not.toHaveProperty("footageSkipped")
   })
 
   it("keeps a multi-line secret and a failed fill's value out of the stored run, agent read and reports", async () => {
