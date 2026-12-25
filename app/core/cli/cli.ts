@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
 import type { RequestInit, Response } from "undici"
@@ -10,6 +11,7 @@ import type { Environment } from "@shared/types/Environment"
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
 import { nameSlug } from "@shared/workspace-repo/format"
+import { version } from "../../package.json"
 import { initDatabase } from "../db"
 import {
   CollectionRepository,
@@ -140,6 +142,7 @@ Options:
                                   host=cert.pem,key.pem[,PASSPHRASE_SECRET] or
                                   host=client.pfx[,PASSPHRASE_SECRET]; host may be
                                   *.example.com and may end in :port
+      --version                   Print the version
   -h, --help                      Show this help
 
 Secrets are read from ${SECRET_ENV_PREFIX}<NAME> environment variables too.
@@ -161,7 +164,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     io.stderr.write(mask(`apiweave: ${message}\n`))
     return EXIT_USAGE
   }
-  let options: CliOptions | "help"
+  let options: CliOptions | "help" | "version"
   try {
     options = parseCliArgs(argv, io.cwd)
   } catch (error) {
@@ -169,6 +172,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
   if (options === "help") {
     io.stdout.write(USAGE)
+    return EXIT_PASSED
+  }
+  if (options === "version") {
+    io.stdout.write(`${version}\n`)
     return EXIT_PASSED
   }
   try {
@@ -216,7 +223,7 @@ interface CliOptions {
   readonly clientCerts: readonly string[]
 }
 
-function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help" {
+function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help" | "version" {
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,
@@ -251,10 +258,12 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       "ca-cert": { type: "string", multiple: true },
       "use-system-ca": { type: "boolean" },
       "client-cert": { type: "string", multiple: true },
+      version: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   })
   if (values.help === true) return "help"
+  if (values.version === true) return "version"
   const file = runFileArgument(positionals)
   const reporters = parseReporters(values.reporter, values["reporter-junit-export"], values["reporter-html-export"])
   const timeoutMs = positiveInteger(values["timeout-request"], "--timeout-request must be a positive whole number of milliseconds")
@@ -497,7 +506,11 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
       network,
     )
-    const browserLaunch = cliBrowserLaunch(options, network)
+    const browsers = new Set<string>()
+    const browserLaunch: BrowserLaunchSettings = {
+      ...cliBrowserLaunch(options, network),
+      onLaunch: (browser) => browsers.add(`${browser.name} ${browser.version}`),
+    }
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
@@ -533,7 +546,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
         throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
       }
       const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
-      writeReports(mask(input), options, io)
+      writeReports(mask(input), options, io, browsers)
       return input.loadRun.status === "completed" ? EXIT_PASSED : EXIT_FAILED
     }
     const { input, passed } = imported.title === undefined
@@ -554,7 +567,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
             loadRun: (runId) => mask(repos.runs.getById(runId)),
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
           })
-    writeReports(masked, options, io, evidence)
+    writeReports(masked, options, io, browsers, evidence)
     return passed ? EXIT_PASSED : EXIT_FAILED
   } finally {
     await scheduler?.shutdown(0)
@@ -891,14 +904,15 @@ function statusOf(one: SingleReportInput): string {
 }
 
 /** The reports asked for; evidence files are named relative to the HTML file's folder in HTML, and to the working directory elsewhere. */
-function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, evidence?: WrittenEvidence): void {
+function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, browsers: ReadonlySet<string>, evidence?: WrittenEvidence): void {
+  const ranWith = [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers]
   const color = io.stdout.isTTY === true && io.env["NO_COLOR"] === undefined
   const fromCwd = evidence?.relativeTo(io.cwd)
   if (options.reporters.has("cli")) io.stdout.write(buildConsoleReport(masked, color, fromCwd))
   for (const [format, filePath] of [["junit", options.junitPath], ["html", options.htmlPath]] as const) {
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd), "utf8")
+    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, ranWith), "utf8")
     if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }

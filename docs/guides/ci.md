@@ -106,6 +106,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--client-cert <spec>` | Present a client certificate (mTLS) to a host. Repeatable. See [Network](#network-proxy-and-certificates). |
 | `--browser <chrome\|msedge\|chromium\|firefox>` | Drive browser steps with this browser. Default: the first of `chrome`, `msedge` and `chromium` that starts on the machine. Automatic never picks `firefox`; choose it explicitly. See [Browser steps](#browser-steps). |
 | `--headed` | Show the browser window while browser steps run. |
+| `--version` | Print the version and exit `0`. |
 | `-h, --help` | Print the usage text and exit `0`. |
 
 `--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports and evidence files you ask for.

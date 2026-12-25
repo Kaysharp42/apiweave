@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`apiweave --version`** prints the CLI's version. The HTML report of a CLI run ends with what ran it: the CLI, Node.js, the operating system, and the browser that really started, with its version.
 - **Go from the canvas to your environments and back.** The environment picker in the canvas toolbar ends with **Environment settings**, and the Environments page has a **Back to** button that returns to the workflow you last had open.
 - **Workflow variables in a recording's start address.** **Record browser steps** suggests references as you type `{{`, and fills `{{variables.*}}` from the workflow's stored variables as well as `{{env.*}}`. A secret is refused there, because the address is saved in the step.
 
