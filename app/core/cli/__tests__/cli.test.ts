@@ -205,6 +205,36 @@ describe("apiweave run", () => {
     expect(picked.stderr).toContain("--workflow picks a workflow in a project bundle; this file is a single workflow")
   })
 
+  it("says in the HTML report which commit, branch and CI job it belongs to, and nothing outside CI", async () => {
+    const html = path.join(dir, "report.html")
+    const argv = ["run", FIXTURE, "--var", `baseUrl=${baseUrl}`, "-r", "html", "--reporter-html-export", html]
+    const secrets = { APIWEAVE_SECRET_API_TOKEN: TOKEN }
+    const commit = "0123456789abcdef0123456789abcdef01234567"
+
+    const ci = await run([...argv, "--shard", "2/4"], {
+      ...secrets, JENKINS_URL: "https://ci.example.com/", BUILD_URL: "https://ci.example.com/job/3/", GIT_COMMIT: commit, GIT_BRANCH: `origin/<b>${TOKEN}`, APIWEAVE_TESTS_COMMIT: commit,
+    })
+    expect(ci).toMatchObject({ code: EXIT_PASSED, stderr: "" })
+    // A branch name is someone else's text: escaped, and masked like the rest of the report.
+    expect(fs.readFileSync(html, "utf8")).toContain(
+      `<p class="meta">branch &lt;b&gt;&lt;SECRET&gt; · commit <span title="${commit}">0123456789</span> · shard 2/4 · <a href="https://ci.example.com/job/3/">CI job</a></p>`,
+    )
+
+    await run(argv, secrets)
+    expect(fs.readFileSync(html, "utf8").match(/<h1>[\s\S]*?<div class="totals">/)?.[0].match(/<p /g)).toHaveLength(1)
+  })
+
+  it.each([
+    [["--shard", "5/4"], {}, "--shard must be <i>/<n>"],
+    [["--shard", "half"], {}, "--shard must be <i>/<n>"],
+    [[], { APIWEAVE_BUILD_DIGEST: "shop:latest" }, "APIWEAVE_BUILD_DIGEST must be sha256:"],
+  ])("refuses %j %j before anything is sent", async (flags, env, message) => {
+    const result = await run(["run", FIXTURE, "--var", `baseUrl=${baseUrl}`, ...flags], { APIWEAVE_SECRET_API_TOKEN: TOKEN, ...env })
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain(message)
+    expect(received).toEqual([])
+  })
+
   it("prints the version of package.json with --version and exits 0", async () => {
     const result = await run(["--version"])
     expect(result).toMatchObject({ code: EXIT_PASSED, stdout: `${version}\n`, stderr: "" })

@@ -13,6 +13,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import { nameSlug } from "@shared/workspace-repo/format"
 import { version } from "../../package.json"
 import { initDatabase } from "../db"
+import { readCheckedOutCommit } from "../git/code_folder"
 import {
   CollectionRepository,
   EnvironmentRepository,
@@ -36,8 +37,9 @@ import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
-import { buildConsoleReport, buildReport, type ReportInput, type SingleReportInput } from "../runner/reporters"
+import { buildConsoleReport, buildReport, type ReportInput, type ReportOrigin, type SingleReportInput } from "../runner/reporters"
 import { ArtifactFiles } from "./artifact_files"
+import { readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
@@ -112,6 +114,8 @@ Options:
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
       --evidence-dir <dir>        Write each failed browser step's screenshot and
                                   ARIA snapshot here; the reports link them
+      --shard <i>/<n>             Name this run part i of n in the reports; it
+                                  does not choose the tests, --project does
   -d, --iteration-data <file>     Run once per row of a CSV or JSON array file;
                                   each row's values are {{data.<column>}}
   -n, --iteration-count <n>       Run n times (with --iteration-data: its first n rows)
@@ -206,6 +210,8 @@ interface CliOptions {
   readonly htmlPath: string
   /** Where failed browser steps' screenshots and ARIA snapshots are written; absent: nowhere. */
   readonly evidenceDir: string | undefined
+  /** `<i>/<n>`: a label only. */
+  readonly shard: string | undefined
   readonly iterationData: string | undefined
   readonly iterationCount: number | undefined
   readonly concurrency: number | undefined
@@ -245,6 +251,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       "reporter-junit-export": { type: "string" },
       "reporter-html-export": { type: "string" },
       "evidence-dir": { type: "string" },
+      shard: { type: "string" },
       "iteration-data": { type: "string", short: "d" },
       "iteration-count": { type: "string", short: "n" },
       concurrency: { type: "string", short: "c" },
@@ -304,6 +311,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     junitPath: path.resolve(cwd, values["reporter-junit-export"] ?? "apiweave-report.xml"),
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
     evidenceDir: resolve(values["evidence-dir"]),
+    shard: parseShard(values.shard),
     iterationData: resolve(values["iteration-data"]),
     iterationCount,
     concurrency,
@@ -458,6 +466,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   const repository = isDirectory(options.file) ? await readRepository(options.file) : undefined
   const bundle = repository === undefined ? readJson(options.file) : undefined
   const rows = readIterationRows(options)
+  // Read first: a wrong value must stop the run before anything is sent.
+  const testsFolder = repository === undefined ? path.dirname(options.file) : options.file
+  const origin = mask(readRunOrigin(io.env, await readCheckedOutCommit(testsFolder), options.shard))
   const envFileVariables = options.envFile === undefined ? {} : readKeyValueFile(options.envFile, "--env-file")
   // A Postman environment is the collection's own environment, converted with it, not overrides.
   const postmanEnvironment = isPostmanCollection(bundle) && isPostmanEnvironment(envFileVariables) ? envFileVariables : undefined
@@ -553,7 +564,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
         throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
       }
       const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
-      writeReports(mask(input), options, io, browsers)
+      writeReports(mask(input), options, io, { origin, browsers })
       return input.loadRun.status === "completed" ? EXIT_PASSED : EXIT_FAILED
     }
     const { input, passed } = imported.title === undefined
@@ -574,7 +585,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
             loadRun: (runId) => mask(repos.runs.getById(runId)),
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
           })
-    writeReports(masked, options, io, browsers, evidence)
+    writeReports(masked, options, io, { origin, browsers }, evidence)
     if (evidence !== undefined && evidence.missingScreenshots > 0) {
       io.stderr.write(`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
     }
@@ -585,6 +596,14 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     database.close()
     artifacts?.remove()
   }
+}
+
+/** `--shard 2/4`: part 2 of 4. */
+function parseShard(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const [, index, total] = /^([1-9]\d{0,3})\/([1-9]\d{0,3})$/.exec(value) ?? []
+  if (index === undefined || Number(index) > Number(total)) throw new UsageError("--shard must be <i>/<n>, such as 2/4, with i from 1 to n")
+  return value
 }
 
 /** The data rows a load run cycles through: all of `--iteration-data` (never cut to `--iteration-count`), else one empty row. */
@@ -914,7 +933,13 @@ function statusOf(one: SingleReportInput): string {
 }
 
 /** The reports asked for; evidence files are named relative to the HTML file's folder in HTML, and to the working directory elsewhere. */
-function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, browsers: ReadonlySet<string>, evidence?: WrittenEvidence): void {
+function writeReports(
+  masked: ReportInput,
+  options: CliOptions,
+  io: CliIo,
+  { origin, browsers }: { readonly origin: ReportOrigin; readonly browsers: ReadonlySet<string> },
+  evidence?: WrittenEvidence,
+): void {
   const ranWith = [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers]
   const color = io.stdout.isTTY === true && io.env["NO_COLOR"] === undefined
   const fromCwd = evidence?.relativeTo(io.cwd)
@@ -922,7 +947,7 @@ function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, brows
   for (const [format, filePath] of [["junit", options.junitPath], ["html", options.htmlPath]] as const) {
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, ranWith), "utf8")
+    fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, { origin, ranWith }), "utf8")
     if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }

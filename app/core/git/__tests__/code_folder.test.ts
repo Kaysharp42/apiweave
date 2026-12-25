@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { readCodeHead } from "../code_folder"
+import { readCheckedOutCommit, readCodeHead } from "../code_folder"
 
 let root: string
 
@@ -102,5 +102,38 @@ describe("readCodeHead", () => {
 
     expect(answers.map((head) => head.problem)).toEqual(["missing", "missing", "missing"])
     expect(stat).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("readCheckedOutCommit", () => {
+  const one = "1".repeat(40)
+  const two = "2".repeat(40)
+
+  it("reads a detached HEAD, a branch in its own file, and one that is packed", async () => {
+    file("repo/.git/HEAD", `${one}\n`)
+    file("repo/tests/keep", "")
+    expect(await readCheckedOutCommit(path.join(root, "repo", "tests"))).toBe(one)
+
+    file("repo/.git/HEAD", "ref: refs/heads/feature/pay\n")
+    file("repo/.git/packed-refs", `# pack-refs with: peeled fully-peeled sorted \n${one} refs/heads/feature/pay\n${two} refs/heads/pay\n`)
+    expect(await readCheckedOutCommit(path.join(root, "repo"))).toBe(one)
+
+    file("repo/.git/refs/heads/feature/pay", `${two}\n`)
+    expect(await readCheckedOutCommit(path.join(root, "repo"))).toBe(two)
+  })
+
+  it("finds a worktree's branch in the repository it belongs to", async () => {
+    file("main/.git/refs/heads/pay", `${one}\n`)
+    file("main/.git/worktrees/w/HEAD", "ref: refs/heads/pay\n")
+    file("main/.git/worktrees/w/commondir", "../..\n")
+    file("w/.git", `gitdir: ${path.join(root, "main", ".git", "worktrees", "w")}\n`)
+    expect(await readCheckedOutCommit(path.join(root, "w"))).toBe(one)
+  })
+
+  it("says nothing for a branch without a commit, or a file that holds something else", async () => {
+    file("new/.git/HEAD", "ref: refs/heads/main\n")
+    expect(await readCheckedOutCommit(path.join(root, "new"))).toBeUndefined()
+    file("new/.git/refs/heads/main", "not a commit\n")
+    expect(await readCheckedOutCommit(path.join(root, "new"))).toBeUndefined()
   })
 })
