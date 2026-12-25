@@ -10,6 +10,9 @@ import type { SelectOption, ButtonSelectProps } from "../types";
 
 const EMPTY_OPTIONS: SelectOption[] = [];
 
+/** The `action` row's value in the listbox; no option can hold it. */
+const ACTION_VALUE = "\u0000action";
+
 const FOCUS_RING_CLASS =
   "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
@@ -49,6 +52,7 @@ export default function ButtonSelect({
   onChange = () => {},
   placeholder = "Select",
   label,
+  action,
   buttonClass = "",
   containerClass = "",
   icon,
@@ -107,7 +111,10 @@ export default function ButtonSelect({
     <Listbox
       as="div"
       value={value}
-      onChange={onChange}
+      onChange={(next: string) => {
+        if (next === ACTION_VALUE) action?.onSelect();
+        else onChange(next);
+      }}
       disabled={isDisabled}
       className={["relative min-w-0", containerClass].filter(Boolean).join(" ")}
     >
@@ -122,6 +129,8 @@ export default function ButtonSelect({
         className={[
           OPTIONS_CLASS,
           iconOnly ? "right-0 w-56" : "left-0 w-max max-w-80 min-w-full",
+          // The arrow keys scroll an option clear of the pinned row.
+          action !== undefined ? "scroll-pb-11" : "",
         ].join(" ")}
       >
         {options.map((opt) => (
@@ -143,6 +152,16 @@ export default function ButtonSelect({
             )}
           </ListboxOption>
         ))}
+        {action !== undefined && (
+          <div className="sticky bottom-0 -mx-1 mt-1 -mb-1 border-t border-border bg-surface-float p-1">
+            <ListboxOption value={ACTION_VALUE} className={OPTION_CLASS}>
+              <span className="shrink-0 text-text-secondary" aria-hidden="true">
+                {action.icon}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{action.label}</span>
+            </ListboxOption>
+          </div>
+        )}
       </ListboxOptions>
     </Listbox>
   );

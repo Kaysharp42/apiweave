@@ -53,7 +53,7 @@ describe("useBrowserRecordingStore", () => {
     ]);
 
     emit({ kind: "warning", recordingId: "recording-1", workflowId: "wf", message: "popup" });
-    expect(toast.warning).toHaveBeenCalledWith("popup");
+    expect(toast.warning).toHaveBeenCalledWith("popup", expect.anything());
 
     await useBrowserRecordingStore.getState().stop();
     expect(useBrowserRecordingStore.getState()).toMatchObject({ phase: "recording", stopping: true });

@@ -38,6 +38,8 @@ export interface CanvasToolbarProps {
   environments: Array<{ environmentId: string; name: string }>;
   selectedEnvironment?: string;
   onEnvironmentChange: (value: string) => void;
+  /** Open Settings > Environments. */
+  onEnvironmentSettings: () => void;
   onRefreshSwagger?: () => void;
   isSwaggerRefreshing?: boolean;
   /** True when the selected environment names an OpenAPI/Swagger document. */

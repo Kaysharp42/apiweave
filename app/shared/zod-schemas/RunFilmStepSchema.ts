@@ -14,8 +14,6 @@ export const RunFilmStepSchema = z
     type: z.string().min(1),
     outcome: z.enum(["passed", "failed", "not-run"]),
     durationMs: z.number().int().nonnegative(),
-    /** The frame, found chapter or called workflow the step belongs to. */
-    chapter: z.string().nullable(),
     caption: z.string().min(1),
     request: z.object({ method: z.string(), host: z.string(), path: z.string() }).strict().nullable(),
     statusCode: z.number().int().nullable(),

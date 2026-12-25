@@ -76,7 +76,7 @@ function harness(overrides: Partial<BrowserRecordingDeps> = {}): Harness {
     workflows: {
       getByIdInWorkspace: (workflowId, workspaceId) => {
         if (workspaceId !== WORKSPACE) return undefined
-        if (workflowId === WORKFLOW) return { nodes: WORKFLOW_NODES }
+        if (workflowId === WORKFLOW) return { nodes: WORKFLOW_NODES, variables: { site: "https://shop.test", orderId: 42 } }
         if (workflowId === OTHER_WORKFLOW) return { nodes: [] }
         return undefined
       },
@@ -144,6 +144,7 @@ describe("BrowserRecordingService", () => {
     expect(options?.values).toEqual({
       env: { BASE_URL: "http://127.0.0.1:4777", TEST_EMAIL: "ada@acme.test" },
       secrets: { TEST_PASSWORD: "fixture-pass-2468", API_KEY: "env-key-1234" },
+      addressVariables: {},
     })
     expect([...(options?.takenSecretNames ?? [])]).toEqual(["UNSET_PASSWORD_1"])
     expect([options?.newStepId(), options?.newStepId()]).toEqual(["browser-1700000000000-1", "browser-1700000000000-2"])
@@ -223,15 +224,25 @@ describe("BrowserRecordingService", () => {
     expect(service.status()).toEqual({ status, active: false, steps: [{ seq: 1, step }], lastSeq: 1, acknowledgedStepIds: [] })
   })
 
+  it("fills the workflow's stored variables in the start address, and remembers which it used", async () => {
+    const { service, started } = harness()
+    await service.start({ ...request, startUrl: "{{variables.site}}/orders/{{ variables.orderId }}" })
+    expect(started[0]?.startUrl).toBe("https://shop.test/orders/42")
+    expect(started[0]?.values.addressVariables).toEqual({ site: "https://shop.test", orderId: "42" })
+  })
+
   it("works without an environment: no variables, workspace secrets only", async () => {
     const { service, started } = harness()
     await service.start({ ...request, environmentId: null, startUrl: "https://dev.example.com" })
-    expect(started[0]?.values).toEqual({ env: {}, secrets: { TEST_PASSWORD: "fixture-pass-2468", API_KEY: "env-key-1234" } })
+    expect(started[0]?.values).toEqual({ env: {}, secrets: { TEST_PASSWORD: "fixture-pass-2468", API_KEY: "env-key-1234" }, addressVariables: {} })
     expect(started[0]?.startUrl).toBe("https://dev.example.com/")
   })
 
   it.each([
     [{ ...request, startUrl: "{{env.MISSING}}/x" }, /env\.MISSING/],
+    [{ ...request, startUrl: "{{env.BASE_URL}}/{{variables.extractedLater}}" }, /variables\.extractedLater/],
+    [{ ...request, startUrl: "https://x.test/?t={{secrets.API_KEY}}" }, /cannot use a secret/],
+    [{ ...request, startUrl: "https://x.test/{{uuid()}}" }, /cannot use \{\{uuid\(\)\}\}/],
     [{ ...request, startUrl: "dev.example.com" }, /not a valid URL/],
     [{ ...request, startUrl: "file:///etc/hosts" }, /http:\/\/ or https:\/\//],
     [{ ...request, workflowId: "other" }, /workflow not found/],

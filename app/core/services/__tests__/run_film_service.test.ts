@@ -159,7 +159,7 @@ describe("RunFilmService", () => {
     expect(film.steps[0]!.name).toBe("Create order")
   })
 
-  it("plays a called workflow's steps as a chapter that points at the calling node", async () => {
+  it("plays a called workflow's steps, each pointing at the calling node", async () => {
     const child = seedCheckout("Order flow")
     const childRunId = finish(child, "completed", [created])
     const parent = workflows.create({
@@ -173,7 +173,7 @@ describe("RunFilmService", () => {
 
     const [first] = (await service.get(workspaceId, runId)).steps
 
-    expect([first!.name, first!.chapter, first!.nodeId]).toEqual(["Create order", "Order flow", "call"])
+    expect([first!.name, first!.nodeId]).toEqual(["Create order", "call"])
   })
 
   it("tells a project run by workflow: what passed, what failed and why, and what never started", async () => {
