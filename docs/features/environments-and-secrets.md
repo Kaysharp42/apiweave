@@ -302,7 +302,7 @@ After the write, the UI clears the in-memory value state, the dialog closes, and
 
 ## Selecting an Environment for a Run
 
-The canvas toolbar carries an environment selector. Its first option is **No environment**; below it are all the environments in the current workspace. Pick one before clicking **Run**. The selected environment is the one whose variables and secret overrides apply to the run.
+The canvas toolbar carries an environment selector. Its first option is **No environment**; below it are all the environments in the current workspace. Pick one before clicking **Run**. The selected environment is the one whose variables and secret overrides apply to the run. **Environment settings**, at the bottom of the list, opens the Environments page; **Back to** *workflow name*, at the top of that page, returns to the workflow you last had open.
 
 When the selector reads **No environment**, the workflow resolves no `{{env.*}}` and no environment-scoped secret. The environment you pick is remembered on this machine and preselected for new workflows.
 

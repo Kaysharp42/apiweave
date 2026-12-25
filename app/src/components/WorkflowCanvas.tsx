@@ -2253,6 +2253,11 @@ function WorkflowCanvas({
     [navigate, scope.workspaceSlug],
   );
 
+  const openEnvironmentSettings = useCallback(
+    () => navigate(`/personal/${scope.workspaceSlug ?? "personal"}/settings/environments`),
+    [navigate, scope.workspaceSlug],
+  );
+
   const addCommandNode = useCallback(
     (template: CanvasNodeTemplate) => {
       const canvasBounds = canvasRef.current?.getBoundingClientRect();
@@ -2602,6 +2607,7 @@ function WorkflowCanvas({
         hasOpenApiSource={hasOpenApiSource}
         resumeOptions={resumeOptions}
         isResumeLoading={isResumeLoading}
+        onEnvironmentSettings={openEnvironmentSettings}
         onEnvironmentChange={(val) => {
           const processed = val && val.trim() ? val.trim() : null;
           const wfId = workflowId ?? "";

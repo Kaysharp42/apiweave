@@ -1,4 +1,4 @@
-import { Globe } from "lucide-react";
+import { Globe, Settings } from "lucide-react";
 import ButtonSelect from "../ButtonSelect";
 import { buildEnvironmentOptions } from "./canvasToolbarUtils";
 import type { CanvasToolbarEnvironmentPickerProps } from "../../types";
@@ -15,6 +15,7 @@ export function CanvasToolbarEnvironmentPicker({
   environments,
   selectedEnvironment,
   onEnvironmentChange,
+  onEnvironmentSettings,
   showLabel,
   workflowId,
 }: CanvasToolbarEnvironmentPickerProps) {
@@ -26,6 +27,11 @@ export function CanvasToolbarEnvironmentPicker({
       onChange={onEnvironmentChange}
       placeholder="No environment"
       label="Environment"
+      action={{
+        label: "Environment settings",
+        icon: <Settings className="size-3.5" />,
+        onSelect: onEnvironmentSettings,
+      }}
       iconOnly={!showLabel}
       icon={<Globe className="w-4 h-4" />}
       containerClass={showLabel ? "min-w-24 max-w-56" : "shrink-0"}
