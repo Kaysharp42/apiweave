@@ -175,7 +175,7 @@ Both examples were made on a made-up shop. Click a picture to play its video.
 - **A called workflow** plays its own steps when its run is still in history.
 - **The last card** counts the steps that passed, failed and did not run, the checks that passed, and the time from start to end. It says what failed and why, lists the steps that did not run, and names the slowest step. When a browser step failed, it shows the page that step ended on.
 
-The step's real duration is written in its caption; the time it stays on screen is for reading. Every step that ran is played, however long the run is, so the video of a run with many steps lasts minutes: play it at **2×** or **4×** to go through it faster.
+The step's real duration is written in its caption; the time it stays on screen is for reading. Quick browser steps that check nothing, such as a key press, stay for little more than a second; checks and failures stay longer. Every step that ran is played, however long the run is, so the video of a run with many steps lasts minutes: play it at **2×** or **4×** to go through it faster.
 
 Press **Space** to pause, **←** and **→** to move by step, or drag the slider, where red marks are failed steps. **Show on canvas** closes the video and opens the run with the current step in view.
 

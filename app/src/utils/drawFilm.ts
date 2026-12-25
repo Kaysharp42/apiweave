@@ -51,8 +51,11 @@ function drawSteps(ctx: FilmContext, picture: FilmPicture, scene: FilmScene, ela
 
 /** When a scene gives its step's verdict: once the answer is back, or once its page has stopped moving. */
 function toldAfter({ pages }: FilmPicture, step: RunFilmStep, lengthMs: number): number {
+  if (step.type !== "browser") return RETURNED_MS;
+  // A quick step's scene can be over before an answer would be back.
+  const soonest = Math.min(RETURNED_MS, lengthMs / 2);
   const page = pages.get(step.id);
-  return page ? Math.max(RETURNED_MS, sceneTimeOf(page, step, lengthMs)(page.durationMs)) : RETURNED_MS;
+  return page ? Math.max(soonest, sceneTimeOf(page, step, lengthMs)(page.durationMs)) : soonest;
 }
 
 /** The film's name, and where in it the scene is: one piece of a strip for each step, or each workflow of a project. */

@@ -2,7 +2,7 @@ import type { RunFilm } from "@shared/types/RunFilm";
 import type { RunFilmStep } from "@shared/types/RunFilmStep";
 import type { FilmScene } from "../types/FilmScene";
 import type { FilmTimeline } from "../types/FilmTimeline";
-import { footageSceneMs } from "./filmFootage";
+import { footageSceneMs, isQuickStep } from "./filmFootage";
 
 /**
  * When each part of a run film is on screen.
@@ -15,6 +15,7 @@ import { footageSceneMs } from "./filmFootage";
 const OPENING_MS = 3_200;
 const CLOSING_MS = 6_000;
 const PASSED_MS = 1_800;
+const QUICK_MS = 1_200;
 /** Extra for each check there is to read, for the first few. */
 const PER_CHECK_MS = 450;
 const TIMED_CHECKS = 5;
@@ -31,7 +32,7 @@ function ranSteps(steps: readonly RunFilmStep[]): number {
 }
 
 function stepLength(step: RunFilmStep): number {
-  const base = step.outcome === "failed" ? FAILED_MS : PASSED_MS;
+  const base = step.outcome === "failed" ? FAILED_MS : isQuickStep(step) ? QUICK_MS : PASSED_MS;
   return Math.max(base + PER_CHECK_MS * Math.min(step.checks.length, TIMED_CHECKS), footageSceneMs(step));
 }
 

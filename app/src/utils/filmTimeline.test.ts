@@ -48,6 +48,16 @@ describe("buildFilmTimeline", () => {
     expect(scenesOf(Array.from({ length: 41 }, () => moving))).toHaveLength(3);
   });
 
+  it("spends less time on a quick browser step, but not on one that checks, fails or takes long", () => {
+    const quick = { type: "browser", footageId: "f", durationMs: 100 };
+    const check = { text: "Expect Welcome visible", outcome: "passed" as const };
+    const steps = [quick, { ...quick, checks: [check] }, { ...quick, outcome: "failed" as const }, { ...quick, durationMs: 1_500 }];
+    const [first, ...others] = buildFilmTimeline(film(steps), false).scenes.slice(1, -1).map((scene) => scene.lengthMs);
+
+    expect(first).toBeLessThan(1_300);
+    expect(Math.min(...others)).toBeGreaterThan(1_800);
+  });
+
   it("gives a step's moving pictures room to play, sped up when it took long, and stops them before the scene ends", () => {
     const slow = { footageId: "f", durationMs: 30_000 };
     const scene = buildFilmTimeline(film([slow]), false).scenes[1]!;

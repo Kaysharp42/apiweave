@@ -89,6 +89,7 @@ Real time is wrong in both directions: requests are too fast and waits too slow.
 
 - Each step gets at least about 1.5 s on screen; long waits are shortened. The real
   duration is always written on screen.
+- A passed browser step that took a second or less and checks nothing gets about 1.2 s.
 - A failed step gets about 5 s.
 - A run's video always plays every step. Grouping a long run's passed steps was built and
   removed: a passed browser run of 110 steps became one still scene.
