@@ -597,7 +597,7 @@ The example run has eight tests, all of which pass, and exits `0`; the JUnit and
 4. Turn on **Keep running in the tray** and **Open at login** under **Settings › Background**, so agents reach the MCP server while the window is closed.
 5. The version button in the sidebar footer opens **About APIWeave**, with **Copy diagnostics** and **Reveal** for the data folder.
 6. **Settings › Storage** sets how long runs, screenshots, backups and logs are kept, and shows the space they take. By default each workflow keeps its newest 100 runs.
-7. Under **Settings › Web interface**, turn on **Enable the web interface** and click **Open in browser** to build and run workflows in your own browser, on this computer only. After that, type `apiweave.localhost` there.
+7. Under **Settings › Web interface**, turn on **Enable the web interface** and click **Open in browser** to use the whole app in your own browser, on this computer only. After that, type `apiweave.localhost` there.
 
 ![Settings Appearance with its eight theme tiles and Dark selected](https://apiweave.app/media/screens/app-theme-gallery.webp)
 

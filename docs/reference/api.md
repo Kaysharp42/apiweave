@@ -61,7 +61,7 @@ A tool is named `<domain>_<action>` by default, keeping camelCase in the action:
 
 `server_info` is not a handler: the bridge answers it itself, with the server's name, version, transport and guide list.
 
-The `branches.*` handlers are the reverse case: they refuse any call that is not an agent's over MCP, because the router also serves the web interface, which must not reach git.
+The `branches.*` handlers are the reverse case: they refuse any call that is not an agent's over MCP, because the user's own window and browser use the privileged `git:*` calls instead.
 
 The exclusions are deliberate. Most are listed with their reasons in the header of `app/core/mcp/tools.ts`. In short:
 
@@ -77,7 +77,7 @@ The exclusions are deliberate. Most are listed with their reasons in the header 
 - **Whole-graph and project-centric writes** — `workflows.update` replaces the whole graph, and `projects.addWorkflow` attaches from the project side. Agents use `workflows_patch` and `workflows_attachToCollection`.
 - **Import dialogs** — the parse-only `workflows.importOpenapi` and `workflows.importWsdl` are read tools. The rest of the import surface (`workflows.importOpenapiUrl`, `importHar`, `importCurl`, `import`, `export`, `dryRun`, `saveTemplates`, `projects.previewPostman`, `projects.importPostman`) writes rows, fetches remote URLs or returns a file artifact, so it stays in the renderer.
 
-Everything a local agent must never invoke at all is off the router and lives in a privileged preload world: `mcp:*` (enable, token, approvals), `updates:*`, `agents:*`, `oauth:*`, `network:*`, the browser recorder and browser settings (only `browser.inspect` is a router handler), `storage:*`, `web:*`, `git:*`, `window:*` and the desktop controls. Each is a direct `ipcMain.handle` behind `requireTrustedSender`, exposed through `__APIWEAVE_MCP__`, `__APIWEAVE_UPDATES__`, `__APIWEAVE_AGENTS__`, `__APIWEAVE_OAUTH__`, `__APIWEAVE_NETWORK__`, `__APIWEAVE_BROWSER__`, `__APIWEAVE_GIT__`, `__APIWEAVE_STORAGE__`, `__APIWEAVE_WEB__` or `__APIWEAVE_DESKTOP__`, so the bridge cannot reach them.
+Everything a local agent must never invoke at all is off the router and lives in a privileged preload world: `mcp:*` (enable, token, approvals), `updates:*`, `agents:*`, `oauth:*`, `network:*`, the browser recorder and browser settings (only `browser.inspect` is a router handler), `storage:*`, `web:*`, `git:*`, `window:*` and the desktop controls. Each is registered on `PrivilegedCalls` (`app/electron/privileged_calls.ts`), which serves the window and signed-in browsers and has no route from MCP, and exposed through `__APIWEAVE_MCP__`, `__APIWEAVE_UPDATES__`, `__APIWEAVE_AGENTS__`, `__APIWEAVE_OAUTH__`, `__APIWEAVE_NETWORK__`, `__APIWEAVE_BROWSER__`, `__APIWEAVE_GIT__`, `__APIWEAVE_STORAGE__`, `__APIWEAVE_WEB__` or `__APIWEAVE_DESKTOP__`, so the bridge cannot reach them.
 
 ## Handler Files
 

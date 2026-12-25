@@ -60,7 +60,7 @@ The sidebar is 248px wide when expanded and 68px when collapsed to an icon rail.
 
 Two things change the sidebar without changing your preference:
 
-- Below 1024px of window width the sidebar is always the rail. The desktop window cannot be dragged narrower than 800px, so this is mostly the browser build.
+- Below 1024px of window width the sidebar is always the rail. The desktop window cannot be dragged narrower than 800px, so this is mostly the [web interface](web-interface.md).
 - In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Home** and **Settings** are the exceptions: each is a page in the middle column, and covering it with the sidebar would hide it, so they navigate instead.
 
 Only **Collapse** and `Ctrl+B` on a wide window change the saved preference. A section click in the rail never costs you the rail you chose.
@@ -105,7 +105,7 @@ The workflow import reads a workflow JSON file (the export dialog writes `<name>
 
 Every workflow and project row has two sets of actions.
 
-The **hover strip** appears at the right end of the row on hover or keyboard focus. A workflow row offers **Export workflow**; a project row offers an agent launch button (desktop app only), **Open project** and **Export project**. Clicking a project row only expands or collapses it; **Open project** opens the project page, where **Run project** lives.
+The **hover strip** appears at the right end of the row on hover or keyboard focus. A workflow row offers **Export workflow**; a project row offers an agent launch button, **Open project** and **Export project**. Clicking a project row only expands or collapses it; **Open project** opens the project page, where **Run project** lives.
 
 The **row menu** opens on right-click, or with `Shift+F10` or the ContextMenu key on a focused row.
 
@@ -147,7 +147,7 @@ The footer holds the app-wide controls:
 | Git accounts button | Shows the avatar or initials of the account this workspace syncs as, and lists every signed-in GitHub and GitLab account |
 | Git sync control | Says where this workspace's git history stands, and opens the actions for it; see [Git Workflows](../guides/git-workflows.md) |
 
-The sync control is absent for a workspace whose history is not tracked, and both git controls are absent in the browser build where there is no git bridge to ask.
+The sync control is absent for a workspace whose history is not tracked.
 
 ## Tabs
 
@@ -204,7 +204,7 @@ With no workflow tab open, the middle column shows the workspace's **Home** page
 - **Start tutorial**, or **Continue tutorial** once you have opened a lesson, goes to the lesson library.
 - **Open from git…** clones a workspace repository; see [Git Workflows](../guides/git-workflows.md#open-a-workspace-from-git).
 
-All three sit at the top of Home, beside the **Environment** picker (the browser build has no **Open from git…**); in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
+All three sit at the top of Home, beside the **Environment** picker; in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
 
 Home also has a row of shortcut hints below the runs: **New**, **Commands**, **Sidebar**, **Shortcuts**, and **Search** once there are workflows to search.
 
@@ -285,7 +285,7 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 
 ## Settings
 
-**Settings** in the sidebar opens a page in the middle column and replaces the sidebar's list with two groups of rows. The row for the page you are on is lit. Every row navigates; none opens a dialog. In the [web interface](web-interface.md), only **Projects**, **Environments**, **Secrets**, **Getting started**, **Appearance**, **Canvas** and **About** are listed.
+**Settings** in the sidebar opens a page in the middle column and replaces the sidebar's list with two groups of rows. The row for the page you are on is lit. Every row navigates; none opens a dialog.
 
 | Group | Row | Subtitle | Documented in |
 | --- | --- | --- | --- |
@@ -337,7 +337,7 @@ All of these are per-machine, not per-workspace: switching workspaces leaves the
 
 ## Background settings
 
-**Settings › Background** is one card, **When the window closes**, with two switches. Both are desktop-app settings, so the web interface does not list the page.
+**Settings › Background** is one card, **When the window closes**, with two switches.
 
 | Row | What it does |
 | --- | --- |
@@ -393,7 +393,6 @@ The **Data folder** is where the local SQLite database and the secrets keyfile l
 - **If a tab shows a dot that will not clear**, its last save failed; the status bar reads **Save failed**. Save again with `Ctrl+S`, and if a notice says the workflow changed elsewhere, choose **Load latest** or **Overwrite**.
 - **If the version button shows an update dot you did not expect**, **Settings › Updates** names the release and the policy that found it.
 - **If a shortcut listed above does nothing**, press `?` for the same table with your platform's keys, and check that focus is not inside a text field.
-- **If Settings has no Background, Storage or MCP server row**, you are using the [web interface](web-interface.md). Open the desktop app.
 
 ## Related
 

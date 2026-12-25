@@ -42,15 +42,17 @@ If another program has port 80, `apiweave.localhost` without a port opens that p
 
 ## What works in the browser
 
-Building, editing and running workflows, projects, environments, secrets, run history, imports and exports, tutorials and themes. The desktop window and the browser can be open together: runs and workflow edits show up in both as they happen. Other changes, such as a new environment, may need a page reload in the other one.
+Everything the desktop window does: workflows, runs, projects, environments and secrets, version history and branches, coding agents and their terminals, recording, OAuth sign-in and every Settings page.
 
-These need the desktop app:
+The desktop window and the browser can be open together. Runs, workflow edits, git status, branch changes and agent sessions show up in both as they happen. Other changes, such as a new environment, may need a page reload in the other one.
 
-- Embedded agents and their terminals
-- Version history, branches and git accounts
-- Recording browser steps, and re-picking an element. Browser steps still run.
-- Signing in with OAuth 2.0. A stored token is still used by runs.
-- Settings for the background, browser, MCP server, network, storage, updates and the web interface itself
+A few things differ, because the page is in a browser:
+
+- **File and folder pickers** open on the desktop and may appear behind the browser. So does the browser window a recording opens.
+- **Some shortcuts** belong to the browser, such as `Ctrl+N`, `Ctrl+T` and `Ctrl+W`.
+- **A recording** stays with the page that started it. The other one shows the steps once they are saved.
+- **An agent's terminal** open in both takes the size of the one you clicked last.
+- **Turning off the web interface** from the browser disconnects the page. Turn it on again in the desktop app.
 
 ## Security
 
@@ -58,9 +60,10 @@ These need the desktop app:
 - **Signed-in browsers only.** A browser that was not opened from the desktop app gets a message and nothing else. The database keeps a hash of each sign-in, never the sign-in itself.
 - **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
 - **Secret values are never shown**, as in the desktop app.
+- **Agents cannot use it.** Connecting an agent over MCP gives it no access to git accounts, terminals or settings.
 - **Turning it off** closes every connection and signs out every browser.
 
-Anyone who can use your signed-in browser profile can edit and run your workflows, including runs that send your secrets. Browser extensions that can read every site can do the same.
+Anyone who can use your signed-in browser profile can do everything you can in the app: run workflows that send your secrets, push to your git repositories, change settings, and start agents, which run commands on this computer. Browser extensions that can read every site can do the same.
 
 ## Troubleshooting
 
