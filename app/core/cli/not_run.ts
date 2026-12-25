@@ -13,17 +13,27 @@ interface Repositories {
 
 interface Invocation {
   readonly workspaceId: string
-  /** The projects it was meant to run; none when `--workflow` picked one workflow. */
+  /** The projects it was meant to run; none when it runs one workflow. */
   readonly projectIds: ReadonlySet<string>
-  readonly pickedWorkflow: boolean
+  /** The one workflow it was meant to run, when it is not a project. */
+  readonly workflowId: string | undefined
   readonly bail: boolean
 }
 
-/**
- * The workflows of the source that never ran, each with the reason, in name
- * order. One that only ran because another workflow called it did run.
- */
-export function workflowsNotRun(input: ReportInput, { workspaceId, projectIds, pickedWorkflow, bail }: Invocation, { workflows, runs, collections }: Repositories): WorkflowNotRun[] {
+/** One workflow of the source, and why it never ran. */
+export interface PlannedWorkflow {
+  readonly workflowId: string
+  readonly name: string
+  readonly projectId: string | null
+  readonly enabled: boolean
+  /** Whether this invocation was meant to run it. */
+  readonly selected: boolean
+  /** Null when it ran, also when it only ran because another workflow called it. */
+  readonly reason: NotRunReason | null
+}
+
+/** Every workflow of the source, in name order. */
+export function planWorkflows(input: ReportInput, { workspaceId, projectIds, workflowId: picked, bail }: Invocation, { workflows, runs, collections }: Repositories): PlannedWorkflow[] {
   const all = workflows.listIdentities(workspaceId)
   const ran = runs.latestRunsByWorkflow(workspaceId, all.map((workflow) => workflow.workflowId))
   const projectRuns = projectRunsOf(input)
@@ -37,27 +47,36 @@ export function workflowsNotRun(input: ReportInput, { workspaceId, projectIds, p
     return bail ? "bail" : "earlier-failure"
   }
 
-  const reasonFor = (workflowId: string, projectId: string | null): NotRunReason => {
-    if (pickedWorkflow) return "filtered"
+  const reasonFor = (projectId: string | null, enabled: boolean): NotRunReason => {
+    if (picked !== undefined) return "filtered"
     if (projectId === null) return "no-project"
-    if (!isEnabled(workflowId, projectId)) return "disabled"
+    if (!enabled) return "disabled"
     return projectIds.has(projectId) ? stoppedBy(projectId) : "filtered"
   }
 
   const isEnabled = (workflowId: string, projectId: string): boolean =>
     projectOrder(collections.getById(projectId) ?? {}, [{ workflowId }]).every((row) => row.enabled)
 
-  return all
-    .filter((workflow) => !ran.has(workflow.workflowId))
-    .map(({ workflowId, name, collectionId }) => ({
+  return all.map(({ workflowId, name, collectionId: projectId }) => {
+    const enabled = projectId === null || isEnabled(workflowId, projectId)
+    return {
       workflowId,
       name,
-      projectName: collectionId === null ? null : collections.getById(collectionId)?.name ?? null,
-      reason: reasonFor(workflowId, collectionId),
-    }))
+      projectId,
+      enabled,
+      selected: picked === undefined ? projectId !== null && enabled && projectIds.has(projectId) : workflowId === picked,
+      reason: ran.has(workflowId) ? null : reasonFor(projectId, enabled),
+    }
+  })
 }
 
-function projectRunsOf(input: ReportInput): readonly ProjectRun[] {
+/** The planned workflows that never ran, for the HTML report. */
+export function workflowsNotRun(plan: readonly PlannedWorkflow[], collections: CollectionRepository): WorkflowNotRun[] {
+  return plan.flatMap(({ workflowId, name, projectId, reason }) =>
+    reason === null ? [] : [{ workflowId, name, projectName: projectId === null ? null : collections.getById(projectId)?.name ?? null, reason }])
+}
+
+export function projectRunsOf(input: ReportInput): readonly ProjectRun[] {
   switch (input.kind) {
     case "project":
       return [input.projectRun]
