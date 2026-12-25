@@ -207,7 +207,10 @@ describe("apiweave run with browser steps", () => {
     // A passed step's evidence is linked too.
     expect(failed.stdout).toContain(`      Screenshot: evidence/${runDir}/b1.jpg\n      ARIA snapshot: evidence/${runDir}/b1.aria.yml\n`)
     expect(fs.readFileSync(path.join(dir, "reports", "junit.xml"), "utf8")).toContain(`[[ATTACHMENT|evidence/${runDir}/b5.jpg]]`)
-    expect(fs.readFileSync(path.join(dir, "reports", "report.html"), "utf8")).toContain(`<img class="shot" src="../evidence/${runDir}/b5.jpg"`)
+    const html = fs.readFileSync(path.join(dir, "reports", "report.html"), "utf8")
+    expect(html).toContain(`<img class="shot" src="../evidence/${runDir}/b5.jpg"`)
+    // The browser that really started, with its version.
+    expect(html).toMatch(/<footer class="meta">Ran with APIWeave CLI \S+ · Node\.js \S+ · [^<]+ · [A-Z][\w ]+ \d+\.[\d.]+<\/footer>/)
 
     const everything = [
       failed.stdout,

@@ -34,6 +34,8 @@ export interface BrowserLaunchSettings {
   /** Optional launch timeout in ms; only the Settings install check sets it. */
   // fallow-ignore-next-line code-duplication -- Playwright option mirror; the timeout field is unique to the install check.
   readonly timeout?: number
+  /** Told which browser started, each time a run starts one. */
+  readonly onLaunch?: (browser: { readonly name: string; readonly version: string }) => void
 }
 
 /**
@@ -252,6 +254,7 @@ export class BrowserSession {
       throw new BrowserSessionError("the run ended while the browser was starting")
     }
     this.browser = browser
+    this.settings.onLaunch?.({ name: launched.name, version: browser.version() })
     try {
       const context = await browser.newContext(contextOptions(this.settings))
       await installErrorPage(context)
@@ -332,6 +335,7 @@ function closeRelayWithBrowser(browser: Browser, relay: ProxyRelay | undefined):
 
 type LaunchedBrowser = {
   readonly browser: Browser
+  readonly name: string
   readonly proxyState: () => { readonly refused: number; readonly unreachable: number }
 }
 
@@ -350,6 +354,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
     closeRelayWithBrowser(browser, relay)
     return {
       browser,
+      name: CHANNEL_NAMES[channel],
       proxyState: () => relay?.state() ?? { refused: 0, unreachable: 0 },
     }
   } catch (error) {
