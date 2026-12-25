@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import useCanvasStore from "../stores/CanvasStore";
 import { apiweave, onRunStarted } from "../utils/apiweaveClient";
 import useWorkspaceTabs from "./useWorkspaceTabs";
 import { useShowWorkflow } from "./useShowWorkflow";
@@ -16,8 +17,9 @@ import type { Workflow } from "../types/Workflow";
  *
  * A toast with a way in, not an automatic tab switch: yanking the canvas out
  * from under someone mid-edit is worse than the silence it replaces, and the
- * run is still there to be watched a second later. Opening the workflow is
- * enough — the canvas picks the run up on mount (see `useWorkflowPolling`).
+ * run is still there to be watched a second later. The action asks for the run
+ * by id: the canvas adopts only a run still in flight when it mounts, and a
+ * short one has often finished by the time the toast is clicked.
  *
  * Mounted once for the app shell. Cross-workspace runs are skipped: the tab
  * store keys tabs by workspace and opening one would mean switching the user's
@@ -64,7 +66,12 @@ export function useAgentRunNotice(): void {
           id: `agent-run:${event.workflowId}`,
           action: {
             label: "Show run",
-            onClick: () => showWorkflowRef.current(workflow),
+            onClick: () => {
+              useCanvasStore
+                .getState()
+                .openWorkflowRun(event.workflowId, event.runId);
+              showWorkflowRef.current(workflow);
+            },
           },
         });
       })();
