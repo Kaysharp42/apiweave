@@ -80,6 +80,21 @@ export function readBundleContext(
   }
 }
 
+/**
+ * Whether the CI job that wrote a bundle is the one running now; null when
+ * either side does not name its job. A job's id can be shared by the copies of
+ * a matrix, so the machine has to be the same too, where both name it.
+ */
+export function isSameJob(
+  env: Env,
+  written: { readonly system: string; readonly runId?: string | null | undefined; readonly jobId?: string | null | undefined; readonly runner?: string | null | undefined } | null | undefined,
+): boolean | null {
+  const here = readCi(env)
+  if (here?.jobId === undefined || !written?.jobId) return null
+  const isSameMachine = !written.runner || here.runner === undefined || here.runner === written.runner
+  return here.system === written.system && here.runId === (written.runId ?? undefined) && here.jobId === written.jobId && isSameMachine
+}
+
 /** The bundle says null for what nobody stated. */
 const stated = <T>(value: T | undefined): T | null => value ?? null
 
