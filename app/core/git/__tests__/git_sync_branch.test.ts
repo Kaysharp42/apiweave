@@ -737,6 +737,39 @@ describe("GitSyncService branches", () => {
     expect(runs()).toEqual([{ id: run }])
   }, 60_000)
 
+  it("keeps what a disconnected repository's branch has when the last branch here that has it too is deleted", async () => {
+    const { harness } = await connectedHarness()
+    const { workspaceId, sync, repositories, db } = harness
+    const workflow = repositories.workflows.create({ workspaceId, name: "Login" }).workflowId
+    const run = new RunRepository(db.kvStore).create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+    await sync.syncNow(workspaceId)
+    await addBranch(harness, "theirs", (files) => editWorkspace(files, (workspace) => (workspace["description"] = "Theirs")))
+    await sync.listBranches(workspaceId, true)
+    await sync.createBranch(workspaceId, "feature")
+    await sync.switchBranch(workspaceId, "main")
+    repositories.workflows.delete(workflow)
+    await sync.syncNow(workspaceId)
+
+    await sync.disconnectRemote(workspaceId)
+    await sync.deleteBranch(workspaceId, "feature")
+    repositories.workspaces.update(workspaceId, { description: "After" })
+    await sync.commitLocal(workspaceId)
+
+    expect(db.kvStore.query("SELECT id FROM runs WHERE id = ?", [run])).toEqual([{ id: run }])
+  })
+
+  it("deletes a record for good as soon as the push that deletes it lands", async () => {
+    const { harness } = await connectedHarness()
+    const { workspaceId, sync, repositories, db } = harness
+    const environment = repositories.environments.create({ workspaceId, name: "Staging" }).environmentId
+    await sync.syncNow(workspaceId)
+
+    repositories.environments.delete(environment)
+    await sync.syncNow(workspaceId)
+
+    expect(db.kvStore.query("SELECT id FROM environments WHERE id = ?", [environment])).toEqual([])
+  })
+
   it("deletes a kept record once its repository is connected again and no branch holds it any more", async () => {
     const { harness, remote, runs } = await remoteOnlyHarness()
     const { workspaceId, sync, repositories } = harness

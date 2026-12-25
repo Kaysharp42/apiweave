@@ -273,6 +273,11 @@ const DEFAULT_BRANCH_EMPTY_MESSAGE =
 
 const log = getLogger("git-sync")
 
+/** The commits of the remote's branches, out of every branch's. */
+function remoteTips(tips: ReadonlyMap<string, string>): ReadonlySet<string> {
+  return new Set([...tips].filter(([ref]) => ref.startsWith(`refs/remotes/${ORIGIN}/`)).map(([, tip]) => tip))
+}
+
 /** The part of {@link GitService} the sync service drives; a test can wrap it. */
 export type GitSyncGit = Pick<
   GitService,
@@ -693,16 +698,17 @@ export class GitSyncService {
     }
   }
 
-  /** Those of `ids` that no branch of the clone's own holds, which a remote's may. All of them when git cannot say. */
-  private async unheldLocally(directory: string, ids: readonly string[]): Promise<readonly string[]> {
+  /** Those of `ids` that a branch of the remote holds, as last fetched, even if one here does too: that one can be deleted first. All of them when git cannot say. */
+  private async heldByRemote(directory: string, ids: readonly string[]): Promise<readonly string[]> {
     try {
       const { tips, damaged } = await this.git.refTips(directory, ORIGIN)
-      if (damaged) return ids
+      const remote = remoteTips(tips)
+      if (damaged || remote.size === 0) return ids
       const unheld = new Set(ids)
-      await this.strikeHeld(directory, new Set([...tips].filter(([ref]) => ref.startsWith("refs/heads/")).map(([, tip]) => tip)), unheld)
-      return [...unheld]
+      await this.strikeHeld(directory, remote, unheld)
+      return ids.filter((id) => !unheld.has(id))
     } catch (error) {
-      log.warn("could not tell which set-aside records the local branches hold", error)
+      log.warn("could not tell which set-aside records the remote's branches hold", error)
       return ids
     }
   }
@@ -1740,8 +1746,8 @@ export class GitSyncService {
       const binding = this.repositories.workspaceGit.get(workspaceId)
       if (binding === undefined) throw new ConflictError(NOTHING_TO_DISCONNECT_MESSAGE)
       if (binding.remoteUrl === null) return this.status(workspaceId)
-      // The remote's branches go out of sight with `origin`: what none of ours holds is kept from here on.
-      const keep = await this.unheldLocally(directory, this.repositories.workspaceGit.listParked(workspaceId))
+      // The remote's branches go out of sight with `origin`: what they hold is kept from here on.
+      const keep = await this.heldByRemote(directory, this.repositories.workspaceGit.listParked(workspaceId))
       try {
         await this.removeOrigin(directory)
       } catch (error) {
@@ -3522,6 +3528,8 @@ export class GitSyncService {
     if (head === undefined) return
     this.repositories.workspaceGit.setReadOnly(workspaceId, false)
     this.recordSynced(workspaceId, head)
+    // Until the push, the remote's copy still held what this branch deleted.
+    await this.dropUnheld(workspaceId, directory)
   }
 
   /** Where the two last agreed: the remote commit this cycle integrated or pushed, and when. */
@@ -3584,7 +3592,7 @@ export class GitSyncService {
    * every branch, not while the main branch is unknown or not among them, not
    * while a connected clone has fetched nothing, and never a record kept for a
    * branch out of sight ({@link WorkspaceGitRepository.listKept}), which is
-   * released once a visible branch holds it. Never the caller's failure: what
+   * released once a branch of the remote holds it. Never the caller's failure: what
    * is left waits for the next import or commit.
    */
   private async dropUnheld(workspaceId: string, directory: string): Promise<void> {
@@ -3600,11 +3608,15 @@ export class GitSyncService {
         return
       }
       // Nothing fetched, as in a clone just recreated: what the remote's branches hold is not known.
-      if (binding.remoteUrl !== null && ![...tips.keys()].some((ref) => ref.startsWith(`refs/remotes/${ORIGIN}/`))) return
+      const remote = remoteTips(tips)
+      if (binding.remoteUrl !== null && remote.size === 0) return
       const unheld = new Set(parked)
       await this.strikeHeld(directory, new Set(tips.values()), unheld)
-      workspaceGit.releaseKept(workspaceId, parked.filter((id) => !unheld.has(id)))
-      for (const id of workspaceGit.listKept(workspaceId)) unheld.delete(id)
+      const kept = workspaceGit.listKept(workspaceId)
+      const unseen = new Set(kept)
+      await this.strikeHeld(directory, remote, unseen)
+      workspaceGit.releaseKept(workspaceId, kept.filter((id) => !unseen.has(id)))
+      for (const id of unseen) unheld.delete(id)
       workspaceGit.deleteParked(workspaceId, [...unheld])
     } catch (error) {
       log.warn(`could not tell which records of workspace ${workspaceId} its branches still hold`, error)

@@ -305,7 +305,7 @@ export class WorkspaceGitRepository {
     this.setKept(workspaceId, [...new Set([...this.listKept(workspaceId), ...ids])])
   }
 
-  /** A branch git can see holds these: the normal rule is back for them. */
+  /** The open branch has these again, or a branch of the remote holds them: the normal rule is back for them. */
   public releaseKept(workspaceId: string, ids: readonly string[]): void {
     const released = new Set(ids)
     this.setKept(workspaceId, this.listKept(workspaceId).filter((id) => !released.has(id)))

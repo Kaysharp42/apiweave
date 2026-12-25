@@ -7,5 +7,5 @@ ALTER TABLE workspace_git ADD COLUMN left_branches TEXT NOT NULL DEFAULT '{}';
 -- The ids, as a JSON array, of set-aside records that a branch git can no
 -- longer see may hold: the remote's once it is disconnected, or any of a lost
 -- clone's. None is deleted on what the visible branches say. An id leaves the
--- list when the open branch has the record again, or a visible branch holds it.
+-- list when the open branch has the record again, or a branch of the remote holds it.
 ALTER TABLE workspace_git ADD COLUMN kept_records TEXT NOT NULL DEFAULT '[]';
