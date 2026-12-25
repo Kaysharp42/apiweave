@@ -22,6 +22,8 @@ export interface EvidenceSource {
 /** What `--evidence-dir` wrote: the files, and how each report should name them. */
 export interface WrittenEvidence {
   readonly fileCount: number
+  /** Browser steps whose page was captured but whose screenshot is not among the files. */
+  readonly missingScreenshots: number
   /** The lookup a report takes, its paths relative to `from` (the HTML file's folder, or the working directory). */
   readonly relativeTo: (from: string) => ReportEvidenceLookup
 }
@@ -42,6 +44,7 @@ export function writeEvidence(dir: string, input: ReportInput, source: EvidenceS
   const written = new Map<string, WrittenStep[]>()
   // A child run is reachable from several calls, and a cycle is no run at all.
   const visited = new Set<string>()
+  let missingScreenshots = 0
 
   const add = (caseKey: string, step: WrittenStep): void => {
     const steps = written.get(caseKey)
@@ -56,6 +59,7 @@ export function writeEvidence(dir: string, input: ReportInput, source: EvidenceS
     for (const result of run.results) {
       const browser = result.browser
       const shot = browser?.screenshotArtifactId === undefined ? undefined : source.artifact(browser.screenshotArtifactId)
+      if (shot === undefined && wasCaptured(browser)) missingScreenshots += 1
       const files = writeStep(() => path.join(dir, runName, fileName(result.nodeId, names)), shot, browser?.ariaSnapshot)
       if (files !== undefined) add(caseKeyOf(result.nodeId), { files, ...(name === undefined ? {} : { step: name(result.nodeId) }) })
     }
@@ -90,6 +94,7 @@ export function writeEvidence(dir: string, input: ReportInput, source: EvidenceS
   }
   return {
     fileCount: [...written.values()].flat().reduce((sum, step) => sum + Object.keys(step.files).length, 0),
+    missingScreenshots,
     relativeTo: (from) => (runId, nodeId) => {
       const steps = written.get(key(runId, nodeId))
       if (steps === undefined) return undefined
@@ -115,6 +120,11 @@ interface WrittenStep {
   readonly files: EvidencePaths
   /** The called workflow and step, absent for a top-level step. */
   readonly step?: string
+}
+
+/** A step stopped before its page was captured has none of these, and misses nothing. */
+function wasCaptured(browser: RunResult["browser"]): boolean {
+  return [browser?.screenshotArtifactId, browser?.ariaSnapshot, browser?.evidenceNote].some((kept) => kept !== undefined)
 }
 
 /** The runs a Call Workflow result ran: its one call, or each iteration of a forEach call. */

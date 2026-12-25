@@ -19,7 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message.
+- **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message. If a screenshot cannot be kept for another reason, such as a full disk, one line on stderr now says how many are missing.
 
 ## [1.7.0] — 2026-12-24
 

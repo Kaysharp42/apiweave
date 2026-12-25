@@ -555,6 +555,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
           })
     writeReports(masked, options, io, evidence)
+    if (evidence !== undefined && evidence.missingScreenshots > 0) {
+      io.stderr.write(`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
+    }
     return passed ? EXIT_PASSED : EXIT_FAILED
   } finally {
     await scheduler?.shutdown(0)

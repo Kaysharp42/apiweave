@@ -6,6 +6,7 @@ import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TLSSocket } from "node:tls"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { ArtifactFiles } from "../artifact_files"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
@@ -232,7 +233,22 @@ describe("apiweave run with browser steps", () => {
     const evidence = path.join(dir, "evidence")
     const shots = fs.readdirSync(evidence).map((runDir) => fs.readdirSync(path.join(evidence, runDir)).filter((file) => file.endsWith(".jpg")).length)
     expect(shots).toEqual([5, 5])
+    expect(result.stderr).toBe("")
     expect(fs.readdirSync(temporary).filter((name) => name.startsWith("apiweave-run-"))).toEqual([])
+  })
+
+  it("passes and says how many screenshots are missing when they cannot be stored", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) context.skip()
+    const save = vi.spyOn(ArtifactFiles.prototype, "save").mockImplementation(() => {
+      throw new Error("ENOSPC: no space left on device")
+    })
+    context.onTestFinished(() => save.mockRestore())
+    const result = await run([
+      "run", "web.json", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com", "--evidence-dir", "evidence",
+    ])
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(result.stderr).toBe("apiweave: browser steps without a screenshot in --evidence-dir: 5\n")
+    expect(result.stdout).toContain("The screenshot could not be stored.")
   })
 
   it("opens a page whose certificate is not trusted only with --insecure, through --proxy", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
