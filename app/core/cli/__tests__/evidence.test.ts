@@ -90,10 +90,14 @@ describe("writeEvidence", () => {
       failed("http", undefined),
       { ...failed("b2", { action: "click", ariaSnapshot: "kept" }), status: "passed" },
       failed("gone", { action: "click", screenshotArtifactId: "missing" }),
+      failed("too-big", { action: "click", evidenceNote: "The screenshot was larger than 1 MB and was not kept." }),
+      failed("stopped", { action: "click" }),
     ])
     const written = writeEvidence(dir, { kind: "iterations", title: "t", iterations: [{ kind: "run", run: one, workflow: null }] }, source())
 
     expect(written.fileCount).toBe(4)
+    // b:1, b2, gone and too-big. A step stopped before its page was captured misses nothing.
+    expect(written.missingScreenshots).toBe(4)
     expect(fs.readFileSync(path.join(dir, "run_1", "b_1.jpg"))).toEqual(JPEG)
     expect(fs.readFileSync(path.join(dir, "run_1", "b_1.aria.yml"), "utf8")).toBe("- button \"Save\"")
     // Two ids that clean up to the same name each keep their own file.
