@@ -19,7 +19,7 @@ const source = readFileSync(
 describe("WorkspaceEnvironmentsPage", () => {
   it("shows loading spinner initially", () => {
     expect(source).toContain(
-      '<WorkspacePageFallback header={header} state="loading" />',
+      '<WorkspacePageFallback head={head} header={header} state="loading" />',
     );
   });
 

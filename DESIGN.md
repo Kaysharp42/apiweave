@@ -467,7 +467,9 @@ the `--aw-top-row` block in `index.css`. Change it there.
   from the server ("Load latest"). On a page route the tab is hidden, so the
   bar reports the run only, or nothing. Display-only: no controls, never
   hit-tested, and it never stages changes. The run-follow pill sits above it.
-- **Toasts:** bottom-right, float material, at most four, 300px wide. They sit
+- **Toasts:** bottom-right, float material, at most four, 300px wide, six lines
+  of text before the message scrolls. One problem per toast; warnings that come
+  in numbers wait their turn (`utils/toastQueue.ts`), three at a time. They sit
   just above the status bar (54px from the window floor) and clear the canvas
   action stack (56px from the right edge), or the minimap (180px) while it is
   showing.

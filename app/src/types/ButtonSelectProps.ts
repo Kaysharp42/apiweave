@@ -11,6 +11,11 @@ export interface ButtonSelectProps {
    * named "{label}: {selected}" and the option list is labelled with it.
    */
   label?: string;
+  /**
+   * A command under the options, such as opening the page that manages them.
+   * It stays in view while a long list scrolls, and picking it changes nothing.
+   */
+  action?: { readonly label: string; readonly icon: ReactNode; readonly onSelect: () => void };
   /** Extra trigger classes: a monospace face or a minimum width — never a look. */
   buttonClass?: string;
   containerClass?: string;

@@ -58,7 +58,7 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Click Record, the button with a red dot in the canvas toolbar. In the Record browser steps dialog, keep or edit the start address and click Start recording.",
           detail:
-            "The address is prefilled with {{env.BASE_URL}}/ when the selected environment defines BASE_URL, and with https:// otherwise. It must start with http:// or https://. Wait for the recording toolbar in the page before acting; input sent before it appears may be missed.",
+            "The address is prefilled with {{env.BASE_URL}}/ when the selected environment defines BASE_URL, and with https:// otherwise. Type {{ to pick an environment or workflow variable; a secret is not allowed in the address. It must start with http:// or https://. Wait for the recording toolbar in the page before acting; input sent before it appears may be missed.",
         },
         {
           title: "Use the page",

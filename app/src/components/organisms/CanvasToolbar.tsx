@@ -46,6 +46,7 @@ export function CanvasToolbar({
   environments = EMPTY_ENVIRONMENTS,
   selectedEnvironment,
   onEnvironmentChange,
+  onEnvironmentSettings,
   onRefreshSwagger,
   isSwaggerRefreshing = false,
   hasOpenApiSource = false,
@@ -153,6 +154,7 @@ export function CanvasToolbar({
           environments={environments}
           selectedEnvironment={selectedEnvironment || ""}
           onEnvironmentChange={onEnvironmentChange}
+          onEnvironmentSettings={onEnvironmentSettings}
           showLabel={showEnvironmentLabel}
           workflowId={workflowId}
         />

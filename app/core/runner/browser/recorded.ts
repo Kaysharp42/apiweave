@@ -382,7 +382,7 @@ export class RecordingConverter {
      */
     pageAlreadyOpen = false,
   ) {
-    this.values = { env: values.env, secrets: values.secrets, recordedPasswords: this.recordedPasswords }
+    this.values = { ...values, recordedPasswords: this.recordedPasswords }
     this.sawFirstPage = pageAlreadyOpen
   }
 
