@@ -11,6 +11,7 @@ import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import { openBundle } from "./bundle_reader"
 
 // The desktop's run limit, small enough for a test to pass it.
 vi.mock("@shared/constants/storageLimits", async (original) => {
@@ -356,4 +357,39 @@ describe("apiweave run with browser steps", () => {
       await new Promise<void>((resolve) => mtls.close(() => resolve()))
     }
   })
+})
+
+describe("apiweave run --bundle with browser steps", () => {
+  const target = (): string => path.join(dir, "out", "results.awb")
+
+  it("holds a picture of every step, and never the password a page shows", async (context) => {
+    if (channel === undefined) return context.skip()
+    heading = `Welcome ${PASSWORD}`
+    const result = await run(["run", "web.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--bundle", target()])
+    expect(result.stderr).toBe("")
+    const { runs, films, evidence, blobs, text, manifest } = openBundle(target())
+    const [only] = runs
+    expect(only!.steps.map((step) => [step.nodeId, step.status, step.screenshot])).toEqual(
+      ["b1", "b2", "b3", "b4", "b5"].map((nodeId) => [nodeId, nodeId === "b5" ? "failed" : "passed", "kept"]),
+    )
+    expect(only).toMatchObject({ failureKind: "check" })
+    const steps = evidence.get(only!.runId)!
+    for (const step of films[0]!.steps) {
+      expect(step.screenshotId).toBe(steps[step.nodeId]!.browser!.screenshotArtifactId)
+      // A JPEG begins with these bytes.
+      expect(blobs.get(step.screenshotId!)!.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]))
+    }
+    expect(manifest.files.filter((file) => file.path.startsWith("blobs/")).map((file) => file.mediaType)).toEqual([...blobs].map(() => "image/jpeg"))
+    expect(steps["b5"]!.browser).toMatchObject({ actual: "Welcome <SECRET>", ariaSnapshot: expect.stringContaining("Welcome <SECRET>") as string })
+    for (const form of [PASSWORD, encodeURIComponent(PASSWORD), Buffer.from(PASSWORD).toString("base64")]) expect(text).not.toContain(form)
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("says that pictures were not asked for", async (context) => {
+    if (channel === undefined) return context.skip()
+    await run(["run", "web.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--bundle", target(), "--bundle-evidence", "failed"])
+    const { runs, films, blobs } = openBundle(target())
+    expect(runs[0]!.steps.map((step) => step.screenshot)).toEqual(Array(5).fill("not_asked"))
+    expect(films[0]!.steps.map((step) => step.screenshotId)).toEqual(Array(5).fill(null))
+    expect(blobs.size).toBe(0)
+  }, BROWSER_TEST_TIMEOUT_MS)
 })

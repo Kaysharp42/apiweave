@@ -1,25 +1,34 @@
 import {
   RUN_BUNDLE_VERSION,
+  RunBundleEvidenceSchema,
   RunBundleLoadSchema,
   RunBundleManifestSchema,
   RunBundleReportSchema,
   RunBundleRunSchema,
   RunBundleWorkflowSchema,
+  type RunBundleEvidenceLevel,
   type RunBundleManifest,
   type RunBundleReport,
   type RunBundleRun,
 } from "@shared/run-bundle/format"
 import type { ProjectRunItem } from "@shared/types/ProjectRunItem"
+import type { RunResult } from "@shared/types/RunResult"
+import { RunFilmSchema } from "@shared/zod-schemas/RunFilmSchema"
 import { compare } from "@shared/workspace-repo/format"
 import type { ReportInput, SingleReportInput } from "../runner/reporters"
 import { BundleFiles } from "./bundle_files"
-import { loadFile, runFile, workflowFile, type BundleRecords, type Callers, type Mask, type RunPlace } from "./bundle_runs"
+import { evidenceFile, type Pictures } from "./bundle_evidence"
+import { filmFiles } from "./bundle_films"
+import { maskResult, type Mask } from "./bundle_mask"
+import { callerOf, loadFile, runFile, workflowFile, type BundleRecords, type Callers, type RunPlace } from "./bundle_runs"
 import { projectRunsOf, type PlannedWorkflow } from "./not_run"
 
 /** What a run bundle says besides the results. Names in it may still hold a secret. */
 export interface BundleFacts extends Pick<RunBundleManifest, "bundleId" | "generator" | "pipeline" | "context" | "options" | "outcome" | "masking">, Pick<RunBundleReport, "source" | "projects"> {
   /** Absent when the tests are not a workspace repository. */
   readonly workspace: NonNullable<RunBundleReport["workspace"]> | undefined
+  /** `--bundle-evidence`. */
+  readonly evidence: RunBundleEvidenceLevel
   /** The data rows the run was given; 0 when it had none. */
   readonly rows: number
 }
@@ -32,20 +41,28 @@ export interface BundleFacts extends Pick<RunBundleManifest, "bundleId" | "gener
 export async function writeBundle(target: string, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, records: BundleRecords, mask: Mask): Promise<void> {
   const files = new BundleFiles()
   try {
+    const pictures: Pictures = new Map()
+    const explain = (id: string, results: readonly RunResult[]): void =>
+      files.addJson(`evidence/${id}.json`, RunBundleEvidenceSchema.parse(evidenceFile(results, files, pictures, records.picture)))
     const totals = { runs: 0, steps: 0 }
     const hosts = new Map<string, number>()
-    const places = placesOf(input, facts.rows)
-    const callers: Callers = new Map()
-    // One at a time: together the runs may not fit in memory. A load run keeps its figures, not its runs.
-    for (const runId of input.kind === "load" ? [] : records.runIds()) {
-      const run = RunBundleRunSchema.parse(runFile(runId, places.get(runId), callers, records, mask))
-      files.addJson(`runs/${runId}.json`, run)
-      countRun(run, totals, hosts)
+    // A load run keeps its figures, not its runs.
+    if (input.kind === "load") {
+      const { loadRunId } = input.loadRun
+      const firstFailures = Object.fromEntries(Object.entries(input.loadRun.firstFailures).map(([nodeId, result]) => [nodeId, maskResult(result, mask)]))
+      files.addJson(`load/${loadRunId}.json`, RunBundleLoadSchema.parse(loadFile({ ...input.loadRun, firstFailures }, records, mask)))
+      if (facts.evidence !== "none") explain(loadRunId, Object.values(firstFailures))
+    } else {
+      for (const run of runFiles(placesOf(input, facts.rows), facts.evidence, records, pictures, explain, mask)) {
+        files.addJson(`runs/${run.runId}.json`, run)
+        countRun(run, totals, hosts)
+      }
     }
-    if (input.kind === "load") files.addJson(`load/${input.loadRun.loadRunId}.json`, RunBundleLoadSchema.parse(loadFile(input.loadRun, records, mask)))
     for (const { workflowId, reason } of plan) {
-      if (reason === null) files.addJson(`workflows/${workflowId}.json`, RunBundleWorkflowSchema.parse(workflowFile(workflowId, records, mask)))
+      if (reason === null) files.addJson(`workflows/${workflowId}.json`, RunBundleWorkflowSchema.parse(workflowFile(records.workflow(workflowId)!)))
     }
+    const films = filmFiles(startedRuns(input).map((run) => run.runId), { records, projectRuns: projectRunsOf(input), projects: facts.projects, pictures }, mask)
+    for await (const film of films) files.addJson(`films/${film.id}.json`, RunFilmSchema.parse(film))
     files.addJson("report.json", RunBundleReportSchema.parse({ ...report(input, plan, facts, mask), hosts: mostUsed(hosts) }))
     const { counts, ...rest } = manifest(input, plan, facts, mask)
     await files.write(target, (listed) => RunBundleManifestSchema.parse({ ...rest, counts: { ...counts, ...totals }, files: listed }))
@@ -54,6 +71,30 @@ export async function writeBundle(target: string, input: ReportInput, plan: read
   }
 }
 
+/** Every run, one at a time: together they may not fit in memory. `explain` is given the results of those whose evidence was asked for. */
+function* runFiles(
+  places: ReadonlyMap<string, RunPlace>,
+  level: RunBundleEvidenceLevel,
+  records: BundleRecords,
+  pictures: Pictures,
+  explain: (runId: string, results: readonly RunResult[]) => void,
+  mask: Mask,
+): Generator<RunBundleRun> {
+  const callers: Callers = new Map()
+  const explained = new Set<string>()
+  for (const runId of records.runIds()) {
+    const run = records.run(runId)!
+    const calledBy = callerOf(run, callers)
+    // What a failed run called belongs to its story, also when it passed itself.
+    const isPartOfFailure = run.status !== "completed" || (calledBy !== null && explained.has(calledBy.runId))
+    const isWanted = level === "all" || (level === "failed" && isPartOfFailure)
+    if (isWanted) {
+      explained.add(runId)
+      explain(runId, run.results)
+    }
+    yield RunBundleRunSchema.parse(runFile(run, places.get(runId), calledBy, isWanted ? pictures : undefined, records, mask))
+  }
+}
 /** Where each run stands that the invocation started itself: its project run and data row. */
 function placesOf(input: ReportInput, rows: number): Map<string, RunPlace> {
   const places = new Map<string, RunPlace>()
@@ -99,7 +140,7 @@ function manifest(input: ReportInput, plan: readonly PlannedWorkflow[], facts: B
       overriddenVariables: options.overriddenVariables.map(mask),
     },
     outcome,
-    evidence: "none",
+    evidence: facts.evidence,
     masking,
     counts: countWorkflows(input, plan),
   }

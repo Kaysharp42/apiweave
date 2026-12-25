@@ -6,6 +6,7 @@ import { ERROR_PAGE_TEXT, FIREFOX_ERROR_URL, isErrorPageUrl } from "./error_page
 export const ARIA_SNAPSHOT_MAX_CHARS = 64 * 1024
 /** A screenshot is dropped above this, whether stored or sent to an agent. */
 export const SCREENSHOT_MAX_BYTES = 1024 * 1024
+export const SCREENSHOT_TOO_LARGE_NOTE = "The screenshot was larger than 1 MB and was not kept."
 
 /** Set on the elements a screenshot paints over, then removed. */
 const SENSITIVE_MARK = "data-apiweave-sensitive"
@@ -136,7 +137,7 @@ export async function capturePage(
   if (snapshot === "") notes.push("The ARIA snapshot could not be taken.")
   const screenshot = options.screenshot ? await within(maskedScreenshot(page, sensitiveValues), 8_000, null) : undefined
   if (screenshot === null) notes.push("The screenshot could not be taken.")
-  else if (screenshot !== undefined && screenshot.length > SCREENSHOT_MAX_BYTES) notes.push("The screenshot was larger than 1 MB and was not kept.")
+  else if (screenshot !== undefined && screenshot.length > SCREENSHOT_MAX_BYTES) notes.push(SCREENSHOT_TOO_LARGE_NOTE)
   return {
     ...(snapshot !== ""
       ? { ariaSnapshot: snapshot.length > ARIA_SNAPSHOT_MAX_CHARS ? `${snapshot.slice(0, ARIA_SNAPSHOT_MAX_CHARS)}\n… (truncated)` : snapshot }

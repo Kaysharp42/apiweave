@@ -8,9 +8,10 @@ import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { ContractMode } from "@shared/types/ContractMode"
 import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
+import type { Run } from "@shared/types/Run"
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
-import { fitsBundle } from "@shared/run-bundle/format"
+import { RunBundleEvidenceLevelSchema, fitsBundle, type RunBundleEvidenceLevel } from "@shared/run-bundle/format"
 import { WORKSPACE_FORMAT_VERSION, nameSlug } from "@shared/workspace-repo/format"
 import { version } from "../../package.json"
 import { initDatabase } from "../db"
@@ -42,6 +43,7 @@ import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, ty
 import { ArtifactFiles } from "./artifact_files"
 import { maskingFacts, writeBundle, type BundleFacts } from "./bundle"
 import { checkBundleTarget } from "./bundle_files"
+import { maskRun, maskWorkflow } from "./bundle_mask"
 import type { BundleRecords } from "./bundle_runs"
 import { readBundleContext, readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
@@ -119,8 +121,10 @@ Options:
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
       --evidence-dir <dir>        Write each failed browser step's screenshot and
                                   ARIA snapshot here; the reports link them
-      --bundle <file>             Also write one file with the results, what did not
-                                  run and where it ran, for other tools to read
+      --bundle <file>             Also write one file with everything the run
+                                  produced, for other tools to read
+      --bundle-evidence <level>   Requests, answers and screenshots in it: all
+                                  (default), failed (of failed runs) or none
       --pipeline <key>            Join the bundles of one CI run under this key
                                   (default: taken from the CI system)
       --shard <i>/<n>             Name this run part i of n in the reports; it
@@ -221,6 +225,7 @@ interface CliOptions {
   readonly evidenceDir: string | undefined
   /** Where the run bundle is written; absent: nowhere. */
   readonly bundle: string | undefined
+  readonly bundleEvidence: RunBundleEvidenceLevel
   readonly pipeline: string | undefined
   /** `<i>/<n>`: a label only. */
   readonly shard: string | undefined
@@ -264,6 +269,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       "reporter-html-export": { type: "string" },
       "evidence-dir": { type: "string" },
       bundle: { type: "string" },
+      "bundle-evidence": { type: "string" },
       pipeline: { type: "string" },
       shard: { type: "string" },
       "iteration-data": { type: "string", short: "d" },
@@ -326,6 +332,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
     evidenceDir: resolve(values["evidence-dir"]),
     bundle: resolve(values.bundle),
+    bundleEvidence: parseBundleEvidence(values["bundle-evidence"], values.bundle),
     pipeline: values.pipeline,
     shard: parseShard(values.shard),
     iterationData: resolve(values["iteration-data"]),
@@ -548,8 +555,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
-    // Only --evidence-dir reads the screenshots back.
-    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir === undefined ? undefined : new ArtifactFiles()
+    // Only --evidence-dir and the bundle read the screenshots back.
+    const readsScreenshots = options.evidenceDir !== undefined || (options.bundle !== undefined && options.bundleEvidence !== "none")
+    const evidenceFiles: ArtifactFiles | undefined = readsScreenshots ? new ArtifactFiles() : undefined
     artifacts = evidenceFiles
     const runScheduler = new RunScheduler({
       runs: repos.runs,
@@ -590,6 +598,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       if (context !== undefined) await saveBundle(options, io, mask, input, plan, {
         ...context,
         bundleId,
+        evidence: options.bundleEvidence,
         rows: rows?.length ?? 0,
         source: sourceOf(repository, bundle),
         workspace: repository && { id: workspaceId, name: repository.workspace.name, formatVersion: WORKSPACE_FORMAT_VERSION },
@@ -598,7 +607,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
         options: bundleOptions(options, available.find((environment) => environment.environmentId === environmentId), Object.keys(overrides)),
         outcome: outcomeOf(passed, io.stop),
         masking: maskingFacts(secrets.values(), MIN_MASKED_SECRET_LENGTH),
-      }, bundleRecords(workspaceId, options.contract, overridesEnvironmentId, repos))
+      }, bundleRecords(workspaceId, options.contract, overridesEnvironmentId, evidenceFiles, repos, mask))
       return passed ? EXIT_PASSED : EXIT_FAILED
     }
     if (options.concurrency !== undefined) {
@@ -659,17 +668,30 @@ function requireBundleIds(workflows: readonly { readonly workflowId: string; rea
 }
 
 /** What the bundle reads back once the tests have run. The environment that only holds `--var` values is the CLI's own, so it is none. */
-function bundleRecords(workspaceId: string, contract: ContractMode | undefined, overridesEnvironmentId: string | undefined, { runs, workflows, environments }: CliRepositories): BundleRecords {
+function bundleRecords(workspaceId: string, contract: ContractMode | undefined, overridesEnvironmentId: string | undefined, pictures: ArtifactFiles | undefined, { runs, workflows, environments }: CliRepositories, mask: <T>(value: T) => T): BundleRecords {
   const own = (environmentId: string | null | undefined): string | null => (environmentId === overridesEnvironmentId ? null : environmentId ?? null)
+  // Read again for every data row, and by its film.
+  const read = new Map<string, Workflow | undefined>()
+  // Only the last run: all of them may not fit in memory.
+  let last: Run | undefined
   return {
     contract,
+    picture: (id) => pictures?.get(id),
     runIds: () => runs.listRunSummaries(workspaceId, {}, undefined, 1_000_000_000).items.map((run) => run.runId).reverse(),
-    run: (runId) => runs.getById(runId),
-    workflow: (workflowId) => {
-      const workflow = workflows.getById(workflowId)
-      return workflow && { ...workflow, selectedEnvironmentId: own(workflow.selectedEnvironmentId) }
+    run: (runId) => {
+      if (last?.runId === runId) return last
+      const run = runs.getById(runId)
+      last = run && maskRun(run, mask)
+      return last
     },
-    environmentName: (environmentId) => environments.getById(own(environmentId) ?? "")?.name ?? null,
+    workflow: (workflowId) => {
+      if (!read.has(workflowId)) {
+        const workflow = workflows.getById(workflowId)
+        read.set(workflowId, workflow && maskWorkflow({ ...workflow, selectedEnvironmentId: own(workflow.selectedEnvironmentId) }, mask))
+      }
+      return read.get(workflowId)
+    },
+    environmentName: (environmentId) => mask(environments.getById(own(environmentId) ?? "")?.name ?? null),
   }
 }
 
@@ -708,6 +730,14 @@ function sourceOf(repository: WorkspaceSnapshot | undefined, bundle: unknown): B
   if (repository !== undefined) return "repository"
   if (isPostmanCollection(bundle)) return "postman"
   return isRecord(bundle) && bundle["type"] === "aweproject" ? "project-bundle" : "workflow-export"
+}
+
+function parseBundleEvidence(raw: string | undefined, bundle: string | undefined): RunBundleEvidenceLevel {
+  if (raw === undefined) return "all"
+  if (bundle === undefined) throw new UsageError("--bundle-evidence needs --bundle")
+  const level = RunBundleEvidenceLevelSchema.safeParse(raw)
+  if (!level.success) throw new UsageError(`--bundle-evidence must be one of all, failed or none, got '${raw}'`)
+  return level.data
 }
 
 /** `--shard 2/4`: part 2 of 4. */
