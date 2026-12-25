@@ -502,7 +502,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
     // Only --evidence-dir reads the screenshots back.
-    const evidenceFiles = options.evidenceDir === undefined ? undefined : (artifacts = new ArtifactFiles())
+    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir === undefined ? undefined : new ArtifactFiles()
+    artifacts = evidenceFiles
     const runScheduler = new RunScheduler({
       runs: repos.runs,
       workflows: repos.workflows,
