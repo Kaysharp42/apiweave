@@ -568,7 +568,7 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     expect(box.nodes.find((node) => node.id === "a-end")?.data["invalid"]).toBeUndefined();
 
     const message = toastErrorMock.mock.calls[0]?.[0] as string;
-    expect(message).toContain("Run blocked: invalid workflow");
+    expect(message).toContain("Run blocked: ");
     expect(message).toContain("z-grpc: An edge from a grpc stream node sets no sourceHandle");
   });
 
@@ -661,8 +661,7 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     expect(box.nodes.find((node) => node.id === "hit")?.data["invalid"]).toBe(true);
     expect(box.nodes.find((node) => node.id === "open")?.data["invalid"]).toBeUndefined();
     const message = toastErrorMock.mock.calls[0]?.[0] as string;
-    expect(message).toContain("Run blocked: invalid workflow");
-    expect(message).toContain("hit: Needs review (upload): hit. Repair or delete it before running.");
+    expect(message).toBe("Run blocked: 1 step needs review. Repair or delete it before running.");
   });
 
   it("still starts a run when the only error is a missing end node", async () => {

@@ -37,6 +37,7 @@ import type { LoadRunRequest } from "../types/LoadRunRequest";
 import { downloadReport } from "../utils/downloadFile";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import { refusedRunInputs, workflowRefusal } from "../utils/refusedRunInputs";
+import { runBlockedMessage } from "../utils/runBlockedMessage";
 
 /** The canvas renders nodes by `executionStatus` in {running, success, error,
  * warning, skipped} (see `BaseNode`'s statusConfig). Normalise both vocabularies
@@ -802,14 +803,12 @@ export default function useWorkflowPolling({
         const firstId = invalidIds.values().next().value;
         if (firstId) showStepRef?.current(firstId);
 
-        const details = blocking
-          .map((d, index) => {
-            const nodeId = blockerNodeIds[index];
-            return nodeId === undefined ? d.message : `${nodeId}: ${d.message}`;
-          })
-          .join(" | ");
-
-        toast.error(`Run blocked: invalid workflow — ${details}`, {
+        const stepName = (diagnostic: WorkflowDiagnostic): string | undefined => {
+          const nodeId = blockingDiagnosticNodeId(diagnostic, edgeSources);
+          const label = nodes.find((node) => node.id === nodeId)?.data["label"];
+          return typeof label === "string" && label !== "" ? label : nodeId;
+        };
+        toast.error(runBlockedMessage(blocking, stepName), {
           duration: 8000,
         });
 
