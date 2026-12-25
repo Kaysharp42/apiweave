@@ -750,9 +750,21 @@ export interface ReportOrigin {
   readonly jobUrl?: string | undefined
 }
 
+/** Why a workflow of the source never ran. */
+export type NotRunReason = "disabled" | "no-project" | "filtered" | "earlier-failure" | "bail" | "cancelled"
+
+export interface WorkflowNotRun {
+  readonly workflowId: string
+  readonly name: string
+  readonly projectName: string | null
+  readonly reason: NotRunReason
+}
+
 /** What surrounds the results in an HTML report. */
 export interface ReportFrame {
   readonly origin?: ReportOrigin
+  /** The workflows of the source that never ran. */
+  readonly notRun?: readonly WorkflowNotRun[]
   /** The programs that ran it. */
   readonly ranWith?: readonly string[]
 }
@@ -774,11 +786,39 @@ function htmlOrigin(origin: ReportOrigin): string {
   return parts.length === 0 ? "" : `\n  <p class="meta">${parts.join(" · ")}</p>`
 }
 
+/** In the order they are counted; the first text is for the count, the second for the workflow's row. */
+const NOT_RUN_TEXT: Readonly<Record<NotRunReason, readonly [string, string]>> = {
+  "earlier-failure": ["after a failure", "An earlier workflow of its project failed"],
+  bail: ["after a failure with --bail", "--bail stopped the run at the first failure"],
+  cancelled: ["because the run was stopped", "The run was stopped before it"],
+  disabled: ["disabled", "Disabled in its project"],
+  "no-project": ["in no project", "In no project"],
+  filtered: ["not chosen", "Not chosen by --project or --workflow"],
+}
+
+function htmlNotRun(notRun: readonly WorkflowNotRun[]): string {
+  if (notRun.length === 0) return ""
+  const groups = Object.entries(NOT_RUN_TEXT)
+    .map(([reason, [counted, explained]]) => ({ counted, explained, workflows: notRun.filter((workflow) => workflow.reason === reason) }))
+    .filter((group) => group.workflows.length > 0)
+  const rows = groups.flatMap(({ explained, workflows }) =>
+    workflows.map(({ name, projectName }) => `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(projectName ?? "")}</td><td>${explained}</td></tr>`))
+  return `  <section>
+    <details>
+      <summary><b>${notRun.length} ${notRun.length === 1 ? "workflow" : "workflows"} did not run:</b> ${groups.map(({ counted, workflows }) => `${workflows.length} ${counted}`).join(", ")}</summary>
+      <table>
+        <thead><tr><th>Workflow</th><th>Project</th><th>Why</th></tr></thead>
+        <tbody>${rows.join("")}</tbody>
+      </table>
+    </details>
+  </section>`
+}
+
 /**
  * A single self-contained HTML page: inline CSS, no script, no external asset
  * other than the evidence files it links to, when `evidence` names any.
  */
-export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, { origin = {}, ranWith = [] }: ReportFrame = {}): string {
+export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, { origin = {}, notRun = [], ranWith = [] }: ReportFrame = {}): string {
   const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
   const title = `${report.title} — APIWeave run report`
@@ -802,6 +842,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   .totals { display: flex; gap: 24px; margin: 16px 0 24px; }
   .totals b { display: block; font-size: 1.5rem; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; overflow-x: auto; }
+  summary { cursor: pointer; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
@@ -826,6 +867,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
     <div><b>${all.failures}</b>failed</div>
     <div><b>${all.skipped}</b>skipped</div>
   </div>
+${htmlNotRun(notRun)}
 ${report.load === undefined ? "" : htmlLoadSection(report.load)}
 ${report.suites.map(htmlSuite).join("\n")}
 ${ranWith.length === 0 ? "" : `  <footer class="meta">Ran with ${ranWith.map(escapeHtml).join(" · ")}</footer>`}

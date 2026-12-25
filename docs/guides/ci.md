@@ -124,6 +124,10 @@ This recording is from `apiweave run` in a terminal, not the desktop app: the te
 
 [![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
+### What did not run
+
+The HTML report counts the workflows of the file or repository that did not run, and lists each with the reason: disabled, in no project, not chosen by `--project` or `--workflow`, after a failed workflow, after a failure with `--bail`, or because the run was stopped. A workflow that ran because another one called it is not listed. The JUnit file stays as it is, because pipelines count its test cases.
+
 ### Which commit a report belongs to
 
 In GitHub Actions, GitLab CI, Azure Pipelines, Bitbucket Pipelines and Jenkins, the HTML report starts with the repository, branch, commit, pull request and a link to the CI job. The CLI reads them from the CI system's own variables. On a pull request it names the branch's own commit, not the temporary merge some systems test. What the CI system does not say is left out.

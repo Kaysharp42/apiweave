@@ -842,6 +842,72 @@ describe("apiweave run — workspace repository", () => {
     return copy
   }
 
+  /** What the HTML report says about the workflows that did not run: the counts, then name, project and reason of each. */
+  function notRun(): string[] {
+    const html = fs.readFileSync(path.join(dir, "apiweave-report.html"), "utf8")
+    const details = /<details>[\s\S]*<\/details>/.exec(html)?.[0]
+    if (details === undefined) return []
+    const text = (part: string): string => part.replace(/<\/td><td>/g, " | ").replace(/<[^>]+>/g, "").trim()
+    return [/<summary>.*<\/summary>/.exec(details)![0], ...(details.match(/<tr><td>.*?<\/tr>/g) ?? [])].map(text)
+  }
+
+  it("lists in the HTML report what did not run and why: disabled, in no project, not chosen", async () => {
+    const repository = copyRepository()
+    const shop = path.join(repository, "projects", "shop-api--prj_shop.json")
+    const project = JSON.parse(fs.readFileSync(shop, "utf8")) as { workflowOrder: { enabled: boolean; workflowId: string }[] }
+    for (const row of project.workflowOrder) row.enabled = row.workflowId !== "wf_orders"
+    fs.writeFileSync(shop, JSON.stringify(project))
+
+    const result = await run(["run", repository, "--project", "Shop API", ...withUrl(), "-r", "html,junit"], secretEnv)
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(notRun()).toEqual([
+      "3 workflows did not run: 1 disabled, 1 in no project, 1 not chosen",
+      "List orders | Shop API | Disabled in its project",
+      "Standalone ping |  | In no project",
+      "List invoices | Billing | Not chosen by --project or --workflow",
+    ])
+    // Pipelines count JUnit's cases: nothing is added there.
+    expect(fs.readFileSync(path.join(dir, "apiweave-report.xml"), "utf8").match(/<testsuite /g)).toHaveLength(1)
+
+    await run(["run", repository, "--workflow", "Standalone ping", ...withUrl(), "-r", "html"])
+    expect(notRun()[0]).toBe("3 workflows did not run: 3 not chosen")
+  })
+
+  it("says that a failure, --bail or a stop kept the rest from running", async () => {
+    const repository = copyRepository()
+    const shop = path.join(repository, "projects", "shop-api--prj_shop.json")
+    fs.writeFileSync(shop, fs.readFileSync(shop, "utf8").replace("\"continueOnFail\": true", "\"continueOnFail\": false"))
+    const down = [...withUrl(`${baseUrl}/down`), "-r", "html"]
+
+    await run(["run", repository, "--project", "Shop API", ...down], secretEnv)
+    expect(notRun()).toContain("List orders | Shop API | An earlier workflow of its project failed")
+
+    // Billing fails first, so Shop API never starts.
+    await run(["run", repository, "--bail", ...down], secretEnv)
+    expect(notRun().slice(0, 3)).toEqual([
+      "3 workflows did not run: 2 after a failure with --bail, 1 in no project",
+      "Health check | Shop API | --bail stopped the run at the first failure",
+      "List orders | Shop API | --bail stopped the run at the first failure",
+    ])
+
+    await runUntilHang(["run", repository, ...withUrl(`${baseUrl}/hang`), "-r", "html"])
+    expect(notRun()[0]).toBe("3 workflows did not run: 2 because the run was stopped, 1 in no project")
+  })
+
+  it("counts a workflow that only ran because another one called it", async () => {
+    const repository = copyRepository()
+    const file = path.join(repository, "workflows", "list-invoices--wf_invoices.json")
+    const workflow = JSON.parse(fs.readFileSync(file, "utf8")) as { nodes: { nodeId: string; type: string; config?: unknown }[] }
+    const request = workflow.nodes.find((node) => node.type === "http-request")!
+    Object.assign(request, { type: "workflow", config: { targetWorkflowId: "wf_standalone" } })
+    fs.writeFileSync(file, JSON.stringify(workflow))
+
+    await run(["run", repository, ...withUrl(), "-r", "html"], secretEnv)
+    // The called one, and the two of Shop API.
+    expect(requests).toHaveLength(3)
+    expect(notRun()).toEqual([])
+  })
+
   it("runs every project in the repository's order, as one report named after the workspace", async () => {
     const result = await run(["run", REPOSITORY, ...withUrl(), "-r", "cli,junit"], secretEnv)
 
