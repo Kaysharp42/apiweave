@@ -734,8 +734,9 @@ ${rows}
 /**
  * A single self-contained HTML page: inline CSS, no script, no external asset
  * other than the evidence files it links to, when `evidence` names any.
+ * `ranWith` names the programs that ran it, for the footer.
  */
-export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup): string {
+export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, ranWith: readonly string[] = []): string {
   const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
   const title = `${report.title} — APIWeave run report`
@@ -784,6 +785,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   </div>
 ${report.load === undefined ? "" : htmlLoadSection(report.load)}
 ${report.suites.map(htmlSuite).join("\n")}
+${ranWith.length === 0 ? "" : `  <footer class="meta">Ran with ${ranWith.map(escapeHtml).join(" · ")}</footer>`}
 </main>
 </body>
 </html>
@@ -875,8 +877,8 @@ export function buildConsoleReport(input: ReportInput, color: boolean, evidence?
 
 // -------------------- Entry points --------------------
 
-export function buildReport(format: ReportFormat, input: ReportInput, evidence?: ReportEvidenceLookup): string {
-  return format === "junit" ? buildJUnitReport(input, evidence) : buildHtmlReport(input, evidence)
+export function buildReport(format: ReportFormat, input: ReportInput, evidence?: ReportEvidenceLookup, ranWith?: readonly string[]): string {
+  return format === "junit" ? buildJUnitReport(input, evidence) : buildHtmlReport(input, evidence, ranWith)
 }
 
 /** Builds the report and writes it to `filePath`, replacing any file there. */

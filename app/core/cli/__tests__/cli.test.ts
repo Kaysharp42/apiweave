@@ -5,6 +5,7 @@ import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { version } from "../../../package.json"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, USAGE, runCli } from "../cli"
 import { startFakeOAuthServer } from "../../runner/__tests__/oauth_fake_server"
 import { startGrpcServer, TEST_PROTO_FILES } from "../../runner/__tests__/grpc_test_server"
@@ -115,7 +116,10 @@ describe("apiweave run", () => {
     const junit = fs.readFileSync(junitPath, "utf8")
     expect(junit).toContain('failures="1"')
     expect(junit).toContain('<failure message="1 of 1 assertion rules failed" type="AssertionError">')
-    for (const output of [result.stdout, result.stderr, junit, fs.readFileSync(htmlPath, "utf8")]) {
+    const html = fs.readFileSync(htmlPath, "utf8")
+    // No browser step ran, so the footer names no browser after the operating system.
+    expect(html).toContain(`Node.js ${process.versions.node} · ${os.type()} ${os.release()} ${os.arch()}</footer>`)
+    for (const output of [result.stdout, result.stderr, junit, html]) {
       expect(output).not.toContain(TOKEN)
     }
   })
@@ -135,6 +139,11 @@ describe("apiweave run", () => {
     const picked = await run(["run", "health.json", "--workflow", "Health", "--secrets-file", "secrets.env"])
     expect(picked.code).toBe(EXIT_USAGE)
     expect(picked.stderr).toContain("--workflow picks a workflow in a project bundle; this file is a single workflow")
+  })
+
+  it("prints the version of package.json with --version and exits 0", async () => {
+    const result = await run(["--version"])
+    expect(result).toMatchObject({ code: EXIT_PASSED, stdout: `${version}\n`, stderr: "" })
   })
 
   it("prints the usage with --help and exits 0", async () => {
