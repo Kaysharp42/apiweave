@@ -10,17 +10,21 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { downstreamOf } from "../runner/resume"
-import type { CollectionRepository, EnvironmentRepository, WorkflowRepository } from "../repositories"
+import type { WorkflowRepository } from "../repositories"
 import type { ProjectRunService } from "./project_run_service"
 import { executedStep, stepName } from "./run_film_steps"
 import type { RunService } from "./run_service"
 
 export interface RunFilmDeps {
   readonly runs: Pick<RunService, "get">
-  readonly workflows: WorkflowRepository
-  readonly environments: EnvironmentRepository
+  readonly workflows: Pick<WorkflowRepository, "getByIdInWorkspace"> & { readonly revisions: Pick<WorkflowRepository["revisions"], "list" | "get"> }
+  readonly environments: Named
   readonly projectRuns: Pick<ProjectRunService, "get">
-  readonly collections: CollectionRepository
+  readonly collections: Named
+}
+
+interface Named {
+  getById(id: string): { readonly name: string } | undefined
 }
 
 type Graph = Pick<Workflow, "name" | "nodes" | "edges">

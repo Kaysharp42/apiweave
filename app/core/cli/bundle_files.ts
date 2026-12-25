@@ -25,10 +25,24 @@ export class BundleFiles {
   private readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-bundle-"))
   private readonly files: BundleFile[] = []
 
+  private readonly blobs = new Set<string>()
+
   public addJson(name: string, value: unknown): void {
     const body = Buffer.from(JSON.stringify(value), "utf8")
+    this.add(name, body, sha256Of(body), "application/json")
+  }
+
+  /** A picture or a long text, named by its hash and kept once. Returns the hash. */
+  public addBlob(body: Buffer, mediaType: string): string {
+    const sha256 = sha256Of(body)
+    if (!this.blobs.has(sha256)) this.add(`blobs/${sha256}`, body, sha256, mediaType)
+    this.blobs.add(sha256)
+    return sha256
+  }
+
+  private add(name: string, body: Buffer, sha256: string, mediaType: string): void {
     fs.writeFileSync(path.join(this.dir, String(this.files.length)), body)
-    this.files.push({ path: name, size: body.length, sha256: createHash("sha256").update(body).digest("hex"), mediaType: "application/json" })
+    this.files.push({ path: name, size: body.length, sha256, mediaType })
   }
 
   /** The archive, at `target` only once it is complete. `manifest` gets the list of the other files. */
@@ -73,6 +87,8 @@ export function checkBundleTarget(target: string): void {
   fs.writeFileSync(partial, "")
   fs.rmSync(partial)
 }
+
+const sha256Of = (body: Buffer): string => createHash("sha256").update(body).digest("hex")
 
 const partialOf = (target: string): string => `${target}.tmp`
 

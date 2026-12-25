@@ -4,6 +4,7 @@ import { OpenApiNodeMetaSchema } from "../zod-schemas/OpenApiNodeMetaSchema"
 import { ProjectRunItemSchema } from "../zod-schemas/ProjectRunItemSchema"
 import { ProjectRunSchema } from "../zod-schemas/ProjectRunSchema"
 import { RunIterationSchema } from "../zod-schemas/RunIterationSchema"
+import { RunResultSchema } from "../zod-schemas/RunResultSchema"
 import { RunSchema } from "../zod-schemas/RunSchema"
 import { TimestampSchema } from "../zod-schemas/TimestampSchema"
 import { WorkflowEdgeSchema } from "../zod-schemas/WorkflowEdgeSchema"
@@ -22,7 +23,7 @@ const CountSchema = z.number().int().nonnegative()
 const StatedSchema = z.string().min(1).nullable()
 
 /** Complete paths only: whoever unpacks a bundle can refuse anything else. */
-const BundlePathSchema = z.string().regex(/^(?:report|(?:runs|load|workflows)\/[A-Za-z0-9_][A-Za-z0-9_-]{0,63})\.json$/)
+const BundlePathSchema = z.string().regex(/^(?:(?:report|(?:runs|films|evidence|load|workflows)\/[A-Za-z0-9_][A-Za-z0-9_-]{0,63})\.json|blobs\/[0-9a-f]{64})$/)
 
 /** Whether an id can name a file of a bundle. */
 export const fitsBundle = (id: string): boolean => BundlePathSchema.safeParse(`workflows/${id}.json`).success
@@ -62,6 +63,8 @@ const ContextSchema = z.object({
     .nullable(),
 })
 
+export const RunBundleEvidenceLevelSchema = z.enum(["all", "failed", "none"])
+
 export const RunBundleManifestSchema = z.object({
   format: z.literal("apiweave-run-bundle"),
   version: z.literal(RUN_BUNDLE_VERSION),
@@ -92,7 +95,8 @@ export const RunBundleManifestSchema = z.object({
     browser: z.string().nullable(),
   }),
   outcome: z.object({ status: z.enum(["passed", "failed", "cancelled"]), exitCode: z.union([z.literal(0), z.literal(1)]) }),
-  evidence: z.enum(["all", "failed", "none"]),
+  /** Of which runs the evidence and pictures were asked for. */
+  evidence: RunBundleEvidenceLevelSchema,
   masking: z.object({ version: z.literal(1), secrets: CountSchema, unmaskedShortSecrets: CountSchema }),
   /** By workflow: one that ran several times passed only when every run did. `notRun` are the chosen ones that never ran. */
   counts: z.object({
@@ -173,7 +177,34 @@ const StepSchema = z.object({
   openapi: OpenApiNodeMetaSchema.omit({ definitionSpecUrl: true, sourceUiUrl: true }).optional(),
   /** The runs it started, in order. */
   calls: z.array(z.string()).optional(),
+  /** Of a browser step: whether the bundle has its picture, or why not. */
+  screenshot: z.enum(["kept", "not_asked", "limit", "not_possible"]).optional(),
 })
+
+/** A text of more than 16 KB, kept as `blobs/<sha256>`. */
+const BodySchema = z.object({ blob: Sha256Schema, size: CountSchema, mediaType: z.string(), truncated: z.boolean() })
+
+/**
+ * `evidence/<runId>.json`: by node id, what the step sent, got and saw, as run
+ * history stores it. A long body or page snapshot is apart, and absent from
+ * where it was. The artifact ids of a browser step are hashes of blobs.
+ */
+export const RunBundleEvidenceSchema = z.record(
+  z.string(),
+  RunResultSchema.pick({
+    request: true,
+    response: true,
+    attempts: true,
+    assertions: true,
+    scripts: true,
+    extractorOutcomes: true,
+    sentCookies: true,
+    secretRefs: true,
+    unresolvedPlaceholders: true,
+    expectedStatus: true,
+    browser: true,
+  }).extend({ responseBody: BodySchema.optional(), ariaSnapshot: BodySchema.optional() }),
+)
 
 /** `runs/<runId>.json`: one run, also of a workflow that another one called. */
 export const RunBundleRunSchema = RunSchema.pick({ runId: true, workflowId: true, status: true }).extend({
@@ -224,6 +255,9 @@ export const RunBundleWorkflowSchema = z.object({
 
 export type RunBundleManifest = z.infer<typeof RunBundleManifestSchema>
 export type RunBundleReport = z.infer<typeof RunBundleReportSchema>
+export type RunBundleEvidenceLevel = z.infer<typeof RunBundleEvidenceLevelSchema>
+export type RunBundleBody = z.infer<typeof BodySchema>
+export type RunBundleEvidence = z.infer<typeof RunBundleEvidenceSchema>
 export type RunBundleStep = z.infer<typeof StepSchema>
 export type RunBundleRun = z.infer<typeof RunBundleRunSchema>
 export type RunBundleLoad = z.infer<typeof RunBundleLoadSchema>

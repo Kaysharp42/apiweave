@@ -1,6 +1,6 @@
 import { containsCredentialMaterial } from "@shared/credentials/credentials"
 import { extractorWarnings } from "@shared/extractors/extractorWarnings"
-import type { RunBundleLoad, RunBundleRun, RunBundleStep, RunBundleWorkflow } from "@shared/run-bundle/format"
+import type { RunBundleLoad, RunBundleRun, RunBundleStep } from "@shared/run-bundle/format"
 import type { ContractMode } from "@shared/types/ContractMode"
 import type { LoadRun } from "@shared/types/LoadRun"
 import type { Run } from "@shared/types/Run"
@@ -8,15 +8,16 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import { OpenApiNodeMetaSchema } from "@shared/zod-schemas/OpenApiNodeMetaSchema"
 import { stableJson } from "@shared/workspace-repo/format"
+import { SCREENSHOT_TOO_LARGE_NOTE } from "../runner/browser/capture"
 import { effectiveContract } from "../runner/executor"
 import { failureKind, field, reachedSteps, type ReachedStep } from "../runner/reporters"
 import { executedStep, stepName } from "../services/run_film_steps"
 import { SECRET_PLACEHOLDER } from "../services/secret_utils"
 import { repoWorkflowDocument } from "../services/workspace_repo_format"
+import type { LoadPicture, Pictures } from "./bundle_evidence"
+import type { Mask } from "./bundle_mask"
 
-export type Mask = <T>(value: T) => T
-
-/** What a run left behind, as the bundle reads it back. */
+/** What a run left behind, as the bundle reads it back: masked, but for ids and fixed words. */
 export interface BundleRecords {
   /** `--contract`. */
   readonly contract: ContractMode | undefined
@@ -26,38 +27,45 @@ export interface BundleRecords {
   /** As it is in its file: with its own environment, whatever `--var` did. */
   readonly workflow: (workflowId: string) => Workflow | undefined
   readonly environmentName: (environmentId: string | null) => string | null
+  readonly picture: LoadPicture
 }
 
-/** Where a run stands in the invocation. */
+/** Where a run the invocation started itself stands in it. */
 export type RunPlace = Pick<RunBundleRun, "projectRunId" | "iteration">
 
-/** The step that started each called run, by the id of the called run. */
-export type Callers = Map<string, NonNullable<RunBundleRun["calledBy"]>>
+type CalledBy = RunBundleRun["calledBy"]
 
-/** `runs/<runId>.json`. A run comes after the one that called it, which has put it in `callers` by then. */
-export function runFile(runId: string, place: RunPlace | undefined, callers: Callers, records: BundleRecords, mask: Mask): RunBundleRun {
-  const run = records.run(runId)!
+/** The step that started each called run, by the id of the called run. */
+export type Callers = Map<string, NonNullable<CalledBy>>
+
+/** The step that called `run`. A run comes after the one that called it, which has put it in `callers` by then. */
+export function callerOf(run: Run, callers: Callers): CalledBy {
   for (const result of run.results) {
-    for (const call of callsOf(result)) callers.set(call.runId, { runId, nodeId: result.nodeId, item: call.item })
+    for (const call of callsOf(result)) callers.set(call.runId, { runId: run.runId, nodeId: result.nodeId, item: call.item })
   }
+  return callers.get(run.runId) ?? firstCaller(run)
+}
+
+/** `runs/<runId>.json`. `pictures` are those the bundle holds of it; undefined when they were not asked for. */
+export function runFile(run: Run, place: RunPlace | undefined, calledBy: CalledBy, pictures: Pictures | undefined, records: BundleRecords, mask: Mask): RunBundleRun {
   const workflow = records.workflow(run.workflowId)
-  const steps = stepsOf(run, workflow, records.contract, mask)
+  const steps = stepsOf(run, workflow, records.contract, pictures, mask)
   return {
-    runId,
+    runId: run.runId,
     workflowId: run.workflowId,
-    workflowName: mask(workflow?.name ?? run.workflowId),
+    workflowName: workflow?.name ?? run.workflowId,
     projectId: orNull(workflow?.collectionId),
-    environmentName: mask(records.environmentName(orNull(run.selectedEnvironmentId))),
+    environmentName: records.environmentName(orNull(run.selectedEnvironmentId)),
     status: run.status,
     startedAt: orNull(run.startedAt),
     completedAt: orNull(run.completedAt),
     durationMs: orNull(run.duration),
-    error: mask(orNull(run.error)),
-    failureMessage: mask(orNull(run.failureMessage)),
+    error: orNull(run.error),
+    failureMessage: orNull(run.failureMessage),
     failedNodes: run.failedNodes ?? [],
     failureKind: orNull(steps.find((step) => step.status === "failed")?.failureKind),
     ...(place ?? { projectRunId: null, iteration: null }),
-    calledBy: callers.get(runId) ?? firstCaller(run),
+    calledBy,
     secretNames: mask([...new Set((run.resolvedSecrets ?? []).map((secret) => secret.name))].sort()),
     steps,
   }
@@ -66,7 +74,7 @@ export function runFile(runId: string, place: RunPlace | undefined, callers: Cal
 const orNull = <T>(value: T | null | undefined): T | null => value ?? null
 
 /** A call that was stopped is in no step. The run then only knows the one its chain of calls began with. */
-function firstCaller({ startedBy }: Run): RunBundleRun["calledBy"] {
+function firstCaller({ startedBy }: Run): CalledBy {
   return startedBy?.kind === "call" ? { runId: startedBy.parentRunId, nodeId: null, item: null } : null
 }
 
@@ -79,7 +87,7 @@ export function loadFile({ workspaceId: _, firstFailures, ...loadRun }: LoadRun,
     breachedThresholds: mask(loadRun.breachedThresholds),
     nodeStats: loadRun.nodeStats.map((stats) => ({ ...stats, label: mask(stats.label) })),
     firstFailures: Object.fromEntries(
-      Object.entries(firstFailures).flatMap(([nodeId, result]) => stepsOf({ results: [result], nodeStatuses: {} }, ran, contract, mask).map((step) => [nodeId, step])),
+      Object.entries(firstFailures).flatMap(([nodeId, result]) => stepsOf({ results: [result], nodeStatuses: {} }, ran, contract, undefined, mask).map((step) => [nodeId, step])),
     ),
   }
 }
@@ -89,23 +97,11 @@ export function loadFile({ workspaceId: _, firstFailures, ...loadRun }: LoadRun,
  * Its hash answers whether a test changed, so equal content must give equal
  * bytes: keys are sorted, and what `--var` changed is not in it.
  */
-export function workflowFile(workflowId: string, { workflow }: BundleRecords, mask: Mask): RunBundleWorkflow {
-  const own = workflow(workflowId)!
-  const document = JSON.parse(stableJson(repoWorkflowDocument({ ...own, projectId: own.collectionId ?? null }))) as RunBundleWorkflow
-  return {
-    ...document,
-    name: mask(document.name),
-    description: mask(document.description),
-    tags: mask(document.tags),
-    // Under its own name, so that the masker also finds a secret that is a number.
-    variables: mask({ variables: document.variables }).variables,
-    nodes: document.nodes.map((node) => ({ ...node, label: mask(node.label), config: mask(node.config) })),
-    edges: document.edges.map((edge) => ({ ...edge, label: mask(edge.label) })),
-    nodeTemplates: mask(document.nodeTemplates),
-  }
+export function workflowFile(workflow: Workflow): unknown {
+  return JSON.parse(stableJson(repoWorkflowDocument({ ...workflow, projectId: workflow.collectionId ?? null })))
 }
 
-function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow | undefined, contract: ContractMode | undefined, mask: Mask): RunBundleStep[] {
+function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow | undefined, contract: ContractMode | undefined, pictures: Pictures | undefined, mask: Mask): RunBundleStep[] {
   return reachedSteps(run, workflow ?? null).map((step): RunBundleStep => {
     const { nodeId, node, type, outcome, result, message } = step
     // The film's own account of the step, so that both count the same checks.
@@ -128,6 +124,7 @@ function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow 
       warnings: outcome === "passed" ? warningsOf(result) : 0,
       ...openapiOf(node, mask),
       ...(result?.subWorkflow === undefined ? {} : { calls: callsOf(result).map((call) => call.runId) }),
+      ...(result?.browser === undefined ? {} : { screenshot: screenshotOf(result.browser, pictures) }),
     }
   })
 }
@@ -200,6 +197,13 @@ function openapiOf(node: ReachedStep["node"], mask: Mask): Pick<RunBundleStep, "
   if (meta === undefined) return {}
   const { source, method, fingerprint, ...names } = meta
   return { openapi: { source, method, fingerprint, ...mask(names) } }
+}
+
+/** Whether the bundle has the picture of a browser step, or why not. */
+function screenshotOf({ screenshotArtifactId, evidenceNote }: NonNullable<RunResult["browser"]>, pictures: Pictures | undefined): NonNullable<RunBundleStep["screenshot"]> {
+  if (pictures === undefined) return "not_asked"
+  if (screenshotArtifactId !== undefined && pictures.has(screenshotArtifactId)) return "kept"
+  return evidenceNote?.includes(SCREENSHOT_TOO_LARGE_NOTE) === true ? "limit" : "not_possible"
 }
 
 /** The runs a step started: its one call, or one for each item. */

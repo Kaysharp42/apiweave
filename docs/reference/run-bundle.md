@@ -1,12 +1,10 @@
 # Run Bundle
 
-*The one file `apiweave run --bundle <file>` writes: every run with its steps, which workflows did not run and why, how it ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
+*The one file `apiweave run --bundle <file>` writes: every run with its steps, films, screenshots and answers, which workflows did not run and why, how it ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
 
 ```bash
 apiweave run ./tests --bundle results/apiweave-results.awb
 ```
-
-It does not hold pictures, headers or bodies. For those use the [reports and the evidence folder](../guides/ci.md#evidence).
 
 ## Container
 
@@ -22,6 +20,9 @@ tar -xzOf apiweave-results.awb manifest.json
 | `report.json` | The projects, every workflow of the source, and which runs there are |
 | `runs/<runId>.json` | One run and its steps. Runs of called workflows and of each data row have their own file |
 | `load/<loadRunId>.json` | The figures of a load run. Its single runs are not kept |
+| `films/<id>.json` | What the app's Watch dialog plays: one for each run in `runIds`, and one for each project run |
+| `evidence/<runId>.json` | What each step asked, and what came back. For a load run, by its `loadRunId`, that of its first failures |
+| `blobs/<sha256>` | A screenshot, or a text of more than 16 KB. Kept once, however often it is used |
 | `workflows/<workflowId>.json` | A workflow as it ran, once, however often it ran |
 
 Only the manifest has a fixed place. A workflow id names a file here, so `--bundle` refuses one with more than 64 characters, or with others than letters, digits, `-` and `_`, before anything runs.
@@ -42,7 +43,7 @@ The name of the bundle is up to you. It appears only once it is complete.
 | `context` | Below |
 | `options` | The options that change what the results mean: what was chosen, the environment, `--contract`, `--update-snapshots`, `--insecure`, `--bail`, `--browser`, and the names given with `--var` and `--env-file`, never their values |
 | `outcome` | `passed`, `failed` or `cancelled`, and the exit code |
-| `evidence` | `none` |
+| `evidence` | Of which runs evidence was asked for with `--bundle-evidence`: `all`, `failed` or `none` |
 | `masking` | How many secrets the run was given, and how many of them are too short (under 4 characters) to be masked |
 | `counts` | By workflow. One that ran several times passed only when every run did. `notRun` counts the workflows that were meant to run and did not. `runs` and `steps` count what is in `runs/` |
 | `files` | `path`, `size`, `sha256` and `mediaType` of every other file |
@@ -123,6 +124,31 @@ A step. What does not apply to it is absent:
 | `warnings` | How many a step that passed has |
 | `openapi` | The operation it was imported from |
 | `calls` | The runs it started |
+| `screenshot` | Of a browser step: `kept`, or why the bundle has none. `not_asked` (by `--bundle-evidence`), `limit` (over 1 MB) or `not_possible` |
+
+## `films/<id>.json`
+
+A run or a project run told as a list of steps, the ones that did not run included: a caption, the checks with the compared values where they are short and harmless, and why a step failed or did not run. It has no headers, bodies or query strings. `screenshotId` is the name of a file in `blobs/`, or null. A for-each call is one step. Load runs have no film.
+
+## `evidence/<runId>.json`
+
+An object by `nodeId`. Which runs have such a file:
+
+| `--bundle-evidence` | |
+|---|---|
+| `all` (default) | Every run |
+| `failed` | Runs that did not pass, and the runs they called |
+| `none` | None, and the bundle has no pictures |
+
+| Field | Meaning |
+|---|---|
+| `request` | `method` and `url`. The headers and body that were sent are not recorded |
+| `response` | `statusCode`, `headers`, `body`. A body of more than 1 MiB is cut and marked `truncated`; one that is no text is in base64, with `bodyEncoding` |
+| `responseBody` | `blob`, `size`, `mediaType` and `truncated`, instead of `response.body` when that is over 16 KB. The text is what the server sent: never show it as a web page |
+| `attempts`, `assertions`, `scripts`, `extractorOutcomes`, `expectedStatus` | What was tried, compared, printed and saved |
+| `sentCookies`, `secretRefs`, `unresolvedPlaceholders` | Names only |
+| `browser` | The `action`, the page's `url` and `title`, what was `expected` and found, Playwright's `detail`, the page structure in `ariaSnapshot`, and in `screenshotArtifactId` the name of a file in `blobs/` |
+| `ariaSnapshot` | Like `responseBody`, instead of `browser.ariaSnapshot` when that is over 16 KB |
 
 ## `load/<loadRunId>.json`
 
@@ -134,7 +160,13 @@ The fields of a workflow in a workspace repository. Credentials are withheld as 
 
 ## Secrets
 
-Text is masked like in the reports: names of workspaces, projects, workflows, steps, environments, CI jobs and machines, error messages, hosts, paths, and everything a workflow file says. Ids, hashes, times and fixed words are not, and neither are the repository, branch and pipeline key: they are compared with those of other bundles. A login in an address is removed.
+Text is masked like in the reports: names of workspaces, projects, workflows, steps, environments, CI jobs and machines, error messages, hosts, paths, answers, pages, and everything a workflow file says. Ids, hashes, times and fixed words are not, and neither are the repository, branch and pipeline key: they are compared with those of other bundles. A login in an address is removed.
+
+What masking cannot do:
+
+- A secret of fewer than 4 characters stays. `masking.unmaskedShortSecrets` counts them.
+- Something the run did not know was secret stays: a password typed into a workflow and not given to the CLI, or a token the tested system made up. A screenshot also shows a secret that was typed into the workflow instead of used as `{{secrets.NAME}}`.
+- Personal data in answers and on pages is not masked. Test with invented data, or use `--bundle-evidence none`.
 
 ## Changes to the format
 

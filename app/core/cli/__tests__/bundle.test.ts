@@ -1,25 +1,13 @@
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { gunzipSync } from "node:zlib"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import {
-  RunBundleLoadSchema,
-  RunBundleManifestSchema,
-  RunBundleReportSchema,
-  RunBundleRunSchema,
-  RunBundleWorkflowSchema,
-  type RunBundleLoad,
-  type RunBundleManifest,
-  type RunBundleReport,
-  type RunBundleRun,
-  type RunBundleWorkflow,
-} from "@shared/run-bundle/format"
+import type { RunBundleReport } from "@shared/run-bundle/format"
 import { queryNamesOf } from "../bundle_runs"
+import { openBundle, type OpenedBundle } from "./bundle_reader"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 
 const FIXTURES = path.join(__dirname, "..", "__fixtures__")
@@ -38,7 +26,12 @@ beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests += 1
     onRequest()
-    if (request.url?.startsWith("/hang") !== true) response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: request.url === "/health.json" ? "ok" : "down" }))
+    if (request.url === "/large") {
+      response.writeHead(200, { "content-type": "text/plain" }).end(`${request.headers.authorization} ${"a".repeat(20_000)}`)
+    } else if (request.url?.startsWith("/echo") === true) {
+      response.writeHead(200, { "content-type": "text/plain", "x-echo": request.headers["x-copy"] ?? "" }).write(`echoed: ${request.url} `)
+      request.pipe(response)
+    } else if (request.url?.startsWith("/hang") !== true) response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: request.url === "/health.json" ? "ok" : "down" }))
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -71,53 +64,7 @@ async function run(argv: readonly string[], env: Record<string, string> = {}, st
 
 const withUrl = (url = baseUrl): string[] => ["--var", `baseUrl=${url}`]
 
-/** The entries of a ustar archive in order, refusing anything a careful reader would. */
-function untar(file: string): Map<string, Buffer> {
-  const tar = gunzipSync(fs.readFileSync(file))
-  expect(tar.length % 512).toBe(0)
-  const entries = new Map<string, Buffer>()
-  let at = 0
-  for (; tar[at] !== 0; ) {
-    const header = tar.subarray(at, at + 512)
-    const text = (from: number, length: number): string => header.toString("latin1", from, from + length).replace(/\0.*$/s, "")
-    const sum = header.reduce((total, byte, index) => total + (index >= 148 && index < 156 ? 32 : byte), 0)
-    expect(parseInt(text(148, 8), 8)).toBe(sum)
-    expect([header.toString("latin1", 257, 265), text(156, 1)]).toEqual(["ustar\u000000", "0"])
-    const name = text(0, 100)
-    expect(entries.has(name)).toBe(false)
-    const size = parseInt(text(124, 12), 8)
-    entries.set(name, tar.subarray(at + 512, at + 512 + size))
-    at += 512 + Math.ceil(size / 512) * 512
-  }
-  expect(tar.subarray(at).equals(Buffer.alloc(1024))).toBe(true)
-  return entries
-}
-
-/** The bundle at `target`, checked against its schemas, its own list of files and their hashes. */
-function open(): { manifest: RunBundleManifest; report: RunBundleReport; runs: RunBundleRun[]; workflows: RunBundleWorkflow[]; loads: RunBundleLoad[]; text: string } {
-  const entries = untar(target)
-  const read = (name: string): unknown => JSON.parse(entries.get(name)!.toString("utf8"))
-  const manifest = RunBundleManifestSchema.strict().parse(read("manifest.json"))
-  expect([...entries.keys()]).toEqual(["manifest.json", ...manifest.files.map((file) => file.path)])
-  for (const file of manifest.files) {
-    const body = entries.get(file.path)!
-    expect({ size: body.length, sha256: createHash("sha256").update(body).digest("hex") }).toEqual({ size: file.size, sha256: file.sha256 })
-  }
-  expect(fs.readdirSync(path.dirname(target))).toEqual([path.basename(target)])
-  const folder = <T>(name: string, parse: (value: unknown) => T): T[] => [...entries.keys()].filter((entry) => entry.startsWith(`${name}/`)).map((entry) => parse(read(entry)))
-  const runs = folder("runs", (value) => RunBundleRunSchema.strict().parse(value))
-  const report = RunBundleReportSchema.strict().parse(read("report.json"))
-  expect(runs.map((run) => run.runId)).toEqual(expect.arrayContaining(report.runIds))
-  expect(manifest.counts).toMatchObject({ runs: runs.length, steps: runs.flatMap((run) => run.steps).length })
-  return {
-    manifest,
-    report,
-    runs,
-    workflows: folder("workflows", (value) => RunBundleWorkflowSchema.strict().parse(value)),
-    loads: folder("load", (value) => RunBundleLoadSchema.strict().parse(value)),
-    text: [...entries.values()].map(String).join("\n"),
-  }
-}
+const open = (): OpenedBundle => openBundle(target)
 
 const states = (report: RunBundleReport): string[] => report.plan.map(({ name, state, reason }) => `${name}: ${state}${reason === null ? "" : ` (${reason})`}`)
 
@@ -145,7 +92,7 @@ describe("apiweave run --bundle", () => {
 
   it("is an archive an ordinary tar reads", async () => {
     await run([PROJECT, ...withUrl()])
-    expect(execFileSync("tar", ["-tzf", path.basename(target)], { cwd: path.dirname(target), encoding: "utf8" }).split(/\r?\n/)).toEqual(["manifest.json", expect.stringMatching(/^runs\/\w{26}\.json$/), "workflows/wf_health.json", "report.json", ""])
+    expect(execFileSync("tar", ["-tzf", path.basename(target)], { cwd: path.dirname(target), encoding: "utf8" }).split(/\r?\n/)).toEqual(["manifest.json", ...["evidence", "runs"].map((folder) => expect.stringMatching(new RegExp(`^${folder}/\\w{26}\\.json$`)) as string), "workflows/wf_health.json", ...[1, 2].map(() => expect.stringMatching(/^films\/\w{26}\.json$/) as string), "report.json", ""])
   })
 
   it("holds every kind of run, and numbers the data rows", async () => {
@@ -274,8 +221,9 @@ describe("the runs of a bundle", () => {
 
   it("are there for each of 150 data rows, numbered in order", async () => {
     await run([PROJECT, "-n", "150", ...withUrl()])
-    const { report, runs } = open()
+    const { report, runs, evidence } = open()
     expect(runs).toHaveLength(150)
+    expect([...evidence.keys()].sort()).toEqual(runs.map((one) => one.runId).sort())
     const numbers = new Map(runs.map((one) => [one.runId, one.iteration]))
     expect(report.runIds.map((runId) => numbers.get(runId))).toEqual(report.runIds.map((_, index) => ({ index: index + 1, count: 150 })))
   })
@@ -288,7 +236,8 @@ describe("the runs of a bundle", () => {
     expect(loads).toMatchObject([{ status: "failed", iterationCount: 3, settings: { concurrency: 1 } }])
     expect(Object.values(loads[0]!.firstFailures)).toMatchObject([{ failureKind: "status", path: "/down", statusCode: 200 }])
     expect(manifest.counts).toMatchObject({ workflows: 1, failed: 1, runs: 0, steps: 0 })
-    expect(text).not.toContain("content-type")
+    expect(JSON.stringify(loads)).not.toContain("content-type")
+    expect(text).toContain("content-type")
   })
 
   it("hold no secret, wherever it was written", async () => {
@@ -299,7 +248,7 @@ describe("the runs of a bundle", () => {
     expect((await run([file, ...withUrl()])).stderr).toBe("")
     const { runs, workflows, text } = open()
     expect(runs[0]!.steps[0]).toMatchObject({ name: "Ask with <SECRET>", path: "/<SECRET>/down", queryNames: ["key"], queryNamesHidden: 1 })
-    expect(workflows[0]).toMatchObject({ variables: { greeting: "<SECRET>" }, tags: ["<SECRET>"], description: "with <SECRET>" })
+    expect(workflows[0]).toMatchObject({ tags: ["<SECRET>"], description: "with <SECRET>" })
     for (const form of [TOKEN, encodeURIComponent(TOKEN), Buffer.from(TOKEN).toString("base64")]) expect(text).not.toContain(form)
   })
 
@@ -311,6 +260,100 @@ describe("the runs of a bundle", () => {
     const [top, called] = open().runs
     expect([top!.status, called!.status]).toEqual(["cancelled", "cancelled"])
     expect(called!.calledBy).toMatchObject({ runId: top!.runId })
+  })
+})
+
+describe("the films of a bundle", () => {
+  it("tell each run and each project run, with the steps that did not run and the values compared", async () => {
+    await run([projectWith({ url: "{{env.baseUrl}}/down" }), ...withUrl()])
+    const { report, films } = open()
+    const [one, project] = films
+    expect(one).toMatchObject({ id: report.runIds[0], title: "Health check", project: null, versionKept: true, status: "failed" })
+    expect(one!.steps.flatMap((step) => step.checks).filter((check) => check.outcome === "failed")).toMatchObject([{ expected: "ok", received: "down" }])
+    expect(project).toMatchObject({ id: report.projectRuns[0]!.projectRunId, project: "CLI smoke", parts: [{ name: "Health check", outcome: "failed" }] })
+    expect(project!.steps.map((step) => step.caption)).toEqual(one!.steps.map((step) => step.caption))
+  })
+
+  it("follow a call, name no environment the CLI made, and leave load runs out", async () => {
+    const file = projectWith({}, [oneStep("wf_call", { type: "workflow", config: { targetWorkflowId: "wf_health" } })])
+    await run([file, "--workflow", "wf_call", ...withUrl()])
+    expect(open().films).toMatchObject([{ environmentName: null, steps: [{ nodeId: "step", type: "http-request" }, { nodeId: "step", type: "assertion" }] }])
+    await run([PROJECT, "-w", "Health check", "-n", "2", "-c", "1", ...withUrl()])
+    expect(open().films).toEqual([])
+  })
+
+  it("never quote a secret, whole or cut, or written as a number", async () => {
+    const long = `${"x".repeat(50)}-${"longsecret".repeat(4)}`
+    const file = projectWith({ expectedStatus: 200 })
+    const project = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as { workflows: { nodes: NodeJson[] }[] }
+    const rule = { source: "prev", path: "response.body.status", operator: "equals" }
+    project.workflows[0]!.nodes.find((node) => node.type === "assertion")!.config = { assertions: [{ ...rule, expectedValue: `is ${long}` }, { ...rule, expectedValue: 48213377 }] }
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(project))
+    await run([file, ...withUrl()], { APIWEAVE_SECRET_LONG: long, APIWEAVE_SECRET_PIN: "48213377" })
+    const { text } = open()
+    expect(text).not.toContain("xxxxxxxx")
+    expect(text).not.toContain("48213377")
+  })
+})
+
+describe("the evidence of a bundle", () => {
+  const large = (): string => projectWith({ url: "{{env.baseUrl}}/large" })
+
+  it("holds what was asked and answered, and a long text once, as a file of its own", async () => {
+    await run([large(), "-n", "2", ...withUrl()])
+    const { evidence, blobs, runs } = open()
+    expect(evidence.size).toBe(2)
+    const step = evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!
+    expect(step.request).toEqual({ method: "GET", url: `${baseUrl}/large` })
+    expect(step.response).toMatchObject({ statusCode: 200 })
+    expect(step.response).not.toHaveProperty("body")
+    expect(step.secretRefs).toEqual(["API_TOKEN"])
+    expect(blobs.size).toBe(1)
+    const body = blobs.get(step.responseBody!.blob)!
+    expect(step.responseBody).toMatchObject({ size: body.length, truncated: false })
+    expect(body.toString("utf8")).toContain("Bearer <SECRET> aaaa")
+  })
+
+  it("is only that of failed runs, and of what they called, when asked for", async () => {
+    const call = oneStep("wf_call", { type: "workflow", config: { targetWorkflowId: "wf_health" } })
+    Object.assign(call, { nodes: (call as { nodes: NodeJson[] }).nodes.flatMap((node) => (node.nodeId === "end" ? [{ nodeId: "bad", type: "http-request", position: { x: 300, y: 0 }, config: { method: "GET", url: `${baseUrl}/health.json`, expectedStatus: 500 } }, node] : [node])) })
+    Object.assign(call, { edges: [["start", "step"], ["step", "bad"], ["bad", "end"]].map(([source, target], index) => ({ edgeId: `e${index}`, source, target })) })
+    await run([projectWith({}, [call]), "--bundle-evidence", "failed", ...withUrl()])
+    const { manifest, evidence, runs, films } = open()
+    expect(manifest.evidence).toBe("failed")
+    const kept = runs.filter((one) => evidence.has(one.runId)).map((one) => [one.workflowId, one.status, one.calledBy !== null])
+    expect(kept).toEqual([["wf_call", "failed", false], ["wf_health", "completed", true]])
+    expect([runs.length, films.length]).toEqual([3, 3])
+  })
+
+  it("is not in the file at all when it is not wanted", async () => {
+    await run([large(), "--bundle-evidence", "none", ...withUrl()])
+    const { manifest, evidence, blobs, films } = open()
+    expect([manifest.evidence, evidence.size, blobs.size, films.length]).toEqual(["none", 0, 0, 2])
+  })
+
+  it("of a load run is what its first failures sent and got", async () => {
+    await run([projectWith({ url: "{{env.baseUrl}}/down", expectedStatus: 500 }), "-w", "Health check", "-n", "2", "-c", "1", ...withUrl()])
+    const { report, evidence } = open()
+    expect(Object.values(evidence.get(report.loadRunIds[0]!)!)).toMatchObject([{ response: { statusCode: 200, body: { status: "down" } } }])
+  })
+
+  it("holds no secret that a server sends back, in any form", async () => {
+    const encoded = [TOKEN, encodeURIComponent(TOKEN), Buffer.from(`x${TOKEN}y`).toString("base64"), Buffer.from(TOKEN).toString("base64url")]
+    const file = projectWith({ method: "POST", bodyType: "raw", headers: [{ key: "X-Copy", value: "{{secrets.API_TOKEN}}" }], body: encoded.join(" "), url: "{{env.baseUrl}}/echo?copy=1" })
+    await run([file, ...withUrl()])
+    const { text, runs } = open()
+    expect(runs[0]!.steps[0]).toMatchObject({ statusCode: 200, queryNames: ["copy"] })
+    expect(text).toContain("echoed:")
+    for (const form of [...encoded, Buffer.from(TOKEN).toString("base64").slice(2, -4)]) expect(text).not.toContain(form)
+  })
+
+  it.each([
+    [["--bundle-evidence", "some"], "must be one of all, failed or none"],
+  ])("refuses %j", async (argv, message) => {
+    const result = await run([PROJECT, ...argv, ...withUrl()])
+    expect([result.code, requests]).toEqual([EXIT_USAGE, 0])
+    expect(result.stderr).toContain(message)
   })
 })
 
