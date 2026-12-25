@@ -124,6 +124,10 @@ This recording is from `apiweave run` in a terminal, not the desktop app: the te
 
 [![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
+### Why steps failed
+
+When steps failed, the HTML report starts with a list of them, grouped by kind, the most common first: unexpected status, check failed, no answer, timed out, page element not found, page element not ready, page did not load, script failed, called workflow failed, could not start, or other. Each step links to its details below. "Could not start" means that something was missing before the step ran, such as the value of a placeholder, a secret or the browser.
+
 ### What did not run
 
 The HTML report counts the workflows of the file or repository that did not run, and lists each with the reason: disabled, in no project, not chosen by `--project` or `--workflow`, after a failed workflow, after a failure with `--bail`, or because the run was stopped. A workflow that ran because another one called it is not listed. The JUnit file stays as it is, because pipelines count its test cases.

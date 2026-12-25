@@ -180,6 +180,9 @@ command line; see [Run Tests in CI](../guides/ci.md).
   otherwise.
 - Times are in seconds.
 
+When steps failed, the HTML page starts with a list of them grouped by kind, such
+as unexpected status or timed out, each linked to its details.
+
 The HTML page has the same suites and steps, with each HTTP node's method, URL
 and status code. It is self-contained: inline styles, no scripts, nothing
 loaded from the network.

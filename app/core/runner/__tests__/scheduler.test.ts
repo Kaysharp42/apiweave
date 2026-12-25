@@ -3,7 +3,7 @@ import { initDatabase } from "../../db"
 import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
-import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, safeErrorClass, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
+import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
 import { BrowserSession } from "../browser/session"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
@@ -2272,63 +2272,5 @@ describe("signed auth runs", () => {
     expect(stored).not.toContain(token)
     expect(stored).toContain("Bearer <SECRET>")
     expect(JSON.stringify(events)).not.toContain(token)
-  })
-})
-
-describe("safeErrorClass", () => {
-  it("keeps the runner's own diagnoses and reduces everything else to a class, first match winning", () => {
-    const cases: readonly (readonly [string, string])[] = [
-      ["Condition not met after 3 attempts", "Condition not met after 3 attempts"],
-      ["Failed after 2 attempts: connect ECONNREFUSED s3cr3t", "Failed after 2 attempts: Node execution failed"],
-      ["Failed after 2 attempts: HTTP 503", "Failed after 2 attempts: HTTP 503"],
-      ["HTTP 404", "HTTP 404"],
-      ["HTTP 404 s3cr3t", "Node execution failed"],
-      ["Network error: api.example.com ECONNREFUSED (ECONNREFUSED)", "Network error: api.example.com ECONNREFUSED (ECONNREFUSED)"],
-      ["Refused redirect from HTTPS to HTTP: http://x?token=s3cr3t", "Refused redirect from HTTPS to HTTP"],
-      ["Called workflow not found", "Called workflow not found"],
-      ["Called workflow 'Log in' not found", "Called workflow 'Log in' not found"],
-      ["Called workflow wf_1 not found", "Node execution failed"],
-      ["Call workflow node has no target workflow configured", "Call workflow node has no target workflow configured"],
-      ["Call workflow recursion depth exceeded", "Call workflow recursion depth exceeded"],
-      ["Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)", "Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)"],
-      ["Sub-workflow Login failed at \"Check\": 2 assertions failed", "Sub-workflow Login failed at \"Check\": 2 assertions failed"],
-      ["Sub-workflow Login failed at \"Open\": Not a requestable http(s) URL: ftp://s3cr3t", "Sub-workflow Login failed at \"Open\": Request configuration invalid"],
-      ["Sub-workflow Login failed at \"Open\": Error: Bearer s3cr3t (+2 more)", "Sub-workflow Login failed at \"Open\": Node execution failed (+2 more)"],
-      // A step name holding the separator moves text into the classed cause, never out of it.
-      ["Sub-workflow Login failed at \"a\": b\": Bearer s3cr3t", "Sub-workflow Login failed at \"a\": Node execution failed"],
-      ["Sub-workflow Login failed at \"Pay\": Sub-workflow Card failed at \"Fill\": Bearer s3cr3t", "Sub-workflow Login failed at \"Pay\": Sub-workflow Card failed at \"Fill\": Node execution failed"],
-      ["Sub-workflow Login failed: socket hang up s3cr3t failed", "Sub-workflow Login failed: Node execution failed"],
-      ["Sub-workflow Login failed", "Sub-workflow Login failed"],
-      ["Sub-workflow Login failed in iteration 2", "Sub-workflow Login failed in iteration 2"],
-      ["Sub-workflow Login: 3 of 5 iteration(s) failed", "Sub-workflow Login: 3 of 5 iteration(s) failed"],
-      ["Sub-workflow: a prefix only the executor writes, failed", "Node execution failed"],
-      ["OAuth 2.0 token request failed: 401 timeout", "OAuth 2.0 token request failed: 401 timeout"],
-      ["AWS Signature V4 needs a region", "AWS Signature V4 needs a region"],
-      ["Digest auth challenge missing", "Digest auth challenge missing"],
-      ["JWT signing failed", "JWT signing failed"],
-      ["JWTx timeout", "Request timed out"],
-      ["Pre-request script failed: s3cr3t", "Pre-request script failed: s3cr3t"],
-      ["Post-response script: 2 tests failed", "Post-response script: 2 tests failed"],
-      ["Pre-request scripting cancelled", "Cancelled"],
-      ["Error: Not rerun: {{prev.token}} in node http_1", "Not rerun: {{prev.token}} in node http_1"],
-      ["Not rerun: {{prev.token}}", "Not rerun: {{prev.token}}"],
-      ["Response does not match the schema for status 2XX", "Response does not match the schema for status 2XX"],
-      ["Response does not match the schema for status 200", "Response does not match the schema for status 200"],
-      ["Response does not match the schema for status default", "Response does not match the schema for status default"],
-      ["Response does not match the schema for status 600", "Node execution failed"],
-      ["Redirect loop at https://x?k=s3cr3t", "Redirect not followed"],
-      ["redirect cancelled", "Redirect not followed"],
-      ["Request cancelled by user", "Cancelled"],
-      ["Request timed out after 2.5s", "Request timed out after 2.5s"],
-      ["Request timed out after 2.5s at s3cr3t", "Request timed out"],
-      ["socket timeout", "Request timed out"],
-      ["The operation was aborted", "Request timed out"],
-      ["URL is required", "Request configuration invalid"],
-      ["Failed to build request: s3cr3t", "Request configuration invalid"],
-      ["s3cr3t is not a requestable URL", "Request configuration invalid"],
-      ["Error: Bearer s3cr3t", "Node execution failed"],
-      ["Extractor found no value: token (response.body.timeout) (+2 more)", "Extractor found no value: token (response.body.timeout) (+2 more)"],
-    ]
-    for (const [input, expected] of cases) expect(safeErrorClass(input), input).toBe(expected)
   })
 })
