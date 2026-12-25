@@ -106,6 +106,8 @@ To pick a layout, point at the wand. A menu opens beside it. You can also right-
 
 The menu stays open after you choose, so you can try one layout and then another. Each try is one step of [undo](#undo-and-redo), so `Ctrl+Z` takes you back. In the menu, the up and down arrows move, `Enter` applies, and `Escape` closes it.
 
+![Opening the layout menu on a workflow in one long line and choosing Rows, which wraps it to fit the window](https://apiweave.app/media/docs/canvas-layouts.webp)
+
 The command palette has **Auto-layout canvas** (your default), **Arrange in rows**, **Arrange as a map** and **Arrange in one line**.
 
 To change the default, choose **Change default…** in the menu, or open **Settings › Canvas › Default layout**. Imports that build a new workflow from requests use it too; an imported APIWeave file keeps its own layout. So do agents, when they create a workflow and do not choose a layout. A workflow keeps its own layout after it is arranged.
@@ -117,6 +119,8 @@ When you zoom out, each step shows only its name, in larger text, with its statu
 **Map** groups related steps into chapters, such as **Auth**, **Cart** and **Payments**. Each chapter is shown as one card. The card has the chapter's name, the number of steps, the requests it makes, and a row of marks along the bottom: one for each step in the order they run, tall for a request and short for a check. During a run each mark takes the colour of its step, so you can see where a chapter is and where it failed. A workflow with only one subject gets no chapters and looks like **Rows**.
 
 A chapter is a [frame](nodes/note-and-frame.md). APIWeave finds them when you choose **Map**, and finds them again each time you choose it. Frames you drew are kept.
+
+![A checkout arranged as a map: a passed Cart card, the Payment chapter open to show its three steps, and a failed Order confirmation card](https://apiweave.app/media/screens/canvas-map.webp)
 
 - To open a chapter, click its arrow, double-click the card, or select it and press `Enter`. Do the same on its title bar arrow to close it.
 - Several chapters can be open. **Close all chapters** is in the right-click menu and the command palette.
@@ -204,7 +208,7 @@ Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` or `Ctrl+Y`) cover the edits made on th
 
 A **Frame** groups related nodes and moves as a unit; a **Note** holds context without running. Both are canvas objects rather than steps, so they have no run result and no editor dialog: click a note's title or body to edit it in place, and double-click a frame's name to rename it. Frame colour swatches appear when a frame is selected. See [Notes and Frames](nodes/note-and-frame.md).
 
-![Selecting two nodes, framing them with Frame selection, then adding a Note inside the frame](https://apiweave.app/media/docs/canvas-frame-note.webp)
+![Adding a note, then framing it with two nodes using Frame selection](https://apiweave.app/media/docs/canvas-frame-note.webp)
 
 ## The Node Menu
 

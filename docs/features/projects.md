@@ -182,7 +182,7 @@ This example was made on a made-up shop. Click the picture to play it.
 - **The first card** gives the result at once, with how many workflows passed, failed and did not run.
 - **A strip under the title** has one piece for each workflow, and fills in green or red as they play.
 - **A workflow that passed** is one scene with the list of its steps.
-- **A browser workflow** shows the page moving, step by step, with a pointer where each step clicked or typed. When it has more than 40 steps, or its moving pictures are no longer kept, its passed steps are one scene with the list and the page they ended on.
+- **A browser workflow** shows the page moving, step by step, with a pointer where each step clicked or typed. Passed steps in a row that have no moving pictures, such as API requests, share one scene with their list. When it has more than 40 steps, or its moving pictures are no longer kept, its passed steps are one scene with the list and the page they ended on.
 - **A workflow that failed** shows its passed steps together, then the failed step by itself, with the expected and the received value.
 - **The last card** counts the workflows and the checks that passed and the time from start to end, then lists the workflows that failed and why, those that did not run, and those that passed.
 

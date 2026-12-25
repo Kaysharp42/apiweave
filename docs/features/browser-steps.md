@@ -456,7 +456,7 @@ The step's result pane carries the evidence, kept for every step, pass or fail, 
 | Screenshot | A JPEG of the viewport, with password fields, every field a secret was typed into and every element showing a masked value painted over. Click it to open it full size, fitted to the window; Escape closes it and returns to the editor |
 | Note | Present when part of the evidence could not be captured, for example when the page was gone before the screenshot |
 
-![A failed step's evidence: expected €80.10, found €72.09, the page address and the screenshot with sensitive fields covered](https://apiweave.app/media/screens/browser-evidence.webp)
+![A failed step's evidence: expected €80.10, found €72.09, the page address and the screenshot](https://apiweave.app/media/screens/browser-evidence.webp)
 
 The page is read once it settles after the step, so a click that starts a transition stores the page it produced. While the page finishes loading, the step keeps the best snapshot and page address it has captured instead of replacing them with an empty read.
 

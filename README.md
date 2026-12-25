@@ -26,7 +26,7 @@ Your agent writes the endpoint. APIWeave answers whether the journey works: sign
 
 ![Clicking Run and watching the request and Assertion turn green while the status bar reports the result](https://apiweave.app/media/docs/first-workflow-run.webp)
 
-[![The APIWeave trailer: a browser step being recorded on a demo shop's cart](https://apiweave.app/media/posters/promo.webp)](https://apiweave.app/media/video/promo.mp4)
+[![The APIWeave trailer: browser steps being recorded on a demo shop's product page](https://apiweave.app/media/posters/promo.webp)](https://apiweave.app/media/video/promo.mp4)
 
 [![The narrated APIWeave tour: a failed run whose evidence shows €80.10 expected and €72.09 found](https://apiweave.app/media/posters/tour.webp)](https://apiweave.app/media/video/tour.mp4)
 
@@ -92,7 +92,7 @@ The canvas is the editor: a toolbar that never wraps, an Add nodes palette, the 
 
 ![Opening the command palette with Ctrl+K, searching for a node and jumping to it on the canvas](https://apiweave.app/media/docs/canvas-palette-jump.webp)
 
-![Selecting two nodes, framing them with Frame selection, then adding a Note inside the frame](https://apiweave.app/media/docs/canvas-frame-note.webp)
+![Adding a note, then framing it with two nodes using Frame selection](https://apiweave.app/media/docs/canvas-frame-note.webp)
 
 ![Stepping Previous and Next through the node editor, then choosing a branch at an Assertion](https://apiweave.app/media/docs/node-editor-step-branch.webp)
 
@@ -292,7 +292,7 @@ A password that matches no secret gets a **needs secret** badge and a **Save as 
 
 The re-pick and re-record images show a storefront rename, **Add to cart** to **Add to bag**. The evidence image comes from a demo run with a deliberate double discount: the **Cart total** check expected €80.10, and the failed step keeps the page address, the expected and found values, the ARIA tree and a screenshot with password fields painted over.
 
-![A failed step's evidence: expected €80.10, found €72.09, the page address and the masked screenshot](https://apiweave.app/media/screens/browser-evidence.webp)
+![A failed step's evidence: expected €80.10, found €72.09, the page address and the screenshot](https://apiweave.app/media/screens/browser-evidence.webp)
 
 Recording is a desktop-app feature. In CI, `--evidence-dir` writes each step's screenshot and ARIA snapshot. See [Browser Steps](docs/features/browser-steps.md#recording-steps) and [Known Limitations](docs/reference/known-limitations.md#browser-steps).
 
@@ -328,7 +328,7 @@ Runs are kept on this machine with per-node results, a waterfall and reports.
 2. Choose **Run options → Rerun failed branches**, or **Run from here** on a step.
 3. The rerun appears at the top of the list marked **Rerun of** the source run, and reuses the upstream results and variables.
 
-![Fixing one step, then Rerun failed branches and seeing the rerun marked Rerun of the failed run](https://apiweave.app/media/docs/runs-rerun-failed.webp)
+![Choosing Rerun failed branches once the API works again, and the new run marked as a rerun of the failed one](https://apiweave.app/media/docs/runs-rerun-failed.webp)
 
 [Rerun Part of a Workflow](docs/features/runs.md#rerun-part-of-a-workflow) covers what is reused and what a masked value prevents.
 
@@ -376,7 +376,7 @@ Assertions cover status, shape and latency; snapshots and contract checks catch 
 
 ![A contract check listing schema violations under the response in the node output](https://apiweave.app/media/screens/checks-contract-violation.webp)
 
-![Clicking Refresh from OpenAPI spec, then opening the Check the API warning on a node whose endpoint moved](https://apiweave.app/media/docs/checks-drift-refresh.webp)
+![Clicking Refresh from OpenAPI spec, then a warning sign on the node whose endpoint changed](https://apiweave.app/media/docs/checks-drift-refresh.webp)
 
 Assertions are in [Assertion Node](docs/features/nodes/assertion.md#snapshots); contracts and drift in [Response contract checks](docs/features/nodes/http.md#response-contract-checks) and [Import](docs/features/import.md#the-check-the-api-warning).
 

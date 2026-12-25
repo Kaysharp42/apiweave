@@ -200,7 +200,7 @@ After a step fails, fix it and rerun only that part. Steps upstream are not sent
 - **Run from here**: a step's own menu, opened by its `⋯` button or by right-clicking it, runs that step and everything downstream of it. It reuses the workflow's latest run.
 - The failed run's icon in the **Runs** tab, or **Rerun failed branches** in the run view, reruns that run's failed branches without opening the toolbar menu.
 
-![Fixing one step, then Rerun failed branches and seeing the rerun marked Rerun of the failed run](https://apiweave.app/media/docs/runs-rerun-failed.webp)
+![Choosing Rerun failed branches once the API works again, and the new run marked as a rerun of the failed one](https://apiweave.app/media/docs/runs-rerun-failed.webp)
 
 The source run must have finished. A rerun starts at a step, not at Start or End.
 

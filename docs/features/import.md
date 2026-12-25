@@ -217,7 +217,7 @@ Endpoint no longer found in Swagger docs (GET /orders).
 
 It also shows **Refreshed**, the time of the last refresh, and **Source**, a link to the document URL. The badge is a drift signal, not an automatic edit. Reconcile the node yourself: rename the path, add or remove a parameter, or keep the old call on purpose.
 
-![Clicking Refresh from OpenAPI spec, then opening the Check the API warning on a node whose endpoint moved](https://apiweave.app/media/docs/checks-drift-refresh.webp)
+![Clicking Refresh from OpenAPI spec, then a warning sign on the node whose endpoint changed](https://apiweave.app/media/docs/checks-drift-refresh.webp)
 
 The comparison only covers nodes with OpenAPI metadata. Templates from the sidebar **Import OpenAPI** dialog drop that metadata, so their nodes never show the warning. HAR, cURL and WSDL templates have no OpenAPI metadata either.
 

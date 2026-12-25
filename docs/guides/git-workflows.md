@@ -174,6 +174,8 @@ The workspace button at the top of the sidebar names the open branch under the w
 - **Change both at once:** point at another workspace, or press the right arrow on it, to list its branches, then click one.
 - **Create a branch:** click **New branch**, or type a name that does not exist yet. A name that differs from an existing one only in capitals is refused, because Windows and macOS can take the two for the same branch. A branch started from the open one takes the edits you have not committed yet with it. One started from another branch leaves them where they are. The branch reaches the remote with its first push.
 
+![The workspace menu open on two branches, with fix/cart-total current and buttons to review and merge it, update it from main or open a pull request](https://apiweave.app/media/screens/git-branch-switcher.webp)
+
 **Switch branch…** under **Version history (git) → Remote** opens the same menu. What to know about switching:
 
 - The menu shows the branches this device knows at once and asks the remote for new ones in the background, so a branch created on another machine appears without reconnecting. Offline, any branch already on this device still opens.
