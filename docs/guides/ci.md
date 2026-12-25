@@ -264,9 +264,11 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 ### Footage and busy pages
 
-With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. On one or two cores, a page that never stops moving can run clearly slower while it is recorded. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
+With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
 
-Footage makes a bundle larger, up to 50 MB for each run. The pictures wait in the system's temporary folder until the bundle is written, which then needs free space for them twice.
+Recording costs time where a page keeps changing. Measured on GitHub's `ubuntu-latest` runner with Chrome, it added 1 to 3% to the time of the tests on a still page, and 12 to 14% on a page with 400 elements that never stop moving, on 4 cores and on 2. A very busy page on one or two cores can lose much more.
+
+Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and 3.5 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, which then needs free space for them twice.
 
 ### Which browser
 
