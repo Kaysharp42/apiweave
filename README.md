@@ -17,9 +17,7 @@ Windows · macOS · Linux
 
 </div>
 
-[![Watch the APIWeave intro: build and run API and browser tests on a visual canvas](https://apiweave.app/media/posters/promo.webp)](https://apiweave.app/media/video/promo.mp4)
-
-**[Watch the 64-second intro →](https://apiweave.app/media/video/promo.mp4)**
+https://github.com/user-attachments/assets/6b60b295-0e10-4868-b71c-7f4e6e203917
 
 ## Test the whole journey
 
