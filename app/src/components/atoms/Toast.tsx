@@ -33,7 +33,9 @@ export function Toast() {
       closeButton
       expand
       theme={darkMode ? "dark" : "light"}
-      // At most four at once (DESIGN.md §5); older ones queue behind.
+      // At most four at once (DESIGN.md §5). Sonner hides older ones while
+      // their timers run, so warnings that come in numbers go through
+      // `utils/toastQueue.ts` instead.
       visibleToasts={4}
       // Sonner paints its toasts from these variables under its own
       // attribute selectors, which outrank a class — so the float material

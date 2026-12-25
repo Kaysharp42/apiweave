@@ -48,7 +48,7 @@ vi.mock("../utils/apiweaveClient", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: toastErrorMock, info: vi.fn(), success: toastSuccessMock },
+  toast: { error: toastErrorMock, info: vi.fn(), success: toastSuccessMock, dismiss: vi.fn() },
 }));
 
 type Listener = (event: RunStartedEvent) => void;
