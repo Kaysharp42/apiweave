@@ -95,7 +95,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
 | `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
 | `--bundle <file>` | Also write one file with everything the run produced, for other tools to read: results, films, screenshots, answers, what did not run and where it ran. See [Run Bundle](../reference/run-bundle.md). |
-| `--bundle-evidence <level>` | Whose answers and screenshots go into it: `all` runs (default), `failed` runs, or `none`. |
+| `--bundle-evidence <level>` | Whose answers, screenshots and footage go into it: `all` runs (default), `failed` runs, or `none`, which also records no footage. |
 | `--pipeline <key>` | Join the bundles of one CI run under this key. Default: taken from the CI system. |
 | `--shard <i>/<n>` | Name this run part `i` of `n` in the HTML report. A label only: it does not choose the tests, `--project` does. |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
@@ -261,6 +261,12 @@ A workflow with `browser` nodes runs headless with the same one-browser-per-run 
 apiweave run api.aweproject --env Staging                       # first browser that starts
 apiweave run api.aweproject --env Staging --browser msedge --headed
 ```
+
+### Footage and busy pages
+
+With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. On one or two cores, a page that never stops moving can run clearly slower while it is recorded. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
+
+Footage makes a bundle larger, up to 50 MB for each run. The pictures wait in the system's temporary folder until the bundle is written, which then needs free space for them twice.
 
 ### Which browser
 
