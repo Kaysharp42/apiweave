@@ -7,6 +7,7 @@ import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { ContractMode } from "@shared/types/ContractMode"
 import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
+import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
 import { nameSlug } from "@shared/workspace-repo/format"
 import { initDatabase } from "../db"
@@ -143,6 +144,14 @@ Options:
 
 Secrets are read from ${SECRET_ENV_PREFIX}<NAME> environment variables too.
 `
+
+/** The database lasts one invocation, and `--evidence-dir` reads every run of it at the end: nothing is trimmed. */
+const KEEP_EVERY_RUN: StorageSettings = {
+  ...DEFAULT_STORAGE_SETTINGS,
+  runsPerWorkflow: Number.MAX_SAFE_INTEGER,
+  runMaxAgeDays: null,
+  passedScreenshotRuns: null,
+}
 
 class UsageError extends Error {}
 
@@ -446,8 +455,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const repos: CliRepositories = {
       workspaces: new WorkspaceRepository(database.kvStore),
       workflows: new WorkflowRepository(database.kvStore),
-      // Screenshots are not trimmed here: the database lasts one invocation and `--evidence-dir` writes them all.
-      runs: new RunRepository(database.kvStore, () => ({ ...DEFAULT_STORAGE_SETTINGS, passedScreenshotRuns: null })),
+      runs: new RunRepository(database.kvStore, () => KEEP_EVERY_RUN),
       runArtifacts: new RunArtifactRepository(database.kvStore),
       environments: new EnvironmentRepository(database.kvStore),
       collections: new CollectionRepository(database.kvStore),

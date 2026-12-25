@@ -5,11 +5,17 @@ import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TLSSocket } from "node:tls"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
+
+// The desktop's run limit, small enough for a test to pass it.
+vi.mock("@shared/constants/storageLimits", async (original) => {
+  const limits = await original<typeof import("@shared/constants/storageLimits")>()
+  return { ...limits, DEFAULT_STORAGE_SETTINGS: { ...limits.DEFAULT_STORAGE_SETTINGS, runsPerWorkflow: 1 } }
+})
 
 const PASSWORD = "cli-pass-4821"
 
@@ -210,6 +216,18 @@ describe("apiweave run with browser steps", () => {
       ),
     ]
     for (const text of everything) expect(text).not.toContain(PASSWORD)
+  })
+
+  it("writes every iteration's screenshots, past the app's run history limit", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) context.skip()
+    const result = await run([
+      "run", "web.json", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com",
+      "--iteration-count", "2", "--evidence-dir", "evidence",
+    ])
+    expect(result.code).toBe(EXIT_PASSED)
+    const evidence = path.join(dir, "evidence")
+    const shots = fs.readdirSync(evidence).map((runDir) => fs.readdirSync(path.join(evidence, runDir)).filter((file) => file.endsWith(".jpg")).length)
+    expect(shots).toEqual([5, 5])
   })
 
   it("opens a page whose certificate is not trusted only with --insecure, through --proxy", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
