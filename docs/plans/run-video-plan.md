@@ -89,10 +89,12 @@ Real time is wrong in both directions: requests are too fast and waits too slow.
 
 - Each step gets at least about 1.5 s on screen; long waits are shortened. The real
   duration is always written on screen.
+- A passed browser step that took a second or less and checks nothing gets about 1.2 s.
 - A failed step gets about 5 s.
-- Long workflows are grouped with the existing chapters (`findChapters`): passed
-  chapters go by as one scene, and a chapter with a failure is shown step by step.
-- Target length: 30 to 90 s. **Every step** turns grouping off.
+- A run's video always plays every step. Grouping a long run's passed steps was built and
+  removed: a passed browser run of 110 steps became one still scene.
+- A project's video is an overview: a workflow's passed steps share a scene, and
+  **Every step** turns that off.
 
 ## 4. Where it goes in the app
 
@@ -157,13 +159,13 @@ Each phase works on its own and is committed separately.
 Covers API and browser workflows. Browser steps use the screenshots already stored.
 
 1. `shared/types/RunFilm.ts` and `RunFilmStep.ts`: the steps with their outcome, caption, checks and optional screenshot id.
-2. `core/services/run_film_service.ts`: run + revision → film, with chapters, called workflows and steps that did not run.
+2. `core/services/run_film_service.ts`: run + revision → film, with called workflows and steps that did not run.
 3. `core/services/run_film_steps.ts`: the caption patterns from section 3, and what a check may show. Pacing is in `src/utils/filmTimeline.ts`.
 4. `runs.film` handler in `core/ipc/handlers/runs.ts`, with the same workspace check as `runs.get`.
 5. `src/utils/drawFilm.ts`: draws the film at time `t` on a canvas: cards, stage, step list, caption. Colours come from the theme tokens.
 6. `RunFilmDialog` with the player controls, **Show on canvas** for the current step, keyboard support, and cuts instead of motion under reduced motion.
 7. **Watch** in the run view header and in the row menu.
-8. Called workflows play as a chapter inside their caller.
+8. Called workflows play their steps in the place of their call.
 9. Docs: `runs.md` and the design system inventory.
 
 Tests: a passed, a failed and a partly reached run give the right scenes and captions; no body or

@@ -5,7 +5,7 @@
 // with components the way a user would, and they assert on semantics
 // (roles, labels, attributes, behavior) rather than CSS class names.
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Card } from "./Card";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -452,6 +452,30 @@ describe("PromptDialog", () => {
     );
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes references without closing or submitting the dialog", async () => {
+    const onSubmit = vi.fn();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<PromptDialog open completeReferences onClose={onClose} onSubmit={onSubmit} />);
+    const field = within(screen.getByRole("dialog")).getByRole("combobox");
+    await waitFor(() => expect(field).toHaveFocus());
+
+    await user.type(field, "{{{{uuid");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await user.clear(field);
+    await user.type(field, "{{{{uuid");
+    await user.keyboard("{Enter}");
+    expect(field).toHaveValue("{{uuid()}}");
+
+    await user.type(field, "{{{{timestamp");
+    await user.click(screen.getAllByRole("option", { hidden: true })[0]!);
+    expect(field).not.toHaveValue("{{uuid()}}{{timestamp");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

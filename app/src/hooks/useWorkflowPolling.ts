@@ -37,6 +37,8 @@ import type { LoadRunRequest } from "../types/LoadRunRequest";
 import { downloadReport } from "../utils/downloadFile";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import { refusedRunInputs, workflowRefusal } from "../utils/refusedRunInputs";
+import { runBlockedMessages } from "../utils/runBlockedMessages";
+import { dropQueuedToasts, queueToast } from "../utils/toastQueue";
 
 /** The canvas renders nodes by `executionStatus` in {running, success, error,
  * warning, skipped} (see `BaseNode`'s statusConfig). Normalise both vocabularies
@@ -258,6 +260,9 @@ const BRANCH_HANDLE_CODES = new Set([
   "stream_edge_handle_invalid",
   "assertion_branch_handle_invalid",
 ]);
+
+/** The toast queue's name for the problems that blocked a run. */
+const RUN_BLOCKED_TOASTS = "run-blocked";
 
 /**
  * The node a blocking diagnostic should mark. For a branch-handle error the
@@ -731,6 +736,8 @@ export default function useWorkflowPolling({
   const executeWorkflow = useCallback(
     async (runOptions: RunOptions = {}): Promise<string | null> => {
       if (!workspaceId || !workflowId) return null;
+      // What blocked the last attempt may be fixed by now.
+      dropQueuedToasts(RUN_BLOCKED_TOASTS);
 
       // One validator: the same `analyzeWorkflowGraph` that powers
       // `workflow_diagnose`, `assertion_validate` and `assertion_apply`. The
@@ -802,16 +809,14 @@ export default function useWorkflowPolling({
         const firstId = invalidIds.values().next().value;
         if (firstId) showStepRef?.current(firstId);
 
-        const details = blocking
-          .map((d, index) => {
-            const nodeId = blockerNodeIds[index];
-            return nodeId === undefined ? d.message : `${nodeId}: ${d.message}`;
-          })
-          .join(" | ");
-
-        toast.error(`Run blocked: invalid workflow — ${details}`, {
-          duration: 8000,
-        });
+        const stepName = (diagnostic: WorkflowDiagnostic): string | undefined => {
+          const nodeId = blockingDiagnosticNodeId(diagnostic, edgeSources);
+          const label = nodes.find((node) => node.id === nodeId)?.data["label"];
+          return typeof label === "string" && label !== "" ? label : nodeId;
+        };
+        for (const message of runBlockedMessages(blocking, stepName)) {
+          queueToast(RUN_BLOCKED_TOASTS, "error", message);
+        }
 
         setTimeout(() => {
           setNodes((nds) =>
