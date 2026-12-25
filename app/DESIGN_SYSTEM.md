@@ -312,7 +312,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `Card`                | `molecules/Card.tsx`                | Reusable card with `title`, `description`, `icon`, `headerActions`, `collapsible`, `flush` (edge-to-edge rows), `footer` (hairline action strip), `headingLevel` (2 default, 3 in a modal), `children`. |
 | `Modal`               | `molecules/Modal.tsx`               | Shared modal shell with Headless UI Dialog. Sizes: `sm`, `md`, `lg`, `xl`, `fullscreen`.                                    |
 | `ConfirmDialog`       | `molecules/ConfirmDialog.tsx`       | Confirmation dialog with `title`, `message`, `confirmLabel`, `intent`.                                                      |
-| `PromptDialog`        | `molecules/PromptDialog.tsx`        | Text input prompt dialog with `title`, `message`, `placeholder`, `submitLabel`.                                             |
+| `PromptDialog`        | `molecules/PromptDialog.tsx`        | Text input prompt dialog with `title`, `message`, `placeholder`, `submitLabel`. `completeReferences` suggests `{{…}}` names. |
 | `EmptyState`          | `molecules/EmptyState.tsx`          | Reusable empty state with `icon`, `title`, `description`, `action`.                                                         |
 | `ShortcutHints`       | `molecules/ShortcutHints.tsx`       | Row of everyday shortcut key hints (New, Cycle, Close, Shortcuts).                                                         |
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |

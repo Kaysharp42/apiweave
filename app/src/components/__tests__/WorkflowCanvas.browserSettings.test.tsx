@@ -14,7 +14,8 @@ import { isWorkflowUnsaved } from "../../stores/PendingEditsStore";
 vi.mock("../../hooks/useScopeContext", () => ({
   useScopeContext: () => ({ workspaceId: "ws1", workspaceSlug: "ws1", orgId: "o", orgSlug: "o", isReady: true }),
 }));
-vi.mock("../../contexts/WorkspaceContext", () => ({
+vi.mock("../../contexts/WorkspaceContext", async () => ({
+  default: (await import("react")).createContext(null),
   useWorkspace: () => ({ availableWorkspaces: [], currentWorkspace: null, currentOrg: null, orgs: [], switchTo: vi.fn(), refresh: vi.fn(), isLoading: false }),
 }));
 
@@ -228,6 +229,19 @@ describe("WorkflowCanvas browser settings", () => {
       await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0));
       expect(server.browser).toEqual(FR);
       expect(server.variables).toEqual({ a: "1" });
+    } finally {
+      view.unmount();
+    }
+  }, 20000);
+
+  it("suggests the workflow's variables in the Record dialog's start address", async () => {
+    const view = mount({ ...base, variables: { site: "https://shop.test" } } as Workflow);
+    try {
+      await settle(300);
+      fireEvent.click(screen.getAllByRole("button", { name: /record/i })[0]!);
+      await settle(50);
+      fireEvent.change(screen.getByRole("dialog").querySelector("input")!, { target: { value: "{{variables." } });
+      expect(await screen.findByText("variables.site")).toBeInTheDocument();
     } finally {
       view.unmount();
     }

@@ -3,6 +3,8 @@ import { Dialog, Transition } from "@headlessui/react";
 import { FileText } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import { Button } from "../atoms/Button";
+import { Input } from "../atoms/Input";
+import { TemplateInput } from "./TemplateAutocomplete";
 import { useUnappliedChanges } from "../../hooks/useUnappliedChanges";
 import { recordChanged } from "../../utils/recordFields";
 import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
@@ -19,6 +21,7 @@ export function PromptDialog({
   submitLabel = "Create",
   cancelLabel = "Cancel",
   icon: Icon = FileText,
+  completeReferences = false,
   workspaceId,
   readCurrent,
 }: PromptDialogProps) {
@@ -83,15 +86,24 @@ export function PromptDialog({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5">
-              <input
-                ref={inputRef}
-                type="text"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                placeholder={placeholder}
-                aria-label={title}
-                className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-              />
+              {completeReferences ? (
+                <TemplateInput
+                  inputRef={inputRef}
+                  value={value}
+                  onValueChange={setValue}
+                  placeholder={placeholder}
+                  aria-label={title}
+                />
+              ) : (
+                <Input
+                  ref={inputRef}
+                  type="text"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  placeholder={placeholder}
+                  aria-label={title}
+                />
+              )}
 
               <div className="flex justify-end gap-2 mt-4">
                 <Button

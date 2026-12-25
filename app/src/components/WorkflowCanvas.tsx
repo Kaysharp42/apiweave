@@ -2634,6 +2634,7 @@ function WorkflowCanvas({
         defaultValue={recording.dialog.defaultUrl}
         placeholder="{{env.BASE_URL}}/login"
         submitLabel="Start recording"
+        completeReferences
         icon={Globe}
       />
 

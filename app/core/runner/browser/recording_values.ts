@@ -16,6 +16,8 @@ export interface RecordingValues {
   readonly env: Readonly<Record<string, string>>
   /** Every secret the workflow's scope chain resolves, name → plaintext. */
   readonly secrets: Readonly<Record<string, string>>
+  /** The workflow variables the start address used, so a recorded address keeps the reference: name → value. */
+  readonly addressVariables?: Readonly<Record<string, string>>
   /** Values typed into password fields in this recording. Kept inside the recording only. */
   readonly recordedPasswords?: readonly RecordedPassword[]
 }
@@ -266,14 +268,19 @@ export function containsSecretInAddress(text: string, values: RecordingValues): 
 
 /**
  * A recorded page address with its start replaced by the environment variable
- * that holds it (`{{env.BASE_URL}}/login`), the longest such value winning.
+ * that holds it (`{{env.BASE_URL}}/login`), or by a workflow variable the
+ * start address used, the longest such value winning.
  * Null when it contains a secret, as written or decoded: a navigate may not
  * carry `{{secrets.*}}`, so such an address cannot be recorded at all.
  */
 export function templateUrl(url: string, values: RecordingValues): string | null {
   if (containsSecretInAddress(url, values)) return null
-  const base = Object.entries(values.env)
+  const named = [
+    ...Object.entries(values.env).map(([name, value]) => [`env.${name}`, value] as const),
+    ...Object.entries(values.addressVariables ?? {}).map(([name, value]) => [`variables.${name}`, value] as const),
+  ]
+  const base = named
     .filter(([, value]) => /^https?:\/\//i.test(value) && continuesAtBoundary(url, value))
     .sort(([a, first], [b, second]) => second.length - first.length || a.localeCompare(b))[0]
-  return base === undefined ? url : `{{env.${base[0]}}}${url.slice(base[1].length)}`
+  return base === undefined ? url : `{{${base[0]}}}${url.slice(base[1].length)}`
 }
