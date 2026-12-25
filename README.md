@@ -17,7 +17,9 @@ Windows · macOS · Linux
 
 </div>
 
-[![APIWeave running a checkout workflow, with requests, assertions and per-step results on the canvas](https://apiweave.app/media/screens/hero-window.webp)](https://apiweave.app/tour)
+[![Watch the APIWeave intro: build and run API and browser tests on a visual canvas](https://apiweave.app/media/posters/promo.webp)](https://apiweave.app/media/video/promo.mp4)
+
+**[Watch the 64-second intro →](https://apiweave.app/media/video/promo.mp4)**
 
 ## Test the whole journey
 
