@@ -132,6 +132,13 @@ describe("launchBrowser", () => {
     expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true })
   })
 
+  it("keeps Playwright off Ctrl+C and SIGTERM for a process that handles them itself", async () => {
+    const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
+
+    await launchBrowser({ channel: "firefox", headless: true, ownSignals: true })
+    expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true, handleSIGINT: false, handleSIGTERM: false })
+  })
+
   it("launches Firefox from the installed copy in the app's folder and never another browser", async () => {
     const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
     const chromiumLaunch = vi.spyOn(chromium, "launch")

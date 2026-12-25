@@ -146,6 +146,8 @@ export interface SchedulerDeps {
    * Absent: headless, the first installed of Chrome, Edge and Chromium.
    */
   readonly browser?: () => BrowserLaunchSettings
+  /** Once aborted, every run is cancelled, and so is any enqueued later. */
+  readonly stop?: AbortSignal
   /** Stores each browser step's screenshot (the run_artifacts table). Absent: screenshots are not kept. */
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
   /** Whether browser steps' moving pictures are kept for the run's video (Settings › Storage), read as each run starts. Absent: they are not. */
@@ -252,6 +254,9 @@ export class RunScheduler {
 
   public constructor(private readonly deps: SchedulerDeps) {
     this.cap = deps.concurrencyCap ?? DEFAULT_CONCURRENCY_CAP
+    deps.stop?.addEventListener("abort", () => {
+      for (const runId of [...this.queue, ...this.activeRuns.keys()]) this.cancel(runId)
+    }, { once: true })
   }
 
   /** Raise the cap so a load run's iterations really run at once. Never lowered. */
@@ -323,6 +328,7 @@ export class RunScheduler {
     })
     this.holdInMemory(run.runId, request)
     this.queue.push(run.runId)
+    if (this.deps.stop?.aborted === true) this.cancel(run.runId)
     void this.drain()
     return run.runId
   }

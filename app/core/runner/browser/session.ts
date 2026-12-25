@@ -34,6 +34,8 @@ export interface BrowserLaunchSettings {
   /** Optional launch timeout in ms; only the Settings install check sets it. */
   // fallow-ignore-next-line code-duplication -- Playwright option mirror; the timeout field is unique to the install check.
   readonly timeout?: number
+  /** The process handles Ctrl+C and SIGTERM itself. Otherwise Playwright does, and ends the process on Ctrl+C. */
+  readonly ownSignals?: boolean
   /** Told which browser started, each time a run starts one. */
   readonly onLaunch?: (browser: { readonly name: string; readonly version: string }) => void
 }
@@ -350,6 +352,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
       ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
       ...(channel === "firefox" && settings.firefoxPath !== undefined ? { executablePath: settings.firefoxPath } : {}),
       ...(settings.timeout === undefined ? {} : { timeout: settings.timeout }),
+      ...(settings.ownSignals === true ? { handleSIGINT: false, handleSIGTERM: false } : {}),
     })
     closeRelayWithBrowser(browser, relay)
     return {

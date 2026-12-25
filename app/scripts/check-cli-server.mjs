@@ -20,6 +20,8 @@ function submittedPage(query) {
   return html(`<h1>${escapeHtml(received.join(" | "))}</h1>`)
 }
 
+let hung = () => {}
+
 function handle(request, response) {
   const url = new URL(request.url, "http://fixture")
   const send = (status, type, body) => response.writeHead(status, { "content-type": type }).end(body)
@@ -30,6 +32,7 @@ function handle(request, response) {
     case "/api/item": return json(200, { id: 7, name: "Widget", signature: request.headers["x-signature"] ?? null })
     case "/api/echo": return json(200, { seen: request.headers["x-check"] ?? null })
     case "/api/500": return json(500, { error: "broken" })
+    case "/api/hang": return hung()
     case "/api/slow": return void setTimeout(() => json(200, {}), 5_000).unref()
     default: return json(404, { error: "not found" })
   }
@@ -40,7 +43,10 @@ async function listen(server) {
   return `http://127.0.0.1:${server.address().port}`
 }
 
-/** `baseUrl` answers; `closedUrl` is a port that was free a moment ago, where nothing does. */
+/**
+ * `baseUrl` answers; `closedUrl` is a port that was free a moment ago, where nothing does.
+ * `onHang` is told when a request to `/api/hang` arrives, which is never answered.
+ */
 export async function startFixtureServer() {
   const server = createServer(handle)
   const baseUrl = await listen(server)
@@ -51,5 +57,5 @@ export async function startFixtureServer() {
     server.closeAllConnections()
     server.close()
   }
-  return { baseUrl, closedUrl, close }
+  return { baseUrl, closedUrl, close, onHang: (listener) => (hung = listener) }
 }

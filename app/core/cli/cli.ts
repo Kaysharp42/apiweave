@@ -76,6 +76,8 @@ export interface CliIo {
   readonly cwd: string
   readonly stdout: { write(text: string): unknown; readonly isTTY?: boolean }
   readonly stderr: { write(text: string): unknown }
+  /** Aborted to stop early: the runs are cancelled and the reports written with what there is. */
+  readonly stop?: AbortSignal
 }
 
 export const EXIT_PASSED = 0
@@ -181,7 +183,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   try {
     const secrets = collectSecrets(options, io.env)
     mask = createSecretMasker(secrets.values())
-    return await execute(options, secrets, io, mask)
+    const code = await execute(options, secrets, io, mask)
+    if (io.stop?.aborted !== true) return code
+    io.stderr.write("apiweave: stopped early; the reports hold what ran until then\n")
+    return EXIT_FAILED
   } catch (error) {
     return fail(errorMessage(error))
   }
@@ -509,6 +514,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const browsers = new Set<string>()
     const browserLaunch: BrowserLaunchSettings = {
       ...cliBrowserLaunch(options, network),
+      ownSignals: io.stop !== undefined,
       onLaunch: (browser) => browsers.add(`${browser.name} ${browser.version}`),
     }
     const clock = new WallClockProvider()
@@ -532,6 +538,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
       ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
       browser: () => browserLaunch,
+      ...(io.stop === undefined ? {} : { stop: io.stop }),
       resolveSecret: async (name) => {
         const plaintext = secrets.get(name)
         return plaintext === undefined ? { plaintext: null, scopeType: null } : { plaintext, scopeType: "workspace" }

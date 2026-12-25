@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **`apiweave --version`** prints the CLI's version. The HTML report of a CLI run ends with what ran it: the CLI, Node.js, the operating system, and the browser that really started, with its version.
+- **`apiweave run` writes its reports when it is stopped.** On Ctrl+C or `SIGTERM`, as in a cancelled CI job, it cancels the running workflow, writes the reports with what ran until then, and exits `1`. Before, there was no report, or one that blamed the interrupted test.
 - **Go from the canvas to your environments and back.** The environment picker in the canvas toolbar ends with **Environment settings**, and the Environments page has a **Back to** button that returns to the workflow you last had open.
 - **Workflow variables in a recording's start address.** **Record browser steps** suggests references as you type `{{`, and fills `{{variables.*}}` from the workflow's stored variables as well as `{{env.*}}`. A secret is refused there, because the address is saved in the step.
 
