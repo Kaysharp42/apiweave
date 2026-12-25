@@ -21,6 +21,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { getLogger } from "../logging/logger"
 import type { RecordingOutboxRepository } from "../repositories"
 import { pickElement, type PickOutcome } from "../runner/browser/pick"
+import { readDotPath } from "@shared/extractors/extractorPath"
 import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
 import { reachableWorkflows, type ReachableWorkflow, type WorkflowReader } from "../runner/reachable_workflows"
 import { BrowserRecording, type NewRecordingOptions, type RecordingListener, type RecordingOptions } from "../runner/browser/recording"
@@ -70,7 +71,7 @@ export interface BrowserRecordingDeps {
 /** How long quitting waits for the renderer to save and acknowledge the last recording. */
 export const QUIT_ACK_BUDGET_MS = 3_000
 
-const ENV_PLACEHOLDER = /\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
+const PLACEHOLDER = /\{\{\s*([^{}]+?)\s*\}\}/g
 const log = getLogger("browser-recording")
 const START_CANCELLED_MESSAGE = "The recording could not start: the recording was cancelled"
 const OUTBOX_SAVE_FAILED_MESSAGE = "could not persist the recording outbox during shutdown"
@@ -732,7 +733,7 @@ export class BrowserRecordingService {
     const active = this.createOperation(withBrowser(this.newStatus(request, "record"), browser.page))
     active.desktopLocale = browser.desktopLocale ?? null
     this.opening = active
-    const prepared = await this.prepareStart(active, request)
+    const prepared = await this.prepareStart(active, request, workflow.variables)
     if (prepared === null) {
       if (this.userStoppedStart(active)) throw new ValidationError(START_CANCELLED_MESSAGE)
       return active.status
@@ -773,6 +774,7 @@ export class BrowserRecordingService {
   private async prepareStart(
     active: Active,
     request: BrowserRecordingRequest,
+    variables: ReachableWorkflow["variables"],
   ): Promise<{ values: RecordingValues; startUrl: string } | null> {
     try {
       const values = await this.values(request, () => this.recordingCancelled(active))
@@ -780,7 +782,8 @@ export class BrowserRecordingService {
         this.clearOpening(active)
         return null
       }
-      return { values, startUrl: fillStartUrl(request.startUrl, values.env) }
+      const { url, addressVariables } = fillStartUrl(request.startUrl, values.env, variables)
+      return { values: { ...values, addressVariables }, startUrl: url }
     } catch (error) {
       this.clearOpening(active)
       if (this.recordingCancelled(active)) return null
@@ -1390,15 +1393,37 @@ function messageOf(error: unknown): string {
   return message.replace(`${BROWSER_STEP_PREFIX} `, "")
 }
 
-/** The start URL with its `{{env.*}}` filled, checked to be a web page. */
-function fillStartUrl(template: string, env: Readonly<Record<string, string>>): string {
+/**
+ * The start URL with its `{{env.*}}` and `{{variables.*}}` filled, checked to
+ * be a web page, and the workflow variables it used. Nothing has run yet, so
+ * only a variable the workflow stores has a value here. A secret is refused as
+ * it is in a navigate step: the address is saved in the workflow.
+ */
+function fillStartUrl(
+  template: string,
+  env: Readonly<Record<string, string>>,
+  variables: ReachableWorkflow["variables"],
+): { readonly url: string; readonly addressVariables: Readonly<Record<string, string>> } {
   const missing: string[] = []
-  const url = template.replace(ENV_PLACEHOLDER, (whole, name: string) => {
-    const value = env[name]
-    if (value === undefined) missing.push(name)
-    return value ?? whole
+  const addressVariables: Record<string, string> = {}
+  const url = template.replace(PLACEHOLDER, (whole, path: string) => {
+    if (path.startsWith("secrets.")) {
+      throw new ValidationError("The start address cannot use a secret, because the address is saved in the recorded step. Use an environment or workflow variable instead.")
+    }
+    if (!/^(env|variables)\../.test(path)) {
+      throw new ValidationError(`The start address cannot use ${whole}. Only {{env.*}} and {{variables.*}} have a value before the workflow runs.`)
+    }
+    const value = readDotPath({ env, variables }, path)
+    if (value === undefined || value === null || typeof value === "object") {
+      missing.push(path)
+      return whole
+    }
+    if (path.startsWith("variables.")) addressVariables[path.slice("variables.".length)] = String(value)
+    return String(value)
   })
-  if (missing.length > 0) throw new ValidationError(`The start address uses ${missing.map((name) => `env.${name}`).join(", ")}, which the selected environment does not define.`)
+  if (missing.length > 0) {
+    throw new ValidationError(`The start address uses ${missing.join(", ")}, which has no value yet. Set it in the selected environment or the workflow's variables; a variable that a step extracts has no value until the workflow runs.`)
+  }
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -1406,5 +1431,5 @@ function fillStartUrl(template: string, env: Readonly<Record<string, string>>): 
     throw new ValidationError("The start address is not a valid URL. Use a full address such as https://dev.example.com/login.")
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new ValidationError("The start address must begin with http:// or https://.")
-  return parsed.toString()
+  return { url: parsed.toString(), addressVariables }
 }

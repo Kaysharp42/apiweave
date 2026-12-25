@@ -2010,6 +2010,10 @@ describe("templateUrl", () => {
     expect(templateUrl(url, values)).toBe(expected)
   })
 
+  it("keeps the workflow variable the start address used", () => {
+    expect(templateUrl("https://shop.test/cart", { ...values, addressVariables: { site: "https://shop.test" } })).toBe("{{variables.site}}/cart")
+  })
+
   it("refuses an address that contains a secret", () => {
     expect(templateUrl("http://127.0.0.1:4777/?t=tok-123456", values)).toBeNull()
   })

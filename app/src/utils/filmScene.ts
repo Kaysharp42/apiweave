@@ -9,8 +9,3 @@ export function pictureStep(film: RunFilm, scene: FilmScene): RunFilmStep | null
   if (scene.kind === "chapter") return steps.findLast((step) => step.screenshotId !== null) ?? null;
   return steps.find((step) => step.screenshotId !== null || step.footageId !== null) ?? null;
 }
-
-/** What a chapter is called: its workflow in a project's film, its group of steps in a run's. */
-export function chapterName(film: RunFilm, step: RunFilmStep): string {
-  return film.project === null ? (step.chapter ?? "") : film.parts[step.part]!.name;
-}

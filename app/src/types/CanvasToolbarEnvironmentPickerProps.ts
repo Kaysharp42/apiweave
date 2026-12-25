@@ -3,6 +3,8 @@ export interface CanvasToolbarEnvironmentPickerProps {
   readonly environments: Array<{ environmentId: string; name: string }>;
   readonly selectedEnvironment: string;
   readonly onEnvironmentChange: (value: string) => void;
+  /** Open the page that manages the environments. */
+  readonly onEnvironmentSettings: () => void;
   readonly showLabel: boolean;
   readonly workflowId?: string | undefined;
 }

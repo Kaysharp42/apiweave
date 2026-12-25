@@ -37,6 +37,7 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       onRun={vi.fn()}
       environments={[]}
       onEnvironmentChange={vi.fn()}
+      onEnvironmentSettings={vi.fn()}
       recording={{ state: "idle", stopping: false, stepCount: 0, disabled: false, onRecord: vi.fn(), onStop: vi.fn() }}
       {...props}
     />,
