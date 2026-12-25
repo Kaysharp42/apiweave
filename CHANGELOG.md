@@ -11,6 +11,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Go from the canvas to your environments and back.** The environment picker in the canvas toolbar ends with **Environment settings**, and the Environments page has a **Back to** button that returns to the workflow you last had open.
+- **Workflow variables in a recording's start address.** **Record browser steps** suggests references as you type `{{`, and fills `{{variables.*}}` from the workflow's stored variables as well as `{{env.*}}`. A secret is refused there, because the address is saved in the step.
+
 ### Changed
 
 - **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
@@ -20,6 +25,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message.
+- **A blocked run no longer fills the screen with one message.** Steps that need review are counted in one message, and every other problem gets its own, naming the step. Messages wait their turn, three at a time, and a long one scrolls.
+- **Recorder warnings are no longer missed.** When several arrived together, the older ones could expire before they were shown.
 
 ## [1.7.0] — 2026-12-24
 
