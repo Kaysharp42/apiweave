@@ -352,8 +352,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
       ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
       ...(channel === "firefox" && settings.firefoxPath !== undefined ? { executablePath: settings.firefoxPath } : {}),
       ...(settings.timeout === undefined ? {} : { timeout: settings.timeout }),
-      handleSIGINT: settings.ownSignals !== true,
-      handleSIGTERM: settings.ownSignals !== true,
+      ...(settings.ownSignals === true ? { handleSIGINT: false, handleSIGTERM: false } : {}),
     })
     closeRelayWithBrowser(browser, relay)
     return {
