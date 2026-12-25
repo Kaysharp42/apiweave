@@ -94,6 +94,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--reporter-junit-export <path>` | Where to write JUnit XML (default `apiweave-report.xml`). Naming a path turns the JUnit report on. |
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
 | `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
+| `--shard <i>/<n>` | Name this run part `i` of `n` in the HTML report. A label only: it does not choose the tests, `--project` does. |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
 | `-n, --iteration-count <n>` | Run `n` times; with `--iteration-data`, its first `n` rows. |
 | `-c, --concurrency <n>` | Load mode: run `n` iterations at once and report latency percentiles. Needs one workflow (`--workflow`). See [Load runs](#load-runs). |
@@ -122,6 +123,21 @@ The console report lists each workflow, a line per step with its time, and the f
 This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
 
 [![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
+
+### Which commit a report belongs to
+
+In GitHub Actions, GitLab CI, Azure Pipelines, Bitbucket Pipelines and Jenkins, the HTML report starts with the repository, branch, commit, pull request and a link to the CI job. The CLI reads them from the CI system's own variables. On a pull request it names the branch's own commit, not the temporary merge some systems test. What the CI system does not say is left out.
+
+Set these variables to correct a value, or on another CI system:
+
+| Variable | Meaning |
+|---|---|
+| `APIWEAVE_CODE_REPOSITORY` | Address of the code's repository. A login in it is removed. |
+| `APIWEAVE_CODE_COMMIT` | The commit under test. Jenkins needs it on pull requests, because its variables do not say whether it built the branch or a temporary merge. |
+| `APIWEAVE_BRANCH` | The branch. |
+| `APIWEAVE_PULL_REQUEST` | The pull request's number. |
+| `APIWEAVE_TESTS_COMMIT` | The commit of the tests, when they are in their own repository. By default it is read from the `.git` folder of the tests; the CLI does not start git. |
+| `APIWEAVE_BUILD_DIGEST` | The build under test, as `sha256:` and 64 hexadecimal digits. A tag such as `latest` exits `2`, because it can move to another build. |
 
 ## Data-driven runs
 

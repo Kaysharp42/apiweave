@@ -15,6 +15,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **`apiweave --version`** prints the CLI's version. The HTML report of a CLI run ends with what ran it: the CLI, Node.js, the operating system, and the browser that really started, with its version.
 - **`apiweave run` writes its reports when it is stopped.** On Ctrl+C or `SIGTERM`, as in a cancelled CI job, it cancels the running workflow, writes the reports with what ran until then, and exits `1`. Before, there was no report, or one that blamed the interrupted test.
+- **The HTML report of a CI run says which commit it belongs to.** It starts with the repository, branch, commit, pull request and a link to the CI job, read from GitHub Actions, GitLab CI, Azure Pipelines, Bitbucket Pipelines or Jenkins. `APIWEAVE_…` variables correct a value, and `--shard 2/4` names the part of a split run. See [Run APIWeave tests in CI](docs/guides/ci.md#which-commit-a-report-belongs-to).
 
 ### Changed
 

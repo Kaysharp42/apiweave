@@ -731,12 +731,54 @@ ${rows}
   </section>`
 }
 
+/** Which code and which CI job a run belongs to. What is not known is absent. */
+export interface ReportOrigin {
+  /** The code's repository, its address without a login. */
+  readonly repository?: string | undefined
+  readonly branch?: string | undefined
+  readonly commit?: string | undefined
+  /** Its number, as people see it. */
+  readonly pullRequest?: string | undefined
+  /** Whether the pull request comes from a fork; absent when CI does not say. */
+  readonly fork?: boolean | undefined
+  /** Only when the tests are not in the code's own checkout. */
+  readonly testsCommit?: string | undefined
+  readonly buildDigest?: string | undefined
+  /** `2/4`: which part of the pipeline's tests this run is. */
+  readonly shard?: string | undefined
+  /** An http(s) address without a login. */
+  readonly jobUrl?: string | undefined
+}
+
+/** What surrounds the results in an HTML report. */
+export interface ReportFrame {
+  readonly origin?: ReportOrigin
+  /** The programs that ran it. */
+  readonly ranWith?: readonly string[]
+}
+
+/** The start of a commit or digest, the whole of it on hover. */
+const shortId = (id: string): string => `<span title="${escapeHtml(id)}">${escapeHtml(id.replace("sha256:", "").slice(0, 10))}</span>`
+
+function htmlOrigin(origin: ReportOrigin): string {
+  const parts = [
+    origin.repository === undefined ? "" : escapeHtml(origin.repository.replace(/^https?:\/\//, "")),
+    origin.branch === undefined ? "" : `branch ${escapeHtml(origin.branch)}`,
+    origin.commit === undefined ? "" : `commit ${shortId(origin.commit)}`,
+    origin.pullRequest === undefined ? "" : `pull request ${escapeHtml(origin.pullRequest)}${origin.fork === true ? " from a fork" : ""}`,
+    origin.testsCommit === undefined ? "" : `tests at commit ${shortId(origin.testsCommit)}`,
+    origin.buildDigest === undefined ? "" : `build ${shortId(origin.buildDigest)}`,
+    origin.shard === undefined ? "" : `shard ${escapeHtml(origin.shard)}`,
+    origin.jobUrl === undefined ? "" : `<a href="${escapeHtml(origin.jobUrl)}">CI job</a>`,
+  ].filter((part) => part !== "")
+  return parts.length === 0 ? "" : `\n  <p class="meta">${parts.join(" · ")}</p>`
+}
+
 /**
  * A single self-contained HTML page: inline CSS, no script, no external asset
  * other than the evidence files it links to, when `evidence` names any.
- * `ranWith` names the programs that ran it, for the footer.
  */
-export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, ranWith: readonly string[] = []): string {
+export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, { origin = {}, ranWith = [] }: ReportFrame = {}): string {
   const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
   const title = `${report.title} — APIWeave run report`
@@ -755,6 +797,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   h1 { font-size: 1.4rem; margin: 0 0 4px; }
   h2 { font-size: 1.05rem; margin: 0 0 4px; }
   .meta, .type { color: var(--muted); font-size: 0.8rem; }
+  p.meta { margin: 4px 0; overflow-wrap: anywhere; } .meta a { color: inherit; }
   .status { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
   .totals { display: flex; gap: 24px; margin: 16px 0 24px; }
   .totals b { display: block; font-size: 1.5rem; }
@@ -777,7 +820,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
 <body>
 <main>
   <h1>${escapeHtml(report.title)}</h1>
-  <p class="meta">${escapeHtml(report.status)}${report.startedAt === null ? "" : ` · started ${escapeHtml(report.startedAt)}`}</p>
+  <p class="meta">${escapeHtml(report.status)}${report.startedAt === null ? "" : ` · started ${escapeHtml(report.startedAt)}`}</p>${htmlOrigin(origin)}
   <div class="totals">
     <div><b>${all.tests - all.failures - all.skipped}</b>passed</div>
     <div><b>${all.failures}</b>failed</div>
@@ -877,8 +920,8 @@ export function buildConsoleReport(input: ReportInput, color: boolean, evidence?
 
 // -------------------- Entry points --------------------
 
-export function buildReport(format: ReportFormat, input: ReportInput, evidence?: ReportEvidenceLookup, ranWith?: readonly string[]): string {
-  return format === "junit" ? buildJUnitReport(input, evidence) : buildHtmlReport(input, evidence, ranWith)
+export function buildReport(format: ReportFormat, input: ReportInput, evidence?: ReportEvidenceLookup, frame?: ReportFrame): string {
+  return format === "junit" ? buildJUnitReport(input, evidence) : buildHtmlReport(input, evidence, frame)
 }
 
 /** Builds the report and writes it to `filePath`, replacing any file there. */
