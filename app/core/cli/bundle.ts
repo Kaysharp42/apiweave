@@ -1,0 +1,131 @@
+import { RUN_BUNDLE_VERSION, RunBundleManifestSchema, RunBundleReportSchema, type RunBundleManifest, type RunBundleReport } from "@shared/run-bundle/format"
+import type { ProjectRunItem } from "@shared/types/ProjectRunItem"
+import type { ReportInput } from "../runner/reporters"
+import { BundleFiles } from "./bundle_files"
+import { projectRunsOf, type PlannedWorkflow } from "./not_run"
+
+/** What a run bundle says besides the results. Names in it may still hold a secret. */
+export interface BundleFacts extends Pick<RunBundleManifest, "bundleId" | "generator" | "pipeline" | "context" | "options" | "outcome" | "masking">, Pick<RunBundleReport, "source" | "projects"> {
+  /** Absent when the tests are not a workspace repository. */
+  readonly workspace: NonNullable<RunBundleReport["workspace"]> | undefined
+  /** The data rows the run was given; 0 when it had none. */
+  readonly rows: number
+}
+
+/**
+ * `--bundle`: one file with what the run produced. Only names are masked. A
+ * secret such as `pass` would otherwise rewrite the word `passed`, and one such
+ * as `main` the branch that a later run is compared with.
+ */
+export async function writeBundle(target: string, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): Promise<void> {
+  const files = new BundleFiles()
+  try {
+    files.addJson("report.json", RunBundleReportSchema.parse(report(input, plan, facts, mask)))
+    await files.write(target, (listed) => RunBundleManifestSchema.parse({ ...manifest(input, plan, facts, mask), files: listed }))
+  } finally {
+    files.remove()
+  }
+}
+
+function manifest(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): Omit<RunBundleManifest, "files"> {
+  const { generator, pipeline, context, options, outcome, masking } = facts
+  const { ci } = context
+  const { selection, environment } = options
+  return {
+    format: "apiweave-run-bundle",
+    version: RUN_BUNDLE_VERSION,
+    requires: [],
+    kind: "results",
+    bundleId: facts.bundleId,
+    createdAt: new Date().toISOString(),
+    generator,
+    pipeline,
+    context: { ...context, ci: ci === null ? null : { ...ci, jobName: ci.jobName === null ? null : mask(ci.jobName), runner: ci.runner === null ? null : mask(ci.runner) } },
+    options: {
+      ...options,
+      selection: { project: selection.project === null ? null : mask(selection.project), workflow: selection.workflow === null ? null : mask(selection.workflow) },
+      environment: environment === null ? null : { ...environment, name: mask(environment.name) },
+      overriddenVariables: options.overriddenVariables.map(mask),
+    },
+    outcome,
+    evidence: "none",
+    masking,
+    counts: countWorkflows(input, plan),
+  }
+}
+
+function report(input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, mask: (text: string) => string): RunBundleReport {
+  const { source, workspace, projects, rows } = facts
+  return {
+    kind: input.kind,
+    title: mask(input.kind === "run" ? input.workflow?.name ?? input.run.workflowId : input.kind === "project" ? input.projectName : input.title),
+    source,
+    workspace: workspace === undefined ? null : { ...workspace, name: mask(workspace.name) },
+    projects: projects.map((project) => ({ ...project, name: mask(project.name) })),
+    plan: plan.map(({ workflowId, name, projectId, enabled, selected, reason }) => ({
+      workflowId,
+      name: mask(name),
+      projectId,
+      enabled,
+      selected,
+      state: reason === null ? "ran" : selected ? "not-run" : "not-selected",
+      reason,
+    })),
+    projectRuns: projectRunsOf(input).map(({ projectRunId, projectId, status, startedAt, finishedAt, items }, index) => ({
+      projectRunId,
+      projectId,
+      iteration: input.kind === "iterations" ? { index: index + 1, count: rows } : null,
+      status,
+      startedAt,
+      finishedAt,
+      items: items.map((item) => ({ ...item, workflowName: mask(item.workflowName) })),
+    })),
+    runIds: startedRuns(input).map((run) => run.runId),
+    loadRunIds: input.kind === "load" ? [input.loadRun.loadRunId] : [],
+  }
+}
+
+interface StartedRun {
+  readonly runId: string
+  readonly workflowId: string
+  readonly status: ProjectRunItem["status"]
+}
+
+/** The runs the invocation started itself, in order; not those a workflow called. */
+function startedRuns(input: ReportInput): readonly StartedRun[] {
+  switch (input.kind) {
+    case "run":
+      return [input.run]
+    case "project":
+      return input.projectRun.items.flatMap(({ runId, workflowId, status }) => (runId === null ? [] : [{ runId, workflowId, status }]))
+    case "iterations":
+      return input.iterations.flatMap(startedRuns)
+    case "projects":
+      return input.projects.flatMap(startedRuns)
+    case "load":
+      return []
+  }
+}
+
+/** Each workflow once: failed when one of its runs did, else cancelled when one was, else passed. */
+function countWorkflows(input: ReportInput, plan: readonly PlannedWorkflow[]): RunBundleManifest["counts"] {
+  const statuses = new Map<string, Set<string>>()
+  for (const { workflowId, status } of input.kind === "load" ? [input.loadRun] : startedRuns(input)) {
+    const known = statuses.get(workflowId)
+    if (known === undefined) statuses.set(workflowId, new Set([status]))
+    else known.add(status)
+  }
+  const counts = { passed: 0, failed: 0, cancelled: 0, notRun: plan.filter(({ selected, reason }) => selected && reason !== null).length }
+  for (const seen of statuses.values()) {
+    if (seen.has("failed")) counts.failed += 1
+    else if (seen.size === 1 && seen.has("completed")) counts.passed += 1
+    else counts.cancelled += 1
+  }
+  return { workflows: counts.passed + counts.failed + counts.cancelled + counts.notRun, ...counts }
+}
+
+/** The values masked and the ones too short to be, for the manifest. */
+export function maskingFacts(secrets: Iterable<string>, shortest: number): RunBundleManifest["masking"] {
+  const values = [...secrets]
+  return { version: 1, secrets: values.length, unmaskedShortSecrets: values.filter((value) => value !== "" && value.length < shortest).length }
+}

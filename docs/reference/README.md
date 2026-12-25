@@ -26,6 +26,7 @@ None. Reference docs assume you already know what you are looking for. If you ar
 
 ## Compatibility
 
+- [Run Bundle](run-bundle.md): the file `apiweave run --bundle` writes for other programs to read, field by field.
 - [Compatibility and Deprecation Policy](compatibility.md): what 1.x keeps stable for MCP tools, workspace repositories, `.aweproject` bundles and the CLI, and how deprecations work.
 
 ## Limitations

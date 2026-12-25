@@ -94,6 +94,8 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--reporter-junit-export <path>` | Where to write JUnit XML (default `apiweave-report.xml`). Naming a path turns the JUnit report on. |
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
 | `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
+| `--bundle <file>` | Also write one file with the results, what did not run and where it ran, for other tools to read. See [Run Bundle](../reference/run-bundle.md). |
+| `--pipeline <key>` | Join the bundles of one CI run under this key. Default: taken from the CI system. |
 | `--shard <i>/<n>` | Name this run part `i` of `n` in the HTML report. A label only: it does not choose the tests, `--project` does. |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
 | `-n, --iteration-count <n>` | Run `n` times; with `--iteration-data`, its first `n` rows. |
@@ -145,6 +147,7 @@ Set these variables to correct a value, or on another CI system:
 | `APIWEAVE_BRANCH` | The branch. |
 | `APIWEAVE_PULL_REQUEST` | The pull request's number. |
 | `APIWEAVE_TESTS_COMMIT` | The commit of the tests, when they are in their own repository. By default it is read from the `.git` folder of the tests; the CLI does not start git. |
+| `APIWEAVE_PIPELINE_KEY` | The same as `--pipeline`. |
 | `APIWEAVE_BUILD_DIGEST` | The build under test, as `sha256:` and 64 hexadecimal digits. A tag such as `latest` exits `2`, because it can move to another build. |
 
 ## Data-driven runs

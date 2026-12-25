@@ -110,7 +110,7 @@ jobs:
           status=0
           node dist/cli/apiweave.cjs run core/cli/__fixtures__/web-login.json --browser chrome \
             --var BASE_URL=http://127.0.0.1:8787 --var TEST_EMAIL=ci@example.com --var HEADING=Nope \
-            --evidence-dir "$RUNNER_TEMP/evidence" \
+            --evidence-dir "$RUNNER_TEMP/evidence" --bundle "$RUNNER_TEMP/web-fail/results.awb" \
             --reporter cli,junit,html --reporter-junit-export "$RUNNER_TEMP/web-fail/junit.xml" \
             --reporter-html-export "$RUNNER_TEMP/web-fail/report.html" \
             > "$RUNNER_TEMP/web-fail/console.txt" 2>&1 || status=$?
@@ -121,6 +121,9 @@ jobs:
           grep -q 'class="shot"' "$RUNNER_TEMP/web-fail/report.html"
           # On a pull request the branch's own commit, not GitHub's temporary merge.
           grep -q "commit <span title=\"$EXPECTED_COMMIT\"" "$RUNNER_TEMP/web-fail/report.html"
+          tar -xzf "$RUNNER_TEMP/web-fail/results.awb" -C "$RUNNER_TEMP/web-fail"
+          jq -e --arg commit "$EXPECTED_COMMIT" --arg run "$GITHUB_RUN_ID" '.context.code.commit == $commit and .context.ci.runId == $run
+            and (.pipeline.key | endswith(":" + $run)) and .outcome.status == "failed" and (.generator.browsers | length) == 1' "$RUNNER_TEMP/web-fail/manifest.json"
           if grep -rq ci-browser-pass-4821 "$RUNNER_TEMP/web-fail" "$RUNNER_TEMP/evidence"; then
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1

@@ -10,7 +10,7 @@ import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
-import { nameSlug } from "@shared/workspace-repo/format"
+import { WORKSPACE_FORMAT_VERSION, nameSlug } from "@shared/workspace-repo/format"
 import { version } from "../../package.json"
 import { initDatabase } from "../db"
 import { readCheckedOutCommit } from "../git/code_folder"
@@ -39,16 +39,18 @@ import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
 import { ArtifactFiles } from "./artifact_files"
-import { readRunOrigin } from "./ci_context"
+import { maskingFacts, writeBundle, type BundleFacts } from "./bundle"
+import { checkBundleTarget } from "./bundle_files"
+import { readBundleContext, readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
-import { workflowsNotRun } from "./not_run"
+import { planWorkflows, workflowsNotRun, type PlannedWorkflow } from "./not_run"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
 import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
 import { MAX_LOAD_ITERATIONS, buildLoadRun, startLoadRun } from "../runner/load"
 import { generateId } from "../id"
-import { createSecretMasker } from "../runner/secret_masker"
+import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../runner/secret_masker"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
@@ -115,6 +117,10 @@ Options:
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
       --evidence-dir <dir>        Write each failed browser step's screenshot and
                                   ARIA snapshot here; the reports link them
+      --bundle <file>             Also write one file with the results, what did not
+                                  run and where it ran, for other tools to read
+      --pipeline <key>            Join the bundles of one CI run under this key
+                                  (default: taken from the CI system)
       --shard <i>/<n>             Name this run part i of n in the reports; it
                                   does not choose the tests, --project does
   -d, --iteration-data <file>     Run once per row of a CSV or JSON array file;
@@ -211,6 +217,9 @@ interface CliOptions {
   readonly htmlPath: string
   /** Where failed browser steps' screenshots and ARIA snapshots are written; absent: nowhere. */
   readonly evidenceDir: string | undefined
+  /** Where the run bundle is written; absent: nowhere. */
+  readonly bundle: string | undefined
+  readonly pipeline: string | undefined
   /** `<i>/<n>`: a label only. */
   readonly shard: string | undefined
   readonly iterationData: string | undefined
@@ -252,6 +261,8 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       "reporter-junit-export": { type: "string" },
       "reporter-html-export": { type: "string" },
       "evidence-dir": { type: "string" },
+      bundle: { type: "string" },
+      pipeline: { type: "string" },
       shard: { type: "string" },
       "iteration-data": { type: "string", short: "d" },
       "iteration-count": { type: "string", short: "n" },
@@ -312,6 +323,8 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     junitPath: path.resolve(cwd, values["reporter-junit-export"] ?? "apiweave-report.xml"),
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
     evidenceDir: resolve(values["evidence-dir"]),
+    bundle: resolve(values.bundle),
+    pipeline: values.pipeline,
     shard: parseShard(values.shard),
     iterationData: resolve(values["iteration-data"]),
     iterationCount,
@@ -469,7 +482,12 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   const rows = readIterationRows(options)
   // Read first: a wrong value must stop the run before anything is sent.
   const testsFolder = repository === undefined ? path.dirname(options.file) : options.file
-  const origin = readRunOrigin(io.env, await readCheckedOutCommit(testsFolder), options.shard)
+  const checkedOut = await readCheckedOutCommit(testsFolder)
+  const origin = readRunOrigin(io.env, checkedOut, options.shard)
+  // Known before the run: outside CI it is also the pipeline's key.
+  const bundleId = generateId()
+  const context = options.bundle === undefined ? undefined : readBundleContext(io.env, origin, checkedOut, options.pipeline, bundleId)
+  if (options.bundle !== undefined) requireBundleTarget(options.bundle)
   const envFileVariables = options.envFile === undefined ? {} : readKeyValueFile(options.envFile, "--env-file")
   // A Postman environment is the collection's own environment, converted with it, not overrides.
   const postmanEnvironment = isPostmanCollection(bundle) && isPostmanEnvironment(envFileVariables) ? envFileVariables : undefined
@@ -502,11 +520,12 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     // and `--var` are layered on whichever environments will be used.
     const available = repos.environments.listByWorkspace(workspaceId).items
     const environmentId = options.env === undefined ? undefined : pickEnvironment(available, options.env, where)
+    const overrides = {
+      ...(postmanEnvironment === undefined ? envFileVariables : {}),
+      ...Object.fromEntries(parsePairs(options.vars, "--var")),
+    }
     layerOverrides(
-      {
-        ...(postmanEnvironment === undefined ? envFileVariables : {}),
-        ...Object.fromEntries(parsePairs(options.vars, "--var")),
-      },
+      overrides,
       available,
       environmentId,
       workspaceId,
@@ -523,11 +542,11 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
       network,
     )
-    const browsers = new Set<string>()
+    const browsers = new Map<string, { readonly name: string; readonly version: string }>()
     const browserLaunch: BrowserLaunchSettings = {
       ...cliBrowserLaunch(options, network),
       ownSignals: io.stop !== undefined,
-      onLaunch: (browser) => browsers.add(`${browser.name} ${browser.version}`),
+      onLaunch: ({ name, version }) => browsers.set(`${name} ${version}`, { name, version }),
     }
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
@@ -559,24 +578,41 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     scheduler = runScheduler
     const runTarget = (target: CliTarget, data?: IterationRow): Promise<SingleReportInput> =>
       runOnce(runScheduler, target, workspaceId, environmentId, repos, data)
-    const frameOf = (input: ReportInput): ReportFrame => mask({
+    const planOf = (input: ReportInput): PlannedWorkflow[] => planWorkflows(input, {
+      workspaceId,
+      projectIds: new Set(targets.flatMap((target) => (target.kind === "project" ? [target.projectId] : []))),
+      workflowId: targets.find((target) => target.kind === "workflow")?.workflowId,
+      bail: options.bail,
+    }, repos)
+    const frameOf = (plan: readonly PlannedWorkflow[]): ReportFrame => mask({
       origin,
-      notRun: workflowsNotRun(input, {
-        workspaceId,
-        projectIds: new Set(targets.flatMap((target) => (target.kind === "project" ? [target.projectId] : []))),
-        pickedWorkflow: options.workflow !== undefined,
-        bail: options.bail,
-      }, repos),
-      ranWith: [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers],
+      notRun: workflowsNotRun(plan, repos.collections),
+      ranWith: [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
     })
+    const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean): Promise<number> => {
+      if (context !== undefined) await saveBundle(options, io, mask, input, plan, {
+        ...context,
+        bundleId,
+        rows: rows?.length ?? 0,
+        source: sourceOf(repository, bundle),
+        workspace: repository && { id: workspaceId, name: repository.workspace.name, formatVersion: WORKSPACE_FORMAT_VERSION },
+        projects: repos.collections.listByWorkspace(workspaceId).items.map(({ collectionId, name }) => ({ projectId: collectionId, name })),
+        generator: { name: "@apiweave/cli", version, node: process.versions.node, os: `${process.platform}-${process.arch}`, browsers: [...browsers.values()] },
+        options: bundleOptions(options, available.find((environment) => environment.environmentId === environmentId), Object.keys(overrides)),
+        outcome: outcomeOf(passed, io.stop),
+        masking: maskingFacts(secrets.values(), MIN_MASKED_SECRET_LENGTH),
+      })
+      return passed ? EXIT_PASSED : EXIT_FAILED
+    }
     if (options.concurrency !== undefined) {
       const target = targets[0]!
       if (imported.title !== undefined || targets.length !== 1 || target.kind !== "workflow") {
         throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
       }
       const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
-      writeReports(mask(input), options, io, frameOf(input))
-      return input.loadRun.status === "completed" ? EXIT_PASSED : EXIT_FAILED
+      const plan = planOf(input)
+      writeReports(mask(input), options, io, frameOf(plan))
+      return await finish(input, plan, input.loadRun.status === "completed")
     }
     const { input, passed } = imported.title === undefined
       ? await runIterations((data) => runTarget(targets[0]!, data), rows, options.bail)
@@ -596,17 +632,64 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
             loadRun: (runId) => mask(repos.runs.getById(runId)),
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
           })
-    writeReports(masked, options, io, frameOf(input), evidence)
+    const plan = planOf(input)
+    writeReports(masked, options, io, frameOf(plan), evidence)
     if (evidence !== undefined && evidence.missingScreenshots > 0) {
       io.stderr.write(`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
     }
-    return passed ? EXIT_PASSED : EXIT_FAILED
+    return await finish(input, plan, passed)
   } finally {
     await scheduler?.shutdown(0)
     await http?.close()
     database.close()
     artifacts?.remove()
   }
+}
+
+/** Before anything runs: a bundle that has nowhere to go is a usage error. */
+function requireBundleTarget(target: string): void {
+  try {
+    checkBundleTarget(target)
+  } catch (error) {
+    throw new UsageError(`--bundle: cannot write ${target}: ${errorMessage(error)}`)
+  }
+}
+
+/** The tests have run by now: a bundle that cannot be written does not change how they ended. */
+async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts): Promise<void> {
+  try {
+    await writeBundle(options.bundle!, input, plan, facts, mask)
+    if (options.reporters.has("cli")) io.stdout.write(`Run bundle: ${options.bundle}\n`)
+  } catch (error) {
+    io.stderr.write(mask(`apiweave: the run bundle could not be written: ${errorMessage(error)}\n`))
+  }
+}
+
+/** The options that change what the results mean. */
+function bundleOptions(options: CliOptions, environment: Environment | undefined, overriddenVariables: string[]): BundleFacts["options"] {
+  return {
+    selection: { project: options.project ?? null, workflow: options.workflow ?? null },
+    environment: environment === undefined ? null : { id: environment.environmentId, name: environment.name },
+    contract: options.contract ?? null,
+    updateSnapshots: options.updateSnapshots,
+    insecure: options.insecure,
+    bail: options.bail,
+    overriddenVariables,
+    browser: options.browser ?? null,
+  }
+}
+
+/** A stopped run ends with 1, whatever its runs say. */
+function outcomeOf(passed: boolean, stop: AbortSignal | undefined): BundleFacts["outcome"] {
+  if (stop?.aborted === true) return { status: "cancelled", exitCode: 1 }
+  return passed ? { status: "passed", exitCode: 0 } : { status: "failed", exitCode: 1 }
+}
+
+/** What kind of file or folder the tests came from. */
+function sourceOf(repository: WorkspaceSnapshot | undefined, bundle: unknown): BundleFacts["source"] {
+  if (repository !== undefined) return "repository"
+  if (isPostmanCollection(bundle)) return "postman"
+  return isRecord(bundle) && bundle["type"] === "aweproject" ? "project-bundle" : "workflow-export"
 }
 
 /** `--shard 2/4`: part 2 of 4. */

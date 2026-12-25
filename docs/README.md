@@ -119,6 +119,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 - [Dynamic Functions](reference/dynamic-functions.md): the functions callable inside a placeholder, with signatures and examples.
 - [Environment Variables](reference/environment-variables.md): every variable the app reads or sets, with defaults.
 - [Compatibility and Deprecation Policy](reference/compatibility.md): what 1.x keeps stable for agents, repositories, bundles and the CLI.
+- [Run Bundle](reference/run-bundle.md): the file `apiweave run --bundle` writes for other programs to read.
 - [Known Limitations](reference/known-limitations.md): platform floors, signing and update paths, git sync boundaries, import limits and the execution model.
 - [Releases and the Update Channel](reference/release-and-updates.md): how a release reaches installed clients and how one is pulled back.
 

@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { readRunOrigin, type Env } from "../ci_context"
+import { readBundleContext, readRunOrigin, type Env } from "../ci_context"
 
 const HEAD = "a".repeat(40)
 const MERGE = "b".repeat(40)
@@ -126,5 +126,77 @@ describe("readRunOrigin", () => {
 
   it("refuses a build named by a tag", () => {
     expect(() => readRunOrigin({ APIWEAVE_BUILD_DIGEST: "shop:latest" }, undefined, undefined)).toThrow("APIWEAVE_BUILD_DIGEST must be sha256:")
+  })
+})
+
+/** What a bundle says about a run whose tests are checked out at `checkedOut`. */
+function bundled(env: Env, checkedOut?: string, { shard, key }: { shard?: string; key?: string } = {}): ReturnType<typeof readBundleContext> {
+  return readBundleContext(env, readRunOrigin(env, checkedOut, shard), checkedOut, key, "BUNDLE")
+}
+
+describe("readBundleContext", () => {
+  const shop = { repository: "https://github.com/shopflow/shop", commit: HEAD, branch: "fix-payment" }
+
+  it("GitHub: a pull request names the temporary merge beside its own commit", () => {
+    const env = { ...githubPullRequest("someone/shop"), GITHUB_RUN_ATTEMPT: "2", GITHUB_JOB: "e2e", RUNNER_NAME: "runner-7", GITHUB_BASE_REF: "main" }
+    expect(bundled(env, MERGE, { shard: "2/4" })).toEqual({
+      pipeline: { key: "github-actions:github.com/shopflow/shop:918", attempt: 2, shard: { index: 2, total: 4 } },
+      context: {
+        code: { ...shop, mergeCommit: MERGE, buildDigest: null },
+        tests: shop,
+        pullRequest: { number: 318, targetBranch: "main", headCommit: HEAD, fork: true },
+        trigger: "pull-request",
+        ci: { system: "github-actions", runId: "918", jobId: "e2e", jobName: null, url: github.jobUrl, runner: "runner-7" },
+      },
+    })
+  })
+
+  it("names what started the run and its key on every CI", () => {
+    const facts = (env: Env): unknown[] => {
+      const { pipeline, context } = bundled(env)
+      return [pipeline.key, pipeline.attempt, context.trigger, context.ci?.jobName, context.ci?.runner]
+    }
+    expect(facts({ ...GITHUB, GITHUB_EVENT_NAME: "workflow_dispatch" })).toEqual(["github-actions:github.com/shopflow/shop:918", 1, "manual", null, null])
+
+    const gitlab = { GITLAB_CI: "true", CI_PROJECT_URL: "https://gitlab.com/shopflow/shop", CI_PIPELINE_ID: "55", CI_PIPELINE_SOURCE: "schedule", CI_JOB_NAME: "e2e 1/2", CI_RUNNER_DESCRIPTION: "shared" }
+    expect(facts(gitlab)).toEqual(["gitlab-ci:gitlab.com/shopflow/shop:55", 1, "schedule", "e2e 1/2", "shared"])
+    // Jobs run again keep the pipeline's id, with other tests perhaps.
+    expect(facts({ ...gitlab, APIWEAVE_TESTS_COMMIT: TESTS })[0]).toBe(`gitlab-ci:gitlab.com/shopflow/shop:55:${TESTS}`)
+
+    expect(facts({
+      TF_BUILD: "True", BUILD_REPOSITORY_URI: "https://shopflow@dev.azure.com/shopflow/web/_git/shop", BUILD_BUILDID: "77", BUILD_REASON: "IndividualCI",
+      SYSTEM_JOBATTEMPT: "3", SYSTEM_JOBDISPLAYNAME: "E2E", AGENT_NAME: "Agent 1",
+    })).toEqual(["azure-pipelines:dev.azure.com/shopflow/web/_git/shop:77", 3, "push", "E2E", "Agent 1"])
+
+    expect(facts({ BITBUCKET_BUILD_NUMBER: "5", BITBUCKET_PIPELINE_UUID: "{ab}", BITBUCKET_STEP_RUN_NUMBER: "1", BITBUCKET_GIT_HTTP_ORIGIN: "http://bitbucket.org/shopflow/shop" }))
+      .toEqual(["bitbucket-pipelines:bitbucket.org/shopflow/shop:{ab}", 1, "other", null, null])
+
+    expect(facts({ JENKINS_URL: "https://ci.example.com/jenkins/", BUILD_TAG: "jenkins-shop-3", JOB_NAME: "shop", NODE_NAME: "agent-2", GIT_URL: "git@github.com:shopflow/shop.git" }))
+      .toEqual(["jenkins:ci.example.com/jenkins:jenkins-shop-3", 1, "other", "shop", "agent-2"])
+  })
+
+  it("Jenkins: names the merge once the pipeline says which commit is the branch's own", () => {
+    const jenkins = { JENKINS_URL: "https://ci.example.com/", GIT_URL: "https://github.com/shopflow/shop", GIT_COMMIT: MERGE, CHANGE_ID: "4", CHANGE_BRANCH: "fix-payment", CHANGE_TARGET: "main" }
+    expect(bundled(jenkins).context.code).toMatchObject({ commit: null, mergeCommit: null })
+    expect(bundled({ ...jenkins, APIWEAVE_CODE_COMMIT: HEAD }).context).toMatchObject({ code: { commit: HEAD, mergeCommit: MERGE }, pullRequest: { number: 4, targetBranch: "main", headCommit: HEAD, fork: null } })
+  })
+
+  it("keeps the code and the tests apart", () => {
+    const push = { ...GITHUB, GITHUB_EVENT_NAME: "push", GITHUB_SHA: TESTS, GITHUB_REF_TYPE: "branch", GITHUB_REF_NAME: "main" }
+    const tests = { repository: "https://github.com/shopflow/shop", commit: TESTS, branch: "main" }
+    // A pipeline of the tests' own repository that names the code it tests.
+    const code = { APIWEAVE_CODE_REPOSITORY: "https://github.com/shopflow/api", APIWEAVE_CODE_COMMIT: HEAD, APIWEAVE_BRANCH: "release" }
+    expect(bundled({ ...push, ...code }, TESTS).context).toMatchObject({ code: { repository: "https://github.com/shopflow/api", commit: HEAD, branch: "release", mergeCommit: null }, tests })
+    // Tests fetched from somewhere else: only their commit is known.
+    expect(bundled(push, MERGE).context).toMatchObject({ code: tests, tests: { repository: null, commit: MERGE, branch: null } })
+    expect(bundled(push).context.tests).toEqual({ repository: null, commit: null, branch: null })
+  })
+
+  it("takes a key from the option, then from the variable, and refuses what cannot be one", () => {
+    expect(bundled({ ...GITHUB, APIWEAVE_PIPELINE_KEY: "nightly-7" }).pipeline.key).toBe("nightly-7")
+    expect(bundled({ APIWEAVE_PIPELINE_KEY: "nightly-7" }, undefined, { key: "mine" }).pipeline.key).toBe("mine")
+    expect(bundled({}).pipeline.key).toBe("local:BUNDLE")
+    for (const key of ["", "a\nb", "x".repeat(201)]) expect(() => bundled({}, undefined, { key })).toThrow("the pipeline key")
+    expect(() => bundled({ APIWEAVE_PULL_REQUEST: "PR-5" })).toThrow("the pull request must be a number")
   })
 })
