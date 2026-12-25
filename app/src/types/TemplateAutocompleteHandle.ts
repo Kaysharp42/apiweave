@@ -2,7 +2,7 @@ import type {
   ChangeEvent,
   KeyboardEvent,
   ReactNode,
-  Ref,
+  RefCallback,
   SyntheticEvent,
 } from "react";
 
@@ -18,7 +18,7 @@ export interface TemplateAutocompleteHandle<
   E extends HTMLInputElement | HTMLTextAreaElement,
 > {
   readonly props: {
-    readonly ref: Ref<E>;
+    readonly ref: RefCallback<E>;
     readonly value: string;
     readonly onChange: (event: ChangeEvent<E>) => void;
     readonly onSelect: (event: SyntheticEvent<E>) => void;

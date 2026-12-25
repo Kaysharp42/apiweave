@@ -52,12 +52,12 @@ export function durationText(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
 }
 
-/** Everything a film says about one step that ran. Its id, place and chapter are the caller's. */
+/** Everything a film says about one step that ran. Its id and place are the caller's. */
 export function executedStep(
   run: Run,
   result: RunResult,
   node: WorkflowNode | undefined,
-): Omit<RunFilmStep, "id" | "part" | "nodeId" | "chapter"> {
+): Omit<RunFilmStep, "id" | "part" | "nodeId"> {
   const outcome = result.status === "passed" ? "passed" : "failed"
   const request = requestOf(result)
   const statusCode = statusCodeOf(result) ?? null

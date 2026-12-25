@@ -18,6 +18,6 @@ export const BrowserRecordingRequestSchema = z
       .string()
       .min(1)
       .max(2_048)
-      .describe("The page the recording opens. May contain `{{env.*}}` placeholders, filled from the environment."),
+      .describe("The page the recording opens. May contain `{{env.*}}` and `{{variables.*}}` placeholders, filled from the environment and the workflow's stored variables."),
   })
   .strict()

@@ -267,15 +267,24 @@ export function TemplateTextArea({
 export function TemplateInput({
   value,
   onValueChange,
+  inputRef,
   ...rest
 }: TemplateInputProps) {
   const { props, list } = useTemplateAutocomplete<HTMLInputElement>(
     value,
     onValueChange,
   );
+  const { ref: attachField, ...fieldProps } = props;
+  const attach = useCallback(
+    (element: HTMLInputElement | null): void => {
+      attachField(element);
+      if (inputRef) inputRef.current = element;
+    },
+    [attachField, inputRef],
+  );
   return (
     <>
-      <Input {...rest} {...props} />
+      <Input {...rest} {...fieldProps} ref={attach} />
       {list}
     </>
   );

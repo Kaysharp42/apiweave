@@ -14,6 +14,7 @@ import type { SequencedRecordedStep } from "@shared/types/SequencedRecordedStep"
 import type { PickedBrowserElement } from "../types/PickedBrowserElement";
 import type { RecordingPhase } from "../types/RecordingPhase";
 import { browser } from "../utils/apiweaveClient";
+import { queueToast } from "../utils/toastQueue";
 
 type BrowserRecordingPatch = {
   -readonly [Key in keyof BrowserRecordingState]?: BrowserRecordingState[Key];
@@ -1039,7 +1040,7 @@ function applyEvent(event: BrowserRecordingEvent): void {
   }
   if (state.phase === "idle") return;
   if (event.kind === "warning") {
-    toast.warning(event.message);
+    queueToast("recording", "warning", event.message);
     return;
   }
   if (event.kind === "replayed") {

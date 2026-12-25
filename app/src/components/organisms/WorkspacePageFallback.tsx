@@ -7,10 +7,11 @@ import type { WorkspacePageFallbackProps } from "../../types";
 /** A workspace settings page before its workspace is ready, or without one. */
 export function WorkspacePageFallback({
   header,
+  head,
   state,
 }: WorkspacePageFallbackProps) {
   return (
-    <PageColumn>
+    <PageColumn head={head}>
       {header}
       {state === "loading" ? (
         <div className="flex justify-center p-6">

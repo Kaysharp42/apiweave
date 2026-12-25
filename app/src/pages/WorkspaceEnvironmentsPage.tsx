@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Globe, Plus, Layers } from "lucide-react";
 import { Badge } from "../components/atoms/Badge";
 import { Button } from "../components/atoms/Button";
+import { BackToWorkflowButton } from "../components/molecules/BackToWorkflowButton";
 import { Card } from "../components/molecules/Card";
 import { ConfirmDialog } from "../components/molecules/ConfirmDialog";
 import { EmptyState } from "../components/molecules/EmptyState";
@@ -360,16 +361,19 @@ export default function WorkspaceEnvironmentsPage() {
     />
   );
 
+  // Not beside an open form: leaving the page would drop its draft unasked.
+  const head = viewMode === "list" ? <BackToWorkflowButton /> : undefined;
+
   // An open form stays up through a reload: replacing it would lose its draft.
   if (
     isWorkspaceLoading ||
     ((loading || storeIsLoading) && viewMode === "list")
   ) {
-    return <WorkspacePageFallback header={header} state="loading" />;
+    return <WorkspacePageFallback head={head} header={header} state="loading" />;
   }
 
   if (!workspaceId) {
-    return <WorkspacePageFallback header={header} state="unavailable" />;
+    return <WorkspacePageFallback head={head} header={header} state="unavailable" />;
   }
 
   // By id: the record kept at the click is the old one after a branch switch.
@@ -417,7 +421,7 @@ export default function WorkspaceEnvironmentsPage() {
         ];
 
   return (
-    <PageColumn>
+    <PageColumn head={head}>
       {header}
 
       {error && (

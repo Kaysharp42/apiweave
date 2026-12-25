@@ -1,5 +1,4 @@
-import { isCanvasOnlyNode, isFrameNode } from "@shared/graph/frames"
-import { findChapters } from "@shared/layout/findChapters"
+import { isCanvasOnlyNode } from "@shared/graph/frames"
 import type { Run } from "@shared/types/Run"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ProjectRunItem } from "@shared/types/ProjectRunItem"
@@ -26,13 +25,6 @@ export interface RunFilmDeps {
 
 type Graph = Pick<Workflow, "name" | "nodes" | "edges">
 
-/** A film's steps without the called workflow nesting: where one run's steps sit in the film. */
-interface Placement {
-  /** The caller's node on the watched canvas; undefined for the watched run itself. */
-  readonly nodeId?: string
-  readonly chapter?: string
-}
-
 /** Points on the graph, never steps of a test. */
 const NOT_STEPS: ReadonlySet<string> = new Set(["start", "end"])
 
@@ -50,7 +42,7 @@ export class RunFilmService {
     if (run.iteration?.load === true) throw new ValidationError("A load run has no video.")
     const current = this.deps.workflows.getByIdInWorkspace(run.workflowId, workspaceId)
     const ran = this.graphThatRan(run, current)
-    const steps = await this.stepsOf(workspaceId, run, ran, current, {})
+    const steps = await this.stepsOf(workspaceId, run, ran, current)
     const failed = steps.find((step) => step.outcome === "failed")
     const title = ran?.name ?? current?.name ?? run.workflowId
     const note = run.status === "completed" || failed !== undefined ? null : (run.failureMessage ?? run.error ?? null)
@@ -131,22 +123,22 @@ export class RunFilmService {
     return kept === undefined ? undefined : this.deps.workflows.revisions.get(run.workflowId, kept.revisionId)?.snapshot
   }
 
+  /** `callerId` is the calling node on the watched canvas; undefined for the watched run itself. */
   private async stepsOf(
     workspaceId: string,
     run: Run,
     ran: Graph | undefined,
     current: Workflow | undefined,
-    placement: Placement,
+    callerId?: string,
   ): Promise<RunFilmStep[]> {
     // An edited workflow still names the steps it kept; what it checks may have changed.
     const names = new Map((ran ?? current)?.nodes.map((node) => [node.nodeId, ran === undefined ? withoutConfig(node) : node]))
-    const chapters = placement.chapter === undefined ? chaptersOf(ran) : undefined
     const executed = inStartOrder(run.results.filter(hasRun))
     const steps: RunFilmStep[] = []
     for (const result of executed) {
       const node = names.get(result.nodeId)
       if (NOT_STEPS.has(node?.type ?? "") || (node !== undefined && isCanvasOnlyNode(node))) continue
-      const nodeId = placement.nodeId ?? result.nodeId
+      const nodeId = callerId ?? result.nodeId
       const called = await this.calledSteps(workspaceId, result, nodeId)
       steps.push(...called)
       // The call itself adds nothing once its steps are shown, unless it failed for a reason of its own.
@@ -155,11 +147,10 @@ export class RunFilmService {
         id: `${run.runId}:${result.nodeId}`,
         part: 0,
         nodeId,
-        chapter: placement.chapter ?? chapters?.get(result.nodeId) ?? null,
         ...executedStep(run, result, node),
       })
     }
-    return ran === undefined ? steps : [...steps, ...notRunSteps(run, ran, executed, placement, chapters)]
+    return ran === undefined ? steps : [...steps, ...notRunSteps(run, ran, executed, callerId)]
   }
 
   /** A called workflow's own steps, when its run is still kept. A for-each call stays one step. */
@@ -170,7 +161,7 @@ export class RunFilmService {
       const child = await this.deps.runs.get(workspaceId, childRunId)
       const current = this.deps.workflows.getByIdInWorkspace(child.workflowId, workspaceId)
       const ran = this.graphThatRan(child, current)
-      return await this.stepsOf(workspaceId, child, ran, current, { nodeId, chapter: ran?.name ?? current?.name ?? "Called workflow" })
+      return await this.stepsOf(workspaceId, child, ran, current, nodeId)
     } catch (error) {
       if (error instanceof NotFoundError) return []
       throw error
@@ -226,23 +217,11 @@ function withoutConfig(node: WorkflowNode): WorkflowNode {
   return node.type === "browser" ? node : ({ ...node, config: undefined } as WorkflowNode)
 }
 
-function chaptersOf(graph: Graph | undefined): ReadonlyMap<string, string> {
-  if (graph === undefined) return new Map()
-  const frames = new Map(graph.nodes.filter(isFrameNode).map((frame) => [frame.nodeId, frame.label?.trim() || "Group"]))
-  const found = findChapters(graph.nodes, graph.edges).flatMap((chapter) => chapter.nodeIds.map((id): [string, string] => [id, chapter.name]))
-  const framed = graph.nodes.flatMap((node): [string, string][] => {
-    const name = node.parentId === undefined ? undefined : frames.get(node.parentId)
-    return name === undefined ? [] : [[node.nodeId, name]]
-  })
-  return new Map([...found, ...framed])
-}
-
 function notRunSteps(
   run: Run,
   graph: Graph,
   executed: readonly RunResult[],
-  placement: Placement,
-  chapters: ReadonlyMap<string, string> | undefined,
+  callerId: string | undefined,
 ): RunFilmStep[] {
   const ran = new Set(executed.map((result) => result.nodeId))
   const nodes = new Map(graph.nodes.map((node) => [node.nodeId, node]))
@@ -268,12 +247,11 @@ function notRunSteps(
       return {
         id: `${run.runId}:${node.nodeId}`,
         part: 0,
-        nodeId: placement.nodeId ?? node.nodeId,
+        nodeId: callerId ?? node.nodeId,
         name,
         type: node.type,
         outcome: "not-run",
         durationMs: 0,
-        chapter: placement.chapter ?? chapters?.get(node.nodeId) ?? null,
         caption: `${name} did not run: ${note}`,
         request: null,
         statusCode: null,
