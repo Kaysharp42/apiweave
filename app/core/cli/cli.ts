@@ -555,9 +555,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
-    // Only --evidence-dir and the bundle read the screenshots back.
-    const readsScreenshots = options.evidenceDir !== undefined || (options.bundle !== undefined && options.bundleEvidence !== "none")
-    const evidenceFiles: ArtifactFiles | undefined = readsScreenshots ? new ArtifactFiles() : undefined
+    // Only --evidence-dir and the bundle read the screenshots back, and only the bundle the footage.
+    const bundlesPictures = options.bundle !== undefined && options.bundleEvidence !== "none"
+    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir !== undefined || bundlesPictures ? new ArtifactFiles() : undefined
     artifacts = evidenceFiles
     const runScheduler = new RunScheduler({
       runs: repos.runs,
@@ -573,6 +573,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       snapshots,
       ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
       ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
+      // A picture cannot be masked afterwards, so every secret counts, also one no workflow reads.
+      ...(bundlesPictures ? { keepFootage: () => true, hiddenOnPages: [...secrets.values()] } : {}),
       browser: () => browserLaunch,
       ...(io.stop === undefined ? {} : { stop: io.stop }),
       resolveSecret: async (name) => {

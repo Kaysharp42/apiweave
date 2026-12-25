@@ -248,6 +248,12 @@ export interface ExecutorDeps {
    * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
+  /**
+   * Secrets the caller holds that the run may never look up, such as one typed
+   * into a workflow. Painted over in screenshots and kept out of footage, like
+   * the run's own. Text is left to the caller to mask.
+   */
+  readonly hiddenOnPages?: readonly string[]
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
   readonly saveSecret?: (name: string, value: string) => Promise<void>
   /** Workspace-scoped workflow lookup for `type: "workflow"` nodes. Undefined disables the node type entirely. */
@@ -1432,7 +1438,7 @@ export class WorkflowExecutor {
       return await this.browserSession.run(async (pages): Promise<NodeResult> => {
         const { page } = pages
         const recorder: FootageRecorder | null = this.deps.saveFootage === undefined ? null : await footageRecorder(page)
-        await recorder?.begin(this.maskedValues())
+        await recorder?.begin(this.hiddenOnPages())
         let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
         // one of its network codes; it never fails a step on its own.
@@ -1498,7 +1504,7 @@ export class WorkflowExecutor {
     passed: boolean,
     recorder: FootageRecorder | null,
     cancelSignal: AbortSignal | undefined,
-  ): Promise<Pick<BrowserStepResult, "ariaSnapshot" | "screenshotArtifactId" | "footageArtifactId" | "evidenceNote" | "url" | "title">> {
+  ): Promise<Pick<BrowserStepResult, "ariaSnapshot" | "screenshotArtifactId" | "footageArtifactId" | "footageSkipped" | "evidenceNote" | "url" | "title">> {
     // Settle first: a click that signs in navigates a moment later, and a
     // page fills in once its data arrives, so reading at once would store the
     // page before either. Settle never throws and returns no snapshot when
@@ -1518,10 +1524,10 @@ export class WorkflowExecutor {
     // the step keeps the step's own facts.
     const facts = settled.ariaSnapshot !== undefined ? await pageFacts(page) : {}
     // Before the screenshot, which paints over the page as it is taken.
-    const footage = (await recorder?.end(this.maskedValues())) ?? null
+    const footage = (await recorder?.end(this.hiddenOnPages())) ?? null
     const evidence = await capturePage(
       page,
-      this.maskedValues(),
+      this.hiddenOnPages(),
       { screenshot: true, mask: (text) => this.masker(text), ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
     )
     recorder?.resume(evidence.screenshot)
@@ -1548,9 +1554,9 @@ export class WorkflowExecutor {
         notes.push("The screenshot could not be stored.")
       }
     }
-    const footageArtifactId = footage === null ? undefined : this.storeFootage(nodeId, footage)
+    const video = footage === null ? {} : this.storeFootage(nodeId, footage)
     return {
-      ...(footageArtifactId !== undefined ? { footageArtifactId } : {}),
+      ...video,
       ...(evidence.ariaSnapshot !== undefined ? { ariaSnapshot: evidence.ariaSnapshot } : {}),
       ...(screenshotArtifactId !== undefined ? { screenshotArtifactId } : {}),
       ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}),
@@ -1559,12 +1565,23 @@ export class WorkflowExecutor {
   }
 
   /** Without it the video shows the screenshot, so a failure needs no note. */
-  private storeFootage(nodeId: string, footage: Uint8Array): string | undefined {
+  private storeFootage(
+    nodeId: string,
+    footage: Uint8Array | "secret_on_page" | "nothing_moved",
+  ): Pick<BrowserStepResult, "footageArtifactId" | "footageSkipped"> {
+    if (typeof footage === "string") return { footageSkipped: footage }
     try {
-      return this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+      const footageArtifactId = this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+      // The run has no room left for it.
+      return footageArtifactId === undefined ? { footageSkipped: "limit" } : { footageArtifactId }
     } catch {
-      return undefined
+      return {}
     }
+  }
+
+  /** What no picture of a page may show. */
+  private hiddenOnPages(): readonly string[] {
+    return [...this.maskedValues(), ...(this.deps.hiddenOnPages ?? [])]
   }
 
   /** Whether `node` acts on the run's page: a browser step, or a call into a workflow that has one. */

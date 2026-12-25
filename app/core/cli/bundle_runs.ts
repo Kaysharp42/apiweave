@@ -124,7 +124,7 @@ function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow 
       warnings: outcome === "passed" ? warningsOf(result) : 0,
       ...openapiOf(node, mask),
       ...(result?.subWorkflow === undefined ? {} : { calls: callsOf(result).map((call) => call.runId) }),
-      ...(result?.browser === undefined ? {} : { screenshot: screenshotOf(result.browser, pictures) }),
+      ...(result?.browser === undefined ? {} : { screenshot: screenshotOf(result.browser, pictures), footage: footageOf(result.browser, pictures, mask) }),
     }
   })
 }
@@ -204,6 +204,14 @@ function screenshotOf({ screenshotArtifactId, evidenceNote }: NonNullable<RunRes
   if (pictures === undefined) return "not_asked"
   if (screenshotArtifactId !== undefined && pictures.has(screenshotArtifactId)) return "kept"
   return evidenceNote?.includes(SCREENSHOT_TOO_LARGE_NOTE) === true ? "limit" : "not_possible"
+}
+
+/** The same for its moving pictures. */
+function footageOf({ footageArtifactId, footageSkipped }: NonNullable<RunResult["browser"]>, pictures: Pictures | undefined, mask: Mask): NonNullable<RunBundleStep["footage"]> {
+  if (pictures === undefined) return "not_asked"
+  if (footageArtifactId !== undefined && pictures.has(footageArtifactId)) return "kept"
+  // The stored reason was masked like every text, so a secret such as `page` is out of it too.
+  return (["secret_on_page", "nothing_moved", "limit"] as const).find((reason) => mask(reason) === footageSkipped) ?? "not_possible"
 }
 
 /** The runs a step started: its one call, or one for each item. */

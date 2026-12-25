@@ -628,10 +628,14 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         step("secret", { action: "fill", locator: role("textbox", "Query"), value: "{{secrets.TEST_PASSWORD}}" }),
         step("shown", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
         step("leave", { action: "navigate", url: `${base}/arrived` }),
+        step("still", { action: "press", key: "Shift" }),
       ]),
     )
 
     expect(stored.results.map(({ nodeId, status }) => [nodeId, status])).not.toContainEqual([expect.anything(), "failed"])
+    expect(["secret", "shown", "leave", "still"].map((nodeId) => storedBrowser(stored, nodeId).footageSkipped)).toEqual([
+      "secret_on_page", "secret_on_page", "secret_on_page", "nothing_moved",
+    ])
     const footageOf = (nodeId: string) => artifacts.find((artifact) => artifact.kind === "footage" && artifact.nodeId === nodeId)
     expect(["secret", "shown", "leave"].map(footageOf)).toEqual([undefined, undefined, undefined])
     expect(storedBrowser(stored, "secret")).toMatchObject({ screenshotArtifactId: expect.any(String) })

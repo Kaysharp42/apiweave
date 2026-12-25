@@ -170,20 +170,22 @@ export function secretFieldCount(page: Page): number {
 /**
  * Whether the page shows anything a screenshot would paint over for its value:
  * a field a secret was typed into, or text holding one of `sensitiveValues`.
- * Also true for a browser's own error page, which can quote the whole address
- * it failed to open, and for a page or frame that cannot be read. Changes
- * nothing on the page.
+ * Null when that cannot be told: a page or frame that cannot be read, or a
+ * browser's own error page, which can quote the whole address it failed to
+ * open. Changes nothing on the page.
  */
-export async function showsSensitive(page: Page, sensitiveValues: readonly string[]): Promise<boolean> {
+export async function showsSensitive(page: Page, sensitiveValues: readonly string[]): Promise<boolean | null> {
   const fields = await secretFieldMasks(page)
-  if (fields === null || fields.length > 0) return true
+  if (fields === null) return null
+  if (fields.length > 0) return true
   const address = await pageAddress(page)
   const frames = page.frames()
-  if (address === null || isErrorPageUrl(address) || frames.some((frame) => isErrorPageUrl(frame.url()))) return true
+  if (address === null || isErrorPageUrl(address) || frames.some((frame) => isErrorPageUrl(frame.url()))) return null
   const values = sensitiveValues.filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
   if (values.length === 0) return false
   const shown = await Promise.all(frames.map((frame) => within<string[] | null>(frame.evaluate(readShownText, null), FRAME_ANSWER_MS, null)))
-  return shown.some((texts) => texts === null || texts.some((text) => values.some((value) => text.includes(value))))
+  if (shown.some((texts) => texts?.some((text) => values.some((value) => text.includes(value))) === true)) return true
+  return shown.includes(null) ? null : false
 }
 
 const FRAME_ANSWER_MS = 2_000

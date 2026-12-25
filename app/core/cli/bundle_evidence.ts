@@ -60,6 +60,8 @@ function pageOf(browser: RunResult["browser"], files: BundleFiles, pictures: Pic
       ariaSnapshot: long === undefined ? ariaSnapshot : undefined,
       screenshotArtifactId: picture(screenshotArtifactId),
       footageArtifactId: picture(footageArtifactId),
+      // Why there is none is said once, in `runs/`.
+      footageSkipped: undefined,
     },
     ariaSnapshot: long,
   }

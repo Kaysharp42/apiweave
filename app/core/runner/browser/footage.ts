@@ -57,7 +57,8 @@ export class FootageRecorder {
   private startedAt: number | null = null
   /** A picture painted before this is the last step's: one can arrive hundreds of milliseconds late. */
   private ownFrom = 0
-  private clean = false
+  /** Whether the page showed a secret before the step; null when it could not be told. */
+  private shownBefore: boolean | null = null
   private secretFields = 0
 
   private constructor(private readonly page: Page) {}
@@ -84,7 +85,7 @@ export class FootageRecorder {
 
   /** A step is about to act. */
   public async begin(sensitiveValues: readonly string[]): Promise<void> {
-    this.clean = !(await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, true))
+    this.shownBefore = await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, null)
     this.secretFields = secretFieldCount(this.page)
     this.gapMs = FRAME_GAP_MS
     this.points = []
@@ -94,19 +95,19 @@ export class FootageRecorder {
   }
 
   /**
-   * The step is over and its page has settled. Its footage, or null when it is
-   * not safe to keep or shows nothing a screenshot does not. Call `resume` once
-   * the step's screenshot is taken.
+   * The step is over and its page has settled. Its footage, or why it is not
+   * kept: it is not safe to, or it shows nothing a screenshot does not. Null
+   * when the page could not be checked. Call `resume` once the step's
+   * screenshot is taken.
    */
-  public async end(sensitiveValues: readonly string[]): Promise<Uint8Array | null> {
-    const { frames, points, start, startedAt } = this
+  public async end(sensitiveValues: readonly string[]): Promise<Uint8Array | "secret_on_page" | "nothing_moved" | null> {
+    const { frames, points, start, startedAt, shownBefore } = this
     const durationMs = startedAt === null ? 0 : Date.now() - startedAt
     this.startedAt = null
-    const safe =
-      this.clean &&
-      secretFieldCount(this.page) === this.secretFields &&
-      !(await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, true))
-    if (!safe || frames.length === 0 || (frames.length === 1 && points.length === 0)) return null
+    const shownAfter = await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, null)
+    if (shownBefore === true || shownAfter === true || secretFieldCount(this.page) !== this.secretFields) return "secret_on_page"
+    if (shownBefore === null || shownAfter === null) return null
+    if (frames.length === 0 || (frames.length === 1 && points.length === 0)) return "nothing_moved"
     return encodeFootage({ durationMs, frames, start, points })
   }
 

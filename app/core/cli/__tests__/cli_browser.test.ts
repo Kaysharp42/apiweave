@@ -5,13 +5,15 @@ import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TLSSocket } from "node:tls"
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from "vitest"
 import { ArtifactFiles } from "../artifact_files"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { openBundle } from "./bundle_reader"
+import { FootageRecorder } from "../../runner/browser/footage"
+import { decodeFootage } from "@shared/browser/footage_file"
 
 // The desktop's run limit, small enough for a test to pass it.
 vi.mock("@shared/constants/storageLimits", async (original) => {
@@ -28,14 +30,17 @@ let secureServer: https.Server
 let secureUrl: string
 let heading = "Dashboard"
 let dir: string
+let onPage: (url: string | undefined) => void = () => undefined
 
 function page(request: http.IncomingMessage, response: http.ServerResponse): void {
+  onPage(request.url)
   if (request.url === "/hang") return
   if (request.url === "/login") {
     response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Sign in</title>
 <label for="email">Email</label><input id="email">
 <label for="pw">Password</label><input id="pw" type="password">
-<button onclick="location.href='/home'">Sign in</button>`)
+<button onclick="location.href='/home'">Sign in</button>
+<button onclick="document.querySelector('p').textContent='Ask your admin'">Help</button><p></p>`)
   } else {
     response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Home</title><h1>${heading}</h1>`)
   }
@@ -64,6 +69,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   heading = "Dashboard"
+  onPage = () => undefined
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-cli-browser-"))
   const role = (name: string, value: string): Record<string, unknown> => ({ kind: "role", role: name, name: value })
   const steps = [
@@ -91,7 +97,7 @@ beforeEach(() => {
   fs.writeFileSync(path.join(dir, "web.json"), JSON.stringify({ workflow }))
 })
 
-async function run(argv: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+async function run(argv: readonly string[], stop?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = ""
   let stderr = ""
   const code = await runCli(argv, {
@@ -99,6 +105,7 @@ async function run(argv: readonly string[]): Promise<{ code: number; stdout: str
     cwd: dir,
     stdout: { write: (text: string) => (stdout += text) },
     stderr: { write: (text: string) => (stderr += text) },
+    ...(stop === undefined ? {} : { stop }),
   })
   return { code, stdout, stderr }
 }
@@ -379,9 +386,132 @@ describe("apiweave run --bundle with browser steps", () => {
       // A JPEG begins with these bytes.
       expect(blobs.get(step.screenshotId!)!.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]))
     }
-    expect(manifest.files.filter((file) => file.path.startsWith("blobs/")).map((file) => file.mediaType)).toEqual([...blobs].map(() => "image/jpeg"))
+    expect(new Set(manifest.files.filter((file) => file.path.startsWith("blobs/")).map((file) => file.mediaType))).toEqual(new Set(["image/jpeg", "application/x-apiweave-footage"]))
     expect(steps["b5"]!.browser).toMatchObject({ actual: "Welcome <SECRET>", ariaSnapshot: expect.stringContaining("Welcome <SECRET>") as string })
     for (const form of [PASSWORD, encodeURIComponent(PASSWORD), Buffer.from(PASSWORD).toString("base64")]) expect(text).not.toContain(form)
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  const webRun = (channel: BrowserChannel, ...more: string[]): string[] => [
+    "run", "web.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--bundle", target(), ...more,
+  ]
+
+  /** Where the temporary folders of the command go, so that what it leaves behind can be listed. */
+  function temporaryFolders(context: TestContext): () => string[] {
+    const temporary = path.join(dir, "tmp")
+    fs.mkdirSync(temporary)
+    for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, temporary)
+    context.onTestFinished(() => void vi.unstubAllEnvs())
+    return () => fs.readdirSync(temporary).filter((name) => name.startsWith("apiweave-"))
+  }
+
+  it("holds footage of clicks and typing, in a called workflow and every data row, but none of a step with a secret", async (context) => {
+    if (channel === undefined) return context.skip()
+    const left = temporaryFolders(context)
+    const node = (nodeId: string, type: string, config: object): object => ({ nodeId, type, label: nodeId, position: { x: 0, y: 0 }, config })
+    const workflow = (workflowId: string, steps: object[]): object => {
+      const nodes = [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, ...steps] as { nodeId: string }[]
+      const edges = nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId }))
+      return { workflowId, name: workflowId, description: "", nodes, edges, variables: {}, tags: [], selectedEnvironmentId: null }
+    }
+    const main = workflow("wf_main", [
+      node("open", "browser", { action: "navigate", url: "{{env.BASE_URL}}/login" }),
+      node("email", "browser", { action: "fill", locator: { kind: "label", value: "Email" }, value: "{{env.TEST_EMAIL}}" }),
+      node("call", "workflow", { targetWorkflowId: "wf_help" }),
+      node("password", "browser", { action: "fill", locator: { kind: "label", value: "Password" }, value: "{{secrets.TEST_PASSWORD}}" }),
+      node("enter", "browser", { action: "click", locator: { kind: "role", role: "button", name: "Sign in" } }),
+    ])
+    const help = workflow("wf_help", [node("help", "browser", { action: "click", locator: { kind: "role", role: "button", name: "Help" } })])
+    const project = {
+      schemaVersion: "2.0",
+      type: "aweproject",
+      project: { projectId: "prj_video", name: "Video", description: "", color: "#6366f1", workflowOrder: [] },
+      workflows: [main, help],
+      environments: [],
+      secretReferences: [{ name: "TEST_PASSWORD", scopeType: "workspace", scopeId: "ws_fixture" }],
+      metadata: { exportedAt: "2026-10-07T00:00:00.000Z", schemaVersion: "2.0", workflowCount: 2, environmentCount: 0, secretReferenceCount: 1 },
+    }
+    fs.writeFileSync(path.join(dir, "video.aweproject"), JSON.stringify(project))
+
+    const result = await run([
+      "run", "video.aweproject", "--workflow", "wf_main", "-n", "2", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--bundle", target(),
+    ])
+    expect(result.stderr).toBe("")
+    expect(result.code).toBe(EXIT_PASSED)
+    const { runs, films, evidence, blobs, manifest } = openBundle(target())
+    const footage = runs.map((one) => Object.fromEntries(one.steps.filter((step) => step.type === "browser").map((step) => [step.nodeId, step.footage])))
+    const top = { open: expect.stringMatching(/^(kept|nothing_moved)$/) as string, email: "kept", password: "secret_on_page", enter: "secret_on_page" }
+    // The oldest first: each row, then the workflow it called.
+    expect(footage).toEqual([top, { help: "kept" }, top, { help: "kept" }])
+
+    // The film of each row shows the clicks and typing, those of the called workflow too.
+    expect(films).toHaveLength(2)
+    for (const film of films) {
+      // A film step's id ends with its node, also for a step of a called workflow.
+      const stepOf = (nodeId: string): (typeof film.steps)[number] => film.steps.find((candidate) => candidate.id.endsWith(`:${nodeId}`))!
+      for (const nodeId of ["email", "help"]) {
+        const step = stepOf(nodeId)
+        const { frames, points } = decodeFootage(blobs.get(step.footageId!)!)
+        expect(frames.length).toBeGreaterThan(0)
+        expect(points).toHaveLength(1)
+        expect(manifest.files.find((file) => file.path === `blobs/${step.footageId!}`)!.mediaType).toBe("application/x-apiweave-footage")
+      }
+      expect(stepOf("password").footageId).toBeNull()
+    }
+    expect(evidence.get(runs[1]!.runId)!["help"]!.browser!.footageArtifactId).toBe(films[0]!.steps.find((step) => step.id.endsWith(":help"))!.footageId)
+    expect(left()).toEqual([])
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("keeps no footage of a page that shows a secret the workflow never looks up", async (context) => {
+    if (channel === undefined) return context.skip()
+    // The email is typed as a literal, and the CLI was given the same value as a secret.
+    // The second one is a word of the reason, which is masked in the stored step like any text.
+    const result = await run([...webRun(channel), "--secret", "OTHER=qa@example.com", "--secret", "WORD=page"])
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(openBundle(target()).runs[0]!.steps.find((step) => step.nodeId === "b2")!.footage).toBe("secret_on_page")
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("keeps the footage of a run within 50 MB, and says which steps got none for it", async (context) => {
+    if (channel === undefined) return context.skip()
+    const end = vi.spyOn(FootageRecorder.prototype, "end").mockImplementation(async () => new Uint8Array(20 * 1024 * 1024))
+    context.onTestFinished(() => end.mockRestore())
+    await run(webRun(channel, "-n", "2"))
+    const { runs, blobs } = openBundle(target())
+    for (const one of runs) expect(one.steps.map((step) => step.footage)).toEqual(["kept", "kept", "limit", "limit", "limit"])
+    expect([...blobs.values()].filter((blob) => blob.length === 20 * 1024 * 1024)).toHaveLength(1)
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("says that footage was not possible when the browser cannot be recorded", async (context) => {
+    if (channel === undefined) return context.skip()
+    const record = vi.spyOn(FootageRecorder, "start").mockRejectedValue(new Error("no screencast"))
+    context.onTestFinished(() => record.mockRestore())
+    expect((await run(webRun(channel))).code).toBe(EXIT_PASSED)
+    expect(openBundle(target()).runs[0]!.steps.map((step) => step.footage)).toEqual(Array(5).fill("not_possible"))
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("records nothing without --bundle, or when no evidence was asked for", async (context) => {
+    if (channel === undefined) return context.skip()
+    const record = vi.spyOn(FootageRecorder, "start")
+    context.onTestFinished(() => record.mockRestore())
+    await run(["run", "web.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--evidence-dir", "evidence"])
+    await run(webRun(channel, "--bundle-evidence", "none"))
+    expect(record).not.toHaveBeenCalled()
+    const { runs, blobs } = openBundle(target())
+    expect(runs[0]!.steps.map((step) => step.footage)).toEqual(Array(5).fill("not_asked"))
+    expect(blobs.size).toBe(0)
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("leaves no temporary files when it is stopped, and keeps the footage taken until then", async (context) => {
+    if (channel === undefined) return context.skip()
+    const left = temporaryFolders(context)
+    const stop = new AbortController()
+    onPage = (url) => {
+      if (url === "/home") stop.abort()
+    }
+    expect((await run(webRun(channel), stop.signal)).code).toBe(EXIT_FAILED)
+    const { manifest, runs } = openBundle(target())
+    expect(manifest.outcome.status).toBe("cancelled")
+    expect(runs[0]!.steps.find((step) => step.nodeId === "b2")!.footage).toBe("kept")
+    expect(left()).toEqual([])
   }, BROWSER_TEST_TIMEOUT_MS)
 
   it("says that pictures were not asked for", async (context) => {
@@ -390,6 +520,9 @@ describe("apiweave run --bundle with browser steps", () => {
     const { runs, films, blobs } = openBundle(target())
     expect(runs[0]!.steps.map((step) => step.screenshot)).toEqual(Array(5).fill("not_asked"))
     expect(films[0]!.steps.map((step) => step.screenshotId)).toEqual(Array(5).fill(null))
+    // The run passed, so what was recorded of it stays out.
+    expect(runs[0]!.steps.map((step) => step.footage)).toEqual(Array(5).fill("not_asked"))
+    expect(films[0]!.steps.map((step) => step.footageId)).toEqual(Array(5).fill(null))
     expect(blobs.size).toBe(0)
   }, BROWSER_TEST_TIMEOUT_MS)
 })
