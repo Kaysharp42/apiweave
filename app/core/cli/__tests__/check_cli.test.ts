@@ -18,7 +18,9 @@ describe("scripts/check-cli.mjs", () => {
     fs.rmSync(dir, { recursive: true, force: true })
 
     expect(result.status).toBe(1)
-    expect(result.stdout.match(/FALSE PASS/g)).toHaveLength(21)
-    expect(result.stdout).toContain("22 wrong: passing workflow")
+    // Stopping by a signal is not checked on Windows, which has none to send.
+    const falsePasses = process.platform === "win32" ? 21 : 23
+    expect(result.stdout.match(/FALSE PASS/g)).toHaveLength(falsePasses)
+    expect(result.stdout).toContain(`${falsePasses + 1} wrong: passing workflow`)
   })
 })

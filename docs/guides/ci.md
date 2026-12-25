@@ -20,6 +20,12 @@
 
 ![apiweave run passing its steps in a terminal, writing JUnit XML and exiting 0](https://apiweave.app/media/docs/ci-loop.webp)
 
+### When the job is cancelled
+
+On Ctrl+C or `SIGTERM`, the signal a CI system sends when a job is cancelled, the CLI cancels the running workflow, writes the reports and evidence with what ran until then, and exits `1`. The interrupted workflow is reported as cancelled and the later ones of its project as skipped. A second signal ends the CLI at once, without reports.
+
+On GitHub Actions' Linux runners, write `exec apiweave run` as the last command of the step, as the examples below do. GitHub sends the signal only to the step's shell, and `exec` puts the CLI in its place. Without it the CLI never hears of the cancel and there is no report. The steps that save the reports need `if: always()`.
+
 A Postman collection is converted exactly as the app's [Postman import](migrating-from-postman.md) converts it, then runs as a project; a Postman environment passed to `--env-file` becomes its environment, named `Postman: <environment name>`.
 
 A project bundle runs as a project run: its enabled workflows, one after another, in the project's order. A workflow that fails stops the project unless its row is set to **Continue**. A workflow export runs that one workflow.
@@ -329,7 +335,7 @@ jobs:
         env:
           APIWEAVE_SECRET_TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         run: >
-          apiweave run .
+          exec apiweave run .
           --env Dev
           --var TEST_EMAIL=${{ vars.TEST_EMAIL }}
           --reporter cli,junit,html
@@ -420,7 +426,7 @@ jobs:
         env:
           APIWEAVE_SECRET_API_TOKEN: ${{ secrets.API_TOKEN }}
         run: >
-          apiweave run .
+          exec apiweave run .
           --env Staging
           --reporter cli,junit,html
           --reporter-junit-export reports/apiweave.xml
@@ -483,7 +489,7 @@ jobs:
           curl -fsSL -o apiweave-cli.tgz \
             https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
           npm install -g ./apiweave-cli.tgz
-          apiweave run "$RUNNER_TEMP/tests" --env Staging
+          exec apiweave run "$RUNNER_TEMP/tests" --env Staging
 ```
 
 The credential helper answers for `github.com` only; for GitHub Enterprise Server, put your server's address in `credential.https://….helper`. A failure to reach the tests repository fails the job; it does not fall back to `main`. A pull request from a fork is skipped, and GitHub shows the job as skipped. Do not switch to `pull_request_target` to run it: that hands your secrets to the fork's code.

@@ -32,7 +32,7 @@ const server = await startFixtureServer()
 const dir = mkdtempSync(path.join(tmpdir(), "apiweave-check-"))
 
 /** One run of the CLI as its own process, with what it printed and the steps its JUnit report lists. */
-async function run(file, name) {
+async function run(file, name, onStart = () => {}) {
   const out = path.join(dir, name)
   const junit = path.join(out, "junit.xml")
   const args = [
@@ -43,6 +43,7 @@ async function run(file, name) {
   ]
   const started = Date.now()
   const child = spawn(process.execPath, args, { cwd: dir, env: { ...process.env, ...SECRETS } })
+  onStart(child)
   let output = ""
   child.stdout.on("data", (chunk) => (output += chunk))
   child.stderr.on("data", (chunk) => (output += chunk))
@@ -151,6 +152,23 @@ async function checkMustFail(mustFail, index) {
   return { name, ok: failedAsItMust(result, mustFail), expected, got: whatHappened(result), result }
 }
 
+/** A cancelled CI job: a signal while a page is loading in the second of three workflows. */
+async function checkStopped(signal) {
+  const get = (label) => ({ type: "http-request", label, config: { method: "GET", url: "{{env.BASE_URL}}/api/item" } })
+  const hang = { type: "browser", label: "Open a page that never loads", config: { action: "navigate", url: "{{env.BASE_URL}}/api/hang" } }
+  const workflows = [["First", get("First request")], ["Second", hang], ["Third", get("Third request")]].map(([name, step]) => workflow(name, [step]).workflow)
+  const order = workflows.map(({ workflowId }, index) => ({ workflowId, order: index, enabled: true, continueOnFail: true }))
+  const file = path.join(dir, "stopped.aweproject")
+  writeFileSync(file, JSON.stringify({
+    schemaVersion: "2.0", type: "aweproject", workflows, environments: [], secretReferences: [],
+    project: { projectId: "prj_stopped", name: "Stopped", description: "", color: "#6366f1", workflowOrder: order },
+  }))
+  const result = await run(file, `stopped-${signal}`, (child) => server.onHang(() => child.kill(signal)))
+  const outcome = result.steps.map((step) => `${step.name}: ${step.skipped ? "skipped" : step.failure === null ? "passed" : "failed"}`).join(", ")
+  const expected = "First request: passed, Open a page that never loads: skipped, Run: failed, Third: skipped"
+  return { name: `stopped by ${signal}`, ok: result.code === 1 && outcome === expected, expected: `exit 1; ${expected}`, got: result.code === 0 ? "exit 0 (FALSE PASS)" : `${result.ended}; ${outcome}`, result }
+}
+
 /** Files of any run, console output included, in which a secret can be read. */
 function leaks() {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -190,6 +208,8 @@ function report(checks, leaked) {
 try {
   const checks = [await checkPassing()]
   for (const [index, mustFail] of MUST_FAIL.entries()) checks.push(await checkMustFail(mustFail, index))
+  // Windows cannot send a signal to a process: it can only end it.
+  if (process.platform !== "win32") for (const signal of ["SIGINT", "SIGTERM"]) checks.push(await checkStopped(signal))
   report(checks, leaks())
 } finally {
   server.close()

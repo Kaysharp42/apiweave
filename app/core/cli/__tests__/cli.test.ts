@@ -36,13 +36,17 @@ let baseUrl: string
 let received: string[]
 /** `<path> <x-user header>` of every request, for data-driven runs. */
 let requests: string[]
+/** Told of each request to `/hang`, which is never answered. */
+let onHang: () => void
 let dir: string
 
 beforeAll(async () => {
   server = http.createServer((request, response) => {
     received.push(request.headers.authorization ?? "")
     requests.push(`${request.url} ${request.headers["x-user"] ?? ""}`)
-    if (request.url === "/slow/health.json") {
+    if (request.url === "/hang/health.json") {
+      onHang()
+    } else if (request.url === "/slow/health.json") {
       setTimeout(() => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok" })), 1000)
     } else if (request.url === "/health.json") {
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok" }))
@@ -56,16 +60,18 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  server.closeAllConnections()
   await new Promise((resolve) => server.close(resolve))
 })
 
 beforeEach(() => {
   received = []
   requests = []
+  onHang = () => undefined
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-cli-"))
 })
 
-async function run(argv: readonly string[], env: Record<string, string> = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+async function run(argv: readonly string[], env: Record<string, string> = {}, stop?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = ""
   let stderr = ""
   const code = await runCli(argv, {
@@ -73,9 +79,67 @@ async function run(argv: readonly string[], env: Record<string, string> = {}): P
     cwd: dir,
     stdout: { write: (text: string) => (stdout += text) },
     stderr: { write: (text: string) => (stderr += text) },
+    ...(stop === undefined ? {} : { stop }),
   })
   return { code, stdout, stderr }
 }
+
+/** A run stopped when a request to `/hang` arrives. */
+function runUntilHang(argv: readonly string[]): ReturnType<typeof run> {
+  const stop = new AbortController()
+  onHang = () => stop.abort()
+  return run(argv, { APIWEAVE_SECRET_API_TOKEN: TOKEN }, stop.signal)
+}
+
+const STOPPED = "apiweave: stopped early; the reports hold what ran until then\n"
+
+describe("apiweave run, stopped early", () => {
+  it("reports the finished workflow, the cancelled one and the ones never started", async () => {
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as {
+      project: { workflowOrder: unknown[] }
+      workflows: { workflowId: string; name: string }[]
+    }
+    const health = JSON.stringify(project.workflows[0])
+    project.workflows = ["First", "Second", "Third"].map((name) => ({
+      ...(JSON.parse(name === "Second" ? health.replace("{{env.baseUrl}}", "{{env.baseUrl}}/hang") : health) as { workflowId: string }),
+      workflowId: `wf_${name}`,
+      name,
+    }))
+    project.project.workflowOrder = project.workflows.map(({ workflowId }, order) => ({ workflowId, order, enabled: true, continueOnFail: true }))
+    fs.writeFileSync(path.join(dir, "three.aweproject"), JSON.stringify(project))
+
+    const result = await runUntilHang(["run", "three.aweproject", "--var", `baseUrl=${baseUrl}`, "-r", "junit,html"])
+
+    expect(result).toMatchObject({ code: EXIT_FAILED, stderr: STOPPED })
+    const junit = fs.readFileSync(path.join(dir, "apiweave-report.xml"), "utf8")
+    const [first, second, third] = junit.split("<testsuite ").slice(1)
+    expect(first).toContain("name=\"First\"")
+    expect(first).toContain("failures=\"0\"")
+    expect(second).toContain("name=\"Second\"")
+    expect(second).toContain("cancelled")
+    expect(second).toContain("failures=\"1\"")
+    expect(third).toContain("name=\"Third\"")
+    expect(third).toContain("<skipped message=\"Not run: the project run stopped before this workflow\"/>")
+    expect(received).toHaveLength(2)
+  })
+
+  it("starts no further iteration, and no further load run", async () => {
+    const argv = ["run", FIXTURE, "--workflow", "Health check", "--var", `baseUrl=${baseUrl}/hang`]
+
+    expect(await runUntilHang([...argv, "-n", "5"])).toMatchObject({ code: EXIT_FAILED, stderr: STOPPED })
+    expect(received).toHaveLength(1)
+
+    received = []
+    expect(await runUntilHang([...argv, "-n", "50", "-c", "1"])).toMatchObject({ code: EXIT_FAILED, stderr: STOPPED })
+    expect(received).toHaveLength(1)
+  })
+
+  it("sends nothing when it is stopped before the run starts", async () => {
+    const result = await run(["run", FIXTURE, "--var", `baseUrl=${baseUrl}`], { APIWEAVE_SECRET_API_TOKEN: TOKEN }, AbortSignal.abort())
+    expect(result).toMatchObject({ code: EXIT_FAILED, stderr: STOPPED })
+    expect(received).toEqual([])
+  })
+})
 
 describe("apiweave run", () => {
   it("passes a project bundle with the secret from the environment and exits 0", async () => {
