@@ -12,7 +12,7 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 
 ## Branches
 
-- `branches_status`, `branches_use`, `branches_merge` and `branches_delete` are the only git an agent reaches. All refuse a call with no agent, because the router also serves the web interface.
+- `branches_status`, `branches_use`, `branches_merge` and `branches_delete` are the only git an agent reaches. All refuse a call with no agent: the user switches branches through the privileged `git:*` calls.
 - `AgentBranchGuard` refuses a write when the workspace has left the branch the client works on. A write tool must name its `workspaceId`, or be listed in `UNGUARDED_WRITES`.
 - Its checks are synchronous and nothing awaits between a check and the dispatch. From there to the end of the call, the workspace is busy to git.
 - `branches_merge` holds nothing, or it would find itself busy: the git service is told the branch it must still be on instead, and settles only a merge that updating from main started.

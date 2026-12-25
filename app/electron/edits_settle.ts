@@ -1,60 +1,72 @@
 /**
- * Asking the window to save its unsaved canvas edits, kept free of Electron so
- * it can be tested: an agent is about to switch a workspace's branch, and an
- * edit still only on the canvas would be saved onto the other one.
+ * Asking every open interface to save its unsaved canvas edits, kept free of
+ * Electron so it can be tested: an agent is about to switch a workspace's
+ * branch, and an edit still only on a canvas would be saved onto the other one.
  */
+import { GIT_EDITS_SETTLE_ENDED_CHANNEL, GIT_EDITS_SETTLE_REQUEST_CHANNEL } from "../core/ipc/channels"
+import type { InterfaceClient } from "../core/web"
 
-/** The window's side of the question, as main sees it. */
-export interface EditsSettleTarget {
-  /** False once there is no window or its page is gone: nothing is unsaved. */
-  readonly alive: () => boolean
-  readonly request: (requestId: number, workspaceId: string) => void
-  /** Subscribes to the window's answers; returns the unsubscribe. */
-  readonly listen: (reply: (requestId: number, saved: boolean) => void) => () => void
-  /** The switch is over, however it went: the window may save again. */
-  readonly ended: (workspaceId: string) => void
+const EDITS_SETTLE_TIMEOUT_MS = 5000
+
+interface Question {
+  readonly client: InterfaceClient
+  readonly finish: (saved: boolean) => void
 }
 
-export const EDITS_SETTLE_TIMEOUT_MS = 5000
+export class EditsSettler {
+  private readonly questions = new Map<number, Question>()
+  private asked = 0
 
-let requests = 0
+  constructor(
+    private readonly clients: () => readonly InterfaceClient[],
+    private readonly timeoutMs: number = EDITS_SETTLE_TIMEOUT_MS,
+  ) {}
 
-/**
- * Ask, run `work`, and then tell the window it is over. `saved` is true when
- * nothing is left unsaved; a window that does not answer in time counts as
- * unsaved. The window holds its saves from its answer until it is told.
- */
-export async function withEditsSettled<T>(
-  target: EditsSettleTarget,
-  workspaceId: string,
-  work: (saved: boolean) => Promise<T>,
-  timeoutMs: number = EDITS_SETTLE_TIMEOUT_MS,
-): Promise<T> {
-  const asked = target.alive()
-  try {
-    return await work(await askWindowToSettle(target, workspaceId, timeoutMs))
-  } finally {
-    if (asked && target.alive()) target.ended(workspaceId)
-  }
-}
-
-function askWindowToSettle(
-  target: EditsSettleTarget,
-  workspaceId: string,
-  timeoutMs: number,
-): Promise<boolean> {
-  if (!target.alive()) return Promise.resolve(true)
-  const requestId = ++requests
-  return new Promise((resolve) => {
-    const finish = (saved: boolean): void => {
-      clearTimeout(timer)
-      unsubscribe()
-      resolve(saved)
+  /**
+   * Ask, run `work`, and then tell everyone asked that it is over. `saved` is
+   * true when nothing is left unsaved anywhere. An interface holds its saves
+   * from its answer until it is told.
+   */
+  async run<T>(workspaceId: string, work: (saved: boolean) => Promise<T>): Promise<T> {
+    const clients = this.clients().filter((client) => client.isOpen())
+    try {
+      const answers = await Promise.all(clients.map((client) => this.ask(client, workspaceId)))
+      return await work(answers.every(Boolean))
+    } finally {
+      for (const client of clients) {
+        if (client.isOpen()) client.send(GIT_EDITS_SETTLE_ENDED_CHANNEL, workspaceId)
+      }
     }
-    const timer = setTimeout(() => finish(false), timeoutMs)
-    const unsubscribe = target.listen((answered, saved) => {
-      if (answered === requestId) finish(saved)
+  }
+
+  /** One interface's answer; anyone else's to the same question is ignored. */
+  answer(client: InterfaceClient, requestId: unknown, saved: unknown): void {
+    if (typeof requestId !== "number") return
+    const question = this.questions.get(requestId)
+    if (question?.client === client) question.finish(saved === true)
+  }
+
+  /** A tab that closed has nothing left to save. */
+  closed(client: InterfaceClient): void {
+    for (const question of [...this.questions.values()]) {
+      if (question.client === client) question.finish(true)
+    }
+  }
+
+  private ask(client: InterfaceClient, workspaceId: string): Promise<boolean> {
+    const requestId = ++this.asked
+    return new Promise((resolve) => {
+      const finish = (saved: boolean): void => {
+        clearTimeout(timer)
+        this.questions.delete(requestId)
+        resolve(saved)
+      }
+      // A silent window counts as unsaved. A silent tab is one the browser put
+      // to sleep: it auto-saved long before that, and a tab forgotten in the
+      // background must not keep every agent from switching.
+      const timer = setTimeout(() => finish(client.kind === "tab"), this.timeoutMs)
+      this.questions.set(requestId, { client, finish })
+      client.send(GIT_EDITS_SETTLE_REQUEST_CHANNEL, { requestId, workspaceId })
     })
-    target.request(requestId, workspaceId)
-  })
+  }
 }

@@ -8,6 +8,7 @@ import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
 import { rendererFile } from "./renderer_files"
+import type { InterfaceClient } from "../core/web"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
@@ -38,7 +39,10 @@ import {
 import type { GitSyncService } from "../core/git/git_sync_service"
 import { HostCliService } from "../core/git/accounts/host_cli_service"
 import { cancelSignInWhenDocumentGoes, createCodeLink, createGitSync, IMPORTED_DOMAINS, registerGitHandlers, type GitSignIns } from "./git_sync"
-import { withEditsSettled, type EditsSettleTarget } from "./edits_settle"
+import { EditsSettler } from "./edits_settle"
+import { AgentOutputStreams } from "./agent_output_streams"
+import { PrivilegedCalls } from "./privileged_calls"
+import { RecordingHolder } from "./recording_holder"
 import { KeyfileLocked, KeyfileMissing, openKeyfile, type Keyfile } from "../core/secrets/keyfile"
 import { osKeyProtector } from "./key_protector"
 import {
@@ -97,15 +101,12 @@ import {
   AGENT_CHANNELS,
   AGENT_OUTPUT_PORT_CHANNEL,
   AGENT_SESSION_CHANGED_CHANNEL,
+  AGENT_STREAM_CHANNELS,
   AGENT_WRITE_CHANNEL,
   BROWSER_CHANNELS,
   BROWSER_INSTALL_STATUS_CHANNEL,
-  BROWSER_RECORDING_CHANNEL,
-  GIT_SIGN_IN_PROMPT_CHANNEL,
   GIT_AGENT_BRANCH_CHANNEL,
-  GIT_EDITS_SETTLE_ENDED_CHANNEL,
   GIT_EDITS_SETTLE_REPLY_CHANNEL,
-  GIT_EDITS_SETTLE_REQUEST_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
   NETWORK_CHANNELS,
   OAUTH_CHANNELS,
@@ -201,12 +202,22 @@ const ipcRouter = new IpcRouter({
   onAgentWrite: (event) => publishDataRefresh(event),
 })
 
+/** The desktop window as one of the open interfaces, whichever `BrowserWindow` is behind it now. */
+const windowClient: InterfaceClient = {
+  kind: "window",
+  isOpen: () => mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed(),
+  send: (channel, payload) => {
+    if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+  },
+}
+
 /** One event to every open interface: the window, and browsers on the web interface. */
 function publishToClients(channel: string, value: unknown): void {
   webInterface?.publish(channel, value)
-  if (mainWindow === null || mainWindow.isDestroyed()) return
-  mainWindow.webContents.send(channel, value)
+  windowClient.send(channel, value)
 }
+
+const editsSettler = new EditsSettler(() => [windowClient, ...(webInterface?.clients() ?? [])])
 
 /** Tell the renderer to refetch a domain written underneath it: by an agent over MCP, or by an import from a workspace's remote. */
 function publishDataRefresh(event: AgentWriteEvent): void {
@@ -324,23 +335,6 @@ let mainWindow: BrowserWindow | null = null
  * apart from an explicit dark choice.
  */
 let savedWindowPreference: ThemePreference | null = null
-
-/** The window's side of the question whether its canvas edits are saved; see `withEditsSettled`. */
-function editsSettleTarget(win: BrowserWindow | null): EditsSettleTarget {
-  return {
-    alive: () => win !== null && !win.isDestroyed() && !win.webContents.isCrashed(),
-    request: (requestId, workspaceId) => win?.webContents.send(GIT_EDITS_SETTLE_REQUEST_CHANNEL, requestId, workspaceId),
-    listen: (reply) => {
-      const contents = win!.webContents
-      const onReply = (event: Electron.IpcMainEvent, requestId: unknown, saved: unknown): void => {
-        if (isTrustedSender(event) && typeof requestId === "number") reply(requestId, saved === true)
-      }
-      contents.ipc.on(GIT_EDITS_SETTLE_REPLY_CHANNEL, onReply)
-      return () => contents.ipc.removeListener(GIT_EDITS_SETTLE_REPLY_CHANNEL, onReply)
-    },
-    ended: (workspaceId) => win?.webContents.send(GIT_EDITS_SETTLE_ENDED_CHANNEL, workspaceId),
-  }
-}
 
 /**
  * The window's side of the quit handshake. A direct `webContents` channel, not
@@ -582,7 +576,7 @@ async function createWindow(show = true): Promise<boolean> {
       })
   })
 
-  cancelSignInWhenDocumentGoes(win.webContents, () => void gitSignIns?.cancel())
+  cancelSignInWhenDocumentGoes(win.webContents, () => void gitSignIns?.cancelFor(windowClient))
 
   // Never let the privileged app:// document navigate to attacker-controlled
   // content — that content would inherit the same preload/IPC bridge.
@@ -832,11 +826,7 @@ if (!hasSingleInstanceLock) {
       hostEntryPath: path.join(__dirname, "browser-install-host.cjs"),
       browsersDir,
       network: () => networkConfig,
-      onStatus: (status) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(BROWSER_INSTALL_STATUS_CHANNEL, status)
-        }
-      },
+      onStatus: (status) => publishToClients(BROWSER_INSTALL_STATUS_CHANNEL, status),
       verify: verifyFirefox,
     })
     browserInstaller = installer
@@ -993,9 +983,9 @@ if (!hasSingleInstanceLock) {
       branches: {
         // Started further down, after the window.
         git: () => gitSync,
-        withWindowEdits: (workspaceId, work) => withEditsSettled(editsSettleTarget(mainWindow), workspaceId, work),
+        withWindowEdits: (workspaceId, work) => editsSettler.run(workspaceId, work),
         onAgentBranch: (change) => {
-          if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(GIT_AGENT_BRANCH_CHANNEL, change)
+          publishToClients(GIT_AGENT_BRANCH_CHANNEL, change)
           // A switch announces its import itself; a new branch imports nothing, but lists by branch changed.
           if (change.created || change.merged) {
             for (const domain of IMPORTED_DOMAINS) publishDataRefresh({ domain, action: "gitImport", workspaceId: change.workspaceId })
@@ -1060,16 +1050,12 @@ if (!hasSingleInstanceLock) {
       if (database === null) return
       appSettings.setBoolean("mcp.enabled", enabled)
     }
-    const requireTrustedSender = <Args extends unknown[], R>(
-      handler: (...args: Args) => R,
-    ): ((event: Electron.IpcMainInvokeEvent, ...args: Args) => R | Promise<never>) => {
-      return (event, ...args) => {
-        if (!isTrustedSender(event)) {
-          return Promise.reject(new Error("untrusted sender"))
-        }
-        return handler(...args)
-      }
-    }
+    // Everything the window and signed-in browsers may do and an agent may not.
+    // Registered here and in the modules below, never on `ipcRouter`.
+    const calls = new PrivilegedCalls(ipcMain, windowClient)
+    calls.handleFrom(GIT_EDITS_SETTLE_REPLY_CHANNEL, (client, requestId: unknown, saved: unknown) =>
+      editsSettler.answer(client, requestId, saved),
+    )
     // The renderer's theme lives in localStorage, which main cannot read, and
     // only the renderer knows when a dialog dims the page. It calls this on
     // either change, so the native controls repaint with the page rather than
@@ -1078,27 +1064,24 @@ if (!hasSingleInstanceLock) {
     // the next launch can ask the OS on a `system` preference.
     // Registered once here, not per window: `ipcMain.handle` throws on a second
     // registration, and a window hidden to the tray can be recreated after it
-    // was closed.
-    ipcMain.handle(
-      "window:applyChrome",
-      requireTrustedSender((state: unknown): void => {
-        if (!isWindowChromeRequest(state)) return
-        // Only on a preference change: a dialog opening or closing calls this
-        // too, and a row written per backdrop would be one write per dialog.
-        if (state.preference !== savedWindowPreference) {
-          savedWindowPreference = state.preference
-          if (database !== null) {
-            appSettings.set(WINDOW_THEME_SETTING, state.preference)
-          }
+    // was closed. Not one of `calls`: a browser has no say in how the window looks.
+    ipcMain.handle("window:applyChrome", (event, state: unknown): void => {
+      if (!isTrustedSender(event) || !isWindowChromeRequest(state)) return
+      // Only on a preference change: a dialog opening or closing calls this
+      // too, and a row written per backdrop would be one write per dialog.
+      if (state.preference !== savedWindowPreference) {
+        savedWindowPreference = state.preference
+        if (database !== null) {
+          appSettings.set(WINDOW_THEME_SETTING, state.preference)
         }
-        if (mainWindow === null) return
-        applyWindowChrome(mainWindow, state)
-      }),
-    )
-    ipcMain.handle("mcp:getStatus", requireTrustedSender(() => mcpStatus()))
-    ipcMain.handle(
+      }
+      if (mainWindow === null) return
+      applyWindowChrome(mainWindow, state)
+    })
+    calls.handle("mcp:getStatus", () => mcpStatus())
+    calls.handle(
       "mcp:enable",
-      requireTrustedSender(async () => {
+      async () => {
         if (mcpHost === null) {
           mcpHost = new McpHost({
             router: ipcRouter,
@@ -1113,45 +1096,45 @@ if (!hasSingleInstanceLock) {
         await mcpHost.start()
         writeMcpEnabled(true)
         return mcpStatus()
-      }),
+      },
     )
-    ipcMain.handle(
+    calls.handle(
       "mcp:disable",
-      requireTrustedSender(async () => {
+      async () => {
         await mcpHost?.stop()
         writeMcpEnabled(false)
         return mcpStatus()
-      }),
+      },
     )
-    ipcMain.handle(
+    calls.handle(
       "mcp:regenerateToken",
-      requireTrustedSender(async () => {
+      async () => {
         if (mcpHost === null) throw new Error("The MCP server is not running")
         await mcpHost.regenerateToken()
         return mcpStatus()
-      }),
+      },
     )
     // "Never ask again" answers, listed and revoked from the MCP settings
     // panel. Off the router like every other mcp:* channel: whether an agent
     // may send secrets without asking is the user's decision alone.
-    ipcMain.handle("mcp:listAgentApprovals", requireTrustedSender(() => agentRunApprovals.list()))
-    ipcMain.handle(
+    calls.handle("mcp:listAgentApprovals", () => agentRunApprovals.list())
+    calls.handle(
       "mcp:revokeAgentApproval",
-      requireTrustedSender((approvalId: string) => agentRunApprovals.delete(approvalId)),
+      (approvalId: string) => agentRunApprovals.delete(approvalId),
     )
     // The "skip the question" switch beside that list. Persisted, and off the
     // router for the same reason: no MCP client can turn it on for you.
-    ipcMain.handle(
+    calls.handle(
       "mcp:setAutoApproveAgentRuns",
-      requireTrustedSender((enabled: boolean) => {
+      (enabled: boolean) => {
         writeAutoApproveAgentRuns(enabled)
         mcpLog.info(`agent run secret auto-approval ${enabled ? "enabled" : "disabled"} by the user`)
         return mcpStatus()
-      }),
+      },
     )
     // Connect your agents: writes the launcher into each MCP client's own user
     // config, only on the user's click. Off the router, like every mcp:* channel.
-    const hasGlobalMcpEntry = registerAgentConnectionHandlers(ipcMain, requireTrustedSender, mcpLauncherPath)
+    const hasGlobalMcpEntry = registerAgentConnectionHandlers(calls, mcpLauncherPath)
     // Restore the user's persisted MCP choice on launch.
     if (readMcpEnabled()) {
       mcpHost = new McpHost({
@@ -1173,15 +1156,22 @@ if (!hasSingleInstanceLock) {
     }
 
     // The web interface. Off until enabled, and restored like the MCP server.
+    const agentStreams = new AgentOutputStreams()
     const web = new WebInterface({
       router: ipcRouter,
+      calls,
+      onClientClosed: (client) => {
+        agentStreams.closed(client)
+        editsSettler.closed(client)
+        void gitSignIns?.cancelFor(client)
+      },
       settings: appSettings,
       serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY),
       openExternal: (url) => shell.openExternal(url),
       onChange: () => syncTray(startedHidden),
     })
     webInterface = web
-    registerWebInterfaceHandlers(ipcMain, requireTrustedSender, web)
+    registerWebInterfaceHandlers(calls, web)
     web.restore().catch((error: unknown) => {
       bootstrapLog.error(`web interface did not start: ${error instanceof Error ? error.message : String(error)}`)
     })
@@ -1207,11 +1197,7 @@ if (!hasSingleInstanceLock) {
       appSettings.set("updates.policy", policy)
     }
     const updates = new UpdateManager({
-      onChange: (status) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(UPDATE_STATUS_CHANGED_CHANNEL, status)
-        }
-      },
+      onChange: (status) => publishToClients(UPDATE_STATUS_CHANGED_CHANNEL, status),
       readPolicy: readUpdatePolicy,
       writePolicy: writeUpdatePolicy,
     })
@@ -1219,43 +1205,41 @@ if (!hasSingleInstanceLock) {
     // handlers above: the registry is also the MCP bridge's handler list
     // (AGENTS.md — "MCP bridge uses the same handlers"), and a local agent
     // being able to trigger a restart-and-install is not something to expose
-    // there. Direct ipcMain.handle keeps it reachable only from the renderer.
-    ipcMain.handle("updates:getStatus", requireTrustedSender((): UpdateStatus => updates.getStatus()))
-    ipcMain.handle("updates:check", requireTrustedSender((): Promise<UpdateStatus> => updates.check()))
-    ipcMain.handle(
+    // there. A privileged call keeps it to the user's own interfaces.
+    calls.handle("updates:getStatus", (): UpdateStatus => updates.getStatus())
+    calls.handle("updates:check", (): Promise<UpdateStatus> => updates.check())
+    calls.handle(
       "updates:download",
-      requireTrustedSender((): Promise<UpdateStatus> => updates.download()),
+      (): Promise<UpdateStatus> => updates.download(),
     )
-    ipcMain.handle(
+    calls.handle(
       "updates:setPolicy",
-      requireTrustedSender(
-        (policy: UpdatePolicy): Promise<UpdateStatus> =>
-          isUpdatePolicy(policy)
-            ? updates.setPolicy(policy)
-            : Promise.reject(new Error(`unknown update policy: ${String(policy)}`)),
-      ),
+      (policy: UpdatePolicy): Promise<UpdateStatus> =>
+        isUpdatePolicy(policy)
+          ? updates.setPolicy(policy)
+          : Promise.reject(new Error(`unknown update policy: ${String(policy)}`)),
     )
-    ipcMain.handle(
+    calls.handle(
       "updates:restartAndInstall",
       // The installer is launched before electron-updater calls `app.quit()`,
       // so asking about unsaved work in `before-quit` would be too late: the
       // installer can kill the app under the prompt and Cancel stops nothing.
       // Ask first; on Cancel the update stays downloaded and can be retried.
-      requireTrustedSender((): void => {
+      (): void => {
         const install = (): void => {
           installingUpdate = true
           updates.restartAndInstall()
         }
         if (mayQuit(install)) install()
-      }),
+      },
     )
-    ipcMain.handle(
+    calls.handle(
       "updates:openReleasePage",
-      requireTrustedSender((): void => updates.openReleasePage()),
+      (): void => updates.openReleasePage(),
     )
-    ipcMain.handle(
+    calls.handle(
       "updates:openLogFile",
-      requireTrustedSender((): void => revealLogFile()),
+      (): void => revealLogFile(),
     )
 
     // Off the router like updates:*: registering a login item is not something
@@ -1263,10 +1247,10 @@ if (!hasSingleInstanceLock) {
     closeToTray = appSettings.getBoolean("background.closeToTray")
     syncTray(startedHidden)
     const backgroundSettings = (): BackgroundSettings => ({ closeToTray, openAtLogin: getOpenAtLogin() })
-    ipcMain.handle("background:get", requireTrustedSender(backgroundSettings))
-    ipcMain.handle(
+    calls.handle("background:get", backgroundSettings)
+    calls.handle(
       "background:set",
-      requireTrustedSender((next: BackgroundSettings): BackgroundSettings => {
+      (next: BackgroundSettings): BackgroundSettings => {
         if (typeof next?.closeToTray !== "boolean" || typeof next.openAtLogin !== "boolean") {
           throw new Error("invalid background settings")
         }
@@ -1275,9 +1259,13 @@ if (!hasSingleInstanceLock) {
         appSettings.setBoolean("background.closeToTray", closeToTray)
         syncTray(startedHidden)
         return backgroundSettings()
-      }),
+      },
     )
 
+    // After signing in in the browser, back to where the user started. A tab is already there.
+    const focusClient = (client: InterfaceClient): void => {
+      if (client.kind === "window" && client.isOpen()) mainWindow?.focus()
+    }
     // OAuth 2.0 sign-in. Off the router like updates:* and agents:* below: it
     // opens the system browser and writes the secret store, and the router is
     // the MCP bridge's handler list. A run never signs in — an agent-started
@@ -1288,32 +1276,31 @@ if (!hasSingleInstanceLock) {
       environments,
       openExternal: (url) => shell.openExternal(url),
     })
-    ipcMain.handle(
+    calls.handleFrom(
       OAUTH_CHANNELS.authorize,
-      requireTrustedSender(async (request: OAuthTokenRequest) => {
+      async (client, request: OAuthTokenRequest) => {
         const status = await oauthService.authorize(request)
-        // The user signed in in the browser; bring them back to where they started.
-        if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
+        focusClient(client)
         return status
-      }),
+      },
     )
-    ipcMain.handle(OAUTH_CHANNELS.status, requireTrustedSender((request: OAuthTokenRequest) => oauthService.status(request)))
-    ipcMain.handle(OAUTH_CHANNELS.clear, requireTrustedSender((request: OAuthTokenRequest) => oauthService.clear(request)))
+    calls.handle(OAUTH_CHANNELS.status, (request: OAuthTokenRequest) => oauthService.status(request))
+    calls.handle(OAUTH_CHANNELS.clear, (request: OAuthTokenRequest) => oauthService.clear(request))
 
     // Settings > Network. Off the router like oauth:*: where every request
     // goes and which servers are trusted is the user's call, never an agent's.
     // Certificate paths come from the native picker below.
-    ipcMain.handle(NETWORK_CHANNELS.get, requireTrustedSender(() => networkSettings.state()))
-    ipcMain.handle(
+    calls.handle(NETWORK_CHANNELS.get, () => networkSettings.state())
+    calls.handle(
       NETWORK_CHANNELS.save,
-      requireTrustedSender((update: unknown) => {
+      (update: unknown) => {
         applyNetwork(networkSettings.save(update))
         return networkSettings.state()
-      }),
+      },
     )
-    ipcMain.handle(
+    calls.handleFrom(
       NETWORK_CHANNELS.chooseFile,
-      requireTrustedSender(async (): Promise<string | null> => {
+      async (client): Promise<string | null> => {
         const options: Electron.OpenDialogOptions = {
           properties: ["openFile"],
           filters: [
@@ -1321,38 +1308,40 @@ if (!hasSingleInstanceLock) {
             { name: "All files", extensions: ["*"] },
           ],
         }
-        const win = mainWindow
+        // Attached to the window only when the window asked: from a browser it may be hidden in the tray.
+        const win = client.kind === "window" ? mainWindow : null
         const result = win !== null && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
         return result.canceled ? null : (result.filePaths[0] ?? null)
-      }),
+      },
     )
 
     // Settings > Browser. Off the router like network:*: which browser runs and
     // whether a window appears on the user's screen is the user's call, never an
     // agent's. `listInstalled` launches and closes each candidate to find out;
     // results are cached for a minute and `force` re-checks.
-    ipcMain.handle(BROWSER_CHANNELS.getSettings, requireTrustedSender(() => browserSettings.get()))
-    ipcMain.handle(BROWSER_CHANNELS.setSettings, requireTrustedSender((settings: unknown) => browserSettings.save(settings)))
-    ipcMain.handle(
+    calls.handle(BROWSER_CHANNELS.getSettings, () => browserSettings.get())
+    calls.handle(BROWSER_CHANNELS.setSettings, (settings: unknown) => browserSettings.save(settings))
+    calls.handle(
       BROWSER_CHANNELS.listInstalled,
-      requireTrustedSender((force: unknown) => {
+      (force: unknown) => {
         const firefoxPath = installedFirefox(browsersDir)
         return detectInstalledBrowsers({ force: force === true, ...(firefoxPath === undefined ? {} : { firefoxPath }) })
-      }),
+      },
     )
-    ipcMain.handle(BROWSER_CHANNELS.installFirefox, requireTrustedSender(() => installer.install()))
-    ipcMain.handle(
+    calls.handle(BROWSER_CHANNELS.installFirefox, () => installer.install())
+    calls.handle(
       BROWSER_CHANNELS.cancelFirefoxInstall,
-      requireTrustedSender(() => {
+      () => {
         installer.cancel()
-      }),
+      },
     )
-    ipcMain.handle(BROWSER_CHANNELS.firefoxInstallStatus, requireTrustedSender(() => installer.status()))
+    calls.handle(BROWSER_CHANNELS.firefoxInstallStatus, () => installer.status())
 
     // Recording. Off the router for a sharper reason still: it opens a window
     // on the user's screen and sees every key typed into it. The steps go to
     // the canvas, which inserts them; nothing here writes a workflow.
-    const recordingService = new BrowserRecordingService({
+    const recordingHolder = new RecordingHolder(() => recordingService)
+    const recordingService: BrowserRecordingService = new BrowserRecordingService({
       workflows,
       environments,
       secrets: {
@@ -1365,9 +1354,7 @@ if (!hasSingleInstanceLock) {
         app.getLocale(),
         Intl.DateTimeFormat().resolvedOptions().timeZone,
       ),
-      publish: (event) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(BROWSER_RECORDING_CHANNEL, event)
-      },
+      publish: (event) => recordingHolder.publish(event),
       now: () => Date.now(),
       // Re-pick and re-record replay the workflow as an ordinary run, in a
       // browser on the user's screen that the run leaves open.
@@ -1379,16 +1366,16 @@ if (!hasSingleInstanceLock) {
       outbox: new RecordingOutboxRepository(database.kvStore),
     })
     browserRecording = recordingService
-    ipcMain.handle(BROWSER_CHANNELS.startRecording, requireTrustedSender((request: unknown) => recordingService.start(request)))
-    ipcMain.handle(BROWSER_CHANNELS.stopRecording, requireTrustedSender(() => recordingService.stop()))
-    ipcMain.handle(BROWSER_CHANNELS.recordingStatus, requireTrustedSender(() => recordingService.status()))
-    ipcMain.handle(BROWSER_CHANNELS.ackRecording, requireTrustedSender((input: unknown) => recordingService.ack(input)))
-    ipcMain.handle(BROWSER_CHANNELS.discardRecording, requireTrustedSender((input: unknown) => recordingService.discard(input)))
-    ipcMain.handle(BROWSER_CHANNELS.repickElement, requireTrustedSender((request: unknown) => recordingService.repick(request)))
-    ipcMain.handle(BROWSER_CHANNELS.rerecordFrom, requireTrustedSender((request: unknown) => recordingService.rerecord(request)))
-    ipcMain.handle(BROWSER_CHANNELS.recordAfter, requireTrustedSender((request: unknown) => recordingService.recordAfter(request)))
+    calls.handleFrom(BROWSER_CHANNELS.startRecording, (client, request: unknown) => recordingHolder.start(client, () => recordingService.start(request)))
+    calls.handle(BROWSER_CHANNELS.stopRecording, () => recordingService.stop())
+    calls.handleFrom(BROWSER_CHANNELS.recordingStatus, (client) => recordingHolder.status(client))
+    calls.handleFrom(BROWSER_CHANNELS.ackRecording, (client, input: unknown) => recordingHolder.ack(client, input))
+    calls.handleFrom(BROWSER_CHANNELS.discardRecording, (client, input: unknown) => recordingHolder.discard(client, input))
+    calls.handleFrom(BROWSER_CHANNELS.repickElement, (client, request: unknown) => recordingHolder.start(client, () => recordingService.repick(request)))
+    calls.handleFrom(BROWSER_CHANNELS.rerecordFrom, (client, request: unknown) => recordingHolder.start(client, () => recordingService.rerecord(request)))
+    calls.handleFrom(BROWSER_CHANNELS.recordAfter, (client, request: unknown) => recordingHolder.start(client, () => recordingService.recordAfter(request)))
 
-    registerStorageHandlers(ipcMain, requireTrustedSender, storageService)
+    registerStorageHandlers(calls, storageService)
 
     // Version history. Off the router like network:* — see registerGitHandlers.
     const hostCli = new HostCliService()
@@ -1403,11 +1390,7 @@ if (!hasSingleInstanceLock) {
         workspaceGit,
       },
       hostCli,
-      (status) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(GIT_STATUS_CHANGED_CHANNEL, status)
-        }
-      },
+      (status) => publishToClients(GIT_STATUS_CHANGED_CHANNEL, status),
       publishDataRefresh,
       (workspaceId) => {
         const recording = recordingService.status()
@@ -1440,18 +1423,10 @@ if (!hasSingleInstanceLock) {
       pickDirectory,
       hostCli,
     })
-    gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {
+    gitSignIns = registerGitHandlers(calls, sync, hostCli, {
       // Only ever a page gh or glab printed for the host being signed in to.
       openExternal: (url) => shell.openExternal(url),
-      showPrompt: (prompt) => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(GIT_SIGN_IN_PROMPT_CHANNEL, prompt)
-        }
-      },
-      // The user signed in in the browser; bring them back to where they started.
-      focus: () => {
-        if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
-      },
+      focus: focusClient,
     }, (workspaceId) => agentGuard.atWork(workspaceId), codeLink, publishDataRefresh)
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
@@ -1488,9 +1463,7 @@ if (!hasSingleInstanceLock) {
     })
     agentEvents.subscribe((event) => {
       agentService.recordProcessEvent(event)
-      if (mainWindow !== null && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(AGENT_SESSION_CHANGED_CHANNEL, event)
-      }
+      publishToClients(AGENT_SESSION_CHANGED_CHANNEL, event)
     })
     // Anything still marked live is a leftover from a crash — the process it
     // named did not outlive the app that owned it.
@@ -1502,16 +1475,7 @@ if (!hasSingleInstanceLock) {
     // another agent would keep the last run's token on disk indefinitely.
     const swept = agentService.sweepScratchFiles()
     reportCount(agentsLog, swept, (n) => `reclaimed ${n} stale agent scratch file(s)`)
-    /**
-     * Register one agents channel behind the trusted-sender guard, exactly like
-     * the other privileged domains above. Every registration is the same two
-     * steps — name the channel, wrap the service call — so the shape lives here
-     * once, and the channel→method mapping itself is the table below: adding a
-     * channel is a row, not a registration statement.
-     */
-    const onAgents = <Args extends unknown[], R>(channel: string, handler: (...args: Args) => R): void => {
-      ipcMain.handle(channel, requireTrustedSender(handler))
-    }
+    // Adding a channel is a row in this table, not a registration statement.
     const agentHandlers: ReadonlyArray<readonly [channel: string, handler: (...args: never[]) => unknown]> = [
       [AGENT_CHANNELS.listRoster, (workspaceId: string) => agentService.listRoster(workspaceId)],
       [AGENT_CHANNELS.refreshAvailability, (workspaceId: string) => agentService.refreshAvailability(workspaceId)],
@@ -1532,11 +1496,20 @@ if (!hasSingleInstanceLock) {
       [AGENT_CHANNELS.killSession, (sessionId: string) => agentService.killSession(sessionId)],
       [AGENT_CHANNELS.deleteSession, (sessionId: string) => agentService.deleteSession(sessionId)],
     ]
-    agentHandlers.forEach(([channel, handler]) => onAgents(channel, handler))
+    agentHandlers.forEach(([channel, handler]) => calls.handle(channel, handler))
+    calls.handleFrom(AGENT_STREAM_CHANNELS.attach, async (client, sessionId: string, streamId: string): Promise<boolean> => {
+      const { attachable } = await agentService.authorizeSessionRead(sessionId)
+      // The tab may have closed meanwhile, and nothing would ever close its port.
+      const port = attachable && client.isOpen() ? agentPtyHost.attach(sessionId) : null
+      if (port === null) return false
+      agentStreams.attach(client, streamId, port)
+      return true
+    })
+    calls.handleFrom(AGENT_STREAM_CHANNELS.detach, (client, streamId: string) => agentStreams.detach(client, streamId))
     // The one agents handler written out rather than wrapped: it has to reply
     // with a `MessagePort`, which cannot be returned through `invoke` at all —
-    // only sent in a transfer list. So it needs the event, and `requireTrustedSender`
-    // exists precisely to hide the event from handlers that do not.
+    // only sent in a transfer list. So it needs the event, which `calls` hides
+    // from handlers that do not. A browser tab uses `AGENT_STREAM_CHANNELS`.
     ipcMain.handle(AGENT_CHANNELS.attach, async (event, sessionId: string): Promise<boolean> => {
       if (!isTrustedSender(event)) {
         return Promise.reject(new Error("untrusted sender"))

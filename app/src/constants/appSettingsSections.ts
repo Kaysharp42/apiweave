@@ -37,7 +37,6 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: Bot,
     title: "Agents",
     subtitle: "Launch a coding agent in your project folder",
-    desktopOnly: true,
   },
   appearance: {
     icon: Palette,
@@ -48,13 +47,11 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: AppWindow,
     title: "Background",
     subtitle: "Tray and start at login",
-    desktopOnly: true,
   },
   browser: {
     icon: Globe,
     title: "Browser",
     subtitle: "Which browser runs browser steps, and whether it shows",
-    desktopOnly: true,
   },
   canvas: {
     icon: MousePointer2,
@@ -65,37 +62,31 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: UserRound,
     title: "Git accounts",
     subtitle: "GitHub and GitLab accounts your workspaces sync as",
-    desktopOnly: true,
   },
   "mcp-server": {
     icon: Plug,
     title: "MCP server",
     subtitle: "Let agents drive your workflows",
-    desktopOnly: true,
   },
   network: {
     icon: Network,
     title: "Network",
     subtitle: "Proxy, trusted certificates and client certificates",
-    desktopOnly: true,
   },
   storage: {
     icon: HardDrive,
     title: "Storage",
     subtitle: "How long history is kept, and the space it takes",
-    desktopOnly: true,
   },
   updates: {
     icon: RefreshCw,
     title: "Updates",
     subtitle: "Check for and install new versions",
-    desktopOnly: true,
   },
   "web-interface": {
     icon: MonitorSmartphone,
     title: "Web interface",
     subtitle: "Use APIWeave in your browser",
-    desktopOnly: true,
   },
   about: {
     icon: Info,

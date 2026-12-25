@@ -47,8 +47,8 @@ describe("a development build", () => {
   it("does not touch the login item or the agents' configuration the installed app uses", () => {
     app.isPackaged = false
     const handlers = new Map<string, (clientId: string) => unknown>()
-    const ipcMain = { handle: (channel: string, handler: (clientId: string) => unknown) => handlers.set(channel, handler) }
-    registerAgentConnectionHandlers(ipcMain as never, ((handler: unknown) => handler) as never, "/launcher.cjs")
+    const calls = { handle: (channel: string, handler: (clientId: string) => unknown) => handlers.set(channel, handler) }
+    registerAgentConnectionHandlers(calls as never, "/launcher.cjs")
 
     expect(() => setOpenAtLogin(true)).toThrow("development build")
     expect(app.setLoginItemSettings).not.toHaveBeenCalled()

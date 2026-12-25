@@ -1,20 +1,16 @@
-import type { IpcMain, IpcMainInvokeEvent } from "electron"
 import { STORAGE_CHANNELS } from "../core/ipc/channels"
 import type { StorageService } from "../core/services"
-
-type Guard = <Args extends unknown[], R>(
-  handler: (...args: Args) => R,
-) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
+import type { PrivilegedCalls } from "./privileged_calls"
 
 /**
  * Settings > Storage. Off the router like network:*: how long history is kept
  * and purging it are the user's call, never an agent's.
  */
-export function registerStorageHandlers(ipcMain: IpcMain, requireTrustedSender: Guard, storage: StorageService): void {
-  ipcMain.handle(STORAGE_CHANNELS.getSettings, requireTrustedSender(() => storage.getSettings()))
-  ipcMain.handle(STORAGE_CHANNELS.saveSettings, requireTrustedSender((settings: unknown) => storage.saveSettings(settings)))
-  ipcMain.handle(STORAGE_CHANNELS.usage, requireTrustedSender(() => storage.usage()))
-  ipcMain.handle(STORAGE_CHANNELS.preview, requireTrustedSender((settings: unknown) => storage.preview(settings)))
-  ipcMain.handle(STORAGE_CHANNELS.purge, requireTrustedSender((kind: unknown) => storage.purge(kind)))
-  ipcMain.handle(STORAGE_CHANNELS.compact, requireTrustedSender(() => storage.compact()))
+export function registerStorageHandlers(calls: Pick<PrivilegedCalls, "handle">, storage: StorageService): void {
+  calls.handle(STORAGE_CHANNELS.getSettings, () => storage.getSettings())
+  calls.handle(STORAGE_CHANNELS.saveSettings, (settings: unknown) => storage.saveSettings(settings))
+  calls.handle(STORAGE_CHANNELS.usage, () => storage.usage())
+  calls.handle(STORAGE_CHANNELS.preview, (settings: unknown) => storage.preview(settings))
+  calls.handle(STORAGE_CHANNELS.purge, (kind: unknown) => storage.purge(kind))
+  calls.handle(STORAGE_CHANNELS.compact, () => storage.compact())
 }

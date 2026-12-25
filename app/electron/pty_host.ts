@@ -45,7 +45,8 @@ interface Session {
   /** Bounded replay, so a terminal that mounts late is not blank. */
   replay: string[]
   replayBytes: number
-  port: MessagePortMain | null
+  /** One per open terminal: the window and a browser tab may show the same session. */
+  readonly ports: Set<MessagePortMain>
   /** Set the moment the child exits, so a late `write` cannot resurrect it. */
   exited: boolean
   /** Whether the child is currently printing; see {@link PTY_IDLE_AFTER_MS}. */
@@ -220,7 +221,7 @@ function start(request: PtySpawnRequest): void {
     pty,
     replay: [],
     replayBytes: 0,
-    port: null,
+    ports: new Set(),
     exited: false,
     busy: false,
     idleTimer: null,
@@ -287,8 +288,7 @@ function retire(sessionId: string): void {
       // Already gone. Nothing to do, and nobody who would act differently.
     }
   }
-  existing.port?.close()
-  existing.port = null
+  closePorts(existing)
   sessions.delete(sessionId)
 }
 
@@ -595,13 +595,18 @@ function attach(sessionId: string, port: MessagePortMain | undefined): void {
     port.close()
     return
   }
-  session.port?.close()
-  session.port = port
-  // The pause belongs to whichever consumer invoked it, and that consumer is
-  // gone (or is being replaced by this one). A paused PTY must not stay frozen
-  // under a fresh terminal, so attach resumes unconditionally: a new consumer
-  // that falls behind re-pauses at its own threshold, and on an already-exited
-  // session resuming the closed stream is a no-op.
+  session.ports.add(port)
+  // The pause belongs to whichever consumer invoked it, and that consumer may
+  // be gone. A paused PTY must not stay frozen under a fresh terminal, nor
+  // under the ones that remain when a paused one goes, so both resume
+  // unconditionally: a consumer that falls behind re-pauses at its own
+  // threshold, and on an already-exited session resuming the closed stream is
+  // a no-op.
+  port.on("close", () => {
+    session.ports.delete(port)
+    session.pty.resume()
+  })
+  port.start()
   session.pty.resume()
   if (session.replay.length > 0) {
     port.postMessage({ kind: "output", sessionId, data: session.replay.join("") } satisfies AgentOutputEvent)
@@ -741,12 +746,8 @@ function pruneExited(): void {
     // A terminal may still be attached to a finished session — that is the
     // whole point of retaining it. Tell it why it is about to go quiet before
     // the port disappears under it.
-    const port = session.port
-    if (port !== null) {
-      post(session, { kind: "replayReleased", sessionId })
-      port.close()
-      session.port = null
-    }
+    post(session, { kind: "replayReleased", sessionId })
+    closePorts(session)
     sessions.delete(sessionId)
     reply({ type: "pruned", sessionId })
   }
@@ -871,14 +872,20 @@ function step(state: EscapeState, char: string): EscapeState {
 }
 
 function post(session: Session, event: AgentOutputEvent): void {
-  if (session.port === null) return
-  try {
-    session.port.postMessage(event)
-  } catch {
-    // The renderer went away without closing its end. Drop the port; the
-    // replay buffer still has everything, so the next attach is complete.
-    session.port = null
+  for (const port of session.ports) {
+    try {
+      port.postMessage(event)
+    } catch {
+      // The renderer went away without closing its end. Drop the port; the
+      // replay buffer still has everything, so the next attach is complete.
+      session.ports.delete(port)
+    }
   }
+}
+
+function closePorts(session: Session): void {
+  for (const port of session.ports) port.close()
+  session.ports.clear()
 }
 
 function reply(message: PtyHostReply): void {

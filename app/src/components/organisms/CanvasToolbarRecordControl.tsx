@@ -3,7 +3,6 @@ import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { Tooltip } from "../atoms/Tooltip";
 import type { CanvasToolbarRecordProps } from "../../types";
-import { isWebInterface } from "../../utils/isWebInterface";
 
 const QUIET = "h-8 whitespace-nowrap text-text-secondary hover:text-text-primary";
 const ICON = "w-4 h-4 shrink-0";
@@ -91,7 +90,6 @@ function RecordingStatus(props: CanvasToolbarRecordProps) {
 }
 
 function recordTooltip(state: CanvasToolbarRecordProps["state"], disabled: boolean): string {
-  if (isWebInterface()) return "Recording needs the desktop app.";
   if (state === "elsewhere") return "Another workflow is being recorded. Stop that recording first.";
   if (disabled) return "Recording is available once the workflow has loaded and no run is in progress.";
   return "Record steps by clicking through a page in a browser";
@@ -106,7 +104,7 @@ function RecordButton({ state, disabled, onRecord, showLabel }: CanvasToolbarRec
         variant="ghost"
         size="sm"
         onClick={onRecord}
-        disabled={disabled || starting || state === "elsewhere" || isWebInterface()}
+        disabled={disabled || starting || state === "elsewhere"}
         className={QUIET}
         aria-label="Record browser steps"
         icon={starting ? SPINNER : <Circle className={`${ICON} fill-current text-(--aw-status-error)`} />}

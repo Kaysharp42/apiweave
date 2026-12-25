@@ -2,8 +2,7 @@ import type { WebInterfaceStatus } from "./WebInterfaceStatus"
 
 /**
  * Settings › Web interface, exposed by preload as `__APIWEAVE_WEB__`. Off the
- * router: neither a local agent nor a signed-in browser may open the app to
- * another browser.
+ * router: a local agent must never open the app to a browser.
  */
 export type WebInterfaceBridge = {
   readonly getStatus: () => Promise<WebInterfaceStatus>

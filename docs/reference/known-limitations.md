@@ -515,9 +515,14 @@ browser, and a wildcard host entry is skipped there.
 
 - **This computer only.** There is no way to open the web interface from another
   device, and no setting for one.
-- **It is not the whole app.** Agents, version history, recording, OAuth sign-in
-  and most app settings need the desktop window. See
+- **File and folder pickers open on the desktop**, and can appear behind the
+  browser. See
   [Web Interface](../features/web-interface.md#what-works-in-the-browser).
+- **The browser keeps some shortcuts**, such as `Ctrl+N`, `Ctrl+T` and `Ctrl+W`.
+- **The browser's terminal has no screen-reader mode.** A browser does not say
+  whether a screen reader is in use.
+- **A recording stays with the page that started it.** If that tab closes, reload
+  the workflow in another one, or in the desktop app, to pick up its steps.
 - **Safari needs macOS 26 or later**, the first version that resolves
   `.localhost` names.
 
@@ -566,8 +571,9 @@ browser, and a wildcard host entry is skipped there.
 - **After APIWeave restarts, an agent starts from the branch that is open.**
 - **Two agents cannot work on two branches of one workspace at once.** A
   workspace has one open branch.
-- **Only the desktop window is asked to save before an agent changes
-  branch.** An unsaved canvas in a web-interface tab is not checked.
+- **A browser tab that does not answer within five seconds is not waited for
+  when an agent changes branch.** Browsers put background tabs to sleep, so an
+  edit left unsaved in one is not checked.
 - **An edit made in the moment an agent changes the record under it is not
   kept.** When an agent opens another branch or merges, an editor or form whose
   record reads differently there closes without saving, and APIWeave names what

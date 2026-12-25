@@ -5,10 +5,12 @@ import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Card } from "../molecules/Card";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { KeyValueList } from "../molecules/KeyValueList";
 import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { webInterface } from "../../utils/apiweaveClient";
+import { isWebInterface } from "../../utils/isWebInterface";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -73,7 +75,8 @@ function RunningDetails({ url, previousUrl }: RunningDetailsProps) {
         <p className="max-w-[64ch] text-xs text-text-secondary">
           Opening it from here signs that browser in for 30 days, so you can
           type the address after that. Anyone using that browser profile can
-          edit and run your workflows. In Safari it needs macOS 26 or later.
+          do everything you can here, including starting agents and pushing to
+          git. In Safari it needs macOS 26 or later.
         </p>
       </div>
     </div>
@@ -86,6 +89,7 @@ export function WebInterfaceSettingsPanel() {
   const [status, setStatus] = useState<WebInterfaceStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingOff, setConfirmingOff] = useState(false);
 
   useEffect(() => {
     if (!available) return;
@@ -103,24 +107,43 @@ export function WebInterfaceSettingsPanel() {
       .finally(() => setBusy(false));
   };
 
+  /** Turning it off from a browser closes the connection the answer would come over. */
+  const disconnect = (): void => {
+    setBusy(true);
+    webInterface
+      .setEnabled(false)
+      .catch(() => undefined)
+      .finally(() => setStatus({ enabled: false, url: null, previousUrl: null }));
+  };
+
   return (
     <Card title="Browser access" flush>
+      <ConfirmDialog
+        open={confirmingOff}
+        onClose={() => setConfirmingOff(false)}
+        onConfirm={disconnect}
+        intent="warning"
+        title="Turn off the web interface?"
+        message="This page stops working and every browser is signed out. You can turn it on again only in the desktop app."
+        confirmLabel="Turn off"
+      />
       <SwitchRow
         title="Enable the web interface"
         description={
           "Opens this same app in your browser, from this computer only. " +
-          "APIWeave must be running. Agents, version history, recording, " +
-          "OAuth sign-in and app settings stay in the desktop app. Turning " +
-          "this off signs out every browser."
+          "APIWeave must be running. Turning this off signs out every browser."
         }
         checked={status?.url != null}
         disabled={status === null || busy}
-        onChange={setEnabled}
+        onChange={(enabled) => {
+          if (!enabled && isWebInterface()) setConfirmingOff(true);
+          else setEnabled(enabled);
+        }}
       />
       {!available && (
         <div className="px-4 pb-3">
           <Notice tone="warning">
-            The web interface is only controlled from the desktop app.
+            These settings are only available in the desktop app.
           </Notice>
         </div>
       )}

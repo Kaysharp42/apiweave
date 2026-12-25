@@ -1,10 +1,10 @@
-import type { IpcMain, IpcMainInvokeEvent } from "electron"
 import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus"
 import { WEB_INTERFACE_CHANNELS } from "../core/ipc/channels"
 import type { IpcRouter } from "../core/ipc/router"
 import type { AppSettingsRepository } from "../core/repositories"
-import { WebHost } from "../core/web"
+import { WebHost, type InterfaceClient } from "../core/web"
 import { isDevBuild } from "./dev_profile"
+import type { PrivilegedCalls } from "./privileged_calls"
 
 const ENABLED_SETTING = "web.enabled"
 /** The port last used and the hashes of signed-in browsers' tokens. */
@@ -14,6 +14,9 @@ const DEV_PORT = 47281
 
 interface WebInterfaceOptions {
   readonly router: IpcRouter
+  readonly calls: PrivilegedCalls
+  /** A tab closed or lost its connection. */
+  readonly onClientClosed: (client: InterfaceClient) => void
   readonly settings: AppSettingsRepository
   readonly serveFile: (pathname: string) => Promise<Response>
   readonly openExternal: (url: string) => Promise<void>
@@ -28,9 +31,10 @@ export class WebInterface {
   private queue: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly options: WebInterfaceOptions) {
-    const { router, settings, serveFile } = options
+    const { router, calls, settings, serveFile, onClientClosed } = options
     this.host = new WebHost({
       router,
+      calls: { call: (client, channel, args) => calls.call(client, channel, args), closed: onClientClosed },
       serveFile,
       ...(isDevBuild() ? { ports: [DEV_PORT] } : {}),
       state: {
@@ -75,6 +79,11 @@ export class WebInterface {
     this.host.publish(channel, payload)
   }
 
+  /** Every tab connected now. */
+  clients(): readonly InterfaceClient[] {
+    return this.host.clients()
+  }
+
   /** Quitting: closes connections and leaves browsers signed in for next time. */
   stop(): Promise<void> {
     return this.host.stop({ signOut: false })
@@ -95,19 +104,15 @@ export class WebInterface {
   }
 }
 
-type Guard = <Args extends unknown[], R>(
-  handler: (...args: Args) => R,
-) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
-
 /**
- * Settings > Web interface. Off the router like mcp:*: only the desktop window
- * may open the app to a browser.
+ * Settings > Web interface. Off the router like mcp:*: no agent may open the
+ * app to a browser.
  */
-export function registerWebInterfaceHandlers(ipcMain: IpcMain, requireTrustedSender: Guard, web: WebInterface): void {
-  ipcMain.handle(WEB_INTERFACE_CHANNELS.getStatus, requireTrustedSender(() => web.status()))
-  ipcMain.handle(
+export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handle">, web: WebInterface): void {
+  calls.handle(WEB_INTERFACE_CHANNELS.getStatus, () => web.status())
+  calls.handle(
     WEB_INTERFACE_CHANNELS.setEnabled,
-    requireTrustedSender((enabled: unknown) => web.setEnabled(enabled === true)),
+    (enabled: unknown) => web.setEnabled(enabled === true),
   )
-  ipcMain.handle(WEB_INTERFACE_CHANNELS.openInBrowser, requireTrustedSender(() => web.openInBrowser()))
+  calls.handle(WEB_INTERFACE_CHANNELS.openInBrowser, () => web.openInBrowser())
 }

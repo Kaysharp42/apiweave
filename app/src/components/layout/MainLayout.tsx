@@ -45,7 +45,7 @@ const TutorialCompanionHost = lazy(() =>
  *
  * This now *chooses* a branch rather than hiding one: crossing it swaps
  * `CompactShell` for `DesktopSplit`, which remounts the content. The desktop
- * shell clamps its window to `minWidth: 800`, so only the browser build can
+ * shell clamps its window to `minWidth: 800`, so only a browser can
  * cross it, and only by a deliberate resize.
  */
 const COMPACT_LAYOUT_QUERY = "(max-width: 767.98px)";

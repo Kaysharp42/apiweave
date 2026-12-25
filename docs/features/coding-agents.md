@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- The APIWeave desktop app. Agents run as local processes, so they are not available anywhere else.
+- The APIWeave desktop app is running. Agents run as local processes on this computer; you can use them from the window or the [web interface](web-interface.md).
 - At least one supported agent CLI installed and signed in on this machine. APIWeave launches the CLI under your own account; it never proxies, bundles or signs you in to any of them.
 - For the agent to read and change workflows: the MCP server turned on in **Settings → MCP server** (**Enable local MCP server**). See [MCP Integration](mcp-integration.md). Without it an agent still launches, but it is told it has no workflow tools.
 

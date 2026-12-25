@@ -48,7 +48,9 @@ import type {
   AgentRosterEntry,
   AgentsBridge,
 } from "@shared/types/AgentsBridge";
+import type { McpBridge } from "@shared/types/McpBridge";
 import type { McpStatus } from "@shared/types/McpStatus";
+import type { WebAgentsBridge } from "@shared/types/WebAgentsBridge";
 import type { AgentMcpConnections, FirefoxInstallStatus } from "@shared/types";
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval";
 import type { OAuthBridge } from "@shared/types/OAuthBridge";
@@ -184,26 +186,13 @@ type DesktopBridge = {
   ) => Promise<BackgroundSettings>;
 };
 
-type McpBridge = {
-  readonly getStatus: () => Promise<McpStatus>;
-  readonly enable: () => Promise<McpStatus>;
-  readonly disable: () => Promise<McpStatus>;
-  readonly regenerateToken: () => Promise<McpStatus>;
-  readonly listAgentApprovals: () => Promise<readonly AgentRunApproval[]>;
-  readonly revokeAgentApproval: (approvalId: string) => Promise<boolean>;
-  readonly setAutoApproveAgentRuns: (enabled: boolean) => Promise<McpStatus>;
-  readonly listAgentConnections: () => Promise<AgentMcpConnections>;
-  readonly connectAgent: (clientId: string) => Promise<AgentMcpConnections>;
-  readonly disconnectAgent: (clientId: string) => Promise<AgentMcpConnections>;
-};
-
 declare global {
   interface Window {
     __APIWEAVE_IPC__?: IpcBridge;
     __APIWEAVE_DESKTOP__?: DesktopBridge;
     __APIWEAVE_MCP__?: McpBridge;
     __APIWEAVE_UPDATES__?: UpdatesBridge;
-    __APIWEAVE_AGENTS__?: AgentsBridge;
+    __APIWEAVE_AGENTS__?: AgentsBridge | WebAgentsBridge;
     __APIWEAVE_OAUTH__?: OAuthBridge;
     __APIWEAVE_NETWORK__?: NetworkBridge;
     __APIWEAVE_BROWSER__?: BrowserBridge;
@@ -225,7 +214,7 @@ type GlobalWithApiweave = typeof globalThis & {
   __APIWEAVE_DESKTOP__?: DesktopBridge;
   __APIWEAVE_MCP__?: McpBridge;
   __APIWEAVE_UPDATES__?: UpdatesBridge;
-  __APIWEAVE_AGENTS__?: AgentsBridge;
+  __APIWEAVE_AGENTS__?: AgentsBridge | WebAgentsBridge;
   __APIWEAVE_OAUTH__?: OAuthBridge;
   __APIWEAVE_NETWORK__?: NetworkBridge;
   __APIWEAVE_BROWSER__?: BrowserBridge;
@@ -1112,7 +1101,7 @@ function getDesktopBridge(): DesktopBridge | undefined {
 }
 
 export const desktop = {
-  /** `process.platform` in the desktop shell; null in the browser build. */
+  /** `process.platform` in the desktop shell; null in a browser. */
   platform: (): string | null => getDesktopBridge()?.platform ?? null,
   /**
    * Repaint the window background and native controls for a theme, dimmed
@@ -1128,8 +1117,7 @@ export const desktop = {
     getDesktopBridge()?.onCloseRequested(handler) ?? (() => undefined),
   /**
    * Whether the OS reports a screen reader, as main saw it at window creation.
-   * False outside Electron, which is also the right answer for the web preview:
-   * nothing there renders the terminal this gates.
+   * False in a browser, which does not say whether a screen reader is there.
    */
   hasScreenReader: (): boolean => getDesktopBridge()?.screenReader === true,
   /** Undefined outside Electron: there is no tray or login item to manage. */
@@ -1241,7 +1229,7 @@ export const updates = {
     getUpdatesBridge()?.onStatusChanged(callback) ?? (() => undefined),
 } as const;
 
-function getAgentsBridge(): AgentsBridge | undefined {
+function getAgentsBridge(): AgentsBridge | WebAgentsBridge | undefined {
   return (
     globalThis.window?.__APIWEAVE_AGENTS__ ?? globalApiweave.__APIWEAVE_AGENTS__
   );
@@ -1373,6 +1361,7 @@ export const agents = {
   ): Promise<(() => void) | null> => {
     const bridge = getAgentsBridge();
     if (bridge === undefined) return null;
+    if ("attachOutput" in bridge) return bridge.attachOutput(sessionId, onEvent);
 
     let port: MessagePort | null = null;
     const onWindowMessage = (event: MessageEvent<unknown>): void => {

@@ -11,6 +11,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
+- **An agent changing branch now also waits for unsaved edits in open browser tabs**, not only in the desktop window.
+
 ## [1.7.0] — 2026-12-24
 
 > **Upgrade note: the first start upgrades the database and deletes older screenshots and backups.** Earlier versions cannot open the upgraded database. Screenshots of passed steps older than the newest 10 runs of each workflow are deleted, and older database backups are deleted once the backup for this upgrade is complete.

@@ -311,8 +311,6 @@ export const appChapter: TutorialChapter = {
           title: "Open the background settings",
           instruction:
             "Open Settings from the sidebar, then Background under the App group. The page has one card, When the window closes, with two switches.",
-          detail:
-            "Both settings are owned by the desktop app. In the browser build the card says they are only available in the desktop app.",
         },
         {
           title: "Keep the app running in the tray",
@@ -376,11 +374,6 @@ export const appChapter: TutorialChapter = {
             "Keep running in the tray is off. Turn it on under Settings › Background, then close the window again.",
         },
         {
-          title: "The Background switches are disabled",
-          instruction:
-            "The page is open in a browser rather than the desktop app. Tray and login settings need the desktop build.",
-        },
-        {
           title: "About shows an error instead of the versions",
           instruction:
             "The app could not read its own details from the main process. Reopen the dialog, and if it keeps failing restart the app and report the message it shows.",
@@ -414,7 +407,7 @@ export const appChapter: TutorialChapter = {
       ],
       durationMinutes: 7,
       prerequisites: [
-        "The desktop app, where Settings → Network lives.",
+        "The desktop app is running.",
         "A proxy address, or a CA certificate file, or both.",
       ],
       steps: [
@@ -423,7 +416,7 @@ export const appChapter: TutorialChapter = {
           instruction:
             "Open Settings from the sidebar, then Network under the App group. The page has three cards, Proxy, Certificate authorities and Client certificates, with Save at the bottom.",
           detail:
-            "The settings are machine-wide: every workspace and every run uses them. In the browser build, the page says the settings are only available in the desktop app.",
+            "The settings are machine-wide: every workspace and every run uses them.",
         },
         {
           title: "Set the proxy",
@@ -465,7 +458,7 @@ export const appChapter: TutorialChapter = {
           instruction:
             "Treat the proxy password and passphrases as write-only: they are encrypted in the app's database and never sent back to the window. None of the settings travel in a workflow, bundle or export.",
           detail:
-            "Only the desktop app's Settings page can change them. An agent over MCP can run a workflow but cannot set a proxy or trust another server, because the network settings have no MCP route.",
+            "Only the Settings page can change them. An agent over MCP can run a workflow but cannot set a proxy or trust another server, because the network settings have no MCP route.",
         },
       ],
       example: {
@@ -500,11 +493,6 @@ export const appChapter: TutorialChapter = {
           title: "An HTTP request trusts a private CA but a browser step does not",
           instruction:
             "Browser steps take the proxy but use the browser's own certificate store, so add the CA there, or use apiweave run --insecure in CI.",
-        },
-        {
-          title: "Settings → Network says it is only available in the desktop app",
-          instruction:
-            "The page is open in the browser build. Change the settings in the desktop app, or pass the flags to apiweave run.",
         },
       ],
       relatedLessonIds: ["settings", "http-requests", "protocols", "git-ci"],

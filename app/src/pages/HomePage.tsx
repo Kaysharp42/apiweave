@@ -54,7 +54,6 @@ import type {
   SegmentedOption,
   SelectOption,
 } from "../types";
-import { isWebInterface } from "../utils/isWebInterface";
 
 /** The environment picker's value for "every environment"; the overview's `environmentId: null`. */
 const ALL_ENVIRONMENTS = "__all__";
@@ -222,7 +221,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
             {label(tutorialsLabel)}
           </Button>,
         )}
-        {!isWebInterface() && quiet(
+        {quiet(
           "Open from git…",
           <Button variant={variant} size="sm" aria-label="Open from git…" icon={<GitBranch className="h-4 w-4" />} onClick={showOpenFromGit}>
             {label("Open from git…")}
@@ -419,9 +418,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
           }}
           actions={
             <>
-              {!isWebInterface() && (
-                <Button variant="secondary" onClick={showOpenFromGit}>Open from git…</Button>
-              )}
+              <Button variant="secondary" onClick={showOpenFromGit}>Open from git…</Button>
               <Button variant="secondary" onClick={openTutorials}>{tutorialsLabel}</Button>
               <Button variant="primary" onClick={showNewWorkflowPrompt}>New workflow</Button>
             </>

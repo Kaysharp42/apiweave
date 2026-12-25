@@ -88,7 +88,7 @@ Files are referenced by path; the contents are read when the settings are saved 
 
 The settings live in the app's local database. The proxy password and the certificate passphrases are encrypted with the secrets key (see [Environments and Secrets](environments-and-secrets.md)), each bound to its own entry, and are never sent back to the window: the form only says one is saved. Typing a new one replaces it; clearing the proxy username, or removing a certificate, deletes it. The URLs, host names and file paths are not secret and are stored as written.
 
-The settings can only be changed from **Settings › Network** in the desktop app. They sit on a bridge with no MCP route, so an agent cannot point the runner at a proxy or change which servers it trusts, even while it runs a workflow on your machine. In the browser build of the app, the page says the settings are only available in the desktop app.
+The settings can only be changed from **Settings › Network**. They sit on a bridge with no MCP route, so an agent cannot point the runner at a proxy or change which servers it trusts, even while it runs a workflow on your machine.
 
 ## Worked example: a corporate proxy and an internal CA
 
@@ -140,7 +140,6 @@ The client-certificate passphrase is a secret name: supply its value with `APIWE
 - **If a host unexpectedly goes through the proxy**, or unexpectedly does not, read **Bypass the proxy for**: `.example.com` covers its subdomains, and the default list already sends `localhost`, `127.0.0.1` and `[::1]` directly.
 - **If an HTTP request accepts a private CA but a browser step does not**, that is expected: browser steps use the browser's own certificate store, and a client certificate does not change that. Install the CA there, or use `apiweave run --insecure` in CI.
 - **If gRPC traffic fails saying it can only go through an `http://` proxy**, the proxy is an `https://` one. Use an `http://` proxy; gRPC is tunnelled through it with `CONNECT`, and TLS to the target stays end to end.
-- **If the Network page says the settings are only available in the desktop app**, it is open in the browser build. Change them in the desktop app, or use the CLI flags.
 
 ## Related
 

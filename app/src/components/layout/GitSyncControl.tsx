@@ -91,7 +91,7 @@ function TrackedGitSyncControl({
  * The sidebar footer's sync status: one icon and word for where the current
  * workspace's history stands, and a popover that explains it and offers what
  * to do. Absent for a workspace that is not tracked — there is nothing to
- * report — and when there is no bridge to ask (the browser build). `feed` is
+ * report — and when there is no bridge to ask. `feed` is
  * the current workspace's, which the footer reads once for every control in it.
  *
  * `compact` keeps the trigger in the rail: the same popover behind a 32px icon

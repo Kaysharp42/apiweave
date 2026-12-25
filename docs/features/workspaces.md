@@ -59,7 +59,7 @@ On the right are the branches of the selected workspace, with a **Find or create
 At the bottom of the panel are these actions:
 
 - **New workspace**
-- **Open from git…**, in the desktop app
+- **Open from git…**
 - **New branch**, when the selected workspace has version history
 
 ## Create a workspace

@@ -1,55 +1,69 @@
 import { describe, expect, it } from "vitest"
-import { withEditsSettled, type EditsSettleTarget } from "../edits_settle"
+import { GIT_EDITS_SETTLE_ENDED_CHANNEL } from "../../core/ipc/channels"
+import type { InterfaceClient } from "../../core/web"
+import { EditsSettler } from "../edits_settle"
 
-/** A window that records what it is told, and answers only when the test does. */
-function fakeWindow(alive = true) {
-  const listeners = new Set<(requestId: number, saved: boolean) => void>()
+/** An interface that records what it is told, and answers only when the test does. */
+function fake(kind: InterfaceClient["kind"], open = true) {
   const log: string[] = []
   let asked = 0
-  const target: EditsSettleTarget = {
-    alive: () => alive,
-    request: (requestId, workspaceId) => {
+  const client: InterfaceClient = {
+    kind,
+    isOpen: () => open,
+    send: (channel, payload) => {
+      if (channel === GIT_EDITS_SETTLE_ENDED_CHANNEL) {
+        log.push(`ended ${String(payload)}`)
+        return
+      }
+      const { requestId, workspaceId } = payload as { requestId: number; workspaceId: string }
       asked = requestId
       log.push(`asked ${workspaceId}`)
     },
-    listen: (reply) => {
-      listeners.add(reply)
-      return () => void listeners.delete(reply)
-    },
-    ended: (workspaceId) => void log.push(`ended ${workspaceId}`),
   }
-  const answer = (saved: boolean, requestId = asked): void => listeners.forEach((reply) => reply(requestId, saved))
-  return { target, log, answer, listening: () => listeners.size }
+  return { client, log, requestId: () => asked }
 }
 
-describe("withEditsSettled", () => {
-  it("runs the work on the answer to its own request, and ends the hold once, after the work", async () => {
-    const window = fakeWindow()
-    const done = withEditsSettled(window.target, "ws", async (saved) => void window.log.push(`worked ${saved}`))
+describe("EditsSettler", () => {
+  it("waits for every open interface's own answer, and ends each hold after the work", async () => {
+    const window = fake("window")
+    const tab = fake("tab")
+    const settler = new EditsSettler(() => [window.client, tab.client])
+    const done = settler.run("ws", async (saved) => void window.log.push(`worked ${saved}`))
 
-    // An answer to another request is not this one's.
-    window.answer(false, -1)
-    window.answer(true)
+    settler.answer(window.client, window.requestId(), true)
+    // One interface cannot answer for another.
+    settler.answer(window.client, tab.requestId(), true)
+    settler.answer(tab.client, tab.requestId(), false)
     await done
 
-    expect(window.log).toEqual(["asked ws", "worked true", "ended ws"])
-    expect(window.listening()).toBe(0)
+    expect(window.log).toEqual(["asked ws", "worked false", "ended ws"])
+    expect(tab.log).toEqual(["asked ws", "ended ws"])
   })
 
-  it("ends the hold when the work fails or the window does not answer, and asks nobody when there is none", async () => {
-    const failing = fakeWindow()
-    const failed = withEditsSettled(failing.target, "ws", async () => Promise.reject(new Error("refused")))
-    failing.answer(true)
-    await expect(failed).rejects.toThrow("refused")
-    expect(failing.log).toEqual(["asked ws", "ended ws"])
+  it("counts a silent window as unsaved, and a sleeping or closed tab as saved", async () => {
+    const saved = async (value: boolean): Promise<boolean> => value
+    const window = fake("window")
+    await expect(new EditsSettler(() => [window.client], 10).run("ws", saved)).resolves.toBe(false)
+    expect(window.log).toEqual(["asked ws", "ended ws"])
 
-    const silent = fakeWindow()
-    await expect(withEditsSettled(silent.target, "ws", async (saved) => saved, 10)).resolves.toBe(false)
-    expect(silent.log).toEqual(["asked ws", "ended ws"])
-    expect(silent.listening()).toBe(0)
+    const tab = fake("tab")
+    await expect(new EditsSettler(() => [tab.client], 10).run("ws", saved)).resolves.toBe(true)
+    const settler = new EditsSettler(() => [tab.client])
+    const closing = settler.run("ws", saved)
+    settler.closed(tab.client)
+    await expect(closing).resolves.toBe(true)
 
-    const none = fakeWindow(false)
-    await expect(withEditsSettled(none.target, "ws", async (saved) => saved)).resolves.toBe(true)
+    const none = fake("window", false)
+    await expect(new EditsSettler(() => [none.client]).run("ws", saved)).resolves.toBe(true)
     expect(none.log).toEqual([])
+  })
+
+  it("ends the hold when the work fails", async () => {
+    const window = fake("window")
+    const settler = new EditsSettler(() => [window.client])
+    const failed = settler.run("ws", async () => Promise.reject(new Error("refused")))
+    settler.answer(window.client, window.requestId(), true)
+    await expect(failed).rejects.toThrow("refused")
+    expect(window.log).toEqual(["asked ws", "ended ws"])
   })
 })

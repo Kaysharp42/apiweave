@@ -32,6 +32,9 @@ export const AGENT_SESSION_CHANGED_CHANNEL = "apiweave:agent-session-changed"
  */
 export const AGENT_OUTPUT_PORT_CHANNEL = "apiweave:agent-output-port"
 
+/** One chunk of a session's output for a browser tab, which no `MessagePort` can reach: `{ streamId, event }`. */
+export const AGENT_OUTPUT_CHANNEL = "apiweave:agent-output"
+
 /**
  * The `agents:*` invoke channels, spelled once for both halves of the bridge:
  * `main.ts` registers each of them behind the trusted-sender guard, and
@@ -59,6 +62,15 @@ export const AGENT_CHANNELS = {
   killSession: "agents:killSession",
   deleteSession: "agents:deleteSession",
   attach: "agents:attach",
+} as const
+
+/**
+ * A browser tab's `AGENT_CHANNELS.attach`: `(sessionId, streamId)`, then the
+ * chunks on {@link AGENT_OUTPUT_CHANNEL} until the tab detaches the stream.
+ */
+export const AGENT_STREAM_CHANNELS = {
+  attach: "agents:attachStream",
+  detach: "agents:detachStream",
 } as const
 
 /**
@@ -96,8 +108,8 @@ export const STORAGE_CHANNELS = {
 } as const
 
 /**
- * Settings > Web interface. Off the router like `NETWORK_CHANNELS`: only the
- * desktop window may open the app to a browser.
+ * Settings > Web interface. Off the router like `NETWORK_CHANNELS`: an agent
+ * must never open the app to a browser.
  */
 export const WEB_INTERFACE_CHANNELS = {
   getStatus: "web:getStatus",
@@ -189,12 +201,13 @@ export const GIT_SIGN_IN_PROMPT_CHANNEL = "apiweave:git-sign-in-prompt"
 /** Every status `GIT_CHANNELS` calls and auto commits leave behind, pushed to the renderer. */
 export const GIT_STATUS_CHANGED_CHANNEL = "apiweave:git-status-changed"
 
-/** An agent opened another branch over MCP (`AgentBranchChange`), pushed to the window only. */
+/** An agent opened another branch over MCP (`AgentBranchChange`), pushed to every open interface. */
 export const GIT_AGENT_BRANCH_CHANNEL = "apiweave:git-agent-branch"
 
 /**
- * Main asks the window to save its unsaved canvas edits of a workspace before an
- * agent switches its branch: `(requestId, workspaceId)` out, `(requestId, saved)` back.
+ * Main asks every open interface to save its unsaved canvas edits of a workspace
+ * before an agent switches its branch: `{ requestId, workspaceId }` out, and a
+ * `(requestId, saved)` call back.
  */
 export const GIT_EDITS_SETTLE_REQUEST_CHANNEL = "apiweave:git-edits-settle-request"
 export const GIT_EDITS_SETTLE_REPLY_CHANNEL = "apiweave:git-edits-settle-reply"
