@@ -9,7 +9,7 @@ import { drawClosing, drawOpening, projectFact } from "./drawFilmCards";
 import { drawNoPage, drawPage, drawWindow } from "./drawFilmPage";
 import { drawChecksPanel, drawRequest, RETURNED_MS } from "./drawFilmRequest";
 import { sceneTimeOf } from "./filmFootage";
-import { chapterName, pictureStep } from "./filmScene";
+import { pictureStep } from "./filmScene";
 import { dateText, drawMark, durationText, FILM_HEIGHT, FILM_WIDTH, markColor, MARGIN, panel, roundRect, STAGE, text } from "./filmShapes";
 import { sceneIndexAt } from "./filmTimeline";
 
@@ -42,7 +42,7 @@ function drawSteps(ctx: FilmContext, picture: FilmPicture, scene: FilmScene, ela
   drawHeader(ctx, film, style, scene, told);
   if (scene.kind === "chapter") drawChapter(ctx, picture, scene);
   else drawStage(ctx, picture, step, elapsed, scene.lengthMs, told);
-  if (scene.kind === "chapter") drawCaption(ctx, style, "passed", `${chapterName(film, step)}: ${scene.steps.length} steps passed`, null, false);
+  if (scene.kind === "chapter") drawCaption(ctx, style, "passed", `${film.parts[step.part]!.name}: ${scene.steps.length} steps passed`, null, false);
   else {
     const saved = step.saved.length === 0 || step.request !== null ? null : `Saved ${step.saved.join(", ")}`;
     drawCaption(ctx, style, told ? step.outcome : "current", step.caption, told ? (step.note ?? saved) : null, step.note !== null);
@@ -129,7 +129,7 @@ function drawChapter(ctx: FilmContext, { film, style, pages }: FilmPicture, scen
     ctx.strokeRect(shown.x, y, shown.width, height);
   }
   const rows = Math.floor((STAGE.height - 120) / 32);
-  text(ctx, chapterName(film, steps[0]!), STAGE.x + 40, STAGE.y + 62, { font: `600 28px ${style.sans}`, color: style.text, max: width - 80 });
+  text(ctx, film.parts[steps[0]!.part]!.name, STAGE.x + 40, STAGE.y + 62, { font: `600 28px ${style.sans}`, color: style.text, max: width - 80 });
   const listed = steps.length > rows ? steps.slice(0, rows - 1) : steps;
   listed.forEach((step, row) => {
     const y = STAGE.y + 108 + row * 32;

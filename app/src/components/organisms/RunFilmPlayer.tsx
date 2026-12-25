@@ -9,7 +9,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { FilmScene } from "../../types/FilmScene";
 import type { RunFilmPlayerProps } from "../../types/RunFilmPlayerProps";
 import { FILM_STYLE, loadFilmFonts } from "../../utils/filmStyle";
-import { chapterName, pictureStep } from "../../utils/filmScene";
+import { pictureStep } from "../../utils/filmScene";
 import { buildFilmTimeline, isGroupable } from "../../utils/filmTimeline";
 import { Button } from "../atoms/Button";
 import { Toggle } from "../atoms/Toggle";
@@ -23,7 +23,7 @@ function sceneLabel(film: RunFilm, scene: FilmScene): string {
   if (scene.kind === "opening") return `${film.title}, opening`;
   if (scene.kind === "closing") return `${film.title}, result: ${film.status}`;
   const step = film.steps[scene.steps.at(-1)!]!;
-  if (scene.kind === "chapter") return `${chapterName(film, step)}: ${scene.steps.length} steps passed`;
+  if (scene.kind === "chapter") return `${film.parts[step.part]!.name}: ${scene.steps.length} steps passed`;
   if (film.project !== null) return `${film.parts[step.part]!.name}: ${step.note === null ? step.caption : `${step.caption}. ${step.note}`}`;
   return step.note === null ? step.caption : `${step.caption}. ${step.note}`;
 }

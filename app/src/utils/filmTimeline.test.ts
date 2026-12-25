@@ -8,36 +8,26 @@ function film(steps: readonly Partial<RunFilmStep>[]): RunFilm {
   return {
     project: null,
     parts: [{}, {}],
-    steps: steps.map((step) => ({ outcome: "passed", part: 0, chapter: "Orders", checks: [], footageId: null, ...step })),
+    steps: steps.map((step) => ({ outcome: "passed", part: 0, checks: [], footageId: null, ...step })),
   } as unknown as RunFilm;
 }
 
 describe("buildFilmTimeline", () => {
-  it("shortens a long run's passed steps but always plays a failed one by itself", () => {
-    const steps = Array.from({ length: 50 }, (_, index) => ({ outcome: index === 20 ? ("failed" as const) : ("passed" as const) }));
-    const long = film([...steps, { outcome: "not-run" }]);
+  it("plays every step of a run by itself, however long the run is", () => {
+    const steps = Array.from({ length: 110 }, () => ({}));
+    const timeline = buildFilmTimeline(film([...steps, { outcome: "not-run" }]), false);
 
-    const grouped = buildFilmTimeline(long, false);
-    expect(grouped.scenes.map((scene) => [scene.kind, scene.steps.length])).toEqual([
-      ["opening", 0],
-      ["chapter", 20],
-      ["step", 1],
-      ["chapter", 29],
-      ["closing", 0],
-    ]);
+    expect(timeline.scenes.map((scene) => scene.steps)).toEqual([[], ...steps.map((_, index) => [index]), []]);
     // Scenes follow each other without a gap, up to the end.
-    expect(grouped.scenes.at(-1)!.startMs + grouped.scenes.at(-1)!.lengthMs).toBe(grouped.totalMs);
-    expect(sceneIndexAt(grouped, grouped.scenes[2]!.startMs)).toBe(2);
-    expect(sceneIndexAt(grouped, grouped.totalMs)).toBe(4);
-
-    expect(buildFilmTimeline(long, true).scenes).toHaveLength(52);
-    expect(buildFilmTimeline(film(steps.slice(0, 10)), false).scenes).toHaveLength(12);
+    expect(timeline.scenes.at(-1)!.startMs + timeline.scenes.at(-1)!.lengthMs).toBe(timeline.totalMs);
+    expect(sceneIndexAt(timeline, timeline.scenes[2]!.startMs)).toBe(2);
+    expect(sceneIndexAt(timeline, timeline.totalMs)).toBe(111);
   });
 
   it("tells a project's passed workflow in one scene, and a failed one's last steps by themselves", () => {
     const steps = [
-      { part: 0, chapter: "Cart" },
-      { part: 0, chapter: null },
+      { part: 0 },
+      { part: 0 },
       { part: 1 },
       { part: 1 },
       { part: 1, outcome: "failed" as const },

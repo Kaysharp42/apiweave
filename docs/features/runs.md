@@ -175,11 +175,11 @@ Both examples were made on a made-up shop. Click a picture to play its video.
 - **A called workflow** plays its own steps when its run is still in history.
 - **The last card** counts the steps that passed, failed and did not run, the checks that passed, and the time from start to end. It says what failed and why, lists the steps that did not run, and names the slowest step. When a browser step failed, it shows the page that step ended on.
 
-The step's real duration is written in its caption; the time it stays on screen is for reading. In a run of more than 40 steps, the passed steps of a chapter play as one scene. Turn on **Every step** to play them all.
+The step's real duration is written in its caption; the time it stays on screen is for reading. Every step that ran is played, however long the run is, so the video of a run with many steps lasts minutes: play it at **2×** or **4×** to go through it faster.
 
 Press **Space** to pause, **←** and **→** to move by step, or drag the slider, where red marks are failed steps. **Show on canvas** closes the video and opens the run with the current step in view.
 
-**Save video** makes a file of the video as it plays now, with the same grouping: a 1920×1080 MP4 without sound, or WebM on a computer that cannot make MP4. The file is named after the workflow and the day it ran, such as `checkout-2026-12-24.mp4`. A video looks the same in every theme, and has `APIWeave` in its corner. **Cancel saving** or closing the player stops it. Watch the video before you share it: page screenshots, paths and checked values can show private data.
+**Save video** makes a file of the video at normal speed: a 1920×1080 MP4 without sound, or WebM on a computer that cannot make MP4. The file is named after the workflow and the day it ran, such as `checkout-2026-12-24.mp4`. A video looks the same in every theme, and has `APIWeave` in its corner. **Cancel saving** or closing the player stops it. Watch the video before you share it: page screenshots, paths and checked values can show private data.
 
 The video is drawn from the stored run each time, so any run in history can be watched. Only the moving pictures of browser steps take extra space. They are kept for each workflow's last run and last passing run, up to 50 MB a run, and you can turn them off in [Settings › Storage](app-tour.md#storage-settings). Older runs show screenshots. Load runs, for-each calls and runs from `apiweave run` have no moving pictures. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
 
