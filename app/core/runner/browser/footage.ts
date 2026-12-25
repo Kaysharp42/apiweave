@@ -104,8 +104,9 @@ export class FootageRecorder {
     const { frames, points, start, startedAt, shownBefore } = this
     const durationMs = startedAt === null ? 0 : Date.now() - startedAt
     this.startedAt = null
+    if (shownBefore === true || secretFieldCount(this.page) !== this.secretFields) return "secret_on_page"
     const shownAfter = await within(showsSensitive(this.page, sensitiveValues), CHECK_MS, null)
-    if (shownBefore === true || shownAfter === true || secretFieldCount(this.page) !== this.secretFields) return "secret_on_page"
+    if (shownAfter === true) return "secret_on_page"
     if (shownBefore === null || shownAfter === null) return null
     if (frames.length === 0 || (frames.length === 1 && points.length === 0)) return "nothing_moved"
     return encodeFootage({ durationMs, frames, start, points })
