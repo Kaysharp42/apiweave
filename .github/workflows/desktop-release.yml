@@ -440,11 +440,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Only for the signing script; the release assets come from the draft.
+      # Only for the signing script and the public key it checks against; the
+      # release assets come from the draft.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: app/scripts
+          sparse-checkout: |
+            app/scripts
+            app/electron
 
       # Each matrix job already published its own installer(s) plus update
       # metadata straight to the draft release for this tag (see the "Package
@@ -617,7 +620,11 @@ jobs:
       - name: Sign update manifests
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
-        run: node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml
+        # `validate` checked the release-check environment's copy of the key. This
+        # job signs with the release environment's own, so that one is checked too.
+        run: |
+          node app/scripts/sign-update-manifest.mjs --check
+          node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml
 
       - name: Upload signed update manifests
         env:

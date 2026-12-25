@@ -162,9 +162,9 @@ A live run with no results yet shows **Waiting for the first node to finish…**
 
 **Watch** plays a finished run as a short video, slowed to a speed you can follow: what was sent, what came back, what was checked and what failed. Use it to review a test, or to show someone what it covers. It is in the run view's header and in a row's `⋯` menu.
 
-[![A passed checkout run: the pointer clicking Add to basket in the shop's page](../media/run-videos/checkout-passed.jpg)](../media/run-videos/checkout-passed.mp4)
+[![A passed checkout run: the pointer clicking Add to basket in the shop's page](https://apiweave.app/media/posters/run-video-checkout-passed.webp)](https://apiweave.app/media/video/run-video-checkout-passed.mp4)
 
-[![A failed refund run: the last card with the counts and the page the step failed on](../media/run-videos/refund-failed.jpg)](../media/run-videos/refund-failed.mp4)
+[![A failed refund run: the last card with the counts and the page the step failed on](https://apiweave.app/media/posters/run-video-refund-failed.webp)](https://apiweave.app/media/video/run-video-refund-failed.mp4)
 
 Both examples were made on a made-up shop. Click a picture to play its video.
 
@@ -200,7 +200,7 @@ After a step fails, fix it and rerun only that part. Steps upstream are not sent
 - **Run from here**: a step's own menu, opened by its `⋯` button or by right-clicking it, runs that step and everything downstream of it. It reuses the workflow's latest run.
 - The failed run's icon in the **Runs** tab, or **Rerun failed branches** in the run view, reruns that run's failed branches without opening the toolbar menu.
 
-![Fixing one step, then Rerun failed branches and seeing the rerun marked Rerun of the failed run](https://apiweave.app/media/docs/runs-rerun-failed.webp)
+![Choosing Rerun failed branches once the API works again, and the new run marked as a rerun of the failed one](https://apiweave.app/media/docs/runs-rerun-failed.webp)
 
 The source run must have finished. A rerun starts at a step, not at Start or End.
 

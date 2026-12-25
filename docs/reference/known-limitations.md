@@ -1,9 +1,8 @@
 # Known Limitations
 
-*What APIWeave 1.0 does not do, and the platform, network, sync and security
-boundaries to plan around. This page describes the 1.0 release line; a later 1.x
-release may remove a limitation, but the compatibility policy does not require
-it.*
+*What APIWeave 1.x does not do, and the platform, network, sync and security
+boundaries to plan around. A later 1.x release may remove a limitation, but the
+compatibility policy does not require it.*
 
 ## Table of Contents
 
@@ -20,7 +19,7 @@ it.*
 
 ## Platform Support
 
-| Platform | What 1.0 supports |
+| Platform | What 1.x supports |
 | --- | --- |
 | Windows | Windows 10 or 11, x64. There is no 32-bit or Windows on Arm build. |
 | macOS | macOS 13 Ventura or newer, on Intel and Apple Silicon. Electron 44 does not run on macOS 11 or 12. |
@@ -114,8 +113,8 @@ platform can self-install.
   what the next run of that workflow compares against on every other branch,
   the main one included. After switching back, accept the snapshot again on the
   branch you are on.
-- **A typed-in credential can be lost between branches.** A password typed
-  straight into a request is never written to git. If the other branch has the
+- **A typed-in credential can be lost between branches.** A credential APIWeave
+  recognises in a request is never written to git. If the other branch has the
   same workflow without that request, the request comes back with `<SECRET>` in
   place of the password. Use `{{secrets.NAME}}` instead.
 - **Local version history is not git history.** A workflow's version history
@@ -137,12 +136,11 @@ platform can self-install.
   second account on the same host replaces the first in `glab`, and a workspace
   set to sync as the earlier account reports it as unavailable until you sign
   in as it again. GitHub accounts are not limited this way.
-- **Repository and owner lists stop at 100.** When you connect a remote or open
-  from git, the list shows at most 100 repositories for each GitHub owner (your
-  account and each organization) and 100 in all on GitLab, and the owners
-  offered for a new repository are your account plus your first 100 GitHub
-  organizations or GitLab groups. A list that reaches the cap says so. Use
-  **Use a URL instead** for a repository that is not listed.
+- **Repository and owner lists have caps.** When you connect a remote or open
+  from git, the list holds the account's 500 most recently active repositories,
+  none archived. The owners offered for a new repository are your account plus
+  your first 100 GitHub organizations or GitLab groups. A list that reaches a
+  cap says so. Use **Use a URL instead** for a repository that is not listed.
 - **The root `.gitattributes` is APIWeave's.** Every commit of APIWeave writes
   the file as `* text=auto eol=lf`, so lines you add to it are overwritten.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
@@ -150,7 +148,8 @@ platform can self-install.
   remote through **Connect to remote** / **Disconnect**.
 - **The format moves forward only.** Version 3 is written; versions 1 and 2 are read and
   upgraded on the next commit; a repository written by a newer APIWeave is
-  refused with a message to update.
+  refused with a message to update. APIWeave 1.6 and earlier cannot open a
+  version 3 repository.
 
 ## Imports
 
@@ -501,7 +500,7 @@ browser, and a wildcard host entry is skipped there.
   auth.
 - **There is no local scheduling.** Runs start from the app, from a local MCP
   client, or from `apiweave run` in your own CI. APIWeave does not run a
-  workflow on a timer on your machine in 1.0.
+  workflow on a timer on your machine.
 - **There are no webhooks or remote triggers.** The app exposes no public port
   or inbound trigger, and there is no hosted execution or server-side run
   history.
@@ -612,6 +611,15 @@ browser, and a wildcard host entry is skipped there.
   credentials as `<SECRET>`; neither includes secret values or run history.
   JUnit and HTML run reports are built from the stored, masked run and leave out
   headers, bodies and variables.
+- **Not every typed-in credential is recognised.** A password in a plain-text or
+  XML request body, such as `user=qa&password=...`, and a login or token in an
+  environment's Swagger doc URL are written to the repository and to bundles as
+  typed, and connected agents can read that URL. Use `{{secrets.NAME}}` in
+  bodies, and a URL without credentials.
+- **A secret split across parts of a page can stay visible.** A screenshot or a
+  run video hides a secret that one element shows whole. When a page splits it
+  over several elements, it can stay readable. Look at a video or a screenshot
+  before you share it.
 - **A secret that is itself a JSON object is not masked as a whole.** When a
   response echoes its fields as ordinary values, each field is treated like any
   other text, so a short field name or value can stay readable. Keep secrets
@@ -642,4 +650,4 @@ browser, and a wildcard host entry is skipped there.
 - [MCP Integration](../features/mcp-integration.md) — the loopback bridge and client setup
 - [Coding Agents](../features/coding-agents.md) — launching agent CLIs, Resume and the tray
 - [Compatibility and Deprecation Policy](compatibility.md) — what 1.x keeps stable
-- [Changelog](../../CHANGELOG.md) — what changed in 1.0.0
+- [Changelog](../../CHANGELOG.md) — what changed in each release

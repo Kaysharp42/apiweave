@@ -34,6 +34,18 @@ presets/<slug>--<id>.json          node presets: name, nodeType, sanitized confi
 - A file is named `<slug>--<id>.json`. The slug is the name in lowercase (`Orders / list` → `orders-list`) and is only cosmetic: the id inside the file is the identity, and the name must end in it. Renaming a workflow renames its file; git's rename detection and the id keep that a clean change.
 - Only the files above belong to APIWeave. A `README.md`, CI configuration or any other file you keep in the repository is left alone.
 
+## Format version 3 and older APIWeave versions
+
+APIWeave 1.7.0 and later write format version 3. APIWeave 1.6 and earlier, the app and its CLI in CI alike, cannot open a repository once it is committed with version 3. They say it was written by a newer APIWeave.
+
+If you share a repository, update everyone before anyone starts 1.7.0:
+
+1. **Teammates** install APIWeave 1.7.0 or later. A workspace with **Commit automatically** on commits when the app starts, so a connected one pushes version 3 as soon as the first person updates.
+2. **CI** uses the CLI from 1.7.0 or later. A job that downloads `releases/latest` picks it up by itself; change the version in a job that [pins a release](ci.md#install-the-cli).
+3. **Expect one large diff.** The first commit after upgrading a format 1 or 2 repository adds a `canvasLayout` line to every workflow file, so all of them show as changed.
+
+Each branch moves to version 3 when APIWeave first commits on it. [Review and merge](#review-and-merge-a-branch) says so before a merge moves the main branch to the newer format.
+
 ## Determinism
 
 Every file is written the same way on every machine, so a change reviews as a small diff and two people's edits rarely touch the same lines:
@@ -52,7 +64,7 @@ The id is part of every file name, so two people creating "Get user" at the same
 Secret values never reach a repository:
 
 - `{{secrets.NAME}}` references stay as written, so the repository says which secrets a workflow uses and CI supplies each as `APIWEAVE_SECRET_<NAME>`.
-- A credential typed straight into a request or a variable is withheld, the way an `.aweproject` export withholds it: it becomes `<SECRET>`, or a secret-named header is left out.
+- A credential that APIWeave recognises in a request or a variable is withheld, the way an `.aweproject` export withholds it: it becomes `<SECRET>`, or a secret-named header is left out. A password in a plain-text or XML body, or in an environment's Swagger doc URL, is not recognised and is committed as typed; use `{{secrets.NAME}}`.
 - Secret values, their ciphertext and keys, and the list of secret names stored on this machine are never written.
 - Never written either: user-scoped environments, run history, agents, and workflow revisions.
 - An environment's base environment is written as its id, and is validated when the repository is read: it must be another workspace-scoped environment in the same repository, and the chain may not form a cycle or run deeper than eight environments.
@@ -68,7 +80,7 @@ A request that sends `<SECRET>` comes from a withheld credential. Replace it wit
 
 If git does not know who you are, the panel asks for a name and email once and keeps them in this workspace's repository only; your global git configuration is not touched.
 
-The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking…** deletes that repository and its commits; the workspace itself is not changed.
+The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking…** deletes that repository and its commits. The workspace keeps what the open branch has on this device. Workflows, projects, environments and node presets that only other branches have are deleted too, with their runs, versions and saved secrets; the dialog says how many before you confirm.
 
 ## Connect a remote
 
@@ -162,12 +174,14 @@ The workspace button at the top of the sidebar names the open branch under the w
 - **Change both at once:** point at another workspace, or press the right arrow on it, to list its branches, then click one.
 - **Create a branch:** click **New branch**, or type a name that does not exist yet. A name that differs from an existing one only in capitals is refused, because Windows and macOS can take the two for the same branch. A branch started from the open one takes the edits you have not committed yet with it. One started from another branch leaves them where they are. The branch reaches the remote with its first push.
 
+![The workspace menu open on two branches, with fix/cart-total current and buttons to review and merge it, update it from main or open a pull request](https://apiweave.app/media/screens/git-branch-switcher.webp)
+
 **Switch branch…** under **Version history (git) → Remote** opens the same menu. What to know about switching:
 
 - The menu shows the branches this device knows at once and asks the remote for new ones in the background, so a branch created on another machine appears without reconnecting. Offline, any branch already on this device still opens.
 - Your edits are committed on the branch being left first, and commits not pushed yet stay on it. They are pushed the next time that branch is open and syncs.
 - Unsaved canvas edits are saved or asked about. An open editor or form with changes that are not applied or saved can only be given up: APIWeave asks **Discard** or **Cancel** first.
-- A workflow, project, environment or preset the other branch does not have is set aside, not deleted. It is hidden until you open a branch that has it, and comes back with its run history, earlier versions and secrets. Deleting a record on a branch other than the main one sets it aside in the same way, because main may still have it. Records that no branch on this device has are deleted for good after a later switch or pull.
+- A workflow, project, environment or preset the other branch does not have is set aside, not deleted. It is hidden until you open a branch that has it, and comes back with its run history, earlier versions and secrets. Deleting a record on a branch other than the main one sets it aside in the same way, because main may still have it. Records that no branch has any more, here or on the remote, are deleted for good after a later switch or pull. Records that only the remote had when you disconnected it, or that were set aside when the history folder had to be recreated, stay hidden until a branch that has them is seen again, or until you stop tracking or delete the workspace.
 - Switching and creating a branch are refused, and everything stays as it was, while a run or a browser recording is in progress or while an agent is in the middle of a change. A switch is also refused while a merge is waiting, when the target holds another workspace, or when no branch has that name.
 - Home, run lists and averages show the runs made on the open branch. Runs from before APIWeave recorded the branch show on every one.
 - Secret values are shared by every branch on this device. Environment variables belong to the branch, like the rest of the environment.
@@ -322,6 +336,7 @@ Above the conflicts, **N changes merged automatically** folds what the merge rep
 | The remote moved at the same moment | *Someone pushed to the remote at the same moment — retry to bring their changes in first.* |
 | The local history folder is gone or damaged | *This workspace's history folder on this device is missing or damaged. If it is missing, restarting APIWeave recreates it; if it is damaged, stop tracking the workspace in its version history settings and track it again.* |
 | The remote address or branch name is unusable | *APIWeave can't use this remote address or branch name — check them in the workspace's version history settings.* |
+| Git ignores a file APIWeave writes | *Git ignores workflows/….json, so nothing was committed.* The message names the ignore rule and the file it is in: remove the rule, then sync again. Nothing is pulled or pushed until then, and your edits stay in APIWeave. Removing the rule commits the files it kept out, so they reach the remote. **Discard local changes** instead deletes the records that were never committed, with their secrets. |
 | Anything else git reported | *Git reported an error APIWeave doesn't recognise — retry, and see the details below if it persists.* |
 
 The host in the message is the one in the remote's URL (`github.com` for `https://github.com/…` and `git@github.com:…` alike), or "the remote" when the URL names none. Git's own text for the failure is shown under the message as detail. A failure that is not git's — a repository file that does not validate — shows its own message.

@@ -119,7 +119,8 @@ depends on the size of the workflow.
 - **If the whole workflow fits with readable step names**, the view shows all of
   it when the run starts and then stays still. Watch the steps change colour.
 - **A larger workflow is followed.** The camera first steps back, then follows one
-  branch at a time. It never moves past the edge of the workflow.
+  branch at a time. It never moves past the edge of the workflow. In the
+  [Rows layout](canvas.md#arranging-a-workflow) the view mostly moves down.
 - **Any manual gesture takes over.** Zooming, panning or using fit-view while
   the camera is moving stops the follow immediately, so your view is never
   taken from you.
@@ -170,6 +171,8 @@ command line; see [Run Tests in CI](../guides/ci.md).
 - A failed node becomes a `<failure>` with its message: the failed assertion
   rules, an unexpected status code, or the stored error. A node that was
   skipped or never finished is `<skipped>`.
+- A node that passed with warnings lists them: an extractor that found no value,
+  a contract warning, or warnings inside a called workflow.
 - A run that failed, was cancelled or was interrupted without any failed node
   gets a failing `Run` test case, so CI never reads it as passing.
 - A workflow in a project run whose run was not stored is one test case:

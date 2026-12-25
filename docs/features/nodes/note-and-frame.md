@@ -36,6 +36,8 @@ Create one by selecting two or more ungrouped nodes and pressing `Ctrl+G`, or by
 
 A frame has no handles and never runs. Its members keep their own edges and their own results.
 
+In the **Map** layout, APIWeave groups steps into frames called chapters and shows each as a card you can open. Rename a chapter, or change its colour, and it becomes your own frame. See [Map](../canvas.md#map).
+
 ## Troubleshooting
 
 - **If a note does not appear in the run**, it is not a step. Notes and frames are removed before execution; nothing about them is sent.

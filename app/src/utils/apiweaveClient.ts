@@ -83,6 +83,7 @@ import type { GitProvider } from "@shared/types/GitProvider";
 import type { GitRepositoryList } from "@shared/types/GitRepositoryList";
 import type { GitRepositoryOwnerList } from "@shared/types/GitRepositoryOwnerList";
 import type { GitSignInPrompt } from "@shared/types/GitSignInPrompt";
+import type { GitUntrackLoss } from "@shared/types/GitUntrackLoss";
 import type { GitBridge } from "@shared/types/GitBridge";
 import type { GitMergePick } from "@shared/types/GitMergePick";
 import type { GitMergeState } from "@shared/types/GitMergeState";
@@ -1620,8 +1621,14 @@ export const git = {
   track: (workspaceId: string): Promise<WorkspaceGitStatus> =>
     getGitBridge()?.track(workspaceId).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
-  untrack: (workspaceId: string): Promise<WorkspaceGitStatus> =>
-    getGitBridge()?.untrack(workspaceId).catch(unwrapRemoteError) ??
+  untrackLoss: (workspaceId: string): Promise<GitUntrackLoss | null> =>
+    getGitBridge()?.untrackLoss(workspaceId).catch(unwrapRemoteError) ??
+    gitDesktopOnly(),
+  untrack: (
+    workspaceId: string,
+    confirm?: string,
+  ): Promise<WorkspaceGitStatus> =>
+    getGitBridge()?.untrack(workspaceId, confirm).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   setMode: (
     workspaceId: string,

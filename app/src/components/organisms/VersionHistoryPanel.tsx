@@ -4,6 +4,7 @@ import type { GitAccount } from "@shared/types/GitAccount";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
 import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository";
 import type { GitProvider } from "@shared/types/GitProvider";
+import type { GitUntrackLoss } from "@shared/types/GitUntrackLoss";
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import { Button } from "../atoms/Button";
@@ -28,6 +29,7 @@ import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import { git } from "../../utils/apiweaveClient";
 import { GIT_PROVIDERS } from "../../utils/gitAccounts";
+import { untrackWarning } from "../../utils/gitSync";
 import { HTTPS_REMOTE, errorText, httpsHost } from "../../utils/gitRemote";
 import {
   connectFailedMessage,
@@ -495,6 +497,7 @@ export function VersionHistoryPanel({
   const [confirming, setConfirming] = useState<"untrack" | "disconnect" | null>(
     null,
   );
+  const [untrackLoss, setUntrackLoss] = useState<GitUntrackLoss | null>(null);
   // A merge a connect started, shown over the panel: the repository holds this
   // same workspace with no commit in common, so the copies merge two ways.
   const [merge, setMerge] = useState<WorkspaceGitStatus | null>(null);
@@ -562,6 +565,20 @@ export function VersionHistoryPanel({
       setMessage({ tone: "notice", text: created.problem });
   };
 
+  /** What would be lost is read first, so the dialog can say it. */
+  const askUntrack = async (): Promise<void> => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      setUntrackLoss(await git.untrackLoss(workspaceId));
+      setConfirming("untrack");
+    } catch (err) {
+      setMessage({ tone: "error", text: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const shownError = message?.tone === "error" ? message.text : loadError;
 
   return (
@@ -589,7 +606,7 @@ export function VersionHistoryPanel({
           }
           onDisconnect={() => setConfirming("disconnect")}
           onSwitchBranch={useWorkspaceSwitcherStore.getState().openMenu}
-          onUntrack={() => setConfirming("untrack")}
+          onUntrack={() => void askUntrack()}
         />
       </div>
       <VersionHistoryDialogs
@@ -620,11 +637,13 @@ export function VersionHistoryPanel({
         onClose={() => setConfirming(null)}
         onConfirm={() => {
           setConfirming(null);
-          void run(() => git.untrack(workspaceId));
+          void run(() => git.untrack(workspaceId, untrackLoss?.confirm));
         }}
         title="Stop tracking this workspace?"
-        message="Its local git repository and every commit in it are deleted. The workspace itself is not changed."
-        confirmLabel="Stop tracking"
+        message={untrackWarning(untrackLoss)}
+        confirmLabel={
+          untrackLoss === null ? "Stop tracking" : "Delete and stop tracking"
+        }
       />
     </>
   );

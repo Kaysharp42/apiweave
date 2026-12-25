@@ -2,6 +2,7 @@ import type { GitBranchList } from "@shared/types/GitBranchList"
 import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch"
 import type {
   GitAheadBehind,
+  GitIgnoreRule,
   GitLogEntry,
   GitStatus,
   GitStatusEntry,
@@ -187,6 +188,26 @@ function parseTreeRecords<T>(output: string, record: RegExp, entry: (match: RegE
  */
 export function parseTreeEntries(output: string): GitTreeEntry[] | undefined {
   return parseTreeRecords(output, TREE_ENTRY, ([, type = "", oid = "", path = ""]) => (type === "blob" ? { path, oid } : undefined))
+}
+
+// `<mode> SP <oid> SP <stage> TAB <path>`, NUL-terminated.
+const INDEX_ENTRY = /^\d+ ([0-9a-f]+) \d\t([\s\S]+)$/
+
+/** Parse `git ls-files --stage -z`: every file of the index, by path. */
+export function parseIndexEntries(output: string): GitTreeEntry[] | undefined {
+  return parseTreeRecords(output, INDEX_ENTRY, ([, oid = "", path = ""]) => ({ path, oid }))
+}
+
+/** Parse `git check-ignore -v -z`: the rule that ignores each path, as `source\0line\0pattern\0path\0`. */
+export function parseIgnoreRules(output: string): Map<string, GitIgnoreRule> {
+  const fields = output.split("\0")
+  const rules = new Map<string, GitIgnoreRule>()
+  for (let start = 0; start + 4 <= fields.length; start += 4) {
+    const [source = "", line = "", pattern = "", path = ""] = fields.slice(start, start + 4)
+    // `-v` reports a `!` rule too, which is one that does not ignore.
+    if (!pattern.startsWith("!")) rules.set(path, { source, line: Number(line), pattern })
+  }
+  return rules
 }
 
 // `<mode> SP <type> SP <oid> SP <size> TAB <path>`; -l pads the size with spaces, and prints `-` for a submodule's commit.

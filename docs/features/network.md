@@ -21,7 +21,7 @@
 
 ## What the settings apply to
 
-The settings are machine-wide: every HTTP request, SSE stream and WebSocket in every workspace, gRPC calls and schema discovery, OAuth 2.0 token requests, an OpenAPI document imported from a URL, and browser steps. A gRPC call node uses the trusted CAs, client certificates and TLS verification, and goes through the proxy when one is configured, provided it is an `http://` one. Browser steps use the proxy and present a client certificate, but not the trusted CAs. The table below has the details.
+The settings are machine-wide: every HTTP request, SSE stream and WebSocket in every workspace, gRPC calls and schema discovery, OAuth 2.0 token requests, an OpenAPI document imported from a URL, and browser steps. The Playwright Firefox download in **Settings › Browser** uses the proxy and the trusted CAs too. A gRPC call node uses the trusted CAs, client certificates and TLS verification, and goes through the proxy when one is configured, provided it is an `http://` one. Browser steps use the proxy and present a client certificate, but not the trusted CAs. The table below has the details.
 
 They are not part of any workflow, project bundle or export, so a bundle runs anywhere with that machine's network settings.
 
@@ -36,6 +36,7 @@ If a saved file later disappears or stops loading, a certificate moved or a key 
 | gRPC call node | Yes, through an `http://` proxy only | Yes, plus the node's **Verify TLS certificates** switch |
 | OAuth 2.0 token requests | Yes | Yes |
 | OpenAPI import from a URL | Yes | Yes |
+| Playwright Firefox download | Yes | Trusted CAs |
 | gRPC discovery | Yes, through an `http://` proxy only | Yes |
 | Browser steps, recording and replay | Yes | Client certificates, for an exact host; no CAs: the browser uses its own certificate store |
 | `apiweave run` | `--proxy`, or `HTTPS_PROXY` / `HTTP_PROXY` | `--ca-cert`, `--use-system-ca`, `--client-cert` |

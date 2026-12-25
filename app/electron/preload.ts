@@ -318,6 +318,7 @@ const gitBridge: GitBridge = {
   status: invokeBridge(GIT_CHANNELS.status),
   statusAll: invokeBridge(GIT_CHANNELS.statusAll),
   track: invokeBridge(GIT_CHANNELS.track),
+  untrackLoss: invokeBridge(GIT_CHANNELS.untrackLoss),
   untrack: invokeBridge(GIT_CHANNELS.untrack),
   setMode: invokeBridge(GIT_CHANNELS.setMode),
   syncNow: invokeBridge(GIT_CHANNELS.syncNow),

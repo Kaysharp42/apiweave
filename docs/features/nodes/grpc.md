@@ -89,7 +89,7 @@ Extract variables: orderTotal = response.body.total
 
 For a server stream the same status and metadata fields describe the final state, and `response.body` is `messages` (the decoded responses, in order), `messageCount` and `termination` (`finish-condition`, `message-limit` or `stream-ended`).
 
-Extractors and assertions use the same paths as for HTTP, including `$` JSONPath: `response.body.order_id`, `$.response.body.items[0].id`, `response.trailers.x-request-id`.
+Extractors and assertions use the same paths as for HTTP, including `$` JSONPath: `response.body.order_id`, `$.response.body.items[0].id`, `response.trailers.x-request-id`. An extractor that finds no value leaves the step passing, with a warning in run reports and `runs_get`. A gRPC step has no option to fail instead. See [When a value is missing](../variables-and-extractors.md#when-a-value-is-missing).
 
 ## Limits
 

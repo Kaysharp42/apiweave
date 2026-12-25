@@ -17,6 +17,7 @@ import type { GitProvider } from "./GitProvider"
 import type { GitRepositoryList } from "./GitRepositoryList"
 import type { GitRepositoryOwnerList } from "./GitRepositoryOwnerList"
 import type { GitSignInPrompt } from "./GitSignInPrompt"
+import type { GitUntrackLoss } from "./GitUntrackLoss"
 import type { OpenWorkspaceFromGitResult } from "./OpenWorkspaceFromGitResult"
 import type { GitMergePick } from "./GitMergePick"
 import type { GitMergeState } from "./GitMergeState"
@@ -45,7 +46,14 @@ export interface GitBridge {
   readonly statusAll: () => Promise<readonly WorkspaceGitStatus[]>
   /** Like `syncNow`, a missing author resolves: the workspace is tracked, and its status asks for one. */
   readonly track: (workspaceId: string) => Promise<WorkspaceGitStatus>
-  readonly untrack: (workspaceId: string) => Promise<WorkspaceGitStatus>
+  /** What `untrack` would delete that only another branch can bring back, to be shown and confirmed; null when nothing. */
+  readonly untrackLoss: (workspaceId: string) => Promise<GitUntrackLoss | null>
+  /**
+   * Delete the workspace's repository and stop tracking it. With records only
+   * another branch holds, rejects unless `confirm` is `untrackLoss`'s for the
+   * ones there are now.
+   */
+  readonly untrack: (workspaceId: string, confirm?: string) => Promise<WorkspaceGitStatus>
   readonly setMode: (workspaceId: string, mode: WorkspaceGitMode) => Promise<WorkspaceGitStatus>
   /**
    * Commit what changed and, with a remote, fetch, integrate and push. Resolves

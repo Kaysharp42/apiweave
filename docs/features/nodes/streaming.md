@@ -12,6 +12,7 @@
 - [The Two-Phase Output](#the-two-phase-output)
 - [SSE Stream](#sse-stream)
 - [WebSocket](#websocket)
+- [Missing Extractor Values](#missing-extractor-values)
 - [Troubleshooting](#troubleshooting)
 - [Related](#related)
 
@@ -99,6 +100,10 @@ The output body has `messages` (each `{type, data}`; binary `data` is base64), `
 ![A WebSocket node sending a subscribe message and collecting the server's reply during a run](https://apiweave.app/media/docs/node-websocket-run.webp)
 
 **Handles:** one input, two outputs, **ready** and **complete**.
+
+## Missing Extractor Values
+
+On both node types, an extractor that finds no value leaves the step passing, with a warning in run reports and `runs_get`. There is no option to fail instead. See [When a value is missing](../variables-and-extractors.md#when-a-value-is-missing).
 
 ## Troubleshooting
 

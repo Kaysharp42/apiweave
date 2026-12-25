@@ -14,16 +14,69 @@ export function backupsDirectory(databasePath: string): string {
 }
 
 /**
- * Writes a consistent copy of the database to the backups folder before a
- * migration touches it, then keeps only {@link KEPT_BACKUPS}, the new one
- * included. The timestamp leads the name so name order is age order across
- * versions. Older copies are deleted only once the new one is complete.
+ * Copies the database to the backups folder before a migration touches it, and
+ * returns the copy's path. Each migration commits by itself, so a failed
+ * upgrade can leave a half-upgraded file: the database remembers its copy in
+ * `pending_upgrade_backup` until the last migration drops that table, and a
+ * retry keeps the original instead of replacing it with the half-upgraded file.
+ * Older copies are deleted only once this one is complete.
  */
-export function backupDatabase(database: Database, databasePath: string, schemaVersion: number): string {
+export function backupDatabase(database: Database, databasePath: string, schemaVersion: number, log?: Log): string {
   const directory = backupsDirectory(databasePath)
   fs.mkdirSync(directory, { recursive: true })
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-")
-  const backupPath = path.join(directory, `apiweave-${stamp}-v${schemaVersion}.db`)
+  let backupPath = originalBackup(database, directory, schemaVersion)
+  if (backupPath) log?.(`keeping the pre-upgrade backup ${backupPath}`)
+  else backupPath = timed(log, "backup (VACUUM INTO)", () => createBackup(database, directory, schemaVersion))
+  const older = fs
+    .readdirSync(directory)
+    .filter((name) => BACKUP_FILE.test(name) && name !== path.basename(backupPath))
+    .sort()
+  for (const stale of older.slice(0, older.length - (KEPT_BACKUPS - 1))) {
+    fs.rmSync(path.join(directory, stale), { force: true })
+  }
+  return backupPath
+}
+
+/**
+ * The copy an unfinished upgrade took. Undefined when there is none, when its
+ * file is gone or damaged, or when no migration has committed since: an older
+ * release may have changed the database in the meantime, so it needs a new copy.
+ * That replaced copy goes first, or a nearly full disk could not hold the new one.
+ */
+function originalBackup(database: Database, directory: string, schemaVersion: number): string | undefined {
+  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'pending_upgrade_backup'").get()) return undefined
+  const backup = database.prepare<{ name: string; version: number }>("SELECT name, version FROM pending_upgrade_backup").get()
+  if (!backup) return undefined
+  const file = path.join(directory, path.basename(backup.name))
+  if (backup.version < schemaVersion && isIntactCopy(database, file, backup.version)) return file
+  fs.rmSync(file, { force: true })
+  return undefined
+}
+
+function isIntactCopy(database: Database, file: string, version: number): boolean {
+  if (!fs.existsSync(file)) return false
+  try {
+    database.prepare("ATTACH ? AS original").run(file)
+    try {
+      return (
+        database.pragma<number>("original.user_version", { simple: true }) === version &&
+        database.pragma<string>("original.quick_check", { simple: true }) === "ok"
+      )
+    } finally {
+      database.exec("DETACH original")
+    }
+  } catch {
+    return false
+  }
+}
+
+function createBackup(database: Database, directory: string, schemaVersion: number): string {
+  // What an interrupted attempt left would take the space this one needs.
+  const partial = path.join(directory, "apiweave.db.partial")
+  const removePartial = (): void => {
+    for (const file of [partial, `${partial}-journal`]) fs.rmSync(file, { force: true })
+  }
+  removePartial()
   const needed = liveBytes(database)
   const free = freeBytes(directory)
   if (free < needed) {
@@ -32,18 +85,19 @@ export function backupDatabase(database: Database, databasePath: string, schemaV
         `${megabytes(needed)} needed in ${directory}, ${megabytes(free)} free`,
     )
   }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+  const backupPath = path.join(directory, `apiweave-${stamp}-v${schemaVersion}.db`)
   try {
-    database.prepare("VACUUM INTO ?").run(backupPath)
+    database.exec("DROP TABLE IF EXISTS pending_upgrade_backup")
+    database.prepare("VACUUM INTO ?").run(partial)
+    fs.renameSync(partial, backupPath)
+    database
+      .prepare("CREATE TABLE pending_upgrade_backup AS SELECT ? AS name, CAST(? AS INTEGER) AS version")
+      .run(path.basename(backupPath), schemaVersion)
   } catch (error) {
+    removePartial()
     fs.rmSync(backupPath, { force: true })
     throw error
-  }
-  const older = fs
-    .readdirSync(directory)
-    .filter((name) => BACKUP_FILE.test(name) && name !== path.basename(backupPath))
-    .sort()
-  for (const stale of older.slice(0, older.length - (KEPT_BACKUPS - 1))) {
-    fs.rmSync(path.join(directory, stale), { force: true })
   }
   return backupPath
 }

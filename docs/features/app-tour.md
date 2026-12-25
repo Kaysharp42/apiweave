@@ -1,6 +1,6 @@
 # Tour of the App
 
-*A map of the APIWeave window: the sidebar, tabs, canvas, right panel, status bar, the command palette, every keyboard shortcut, and every Settings page. Read this once to know where everything lives, then follow the linked page for any single screen.*
+*A map of the APIWeave window: the sidebar, the branch button, Home, tabs, canvas, right panel, status bar, the command palette, every keyboard shortcut, and every Settings page. Read this once to know where everything lives, then follow the linked page for any single screen.*
 
 ## Prerequisites
 
@@ -16,6 +16,8 @@
 - [The right panel](#the-right-panel)
 - [The status bar](#the-status-bar)
 - [Home with no workflow open](#home-with-no-workflow-open)
+  - [First-launch setup](#first-launch-setup)
+  - [After an update](#after-an-update)
 - [The command palette](#the-command-palette)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Settings](#settings)
@@ -33,12 +35,12 @@ The app has no top bar. Its three columns are the sidebar on the left, the tab b
 ```text
 +----------------+--------------------------------------+-------------+
 | sidebar        | tab bar                              | right panel |
-|  Workflows     +--------------------------------------+  Variables  |
-|  Projects      |            canvas toolbar            |  Functions  |
-|  Agents        |                                      |  Runs       |
-|  Settings      |                 canvas               |             |
-|  Collapse      |                                      |             |
-|                |                              Add nodes|             |
+|  Home          +--------------------------------------+  Variables  |
+|  Workflows     |            canvas toolbar            |  Functions  |
+|  Projects      |                                      |  Runs       |
+|  Agents        |                 canvas               |             |
+|  Settings      |                                      |             |
+|  Collapse      |                             Add nodes|             |
 |  workspace     |                                      |             |
 |  New workflow  |                                      |             |
 |  Import        |                                      |             |
@@ -81,10 +83,14 @@ The selected row wears a raised plate and an accent-coloured icon. A small accen
 
 Below the navigation rows, the sidebar header carries, in order:
 
-1. The workspace switcher, which names the current workspace and where it lives. See [Workspaces](workspaces.md).
+1. The workspace button, which names the current workspace and, under it, the open branch of a git-tracked workspace, or else where the workspace lives. It opens the switcher for both. See [Workspaces](workspaces.md) and [Choose and switch branches](../guides/git-workflows.md#choose-and-switch-branches).
 2. The section name — **Workflows** or **Projects**.
 3. **New workflow** (or **New project** on the Projects section) and the **Import** menu.
 4. A filter box, whose placeholder is **Filter workflows…** or **Filter projects…**. It matches workflow names and descriptions, and project names.
+
+#### The branch button
+
+In a git-tracked workspace, the button at the top of the sidebar shows the open branch. It turns violet when that branch is not the main one, and that is the only sign of the branch in the window. Click it, or press `Ctrl+Shift+B`, to open the switcher. It works from any page and with the sidebar collapsed. There you switch workspace, switch or create a branch, and on a branch other than main, choose **Review and merge**, **Update from main** or **Open pull request**. See [Keep Tests in a Git Repository](../guides/git-workflows.md#choose-and-switch-branches).
 
 The **Import** menu adapts to the section:
 
@@ -137,7 +143,7 @@ The footer holds the app-wide controls:
 | --- | --- |
 | **Tutorials** | Opens the bundled lesson library; see [In-App Tutorials](tutorials.md) |
 | Theme button | Opens the eight-theme menu; its tooltip names the current theme. See [Appearance and Themes](appearance.md) |
-| Version button (`v1.4.2`) | Opens the **About APIWeave** dialog |
+| Version button (`v1.7.0`) | Opens the **About APIWeave** dialog |
 | Git accounts button | Shows the avatar or initials of the account this workspace syncs as, and lists every signed-in GitHub and GitLab account |
 | Git sync control | Says where this workspace's git history stands, and opens the actions for it; see [Git Workflows](../guides/git-workflows.md) |
 
@@ -165,7 +171,7 @@ If a tab with unsaved changes is closed — by any of the above, by quitting, or
 
 ## The canvas area
 
-The canvas fills the middle column under the tab bar. A floating toolbar at the top holds **Save**, undo and redo, grouping, the command palette, **Runs**, version history, **JSON**, **Import**, the environment picker, the agent launch button, recording, and **Run**. At narrower widths some of these fold into the **More actions** menu. The bottom-right corner has **Show panel** and the **Add nodes** button. The minimap sits in the bottom-right corner when **Show minimap** is on, and it is off by default.
+The canvas fills the middle column under the tab bar. A floating toolbar at the top holds **Save**, undo and redo, grouping, the command palette, **Runs**, version history, **JSON**, **Import**, the environment picker, the agent launch button, recording, and **Run**. At narrower widths some of these fold into the **More actions** menu. The bottom-left corner has the zoom controls and the layout wand, which arranges the workflow in [Rows, Map or Line](canvas.md#arranging-a-workflow). The bottom-right corner has **Show panel** and the **Add nodes** button. The minimap sits in the bottom-right corner when **Show minimap** is on, and it is off by default.
 
 For nodes, handles, editing, frames, notes, run controls and the full toolbar, see [The Canvas](canvas.md). For the node kinds and their fields, see the [Node Reference](nodes/README.md).
 
@@ -198,9 +204,9 @@ With no workflow tab open, the middle column shows the workspace's **Home** page
 - **Start tutorial**, or **Continue tutorial** once you have opened a lesson, goes to the lesson library.
 - **Open from git…** clones a workspace repository; see [Git Workflows](../guides/git-workflows.md#open-a-workspace-from-git).
 
-All three sit at the top of Home, beside the **Environment** picker; in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
+All three sit at the top of Home, beside the **Environment** picker (the browser build has no **Open from git…**); in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
 
-- A row of shortcut hints below the runs: New, Cycle, Close, Shortcuts, and Search once there are runs to search.
+Home also has a row of shortcut hints below the runs: **New**, **Commands**, **Sidebar**, **Shortcuts**, and **Search** once there are workflows to search.
 
 ### First-launch setup
 
@@ -232,7 +238,8 @@ Closing the last tab, deleting or moving the open workflow, or opening a workflo
 | Group | Commands |
 | --- | --- |
 | **Workflow** | **Save workflow**, **Run workflow**, **Show runs** |
-| **Canvas** | **Auto-layout canvas**, **Arrange in rows**, **Arrange as a map**, **Arrange in one line**, **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Close all chapters** (on a map), **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
+| **Canvas** | **Auto-layout canvas**, **Arrange in rows**, **Arrange as a map**, **Arrange in one line**, **Close all chapters** (on a map), **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
+| **Workspace** | **Switch workspace or branch**, **New branch** (in a git-tracked workspace) |
 | **Help** | **Open tutorials** |
 | **Add node** | **Add GET request node**, **Add POST request node**, **Add PUT request node**, **Add DELETE request node**, **Add PATCH request node**, **Add SSE stream node**, **Add WebSocket node**, **Add gRPC call node**, **Add Browser step node**, **Add Assertion node**, **Add Delay node**, **Add Merge node**, **Add Call workflow node**, **Add End node** |
 | **Application** | **About APIWeave**, **Keyboard shortcuts** |
@@ -252,6 +259,8 @@ On macOS every `Ctrl` below is `⌘` instead, except `Ctrl+Tab` and `Ctrl+Shift+
 | General | `Ctrl+R` or `F5` | Run workflow |
 | General | `Ctrl+K` | Open command palette |
 | General | `?` | Show keyboard shortcuts |
+| General | `Ctrl+Shift+B` | Switch workspace or branch |
+| General | `/` | Find a workflow or API call on Home |
 | Tabs | `Ctrl+W` | Close active tab |
 | Tabs | `Ctrl+Tab` | Next tab |
 | Tabs | `Ctrl+Shift+Tab` | Previous tab |
@@ -276,7 +285,7 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 
 ## Settings
 
-**Settings** in the sidebar opens a page in the middle column and replaces the sidebar's list with two groups of rows. The row for the page you are on is lit. Every row navigates; none opens a dialog.
+**Settings** in the sidebar opens a page in the middle column and replaces the sidebar's list with two groups of rows. The row for the page you are on is lit. Every row navigates; none opens a dialog. In the [web interface](web-interface.md), only **Projects**, **Environments**, **Secrets**, **Getting started**, **Appearance**, **Canvas** and **About** are listed.
 
 | Group | Row | Subtitle | Documented in |
 | --- | --- | --- | --- |
@@ -289,11 +298,11 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 | App | **Appearance** | Theme for the whole app | [Appearance and Themes](appearance.md) |
 | App | **Background** | Tray and start at login | [Background settings](#background-settings) |
 | App | **Browser** | Which browser runs browser steps, and whether it shows | [Browser Steps](browser-steps.md) |
-| App | **Canvas** | Auto-save, drag, zoom and snap behaviour | [Canvas settings](#canvas-settings) |
+| App | **Canvas** | Auto-save, drag, zoom and snap behaviour | [Canvas settings](#canvas-settings), including the default layout |
 | App | **Git accounts** | GitHub and GitLab accounts your workspaces sync as | [Git Workflows](../guides/git-workflows.md#git-accounts) |
 | App | **MCP server** | Let agents drive your workflows | [MCP Integration](mcp-integration.md) |
 | App | **Network** | Proxy, trusted certificates and client certificates | [Network](network.md) |
-| App | **Storage** | How long history, screenshots, backups and logs are kept | [Storage settings](#storage-settings) |
+| App | **Storage** | How long history is kept, and the space it takes | [Storage settings](#storage-settings) |
 | App | **Updates** | Check for and install new versions | [Release and updates](../reference/release-and-updates.md) |
 | App | **Web interface** | Use APIWeave in your browser | [Web Interface](web-interface.md) |
 | App | **About** | Version, platform and where your data lives | [About](#about) |
@@ -328,7 +337,7 @@ All of these are per-machine, not per-workspace: switching workspaces leaves the
 
 ## Background settings
 
-**Settings › Background** is one card, **When the window closes**, with two switches. Both are desktop-app settings; in the browser build the card says they are only available in the desktop app.
+**Settings › Background** is one card, **When the window closes**, with two switches. Both are desktop-app settings, so the web interface does not list the page.
 
 | Row | What it does |
 | --- | --- |
@@ -364,7 +373,7 @@ Two routes reach the same self-description: the version button in the sidebar fo
 
 | Element | What it shows |
 | --- | --- |
-| Version line | `v1.4.2 · local-first API workflows` |
+| Version line | `v1.7.0 · local-first API workflows` |
 | Electron, Chromium, Node | The three runtime versions |
 | Platform | `Windows (x64) · 10.0.22631` — operating system, architecture and kernel release |
 | Licence | `MIT` |
@@ -384,7 +393,7 @@ The **Data folder** is where the local SQLite database and the secrets keyfile l
 - **If a tab shows a dot that will not clear**, its last save failed; the status bar reads **Save failed**. Save again with `Ctrl+S`, and if a notice says the workflow changed elsewhere, choose **Load latest** or **Overwrite**.
 - **If the version button shows an update dot you did not expect**, **Settings › Updates** names the release and the policy that found it.
 - **If a shortcut listed above does nothing**, press `?` for the same table with your platform's keys, and check that focus is not inside a text field.
-- **If Settings › Background is disabled**, the app is running in a browser rather than the desktop app, which has no tray.
+- **If Settings has no Background, Storage or MCP server row**, you are using the [web interface](web-interface.md). Open the desktop app.
 
 ## Related
 

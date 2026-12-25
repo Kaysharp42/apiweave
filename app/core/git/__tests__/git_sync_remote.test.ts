@@ -487,16 +487,20 @@ describe("GitSyncService.disconnectRemote", () => {
     expect(status.remoteUrl).toBe(remote.url)
   })
 
-  it("still clears the binding when the clone is gone", async () => {
+  it("still clears the binding when the clone is gone, and keeps every set-aside record: git cannot say who holds one", async () => {
     const harness = await trackedHarness()
     const remote = makeBareRemote(harness.sandbox)
     await harness.sync.connectRemote(harness.workspaceId, remote.url)
+    const { workflows, workspaceGit } = harness.repositories
+    const workflow = workflows.create({ workspaceId: harness.workspaceId, name: "Login" }).workflowId
+    workflows.delete(workflow)
     fs.rmSync(harness.dir, { recursive: true, force: true })
 
     const status = await harness.sync.disconnectRemote(harness.workspaceId)
 
     expect(status).toMatchObject({ tracked: true, remoteUrl: null })
     expect(binding(harness).remoteUrl).toBeNull()
+    expect(workspaceGit.listKept(harness.workspaceId)).toEqual([workflow])
   })
 
   it("still clears the binding when the clone has no origin", async () => {

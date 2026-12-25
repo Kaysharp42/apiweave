@@ -39,11 +39,12 @@ apiweave run ./tests --env Staging
 ```
 
 For a repeatable pipeline, replace `latest` with the release tag you want to
-pin:
+pin. Pin 1.7.0 or later for a repository in format version 3; see
+[Format version 3](git-workflows.md#format-version-3-and-older-apiweave-versions):
 
 ```bash
 curl -fsSL -o apiweave-cli.tgz \
-  https://github.com/Kaysharp42/apiweave/releases/download/v1.0.0/apiweave-cli.tgz
+  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.0/apiweave-cli.tgz
 ```
 
 The package is named `@apiweave/cli`; it is distributed as the release tarball
@@ -520,6 +521,7 @@ The rule leaves out merge requests from forks: their pipelines run in the fork, 
 - **If the CLI exits `2` with `workflow 'X' is saved with environment '…', which is not in the repository`**, the workflow was saved with an environment a repository does not hold (a user-scoped one is never written). Pass `--env <name>` to run it against one of the repository's.
 - **If the CLI exits `2` naming a file as `must be a plain file` or `must be a plain folder`**, a link or something that is not a regular file stands where the format expects a file or folder; the CLI never follows a link out of the repository. A file it does not know under `projects/`, `workflows/` or `environments/` (a subfolder, `x.json.orig`, `X.JSON`) is refused by name the same way, so a test that cannot run never passes silently.
 - **If the CLI exits `2` with `.apiweave/format.json is missing`**, the folder is not a workspace repository: point `apiweave run` at the folder that holds `.apiweave/`.
+- **If the CLI exits `2` saying the repository was `written by a newer APIWeave`**, the pipeline pins or caches an older CLI than the one that committed the tests. Install the latest release, or the version your team uses.
 - **If a variable shows `<SECRET>` in the request**, the export replaced a secret-looking environment value with a placeholder. Supply the real value with `--var`, or move it to a secret.
 - **If the CLI exits `2` with `Unknown option`**, check the spelling against `apiweave --help`.
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.66.0 install --with-deps chromium`, because a different version is not found.

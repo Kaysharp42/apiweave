@@ -150,6 +150,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
         status: async () => current,
         statusAll: async () => [current],
         track: async () => current,
+        untrackLoss: async () => null,
         untrack: async () => current,
         setMode: async () => current,
         syncNow: async () => current,

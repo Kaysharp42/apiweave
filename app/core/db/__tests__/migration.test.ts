@@ -6,6 +6,7 @@ import { initDatabase, readMigrations, ThreadStore } from "../index"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
 import { RunRepository } from "../../repositories"
 import type { RunResult } from "@shared/types/RunResult"
+import { RunSchema } from "@shared/zod-schemas/RunSchema"
 import type { InitializedDatabase } from "../index"
 import { cleanUpDatabase } from "../maintenance"
 import type { BetterSqlite3Factory, Database, SqliteRow } from "../sqlite-types"
@@ -624,6 +625,44 @@ describe("database migrations", () => {
     }
   })
 
+  it("keeps v35 and newly saved responses deeper than SQLite's JSON limit readable in history", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "deep.db")
+    const old = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 35) })
+    const body = '{"x":'.repeat(2000) + "42" + "}".repeat(2000)
+    const result = { nodeId: "old", status: "passed", duration: 7, response: { statusCode: 200, body: JSON.parse(body) } } as const
+    const small = { statusCode: 200, body: JSON.parse("[".repeat(1001) + "42" + "]".repeat(1001)) }
+    try {
+      seedRunParentRows(old)
+      old.kvStore.set("INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status) VALUES ('run', 'workspace-1', 'workflow-1', 'workspace-1', 'completed')")
+      old.kvStore.set("INSERT INTO run_node_results VALUES ('run', 'old', ?)", [JSON.stringify(result)])
+      old.kvStore.set("INSERT INTO run_node_statuses VALUES ('run', 'old', ?)", [JSON.stringify({ status: "passed", variables: { value: result.response.body } })])
+    } finally {
+      old.close()
+    }
+
+    const upgraded = initDatabase({ databasePath })
+    try {
+      expect(upgraded.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
+      const runs = new RunRepository(upgraded.kvStore)
+      runs.upsertNodeResult("run", { ...result, nodeId: "new", response: small })
+    } finally {
+      upgraded.close()
+    }
+    const reopened = initDatabase({ databasePath })
+    try {
+      const runs = new RunRepository(reopened.kvStore)
+      const run = RunSchema.parse(runs.getById("run"))
+      expect(run.results.map((row) => JSON.stringify(row.response))).toEqual([JSON.stringify(result.response), JSON.stringify(small)])
+      expect(runs.listNodeTimings("workspace-1", "workflow-1", ["run"]).map((row) => row.nodeId)).toEqual(["old", "new"])
+      const snapshot = runs.getRunSnapshot("run", "workspace-1")
+      expect(snapshot?.nodeStatuses).toEqual({ old: { status: "passed" } })
+      expect(snapshot?.results.map((row) => row.statusCode)).toEqual([200, 200])
+    } finally {
+      reopened.close()
+    }
+  })
+
   it("numbers its migrations 1..N with no gaps and no duplicates", () => {
     // The runner applies `version > user_version` only, so a gap is a migration
     // a later branch would add below the version already stamped and never run.
@@ -707,6 +746,67 @@ describe("database migrations", () => {
     } finally {
       copy.close()
     }
+  })
+
+  it("reuses the original v35 backup through repeated failures after 036 and the successful retry", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "apiweave.db")
+    const v35 = copyMigrations(tempRoot, 35)
+    const old = initDatabase({ databasePath, migrationsPath: v35 })
+    seedRunParentRows(old)
+    old.close()
+    const migrationsPath = copyMigrations(tempRoot, CURRENT_SCHEMA_VERSION)
+    const broken = path.join(migrationsPath, "037_run_blobs.sql")
+    fs.appendFileSync(broken, "\nINSERT INTO missing_table VALUES (1);")
+    const backups = path.join(tempRoot, "backups")
+    const launch = () => initDatabase({ databasePath, migrationsPath })
+    expect(launch).toThrow("migration failed: 037_run_blobs.sql")
+    const [original] = fs.readdirSync(backups)
+    expect(original).toMatch(/-v35\.db$/)
+    expect(launch).toThrow("migration failed: 037_run_blobs.sql")
+    expect(fs.readdirSync(backups)).toEqual([original])
+    initDatabase({ databasePath }).close()
+    expect(fs.readdirSync(backups)).toEqual([original])
+    const copy = initDatabase({ databasePath: path.join(backups, original!), migrationsPath: v35 })
+    try {
+      expect(copy.schemaVersion).toBe(35)
+      expect(copy.kvStore.get("SELECT id FROM workflows")).toEqual({ id: "workflow-1" })
+    } finally {
+      copy.close()
+    }
+  })
+
+  it("takes a new backup when the original is damaged, or an older release changed the database since", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "apiweave.db")
+    const v35 = copyMigrations(tempRoot, 35)
+    initDatabase({ databasePath, migrationsPath: v35 }).close()
+    const migrationsPath = copyMigrations(tempRoot, CURRENT_SCHEMA_VERSION)
+    const first = path.join(migrationsPath, "036_strip_node_status_variables.sql")
+    const second = path.join(migrationsPath, "037_run_blobs.sql")
+    const firstSql = fs.readFileSync(first, "utf8")
+    fs.appendFileSync(first, "\nINSERT INTO missing_table VALUES (1);")
+    fs.appendFileSync(second, "\nINSERT INTO missing_table VALUES (1);")
+    const backups = path.join(tempRoot, "backups")
+    const launch = () => initDatabase({ databasePath, migrationsPath })
+    fs.mkdirSync(backups)
+    fs.writeFileSync(path.join(backups, "apiweave.db.partial"), "left by an interrupted backup")
+
+    expect(launch).toThrow("migration failed: 036")
+    expect(fs.readdirSync(backups)).toEqual([expect.stringMatching(/-v35\.db$/)])
+    const older = initDatabase({ databasePath, migrationsPath: v35 })
+    seedRunParentRows(older)
+    older.close()
+    fs.writeFileSync(first, firstSql)
+    expect(launch).toThrow("migration failed: 037")
+    const [current] = fs.readdirSync(backups)
+    const copy = initDatabase({ databasePath: path.join(backups, current!), migrationsPath: v35 })
+    expect(copy.kvStore.get("SELECT id FROM workflows")).toEqual({ id: "workflow-1" })
+    copy.close()
+
+    fs.truncateSync(path.join(backups, current!), 5000)
+    initDatabase({ databasePath }).close()
+    expect(fs.readdirSync(backups)).toEqual([expect.stringMatching(/-v36\.db$/)])
   })
 
   it("names the backup when a migration fails", () => {

@@ -92,6 +92,8 @@ export function watchingWrites(git: GitSyncGit, cache: GitStatusFactsCache): Git
     status: git.status.bind(git),
     log: git.log.bind(git),
     lsTree: git.lsTree.bind(git),
+    listIndex: git.listIndex.bind(git),
+    ignoreRules: git.ignoreRules.bind(git),
     listTree: git.listTree.bind(git),
     readBlobs: git.readBlobs.bind(git),
     remoteUrls: git.remoteUrls.bind(git),

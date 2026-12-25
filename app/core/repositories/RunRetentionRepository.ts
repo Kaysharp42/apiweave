@@ -1,5 +1,6 @@
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { KVStore, SqliteRow, SqliteValue } from "../db"
+import { RESULT_METADATA } from "../db/node_metadata"
 
 /** The limits that decide which runs, screenshots and moving pictures are kept. */
 export type RunLimits = Pick<StorageSettings, "runsPerWorkflow" | "runMaxAgeDays" | "passedScreenshotRuns" | "keepFootage">
@@ -32,10 +33,10 @@ const EXPIRED_RUNS =
  */
 const OLD_PASSED_SCREENSHOTS =
   "SELECT a.id FROM runs r CROSS JOIN run_artifacts a ON a.run_id = r.id AND a.kind = 'screenshot' " +
-  "CROSS JOIN run_node_results n ON n.run_id = a.run_id AND n.node_id = a.node_id " +
+  `CROSS JOIN ${RESULT_METADATA} n ON n.run_id = a.run_id AND n.node_id = a.node_id ` +
   `WHERE r.workflow_id = ? AND r.status IN ${TERMINAL} AND ${group("r")} IN (SELECT run_group FROM ranked WHERE position > ?) ` +
   "AND n.result_json ->> '$.status' = 'passed' AND a.id NOT IN (" +
-  "SELECT k.result_json ->> '$.browser.screenshotArtifactId' FROM runs kr CROSS JOIN run_node_results k ON k.run_id = kr.id " +
+  `SELECT k.result_json ->> '$.browser.screenshotArtifactId' FROM runs kr CROSS JOIN ${RESULT_METADATA} k ON k.run_id = kr.id ` +
   "WHERE kr.workflow_id = ? AND kr.response_metadata_json ->> '$.resumeFromRunId' IS NOT NULL " +
   `AND ${group("kr")} IN (SELECT run_group FROM ranked WHERE position <= ?) ` +
   "AND k.result_json ->> '$.browser.screenshotArtifactId' IS NOT NULL)"

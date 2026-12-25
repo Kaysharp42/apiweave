@@ -84,9 +84,12 @@ export function runMigrations(
   const pending = migrations.filter((migration) => migration.version > currentVersion)
   if (pending.length > 0) {
     beforeApply?.(currentVersion)
+  } else {
+    // A later release's upgrade stopped here, and this one goes on using the file: that copy is out of date.
+    database.exec("DROP TABLE IF EXISTS pending_upgrade_backup")
   }
   for (const migration of pending) {
-    timed(log, `migration ${migration.fileName}`, () => applyMigration(database, migration))
+    timed(log, `migration ${migration.fileName}`, () => applyMigration(database, migration, migration.version === latestVersion))
   }
   return getUserVersion(database)
 }
@@ -218,10 +221,11 @@ function unquoteIdentifier(identifier: string): string {
   return identifier
 }
 
-function applyMigration(database: Database, migration: Migration): void {
+function applyMigration(database: Database, migration: Migration, last: boolean): void {
   const apply = database.transaction(() => {
     database.exec(migration.sql)
     database.pragma(`user_version = ${migration.version}`)
+    if (last) database.exec("DROP TABLE IF EXISTS pending_upgrade_backup")
   })
   try {
     apply()

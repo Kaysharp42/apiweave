@@ -30,10 +30,15 @@ BEGIN
 END;
 
 -- Convert existing rows: every body whose JSON text is 10 KB or more.
+-- Scan results once, skip short rows by their stored byte length, and leave
+-- JSON deeper than SQLite can parse inline for the JavaScript reader.
 CREATE TEMP TABLE large_body AS
 SELECT n.rowid AS result_rowid, n.run_id, n.node_id, f.field, blob_hash(n.result_json -> ('$.' || f.field)) AS hash
-FROM run_node_results AS n, (SELECT 'response.body' AS field UNION ALL SELECT 'browser.ariaSnapshot') AS f
-WHERE octet_length(n.result_json -> ('$.' || f.field)) >= 10240;
+FROM run_node_results AS n CROSS JOIN (SELECT 'response.body' AS field UNION ALL SELECT 'browser.ariaSnapshot') AS f
+WHERE CASE
+  WHEN octet_length(n.result_json) < 10240 THEN 0
+  WHEN json_valid(n.result_json) THEN octet_length(n.result_json -> ('$.' || f.field)) >= 10240
+END;
 
 -- One row per distinct text is read again and compressed.
 INSERT INTO run_blobs (hash, body)

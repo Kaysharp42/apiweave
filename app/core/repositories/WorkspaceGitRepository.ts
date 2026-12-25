@@ -288,11 +288,36 @@ export class WorkspaceGitRepository {
         toJson(ids),
       ])
     }
+    this.releaseKept(workspaceId, ids)
+  }
+
+  /**
+   * The ids of set-aside records that a branch git can no longer see may hold:
+   * the remote's once it is disconnected, or any of a lost clone's. None of
+   * them is deleted on what the visible branches say.
+   */
+  public listKept(workspaceId: string): readonly string[] {
+    const row = this.store.get<{ kept_records: string } & SqliteRow>("SELECT kept_records FROM workspace_git WHERE workspace_id = ?", [workspaceId])
+    return row === undefined ? [] : parseJson<string[]>(row.kept_records)
+  }
+
+  public keepRecords(workspaceId: string, ids: readonly string[]): void {
+    this.setKept(workspaceId, [...new Set([...this.listKept(workspaceId), ...ids])])
+  }
+
+  /** The open branch has these again, or a branch of the remote holds them: the normal rule is back for them. */
+  public releaseKept(workspaceId: string, ids: readonly string[]): void {
+    const released = new Set(ids)
+    this.setKept(workspaceId, this.listKept(workspaceId).filter((id) => !released.has(id)))
+  }
+
+  private setKept(workspaceId: string, ids: readonly string[]): void {
+    this.store.set("UPDATE workspace_git SET kept_records = ? WHERE workspace_id = ?", [toJson(ids), workspaceId])
   }
 
   /** The ids of the workspace's records that are set aside: some other branch had them when they were. */
-  public listParked(workspaceId: string): readonly string[] {
-    return BRANCH_TABLES.flatMap((table) =>
+  public listParked(workspaceId: string, tables: readonly (typeof BRANCH_TABLES)[number][] = BRANCH_TABLES): readonly string[] {
+    return tables.flatMap((table) =>
       this.store
         .query<{ id: string } & SqliteRow>(`SELECT id FROM ${table} WHERE workspace_id = ? AND parked = 1`, [workspaceId])
         .map((row) => row.id),
@@ -402,9 +427,12 @@ export class WorkspaceGitRepository {
    * transaction, picks and all. The workspace is idle again after a merge, a
    * divergence or a failure to reach the remote, all about one it no longer
    * has. Any other failure, a commit that could not be made say, stays.
+   * `keep` names the records only the remote's branches may still hold: they
+   * are kept from the moment those are out of sight ({@link listKept}).
    */
-  public clearRemote(workspaceId: string): boolean {
+  public clearRemote(workspaceId: string, keep: readonly string[] = []): boolean {
     return this.store.transaction((store) => {
+      this.keepRecords(workspaceId, keep)
       store.delete("DELETE FROM workspace_merge WHERE workspace_id = ?", [workspaceId])
       store.set(
         "UPDATE workspace_git SET state = 'idle', last_error = NULL WHERE workspace_id = ? " +

@@ -31,6 +31,8 @@
 
 An environment is a named bundle of variables on your local machine. Every environment lives in the SQLite database under your user data directory and belongs to exactly one workspace. A run uses the environment you select for that workflow. The canvas toolbar's environment selector doubles as a per-machine convenience: the environment you last picked there is remembered on this machine and preselected for new workflows. The effective environment is the one whose variables feed `{{env.*}}` and whose secret store wins the scope chain for `{{secrets.*}}`.
 
+In a git-tracked workspace, environments and their variables belong to the open branch. Secret values are shared by every branch on this computer. See [Choose and switch branches](../guides/git-workflows.md#choose-and-switch-branches).
+
 Each environment holds:
 
 - **Name and description** for display on the Environments page and in the toolbar selector.

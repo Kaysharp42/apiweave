@@ -75,7 +75,7 @@ A run against staging is two controls: pick **Staging** in the environment picke
 | **Version history** | Opens the local version history. The icon is a clock with an arrow. See [Version History](#version-history). |
 | **JSON** | Opens the workflow JSON editor (`Ctrl+J`). See [The JSON Editor](#the-json-editor). |
 | **Import** | Opens **Import to add nodes** for the current workflow. See [Import OpenAPI, HAR, cURL and WSDL](import.md#import-to-add-nodes). |
-| **More actions** (⋯) | Holds whichever controls did not fit. **Move to project…** is always here. At the widest density it is the menu's only row. |
+| **More actions** (⋯) | Holds whichever controls did not fit. **Move to project…** and **Browser for this workflow…** are always here. At the widest density they are the menu's only rows. **Browser for this workflow…** sets the [language and time zone](browser-steps.md#language-and-time-zone) browser steps use. |
 | Environment picker | Chooses the environment for this workflow. Its first option is **No environment**. |
 | **Refresh from OpenAPI spec** | Re-fetches the OpenAPI document pinned on the selected environment. It appears only when that environment has a **Swagger doc URL**. See [Refresh from OpenAPI Spec](import.md#refresh-from-openapi-spec). |
 | **Record** | Records browser steps by clicking through a page. See [Browser Steps](browser-steps.md). |
@@ -87,10 +87,10 @@ A run against staging is two controls: pick **Staging** in the environment picke
 
 Two more controls sit at the right end of the bar:
 
-- The camera lock (**Lock camera** / **Unlock camera**) freezes the viewport during a run. A manual zoom or pan also pauses following; a **Resume follow** pill hands control back to the run camera.
+- The camera lock (**Lock camera** / **Unlock camera**) freezes the viewport during a run. A manual zoom or pan also pauses following; a **Resume follow** pill hands control back to the run camera. During a run the view stays still when the whole workflow fits with readable names, and follows a larger one. See [Camera-follow during runs](visualization-and-debugging.md#4-camera-follow-during-runs).
 - The agent launch button reads **Set folder** until the workflow or project has a folder, then shows the preferred agent's name with **Agent options** beside it. See [Coding Agents](coding-agents.md).
 
-A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, and **Move to project…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
+A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, **Move to project…** and **Browser for this workflow…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
 
 ## Arranging a Workflow
 
@@ -106,6 +106,8 @@ To pick a layout, point at the wand. A menu opens beside it. You can also right-
 
 The menu stays open after you choose, so you can try one layout and then another. Each try is one step of [undo](#undo-and-redo), so `Ctrl+Z` takes you back. In the menu, the up and down arrows move, `Enter` applies, and `Escape` closes it.
 
+![Opening the layout menu on a workflow in one long line and choosing Rows, which wraps it to fit the window](https://apiweave.app/media/docs/canvas-layouts.webp)
+
 The command palette has **Auto-layout canvas** (your default), **Arrange in rows**, **Arrange as a map** and **Arrange in one line**.
 
 To change the default, choose **Change default…** in the menu, or open **Settings › Canvas › Default layout**. Imports that build a new workflow from requests use it too; an imported APIWeave file keeps its own layout. So do agents, when they create a workflow and do not choose a layout. A workflow keeps its own layout after it is arranged.
@@ -117,6 +119,8 @@ When you zoom out, each step shows only its name, in larger text, with its statu
 **Map** groups related steps into chapters, such as **Auth**, **Cart** and **Payments**. Each chapter is shown as one card. The card has the chapter's name, the number of steps, the requests it makes, and a row of marks along the bottom: one for each step in the order they run, tall for a request and short for a check. During a run each mark takes the colour of its step, so you can see where a chapter is and where it failed. A workflow with only one subject gets no chapters and looks like **Rows**.
 
 A chapter is a [frame](nodes/note-and-frame.md). APIWeave finds them when you choose **Map**, and finds them again each time you choose it. Frames you drew are kept.
+
+![A checkout arranged as a map: a passed Cart card, the Payment chapter open to show its three steps, and a failed Order confirmation card](https://apiweave.app/media/screens/canvas-map.webp)
 
 - To open a chapter, click its arrow, double-click the card, or select it and press `Enter`. Do the same on its title bar arrow to close it.
 - Several chapters can be open. **Close all chapters** is in the right-click menu and the command palette.
@@ -204,7 +208,7 @@ Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` or `Ctrl+Y`) cover the edits made on th
 
 A **Frame** groups related nodes and moves as a unit; a **Note** holds context without running. Both are canvas objects rather than steps, so they have no run result and no editor dialog: click a note's title or body to edit it in place, and double-click a frame's name to rename it. Frame colour swatches appear when a frame is selected. See [Notes and Frames](nodes/note-and-frame.md).
 
-![Selecting two nodes, framing them with Frame selection, then adding a Note inside the frame](https://apiweave.app/media/docs/canvas-frame-note.webp)
+![Adding a note, then framing it with two nodes using Frame selection](https://apiweave.app/media/docs/canvas-frame-note.webp)
 
 ## The Node Menu
 
@@ -334,7 +338,7 @@ Two canvas-specific notes:
 - **If a run fails with "Workflow contains a cycle: A → B → A"**, the graph loops back on itself, usually from an edit in the JSON editor or by an agent. Remove one of the edges it names.
 - **If a run stops before anything is sent with the Missing environment variables and secrets dialog**, a `{{secrets.X}}` key has no value in the selected environment or the workspace, or an `{{env.X}}` key is not defined there. Click **Add secret** or **Set value** to save the secret, or use **Edit “<name>”** to add the environment variable, and run again. See [Before a run: missing variables and secrets](environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 - **If paste drops a node on top of the source**, copy and paste are canvas-only; click on the canvas first so the focus is not in a text field.
-- **If a toolbar control is missing**, the bar has folded it into **More actions** (⋯). At the widest density that menu holds only **Move to project…**.
+- **If a toolbar control is missing**, the bar has folded it into **More actions** (⋯). At the widest density that menu holds only **Move to project…** and **Browser for this workflow…**.
 - **If a recent canvas edit is not in Version history**, versions are taken at most once every 10 minutes while you edit, and a save that changes nothing creates none. Use undo for the last edits.
 - **If the canvas pans when you meant to box-select**, change **Left-drag on empty canvas** in **Settings › Canvas**. Holding `Space` always pans, whichever mode is chosen.
 - **If Next in the node editor offers a branch you did not expect**, the previous run's branch is highlighted. Open the numbered picker and choose the row you want.
