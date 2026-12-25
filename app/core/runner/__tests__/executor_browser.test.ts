@@ -633,9 +633,9 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     )
 
     expect(stored.results.map(({ nodeId, status }) => [nodeId, status])).not.toContainEqual([expect.anything(), "failed"])
-    expect(["secret", "shown", "leave", "still"].map((nodeId) => storedBrowser(stored, nodeId).footageSkipped)).toEqual([
-      "secret_on_page", "secret_on_page", "secret_on_page", "nothing_moved",
-    ])
+    expect(["secret", "shown", "leave"].map((nodeId) => storedBrowser(stored, nodeId).footageSkipped)).toEqual(Array(3).fill("secret_on_page"))
+    // Firefox sends a still page again, so there it keeps the two pictures.
+    expect(storedBrowser(stored, "still").footageSkipped).toBe(channel === "firefox" ? undefined : "nothing_moved")
     const footageOf = (nodeId: string) => artifacts.find((artifact) => artifact.kind === "footage" && artifact.nodeId === nodeId)
     expect(["secret", "shown", "leave"].map(footageOf)).toEqual([undefined, undefined, undefined])
     expect(storedBrowser(stored, "secret")).toMatchObject({ screenshotArtifactId: expect.any(String) })
