@@ -1,5 +1,4 @@
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
-import { EXTRACTOR_MISS_PREFIX } from "@shared/extractors/extractorWarnings"
 import type { RunEvent, RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { FOOTAGE_MIME } from "@shared/browser/footage_file"
@@ -20,15 +19,16 @@ import type { ContractMode } from "@shared/types/ContractMode"
 import type { AgentRunApprovalCreate, AgentRunApprovalLookup } from "../repositories/AgentRunApprovalRepository"
 import type { ClockProvider, RngProvider } from "./harness/providers"
 import type { SnapshotStore } from "./snapshots"
-import { RERUN_REFUSED, WorkflowExecutor, type WorkflowGraph, type ExecutorDeps, type ExecutorOutput, type ExecutorProgressEvent, type NodeResultEvent, type ResolvedSubWorkflow } from "./executor"
+import { WorkflowExecutor, type WorkflowGraph, type ExecutorDeps, type ExecutorOutput, type ExecutorProgressEvent, type NodeResultEvent, type ResolvedSubWorkflow } from "./executor"
 import { DynamicFunctions } from "./dynamic_functions"
-import { HTTPS_DOWNGRADE_MESSAGE, NETWORK_ERROR_PREFIX, SafeHttp } from "./safe_http"
+import { SafeHttp } from "./safe_http"
+import { safeErrorClass } from "./stored_error"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { downstreamOf, maskedVariablesRead, resumeEntries, seedResults, seedVariables, withBrowserChainStart, type ResumeSeed } from "./resume"
 import { extractSecretRefsFromString, redactUrlForRunHistory, sanitizeVariablesForExport } from "../services/secret_utils"
 import { createSecretMasker } from "./secret_masker"
 import type { OAuthTokenCache } from "./oauth"
-import { BROWSER_STEP_PREFIX, BrowserSession, type BrowserLaunchSettings } from "./browser/session"
+import { BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
 import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
 import { reachableWorkflows } from "./reachable_workflows"
@@ -1099,91 +1099,6 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
   // run history keeps the address as sent, so the evidence still says which
   // page it was and which filters applied.
   return { ...request, url: redactUrlForRunHistory(url) }
-}
-
-const CALL_WORKFLOW_ERRORS: readonly RegExp[] = [
-  /^Called workflow(?: '.+')? not found$/,
-  /^Call workflow node has no target workflow configured$/,
-  /^Call workflow recursion depth exceeded$/,
-  // A failure verdict with no cause names only the target workflow.
-  /^Sub-workflow .+ failed$/,
-  /^Sub-workflow .+ failed in iteration \d+$/,
-  /^Sub-workflow .+: \d+ of \d+ iteration\(s\) failed$/,
-]
-
-const RETRY_VERDICT = /^((?:Condition not met|Failed) after \d+ attempts)(?:: ([\s\S]*))?$/
-
-/**
- * A Call Workflow verdict that carries a cause: the prefix names only the
- * target and the step that failed inside it, and the cause after it is that
- * step's own error, taken from the child's unsanitized result — so it is
- * classed like any other error. The lazy prefixes stop at the first separator,
- * so a name containing one moves text into the classed cause, never out of it.
- */
-const SUB_WORKFLOW_CAUSE: readonly RegExp[] = [
-  /^(Sub-workflow .+? failed at ".*?"): ([\s\S]*?)( \(\+\d+ more\))?$/,
-  /^(Sub-workflow .+? failed): ([\s\S]*)$/,
-]
-
-export function safeErrorClass(error: string): string {
-  // A retrying node's verdict carries only its attempt count; its cause is classed on its own.
-  const retry = RETRY_VERDICT.exec(error)
-  if (retry) return retry[2] === undefined ? retry[1]! : `${retry[1]}: ${safeErrorClass(retry[2])}`
-  for (const pattern of SUB_WORKFLOW_CAUSE) {
-    const verdict = pattern.exec(error)
-    if (verdict) return `${verdict[1]!}: ${safeErrorClass(verdict[2]!)}${verdict[3] ?? ""}`
-  }
-  return runnerDiagnosis(error) ?? genericErrorClass(error)
-}
-
-/** The runner's own messages that carry no input values, as they may be stored; undefined for any other error. */
-function runnerDiagnosis(error: string): string | undefined {
-  // The status a retry gave up on.
-  if (/^HTTP \d{3}$/.test(error)) return error
-  // The runner's own network diagnosis names only the host, the system error
-  // and its code; resolved secret values are masked before this point.
-  if (error.startsWith(NETWORK_ERROR_PREFIX)) return error
-  if (error.startsWith(HTTPS_DOWNGRADE_MESSAGE)) return HTTPS_DOWNGRADE_MESSAGE
-  // The executor's own Call Workflow diagnoses carry at most the target's name.
-  if (CALL_WORKFLOW_ERRORS.some((pattern) => pattern.test(error))) return error
-  // The causes a Call Workflow verdict gives for a child step that recorded no
-  // error of its own: its failed-rule count, or its status code.
-  if (/^\d+ assertions? failed$/.test(error) || /^Status \d{3}$/.test(error) || error === "no error reported") return error
-  // Auth diagnoses name secrets, hosts, statuses and OAuth error codes, never values (see core/runner/auth_error.ts).
-  if (/^(OAuth 2\.0|AWS Signature V4|Digest auth|JWT)\b/.test(error)) return error
-  // A script's own error or failed-test count: the user's script wrote it, and
-  // secret values in it were masked before this point, as in its console output.
-  if (/^(Pre-request|Post-response) script\b/.test(error)) return error
-  // A rerun refusing a seeded value names the placeholder and node, never the value.
-  const unwrapped = error.replace(/^Error: /, "")
-  if (unwrapped.startsWith(RERUN_REFUSED)) return unwrapped
-  // A browser step's own diagnosis names the action and the locator as written; what the page showed is in the result's `browser`.
-  if (error.startsWith(BROWSER_STEP_PREFIX)) return error
-  // An extractor verdict names variables and paths as written, never a value.
-  if (error.startsWith(EXTRACTOR_MISS_PREFIX)) return error
-  // A responseSchemas verdict names only the status key; the violations are in the result's assertions.
-  if (/^Response does not match the schema for status (?:[1-5](?:\d\d|XX)|default)$/.test(error)) return error
-  return undefined
-}
-
-/** Any other error, reduced to a class that cannot carry what the request sent or received. */
-function genericErrorClass(error: string): string {
-  const normalized = error.toLowerCase()
-  if (normalized.includes("redirect")) return "Redirect not followed"
-  if (normalized.includes("cancelled")) return "Cancelled"
-  // The executor's own timeout message carries no input, only the node's deadline.
-  if (/^Request timed out after \d+(\.\d+)?s$/.test(error)) return error
-  if (normalized.includes("timeout") || normalized.includes("timed out") || normalized.includes("aborted")) {
-    return "Request timed out"
-  }
-  if (
-    normalized.includes("url is required") ||
-    normalized.includes("failed to build request") ||
-    normalized.includes("not a requestable")
-  ) {
-    return "Request configuration invalid"
-  }
-  return "Node execution failed"
 }
 
 /** Recursively collect every string value within a node config. */

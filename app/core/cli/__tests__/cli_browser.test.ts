@@ -29,6 +29,7 @@ let heading = "Dashboard"
 let dir: string
 
 function page(request: http.IncomingMessage, response: http.ServerResponse): void {
+  if (request.url === "/hang") return
   if (request.url === "/login") {
     response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Sign in</title>
 <label for="email">Email</label><input id="email">
@@ -252,6 +253,33 @@ describe("apiweave run with browser steps", () => {
     expect(result.code).toBe(EXIT_PASSED)
     expect(result.stderr).toBe("apiweave: browser steps without a screenshot in --evidence-dir: 5\n")
     expect(result.stdout).toContain("The screenshot could not be stored.")
+  })
+
+  it("gives a wrong status, a refused connection, a timeout and a missing element a kind each", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) return context.skip()
+    const unused = http.createServer()
+    const closedPort = await listen(unused)
+    await new Promise((resolve) => unused.close(resolve))
+    const request = (config: object): object => ({ type: "http-request", config: { method: "GET", continueOnFail: true, ...config } })
+    const steps = [
+      request({ url: `${baseUrl}/home`, expectedStatus: 201 }),
+      request({ url: `http://127.0.0.1:${closedPort}/` }),
+      request({ url: `${baseUrl}/hang`, timeout: 1 }),
+      { type: "browser", config: { action: "navigate", url: `${baseUrl}/home` } },
+      { type: "browser", config: { action: "click", locator: { kind: "role", role: "button", name: "Pay" }, timeoutMs: 500 } },
+    ]
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      ...steps.map((step, index) => ({ nodeId: `n${index + 1}`, label: `Step ${index + 1}`, position: { x: 0, y: 0 }, ...step })),
+    ]
+    const edges = nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId }))
+    const workflow = { workflowId: "wf_kinds", name: "Kinds", description: "", nodes, edges, variables: {}, tags: [], selectedEnvironmentId: null }
+    fs.writeFileSync(path.join(dir, "kinds.json"), JSON.stringify({ workflow }))
+
+    expect((await run(["run", "kinds.json", "--browser", channel, "-r", "html"])).code).toBe(EXIT_FAILED)
+    expect(fs.readFileSync(path.join(dir, "apiweave-report.html"), "utf8")).toContain(
+      "<b>4 steps failed:</b> 1 unexpected status, 1 no answer, 1 timed out, 1 page element not found",
+    )
   })
 
   it("opens a page whose certificate is not trusted only with --insecure, through --proxy", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {

@@ -2,11 +2,12 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
+import type { FailureKind } from "@shared/types/FailureKind"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { LoadRun } from "@shared/types/LoadRun"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
-import { buildConsoleReport, buildHtmlReport, buildJUnitReport, writeReport, type ReportInput, type ReportWorkflow, type SingleReportInput } from "../reporters"
+import { buildConsoleReport, buildHtmlReport, buildJUnitReport, failureKind, writeReport, type ReportInput, type ReportWorkflow, type SingleReportInput } from "../reporters"
 
 // -------------------- A strict little XML reader --------------------
 
@@ -311,6 +312,7 @@ describe("buildJUnitReport — project run", () => {
   it("renders the same suites as HTML", () => {
     const html = buildHtmlReport({ kind: "project", projectName: "Checkout", projectRun, runs: [FAILED_RUN], workflows: [WORKFLOW] })
     expect(html.match(/<section>/g)).toHaveLength(3)
+    expect(html.match(/<section class="failures">/g)).toHaveLength(1)
     expect(html).toContain("<h1>Checkout</h1>")
   })
 })
@@ -332,6 +334,57 @@ describe("buildHtmlReport", () => {
     const html = buildHtmlReport({ kind: "run", run: makeRun({ nodeStatuses: { n: "passed" } }), workflow: { ...WORKFLOW, name: hostile, nodes: [{ nodeId: "n", type: "delay", label: hostile, position: { x: 0, y: 0 } }] } })
     expect(html).not.toContain("<img")
     expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;")
+  })
+})
+
+// -------------------- Kinds of failure --------------------
+
+describe("the kind of a failure", () => {
+  it("is read from the stored result", () => {
+    const failed = { ruleIndex: 0, source: "status", path: "", operator: "equals", sourceNodeId: "http_1", expectedState: "literal", expectedType: "number", actualState: "present", actualType: "number", outcome: "fail", reasonCode: "comparison-failed" } as const
+    const cases: readonly (readonly [Partial<RunResult>, FailureKind])[] = [
+      [{ assertions: [failed] }, "check"],
+      [{ response: { statusCode: 200 }, expectedStatus: [201, 204] }, "status"],
+      [{ response: { statusCode: 503 } }, "status"],
+      // A SOAP fault or a retry leaves a class that says nothing; the status still does.
+      [{ response: { statusCode: 500 }, error: "Node execution failed" }, "status"],
+      [{ response: { statusCode: 200 }, error: "Node execution failed" }, "other"],
+      [{ response: { statusCode: 404 }, expectedStatus: 404, error: "Response does not match the schema for status 404" }, "check"],
+      [{ response: { status: "NOT_FOUND", statusCode: 5 }, error: "Node execution failed" }, "status"],
+      [{ response: { status: "UNAVAILABLE", statusCode: 14 }, error: "Node execution failed" }, "no_answer"],
+      [{ response: { status: "DEADLINE_EXCEEDED", statusCode: 4 }, error: "Node execution failed" }, "timeout"],
+      [{}, "other"],
+    ]
+    for (const [overrides, kind] of cases) expect(failureKind(result("n", { status: "failed", ...overrides })), JSON.stringify(overrides)).toBe(kind)
+  })
+
+  it("groups the failed steps of the HTML report, the most common first, each linked to its row", () => {
+    const nodes = ["a", "b", "c", "d"].map((nodeId) => ({ nodeId, type: "http-request" as const, label: `Step <${nodeId}>`, position: { x: 0, y: 0 } }))
+    const run = makeRun({
+      status: "failed",
+      nodeStatuses: { a: "failed", b: "passed", c: "failed", d: "failed" },
+      results: [
+        result("a", { status: "failed", error: "Request timed out after 5s" }),
+        result("b"),
+        result("c", { status: "failed", response: { statusCode: 500 } }),
+        result("d", { status: "failed", response: { statusCode: 404 } }),
+      ],
+    })
+    const html = buildHtmlReport({ kind: "run", run, workflow: { ...WORKFLOW, nodes } })
+    const section = /<section class="failures">[\s\S]*?<\/section>/.exec(html)![0]
+    expect(section).toContain("<b>3 steps failed:</b> 2 unexpected status, 1 timed out")
+    expect([...section.matchAll(/<a href="#([^"]+)">([^<]+)<\/a>/g)].map(([, row, name]) => [row, name])).toEqual([
+      ["step-1-3", "Step &lt;c&gt;"],
+      ["step-1-4", "Step &lt;d&gt;"],
+      ["step-1-1", "Step &lt;a&gt;"],
+    ])
+    expect(html).toMatch(/id="step-1-3">\s*<td>Step &lt;c&gt;/)
+  })
+
+  it("leaves the list out when no step failed, also when the run was cancelled", () => {
+    for (const status of ["completed", "cancelled"] as const) {
+      expect(buildHtmlReport({ kind: "run", run: makeRun({ status, nodeStatuses: { http_1: "passed" } }), workflow: WORKFLOW })).not.toContain('class="failures"')
+    }
   })
 })
 

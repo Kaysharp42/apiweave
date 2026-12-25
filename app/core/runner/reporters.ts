@@ -3,6 +3,7 @@ import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
 import { extractorWarnings } from "@shared/extractors/extractorWarnings"
 import { subWorkflowWarning } from "@shared/text/subWorkflowWarning"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
+import type { FailureKind } from "@shared/types/FailureKind"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
 import type { Run } from "@shared/types/Run"
@@ -10,6 +11,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import type { Workflow } from "@shared/types/Workflow"
 import type { LoadRun } from "@shared/types/LoadRun"
+import { errorKind } from "./stored_error"
 
 /**
  * JUnit XML and HTML reports of a finished workflow run or project run.
@@ -106,6 +108,8 @@ interface ReportCase {
   readonly name: string
   readonly type: string
   readonly outcome: Outcome
+  /** Of a failed step; absent on a case that stands in for a whole run, and in a load run. */
+  readonly kind?: FailureKind
   readonly durationMs: number
   /** One line: the failure or skip message. */
   readonly message: string | null
@@ -371,6 +375,7 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
     name,
     type,
     outcome,
+    ...(outcome === "failed" ? { kind: failureKind(result) } : {}),
     durationMs: result?.duration ?? 0,
     message:
       outcome === "failed"
@@ -439,17 +444,36 @@ export function statusCodeOf(result: RunResult | undefined): number | undefined 
   return typeof code === "number" ? code : undefined
 }
 
+/** The status that came back and the ones that were wanted, when they differ. */
+function unexpectedStatus(result: RunResult | undefined): { readonly code: number; readonly expected: readonly number[] } | undefined {
+  const code = statusCodeOf(result)
+  const expected = result?.expectedStatus === undefined ? [] : [result.expectedStatus].flat()
+  return code !== undefined && expected.length > 0 && !expected.includes(code) ? { code, expected } : undefined
+}
+
+/** The gRPC statuses that say more than "not the one that was wanted". */
+const GRPC_KIND: Readonly<Record<string, FailureKind>> = { UNAVAILABLE: "no_answer", DEADLINE_EXCEEDED: "timeout" }
+
+/** Why a failed step failed, in the order `failureMessage` looks for its text. */
+export function failureKind(result: RunResult | undefined): FailureKind {
+  if (!result?.error && result?.assertions?.some((rule) => rule.outcome === "fail")) return "check"
+  if (unexpectedStatus(result) !== undefined) return "status"
+  const kind = result?.error ? errorKind(result.error) : "other"
+  if (kind !== "other") return kind
+  // A gRPC answer names its status.
+  const grpc = field(result?.response, "status")
+  if (typeof grpc === "string") return GRPC_KIND[grpc] ?? "status"
+  return (statusCodeOf(result) ?? 0) >= 400 ? "status" : "other"
+}
+
 export function failureMessage(result: RunResult | undefined, entry: unknown): string {
   const failedRules = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").length
   // An http-request node that failed its responseSchemas says so in its error.
   if (failedRules > 0 && !result?.error) {
     return `${failedRules} of ${result?.assertions?.length ?? 0} assertion rules failed`
   }
-  const code = statusCodeOf(result)
-  const expected = result?.expectedStatus === undefined ? [] : [result.expectedStatus].flat()
-  if (code !== undefined && expected.length > 0 && !expected.includes(code)) {
-    return `Status ${code}, expected ${expected.join(" or ")}`
-  }
+  const status = unexpectedStatus(result)
+  if (status !== undefined) return `Status ${status.code}, expected ${status.expected.join(" or ")}`
   if (typeof result?.error === "string" && result.error !== "") return result.error
   const message = field(entry, "message")
   return typeof message === "string" && message !== "" ? message : "Node failed"
@@ -699,11 +723,14 @@ function htmlHref(file: string): string {
   return `file://${drive ? "/" : ""}${segments.join("/")}`
 }
 
-function htmlSuite(suite: ReportSuite): string {
+/** The id of a case's row, for the list of failures to point at. */
+const rowId = (suite: number, testCase: number): string => `step-${suite + 1}-${testCase + 1}`
+
+function htmlSuite(suite: ReportSuite, suiteIndex: number): string {
   const { tests, failures, skipped } = counts(suite.cases)
   const rows = suite.cases
     .map(
-      (testCase) => `        <tr class="${testCase.outcome}">
+      (testCase, index) => `        <tr class="${testCase.outcome}" id="${rowId(suiteIndex, index)}">
           <td>${escapeHtml(testCase.name)}<div class="type">${escapeHtml(testCase.type)}</div></td>
           <td><span class="badge ${testCase.outcome}">${OUTCOME_LABEL[testCase.outcome]}</span></td>
           <td class="num">${seconds(testCase.durationMs)}s</td>
@@ -786,6 +813,44 @@ function htmlOrigin(origin: ReportOrigin): string {
   return parts.length === 0 ? "" : `\n  <p class="meta">${parts.join(" · ")}</p>`
 }
 
+const KIND_TEXT: Readonly<Record<FailureKind, string>> = {
+  status: "Unexpected status",
+  check: "Check failed",
+  no_answer: "No answer",
+  timeout: "Timed out",
+  element_not_found: "Page element not found",
+  element_not_ready: "Page element not ready",
+  page: "Page did not load",
+  script: "Script failed",
+  called_workflow: "Called workflow failed",
+  could_not_start: "Could not start",
+  other: "Other",
+}
+
+/** The failed steps by kind, the most common first, each linked to its row below. */
+function htmlFailures(suites: readonly ReportSuite[]): string {
+  const failures = suites.flatMap((suite, suiteIndex) =>
+    suite.cases.map(({ name, kind }, index) => ({ name, kind, workflow: suite.name, row: rowId(suiteIndex, index) })))
+  const groups = Object.entries(KIND_TEXT)
+    .map(([kind, text]) => ({ text, steps: failures.filter((failure) => failure.kind === kind) }))
+    .filter((group) => group.steps.length > 0)
+    .sort((a, b) => b.steps.length - a.steps.length)
+  if (groups.length === 0) return ""
+  const total = groups.reduce((sum, { steps }) => sum + steps.length, 0)
+  const rows = groups.flatMap(({ text, steps }) =>
+    steps.map(({ name, workflow, row }, index) =>
+      `<tr>${index === 0 ? `<th scope="rowgroup" rowspan="${steps.length}">${text}</th>` : ""}<td><a href="#${row}">${escapeHtml(name)}</a></td><td>${escapeHtml(workflow)}</td></tr>`))
+  return `  <section class="failures">
+    <details open>
+      <summary><b>${total} ${total === 1 ? "step" : "steps"} failed:</b> ${groups.map(({ text, steps }) => `${steps.length} ${text.toLowerCase()}`).join(", ")}</summary>
+      <table>
+        <thead><tr><th>Kind</th><th>Step</th><th>Workflow</th></tr></thead>
+        <tbody>${rows.join("")}</tbody>
+      </table>
+    </details>
+  </section>`
+}
+
 /** In the order they are counted; the first text is for the count, the second for the workflow's row. */
 const NOT_RUN_TEXT: Readonly<Record<NotRunReason, readonly [string, string]>> = {
   "earlier-failure": ["after a failure", "An earlier workflow of its project failed"],
@@ -843,6 +908,8 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   .totals b { display: block; font-size: 1.5rem; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; overflow-x: auto; }
   summary { cursor: pointer; }
+  .failures a { color: inherit; } .failures tbody th { color: var(--fail); white-space: nowrap; }
+  tr:target > td { background: color-mix(in srgb, var(--fail) 12%, transparent); }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
@@ -867,6 +934,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
     <div><b>${all.failures}</b>failed</div>
     <div><b>${all.skipped}</b>skipped</div>
   </div>
+${htmlFailures(report.suites)}
 ${htmlNotRun(notRun)}
 ${report.load === undefined ? "" : htmlLoadSection(report.load)}
 ${report.suites.map(htmlSuite).join("\n")}
