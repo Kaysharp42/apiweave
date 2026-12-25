@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { Worker } from "node:worker_threads"
-import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron"
+import type { WebContents } from "electron"
 import { z } from "zod"
 import type { AgentAtWork } from "@shared/types"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
@@ -27,15 +27,12 @@ import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
 import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
 import { TreeWorkerClient } from "../core/git/tree_worker_client"
-import { GIT_CHANNELS } from "../core/ipc/channels"
+import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../core/ipc/channels"
 import { getLogger } from "../core/logging/logger"
+import type { InterfaceClient } from "../core/web"
+import type { PrivilegedCalls } from "./privileged_calls"
 
 const log = getLogger("git-sign-in")
-
-/** `requireTrustedSender` from the composition root: refuses any sender but the app's own document. */
-type TrustedSenderGuard = <Args extends unknown[], R>(
-  handler: (...args: Args) => R,
-) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
 
 /** What an import from the remote can rewrite: every domain the renderer refetches for an agent's write that the workspace's tree holds. */
 export const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments", "nodePresets"] as const
@@ -219,8 +216,7 @@ async function trackOrAskForAuthor(gitSync: GitSyncService, workspaceId: string)
  * publish a workspace.
  */
 export function registerGitHandlers(
-  ipcMain: IpcMain,
-  guard: TrustedSenderGuard,
+  calls: Pick<PrivilegedCalls, "handle" | "handleFrom">,
   gitSync: GitSyncService,
   hostCli: HostCliService,
   signInPorts: GitSignInPorts,
@@ -229,97 +225,90 @@ export function registerGitHandlers(
   publishRefresh: (event: AgentWriteEvent) => void,
 ): GitSignIns {
   const handleWorkspace = (channel: string, call: (workspaceId: string) => Promise<unknown>): void => {
-    ipcMain.handle(channel, guard((workspaceId: unknown) => call(workspaceIdOf(workspaceId))))
+    calls.handle(channel, (workspaceId: unknown) => call(workspaceIdOf(workspaceId)))
   }
   handleWorkspace(GIT_CHANNELS.status, (workspaceId) => gitSync.status(workspaceId))
-  ipcMain.handle(GIT_CHANNELS.statusAll, guard(() => gitSync.statusAll()))
+  calls.handle(GIT_CHANNELS.statusAll, () => gitSync.statusAll())
   handleWorkspace(GIT_CHANNELS.track, (workspaceId) => trackOrAskForAuthor(gitSync, workspaceId))
   handleWorkspace(GIT_CHANNELS.untrackLoss, (workspaceId) => gitSync.untrackLoss(workspaceId))
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.untrack,
-    guard((workspaceId: unknown, confirm: unknown) => gitSync.untrack(workspaceIdOf(workspaceId), ConfirmSchema.parse(confirm ?? undefined))),
+    (workspaceId: unknown, confirm: unknown) => gitSync.untrack(workspaceIdOf(workspaceId), ConfirmSchema.parse(confirm ?? undefined)),
   )
   handleWorkspace(GIT_CHANNELS.pendingChanges, (workspaceId) => gitSync.pendingChanges(workspaceId))
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.mergeState,
-    guard((workspaceId: unknown, picks: unknown) =>
+    (workspaceId: unknown, picks: unknown) =>
       gitSync.mergeState(workspaceIdOf(workspaceId), picks === undefined ? undefined : mergePicksOf(picks)),
-    ),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.saveMergePicks,
-    guard((workspaceId: unknown, picks: unknown) =>
+    (workspaceId: unknown, picks: unknown) =>
       gitSync.saveMergePicks(workspaceIdOf(workspaceId), mergePicksOf(picks)),
-    ),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.mergeRecordCommits,
-    guard((workspaceId: unknown, recordIds: unknown) =>
+    (workspaceId: unknown, recordIds: unknown) =>
       gitSync.mergeRecordCommits(workspaceIdOf(workspaceId), MergeRecordIdsSchema.parse(recordIds)),
-    ),
   )
   handleWorkspace(GIT_CHANNELS.abandonMerge, (workspaceId) => gitSync.abandonMerge(workspaceId))
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.resolveMerge,
-    guard((workspaceId: unknown, picks: unknown, request: unknown) =>
+    (workspaceId: unknown, picks: unknown, request: unknown) =>
       gitSync.resolveMerge(workspaceIdOf(workspaceId), mergePicksOf(picks), commitRequestOf(request)),
-    ),
   )
   handleWorkspace(GIT_CHANNELS.disconnectRemote, (workspaceId) => gitSync.disconnectRemote(workspaceId))
   handleWorkspace(GIT_CHANNELS.discardLocalChanges, (workspaceId) => gitSync.discardLocalChanges(workspaceId))
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.setMode,
-    guard((workspaceId: unknown, mode: unknown) => {
+    (workspaceId: unknown, mode: unknown) => {
       if (!isWorkspaceGitMode(mode)) throw new Error(`unknown history mode: ${String(mode)}`)
       return gitSync.setMode(workspaceIdOf(workspaceId), mode)
-    }),
+    },
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.syncNow,
-    guard((workspaceId: unknown, request: unknown) => gitSync.syncNow(workspaceIdOf(workspaceId), commitRequestOf(request))),
+    (workspaceId: unknown, request: unknown) => gitSync.syncNow(workspaceIdOf(workspaceId), commitRequestOf(request)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.connectRemote,
-    guard((workspaceId: unknown, url: unknown, account: unknown, branch: unknown) =>
+    (workspaceId: unknown, url: unknown, account: unknown, branch: unknown) =>
       gitSync.connectRemote(
         workspaceIdOf(workspaceId),
         RemoteUrlSchema.parse(url),
         accountOf(account),
         branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
       ),
-    ),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.setAccount,
-    guard((workspaceId: unknown, account: unknown) => gitSync.setAccount(workspaceIdOf(workspaceId), accountOf(account))),
+    (workspaceId: unknown, account: unknown) => gitSync.setAccount(workspaceIdOf(workspaceId), accountOf(account)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.openFromGit,
-    guard((url: unknown, account: unknown, branch: unknown) =>
+    (url: unknown, account: unknown, branch: unknown) =>
       gitSync.openFromGit(
         RemoteUrlSchema.parse(url),
         accountOf(account),
         branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
       ),
-    ),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.listRemoteBranches,
-    guard((url: unknown, account: unknown) =>
+    (url: unknown, account: unknown) =>
       gitSync.listRemoteBranches(RemoteUrlSchema.parse(url), accountOf(account)),
-    ),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.listBranches,
-    guard((workspaceId: unknown, refresh: unknown) => gitSync.listBranches(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+    (workspaceId: unknown, refresh: unknown) => gitSync.listBranches(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.switchBranch,
-    guard((workspaceId: unknown, branch: unknown) => gitSync.switchBranch(workspaceIdOf(workspaceId), BranchSchema.parse(branch))),
+    (workspaceId: unknown, branch: unknown) => gitSync.switchBranch(workspaceIdOf(workspaceId), BranchSchema.parse(branch)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.createBranch,
-    guard(async (workspaceId: unknown, branch: unknown, from: unknown) => {
+    async (workspaceId: unknown, branch: unknown, from: unknown) => {
       const id = workspaceIdOf(workspaceId)
       const status = await gitSync.createBranch(
         id,
@@ -329,62 +318,60 @@ export function registerGitHandlers(
       // A branch started from the open one imports nothing, but lists by branch changed: its runs are not the new one's.
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId: id })
       return status
-    }),
+    },
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.branchReview,
-    guard((workspaceId: unknown, refresh: unknown) => gitSync.branchReview(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh))),
+    (workspaceId: unknown, refresh: unknown) => gitSync.branchReview(workspaceIdOf(workspaceId), RefreshSchema.parse(refresh)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.updateFromBase,
-    guard((workspaceId: unknown, request: unknown) => gitSync.updateFromBase(workspaceIdOf(workspaceId), commitRequestOf(request))),
+    (workspaceId: unknown, request: unknown) => gitSync.updateFromBase(workspaceIdOf(workspaceId), commitRequestOf(request)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.mergeIntoBase,
-    guard((workspaceId: unknown, request: unknown) => gitSync.mergeIntoBase(workspaceIdOf(workspaceId), MergeIntoBaseSchema.parse(request))),
+    (workspaceId: unknown, request: unknown) => gitSync.mergeIntoBase(workspaceIdOf(workspaceId), MergeIntoBaseSchema.parse(request)),
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.deleteBranch,
-    guard((workspaceId: unknown, name: unknown, options: unknown) => {
+    (workspaceId: unknown, name: unknown, options: unknown) => {
       return gitSync.deleteBranch(workspaceIdOf(workspaceId), BranchSchema.parse(name), DeleteBranchSchema.parse(options ?? {}))
-    }),
+    },
   )
-  ipcMain.handle(
+  calls.handle(
     GIT_CHANNELS.pullRequestPage,
-    guard((workspaceId: unknown, request: unknown) =>
+    (workspaceId: unknown, request: unknown) =>
       openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
-    ),
   )
   handleWorkspace(GIT_CHANNELS.codeFolder, (workspaceId) => codeLink.codeFolder(workspaceId))
   handleWorkspace(GIT_CHANNELS.chooseCodeFolder, (workspaceId) => codeLink.chooseCodeFolder(workspaceId))
   handleWorkspace(GIT_CHANNELS.clearCodeFolder, async (workspaceId) => codeLink.clearCodeFolder(workspaceId))
   handleWorkspace(GIT_CHANNELS.codePullRequest, (workspaceId) => codeLink.codePullRequest(workspaceId))
-  ipcMain.handle(GIT_CHANNELS.agentAtWork, guard((workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId))))
-  ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
+  calls.handle(GIT_CHANNELS.agentAtWork, (workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId)))
+  calls.handle(GIT_CHANNELS.listAccounts, () => hostCli.listAccounts())
   const signIns = new GitSignIns(hostCli, signInPorts)
-  ipcMain.handle(
+  calls.handleFrom(
     GIT_CHANNELS.signIn,
-    guard((provider: unknown, host: unknown) => {
+    (client, provider: unknown, host: unknown) => {
       const checkedProvider = GitAccountRefSchema.shape.provider.safeParse(provider)
       if (!checkedProvider.success) throw new Error("APIWeave signs in to GitHub or GitLab only.")
       const checkedHost = GitHostSchema.safeParse(host)
       if (!checkedHost.success) throw new Error("That is not a host name APIWeave can sign in to, such as github.com or gitlab.example.com.")
-      return signIns.signIn(checkedProvider.data, checkedHost.data)
-    }),
+      return signIns.signIn(checkedProvider.data, checkedHost.data, client)
+    },
   )
-  ipcMain.handle(GIT_CHANNELS.cancelSignIn, guard(() => signIns.cancel()))
-  ipcMain.handle(GIT_CHANNELS.openSignInPage, guard(() => signIns.openPage()))
-  ipcMain.handle(GIT_CHANNELS.listOwners, guard((account: unknown) => hostCli.listOwners(requiredAccountOf(account))))
-  ipcMain.handle(
+  calls.handleFrom(GIT_CHANNELS.cancelSignIn, (client) => signIns.cancelFor(client))
+  calls.handle(GIT_CHANNELS.openSignInPage, () => signIns.openPage())
+  calls.handle(GIT_CHANNELS.listOwners, (account: unknown) => hostCli.listOwners(requiredAccountOf(account)))
+  calls.handle(
     GIT_CHANNELS.createRepository,
-    guard((account: unknown, request: unknown) =>
+    (account: unknown, request: unknown) =>
       hostCli.createRepository(requiredAccountOf(account), createRepositoryRequestOf(request)),
-    ),
   )
-  ipcMain.handle(GIT_CHANNELS.listRepositories, guard((account: unknown) => hostCli.listRepositories(requiredAccountOf(account))))
-  ipcMain.handle(
+  calls.handle(GIT_CHANNELS.listRepositories, (account: unknown) => hostCli.listRepositories(requiredAccountOf(account)))
+  calls.handle(
     GIT_CHANNELS.listTaggedWorkspaces,
-    guard((account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync })),
+    (account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync }),
   )
   return signIns
 }
@@ -407,15 +394,15 @@ export function cancelSignInWhenDocumentGoes(contents: Pick<WebContents, "on">, 
 export interface GitSignInPorts {
   /** Opens a page in the user's browser (`shell.openExternal`). */
   readonly openExternal: (url: string) => Promise<void>
-  /** Shows the code to the renderer (`GIT_SIGN_IN_PROMPT_CHANNEL`). */
-  readonly showPrompt: (prompt: GitSignInPrompt) => void
-  /** Brings the app back to the front once the browser part is done. */
-  readonly focus: () => void
+  /** Brings the interface that asked back to the front, where it can be, once the browser part is done. */
+  readonly focus: (client: InterfaceClient) => void
 }
 
 /** One sign-in's tool: how to stop it, the page it printed, and when it has ended. */
 interface SignInSession {
   readonly controller: AbortController
+  /** Whose dialog shows the code. */
+  readonly client: InterfaceClient
   url: string | null
   settled: Promise<void>
 }
@@ -436,17 +423,17 @@ export class GitSignIns {
   ) {}
 
   /**
-   * A new sign-in replaces one still waiting: only the app's own window can
-   * ask, so the one waiting belongs to a dialog that is gone — a reload, a
-   * crash — and would otherwise hold the tool, and lock out every new
-   * attempt, until its code expired.
+   * A new sign-in replaces one still waiting: only the user's own window and
+   * browser can ask, so the one waiting is a dialog they left behind, and would
+   * otherwise hold the tool, and lock out every new attempt, until its code
+   * expired.
    */
-  public signIn(provider: GitProvider, host: string): Promise<GitAccountRef> {
+  public signIn(provider: GitProvider, host: string, client: InterfaceClient): Promise<GitAccountRef> {
     // Current at once, before the one it replaces has gone: a Cancel pressed
     // while that tool is still exiting is for this sign-in, and must stop it
     // before its own tool ever starts.
     const previous = this.current
-    const session: SignInSession = { controller: new AbortController(), url: null, settled: Promise.resolve() }
+    const session: SignInSession = { controller: new AbortController(), client, url: null, settled: Promise.resolve() }
     this.current = session
     const running = this.replaceAndRun(session, previous, provider, host)
     session.settled = running.then(
@@ -468,11 +455,11 @@ export class GitSignIns {
       signal: session.controller.signal,
       onPrompt: ({ code, url }) => {
         session.url = url
-        this.ports.showPrompt({ provider, host, code, url })
+        session.client.send(GIT_SIGN_IN_PROMPT_CHANNEL, { provider, host, code, url } satisfies GitSignInPrompt)
         this.openQuietly(url)
       },
     })
-    this.ports.focus()
+    this.ports.focus(session.client)
     return account
   }
 
@@ -482,6 +469,11 @@ export class GitSignIns {
     if (session === undefined) return
     session.controller.abort()
     await session.settled
+  }
+
+  /** Stop the sign-in in progress if this interface started it: its dialog was cancelled, or is gone. */
+  public async cancelFor(client: InterfaceClient): Promise<void> {
+    if (this.current?.client === client) await this.cancel()
   }
 
   /** Open the page of the sign-in in progress again, once the tool has printed one. */

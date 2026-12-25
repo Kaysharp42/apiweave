@@ -57,7 +57,7 @@ interface AgentTerminalProps {
  * `agent-terminal.css`.
  *
  * Output does not arrive through React state. Chunks come over a `MessagePort`
- * straight from the PTY host and go straight into xterm's parser; putting them
+ * from the PTY host (over the socket, in a browser) and go straight into xterm's parser; putting them
  * through a `useState` would re-render the tree once per chunk to update a
  * canvas React does not own.
  */
@@ -184,7 +184,7 @@ export function AgentTerminal({
     // to whatever geometry it was last given, and a stale one is a TUI drawn to
     // the wrong width. Only a change is forwarded, because each call crosses
     // IPC and resolves the session.
-    // Last geometry sent to the PTY. Local to this effect run, so a rebuilt terminal
+    // Last geometry sent to the PTY by this terminal. Local to this effect run, so a rebuilt terminal
     // (new session, or a resumed one remounted by the dock key) sends its size again.
     let sentCols = -1;
     let sentRows = -1;
@@ -203,6 +203,13 @@ export function AgentTerminal({
       sentRows = rows;
       void agents.resize(sessionId, cols, rows);
     };
+    // The window and a browser can show one session at different sizes, and the
+    // PTY has only one: it follows the terminal being typed in.
+    const claimSize = (): void => {
+      sentCols = -1;
+      syncSize();
+    };
+    wrapper.addEventListener("focusin", claimSize);
     const observer = new ResizeObserver(syncSize);
     observer.observe(wrapper);
     syncSize();
@@ -275,6 +282,7 @@ export function AgentTerminal({
     return () => {
       disposed = true;
       observer.disconnect();
+      wrapper.removeEventListener("focusin", claimSize);
       input.dispose();
       detach?.();
       // The pause protects this terminal's heap, and this terminal is gone. A

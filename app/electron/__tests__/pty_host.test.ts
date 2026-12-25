@@ -113,10 +113,15 @@ class FakePty {
 class FakeMessagePort {
   readonly posted: unknown[] = []
   closed = false
+  private readonly closeListeners: (() => void)[] = []
   postMessage = (message: unknown): void => void this.posted.push(message)
+  start = (): void => undefined
+  on = (_event: "close", listener: () => void): void => void this.closeListeners.push(listener)
   close = (): void => {
     this.closed = true
   }
+  /** The terminal at the other end went away. */
+  emitClose = (): void => this.closeListeners.forEach((listener) => listener())
 }
 
 function spawnRequest(sessionId: string, sessionIdPattern: string | null = null): PtySpawnRequest {
@@ -383,6 +388,23 @@ describe("pty host attach", () => {
     expect(port.posted).toEqual([
       { kind: "output", sessionId: "a", data: "first\r\nsecond\r\n" },
     ])
+  })
+
+  it("shows one session in several terminals, and goes on for the rest when one that paused it leaves", () => {
+    const pty = startSession("a")
+    const window = new FakeMessagePort()
+    const browser = new FakeMessagePort()
+    parentPort.dispatch({ type: "attach", sessionId: "a" }, [window])
+    parentPort.dispatch({ type: "attach", sessionId: "a" }, [browser])
+    pty.emitData("both")
+    parentPort.dispatch({ type: "setPaused", sessionId: "a", paused: true })
+    browser.emitClose()
+    pty.emitData("one")
+
+    const output = (data: string) => ({ kind: "output", sessionId: "a", data })
+    expect(browser.posted).toEqual([output("both")])
+    expect(window.posted).toEqual([output("both"), output("one")])
+    expect(pty.flow.at(-1)).toBe("resume")
   })
 
   it("closes a port handed for a session it does not know", () => {

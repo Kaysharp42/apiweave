@@ -1,10 +1,12 @@
 import http from "node:http"
 import type { Duplex } from "node:stream"
-import { WebSocketServer } from "ws"
+import { WebSocket, WebSocketServer } from "ws"
+import { z } from "zod"
 import { WEB_EVENTS_PATH, WEB_INTERFACE_HOST, WEB_INVOKE_PATH } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { invokeRequestSchema } from "../ipc/register"
 import type { IpcRouter } from "../ipc/router"
+import type { InterfaceClient } from "./interface_client"
 import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
 import { SESSION_TTL_MS, WebSessionStore, type WebStateStorage } from "./session_store"
 import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE } from "./signed_out_page"
@@ -19,8 +21,19 @@ const MAX_BODY_BYTES = 100 * 1024 * 1024
 /** A tab this far behind has stopped reading; it reconnects when it wakes. */
 const MAX_UNSENT_EVENT_BYTES = 16 * 1024 * 1024
 
+/** One privileged call over the socket; `id` comes back with its answer. */
+const callSchema = z.object({ id: z.number(), channel: z.string(), args: z.array(z.unknown()) })
+
+/** The privileged calls, served to signed-in tabs beside the router. */
+interface WebHostCalls {
+  readonly call: (client: InterfaceClient, channel: string, args: readonly unknown[]) => Promise<unknown>
+  /** The tab closed or lost its connection. */
+  readonly closed: (client: InterfaceClient) => void
+}
+
 export interface WebHostOptions {
   readonly router: IpcRouter
+  readonly calls: WebHostCalls
   /** The renderer bundle, which the desktop window loads too. */
   readonly serveFile: (pathname: string) => Promise<Response>
   readonly state: WebStateStorage
@@ -41,12 +54,17 @@ class HttpError extends Error {
 /**
  * The web interface: the renderer bundle and the IPC router over loopback
  * HTTP, for the user's own browser. A signed-in browser is as trusted as the
- * desktop window, so unlike the MCP bridge it is not redacted. It reaches the
- * router only: the privileged preload bridges have no route here.
+ * desktop window, so unlike the MCP bridge it is not redacted, and it reaches
+ * what the preload bridges do as well as the router.
+ *
+ * Privileged calls travel over the event socket rather than as requests: they
+ * arrive in the order they were made, which a terminal's keystrokes need, and
+ * the socket tells main which tab is asking.
  */
 export class WebHost {
   private readonly sessions: WebSessionStore
-  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
+  private readonly tabs = new Map<WebSocket, InterfaceClient>()
   private listener: LoopbackListener | null = null
   private previousPort: number | null = null
 
@@ -98,10 +116,12 @@ export class WebHost {
   publish(channel: string, payload: unknown): void {
     if (this.sockets.clients.size === 0) return
     const message = JSON.stringify({ channel, payload })
-    for (const socket of this.sockets.clients) {
-      if (socket.bufferedAmount > MAX_UNSENT_EVENT_BYTES) socket.terminate()
-      else socket.send(message)
-    }
+    for (const socket of this.sockets.clients) deliver(socket, message)
+  }
+
+  /** Every tab connected now. */
+  clients(): readonly InterfaceClient[] {
+    return [...this.tabs.values()]
   }
 
   private createServer(): http.Server {
@@ -198,6 +218,38 @@ export class WebHost {
     }
     this.sockets.handleUpgrade(req, socket, head, (client) => {
       client.on("error", () => client.terminate())
+      this.connect(client, req)
+    })
+  }
+
+  private connect(socket: WebSocket, req: http.IncomingMessage): void {
+    const tab: InterfaceClient = {
+      kind: "tab",
+      isOpen: () => socket.readyState === WebSocket.OPEN,
+      send: (channel, payload) => deliver(socket, JSON.stringify({ channel, payload })),
+    }
+    this.tabs.set(socket, tab)
+    socket.on("message", (data) => {
+      const request = callSchema.safeParse(parseJson(String(data)))
+      if (!request.success) {
+        socket.close(1008, "Malformed call")
+        return
+      }
+      const { id, channel, args } = request.data
+      // A session can end while its tab stays connected.
+      const answer = this.isSignedIn(req)
+        ? this.options.calls.call(tab, channel, args)
+        : Promise.reject(new Error("This browser is signed out"))
+      answer.then(
+        (data) => deliver(socket, JSON.stringify({ id, ok: true, data })),
+        // Written for the user, as the desktop window shows it too.
+        (error: unknown) =>
+          deliver(socket, JSON.stringify({ id, ok: false, message: error instanceof Error ? error.message : String(error) })),
+      )
+    })
+    socket.on("close", () => {
+      this.tabs.delete(socket)
+      this.options.calls.closed(tab)
     })
   }
 
@@ -214,6 +266,21 @@ export class WebHost {
     const prefix = `${SESSION_COOKIE}=`
     const cookie = req.headers.cookie?.split("; ").find((entry) => entry.startsWith(prefix))
     return this.sessions.isSignedIn(cookie?.slice(prefix.length))
+  }
+}
+
+/** Sends to one tab, or drops a tab that has stopped reading. */
+function deliver(socket: WebSocket, message: string): void {
+  if (socket.readyState !== WebSocket.OPEN) return
+  if (socket.bufferedAmount > MAX_UNSENT_EVENT_BYTES) socket.terminate()
+  else socket.send(message)
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return undefined
   }
 }
 

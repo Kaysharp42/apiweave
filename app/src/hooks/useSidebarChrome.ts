@@ -10,7 +10,7 @@ import type { SidebarChromeState } from "../types/SidebarChromeState";
 /**
  * Below this width the sidebar is the 68px rail whether or not the user chose
  * to expand it. `electron/main.ts` clamps the window to 800px, so the desktop
- * app only ever sees the narrow end of this; the browser build can cross it by
+ * app only ever sees the narrow end of this; a browser window can cross it by
  * resizing. 1024 rather than the compact breakpoint because 248px of sidebar
  * at 800–1023 leaves the canvas too little room for its toolbar.
  */

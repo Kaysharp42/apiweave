@@ -214,7 +214,7 @@ export interface GitBridge {
   readonly pullRequestPage: (workspaceId: string, request?: WorkspaceGitCommitRequest) => Promise<PullRequestPageResult>
   /** The agent that lately changed or ran something on the open branch and is still connected, or null. */
   readonly agentAtWork: (workspaceId: string) => Promise<AgentAtWork | null>
-  /** An agent opened another branch. Pushed to the window only. */
+  /** An agent opened another branch. */
   readonly onAgentBranch: (callback: (change: AgentBranchChange) => void) => () => void
   /**
    * Main asks the window to save its unsaved canvas edits of a workspace before

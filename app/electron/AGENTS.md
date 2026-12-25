@@ -2,7 +2,7 @@
 
 ## Privileged operations stay off the router
 
-The MCP bridge serves the IPC router to local agents. Anything an agent must never invoke is registered with a direct `ipcMain.handle` behind `requireTrustedSender` and exposed through its own preload world. With no route from the bridge, safety does not depend on someone remembering to leave a tool off the whitelist.
+The MCP bridge serves the IPC router to local agents. Anything an agent must never invoke is registered on `PrivilegedCalls` (`privileged_calls.ts`) and exposed through its own preload world. It serves the window, behind the trusted-sender check, and the tabs of a signed-in browser. With no route from the bridge, safety does not depend on someone remembering to leave a tool off the whitelist.
 
 `__APIWEAVE_IPC__` is the router channel. Every other world in `preload.ts` is privileged:
 
@@ -19,9 +19,13 @@ The MCP bridge serves the IPC router to local agents. Anything an agent must nev
 | `__APIWEAVE_BROWSER__` | Browser settings and recording, which opens windows and sees typing |
 | `__APIWEAVE_GIT__` | Version history, remotes, branches, account sign-in, repository creation |
 
-Any other new operation goes through the handler registry, not a new `ipcMain.handle`.
+Any other new operation goes through the handler registry, not a new privileged call.
 
-Events every interface needs go through `publishToClients` in `main.ts`, which reaches the window and signed-in browsers. `mainWindow.webContents.send` is for the privileged bridges' own events.
+The bridges are built once, in `core/ipc/bridges.ts`, for preload and for the browser's stand-in (`src/utils/webBridge.ts`), so a method added there works in both. Only `window:applyChrome`, the close handshake and the terminal's `MessagePort` are the window's alone.
+
+Use `calls.handleFrom` when the answer, its events or a dialog belong to whoever asked: it passes the `InterfaceClient`, the window or one tab. A recording belongs to the client that started it (`recording_holder.ts`), or two open canvases would both insert its steps.
+
+Events every interface needs go through `publishToClients` in `main.ts`, which reaches the window and signed-in browsers. Never send one with `mainWindow.webContents.send`: a browser would miss it.
 
 ## Development builds
 
@@ -32,8 +36,8 @@ Every bundle is a development build unless esbuild got `--release` (`npm run bui
 ## PTY host
 
 - `pty_host.ts` is a `utilityProcess` that owns every embedded agent's PTY and nothing else. `agent_process_manager.ts` forks it lazily. A native crash takes down only that process, and sessions survive a renderer reload.
-- Terminal output reaches the renderer over a `MessagePort`, not through main, so throughput never depends on main's event loop. The port cannot cross `contextBridge`, so preload re-posts it with `window.postMessage`.
-- A port goes to exactly one holder. Render one terminal per session, never two.
+- Terminal output reaches the renderer over a `MessagePort`, not through main, so throughput never depends on main's event loop. The port cannot cross `contextBridge`, so preload re-posts it with `window.postMessage`. For a browser tab, main holds the port and passes the output over the socket (`agent_output_streams.ts`).
+- A port goes to exactly one holder. Render one terminal per session in each interface, never two. The window and a tab can show the same session: the host sends output to every port, and the PTY takes the size of the terminal last focused.
 - Session status, resuming and briefings: [../core/agents/AGENTS.md](../core/agents/AGENTS.md).
 
 ## Native dependencies

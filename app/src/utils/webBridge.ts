@@ -1,50 +1,36 @@
-import { toast } from "sonner";
-import {
-  WEB_EVENTS_PATH,
-  WEB_INVOKE_PATH,
-} from "@shared/constants/webInterface";
+import { WEB_INVOKE_PATH } from "@shared/constants/webInterface";
 import type { ContractResult } from "@shared/contract/errors";
+import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
+import type { EditsSettleRequest } from "@shared/types/EditsSettleRequest";
 import {
   parseWithBytes,
   stringifyWithBytes,
 } from "@shared/utils/bytesJson";
+import { createBridges } from "../../core/ipc/bridges";
 import {
   AGENT_WRITE_CHANNEL,
-  PROJECT_RUN_CHANGED_CHANNEL,
-  RUN_FINISHED_CHANNEL,
-  RUN_INPUTS_MISSING_CHANNEL,
-  RUN_STARTED_CHANNEL,
-  runProgressChannel,
-  WORKFLOW_CHANGED_CHANNEL,
+  BROWSER_RECORDING_CHANNEL,
+  GIT_EDITS_SETTLE_ENDED_CHANNEL,
+  GIT_EDITS_SETTLE_REQUEST_CHANNEL,
+  GIT_STATUS_CHANGED_CHANNEL,
+  UPDATE_STATUS_CHANGED_CHANNEL,
 } from "../../core/ipc/channels";
+import { attachWebOutput, reattachWebOutput } from "./webAgentOutput";
+import { call, connect, emit, NOT_RUNNING, subscribe } from "./webConnection";
 
-type Listener = (payload: unknown) => void;
-
-const RECONNECT_MS = 2_000;
-const CONNECTION_TOAST = "web-interface-connection";
 /** The lists every page refetches after an agent's write, and so after a gap in events. */
 const REFETCHED_DOMAINS = [
   "workspaces",
   "workflows",
   "environments",
   "nodePresets",
+  "agentSessions",
 ] as const;
 
-const listeners = new Map<string, Set<Listener>>();
-
-function emit(channel: string, payload: unknown): void {
-  for (const listener of [...(listeners.get(channel) ?? [])]) listener(payload);
-}
-
-function subscribe<T>(channel: string, callback: (value: T) => void): () => void {
-  const listener = callback as Listener;
-  const onChannel = listeners.get(channel) ?? new Set<Listener>();
-  listeners.set(channel, onChannel.add(listener));
-  return () => {
-    onChannel.delete(listener);
-    if (onChannel.size === 0) listeners.delete(channel);
-  };
-}
+/** Workspaces main asked this tab to stop saving into, until it says the switch is over. */
+const settling = new Set<string>();
+/** The recording this tab is showing, until its `ended`. */
+let recording: BrowserRecordingEvent | null = null;
 
 async function invoke(
   domain: string,
@@ -56,7 +42,7 @@ async function invoke(
     headers: { "Content-Type": "application/json" },
     body: stringifyWithBytes({ domain, action, payload }),
   }).catch(() => {
-    throw new Error("APIWeave is not running. Start it, then try again.");
+    throw new Error(NOT_RUNNING);
   });
   if (response.status === 401) {
     throw new Error(
@@ -69,60 +55,87 @@ async function invoke(
   return body as ContractResult<unknown>;
 }
 
-/** Receives main's events, and reconnects for as long as the page is open. */
-function connect(reconnecting: boolean): void {
-  const url = new URL(WEB_EVENTS_PATH, window.location.href);
-  url.protocol = "ws:";
-  const socket = new WebSocket(url);
-  let opened = false;
-  socket.onopen = () => {
-    opened = true;
-    if (!reconnecting) return;
-    toast.dismiss(CONNECTION_TOAST);
-    for (const domain of REFETCHED_DOMAINS) {
-      emit(AGENT_WRITE_CHANNEL, { domain, action: "reconnect" });
-    }
-  };
-  socket.onmessage = (message) => {
-    const { channel, payload } = JSON.parse(String(message.data)) as {
-      readonly channel: string;
-      readonly payload: unknown;
-    };
-    emit(channel, payload);
-  };
-  socket.onclose = () => {
-    if (opened || !reconnecting) {
-      toast.error("Not connected to APIWeave", {
-        id: CONNECTION_TOAST,
-        description:
-          "Changes can't be saved until it is running again. If it is running, open this page from Settings › Web interface.",
-        duration: Infinity,
-      });
-    }
-    setTimeout(() => connect(true), RECONNECT_MS);
-  };
+const bridges = createBridges({ call, subscribe });
+
+/** A recording that ended while this tab was not connected: its `ended` never arrived. */
+async function endMissedRecording(): Promise<void> {
+  if (recording === null) return;
+  const { recordingId, workflowId } = recording;
+  const resume = await bridges.browser.recordingStatus();
+  const same = resume?.status.recordingId === recordingId ? resume : null;
+  if (same?.active === true) return;
+  emit(BROWSER_RECORDING_CHANNEL, {
+    kind: "ended",
+    recordingId,
+    workflowId,
+    lastSeq: same?.lastSeq ?? 0,
+  } satisfies BrowserRecordingEvent);
+}
+
+/** Catches up on the events main sent while this tab was not connected. */
+function resync(): void {
+  for (const domain of REFETCHED_DOMAINS) {
+    emit(AGENT_WRITE_CHANNEL, { domain, action: "reconnect" });
+  }
+  // Main gave up on this tab's answer when it went, so nothing else ends these.
+  for (const workspaceId of settling) {
+    emit(GIT_EDITS_SETTLE_ENDED_CHANNEL, workspaceId);
+  }
+  reattachWebOutput();
+  const lostAgain = (): void => undefined;
+  bridges.git.statusAll().then(
+    (statuses) => {
+      for (const status of statuses) emit(GIT_STATUS_CHANGED_CHANNEL, status);
+    },
+    lostAgain,
+  );
+  bridges.updates.getStatus().then(
+    (status) => emit(UPDATE_STATUS_CHANGED_CHANNEL, status),
+    lostAgain,
+  );
+  endMissedRecording().catch(lostAgain);
+}
+
+/** Remembers what a lost connection would leave half done, for `resync`. */
+function followUnfinished(): void {
+  subscribe<BrowserRecordingEvent>(BROWSER_RECORDING_CHANNEL, (event) => {
+    recording = event.kind === "ended" ? null : event;
+  });
+  subscribe<EditsSettleRequest>(
+    GIT_EDITS_SETTLE_REQUEST_CHANNEL,
+    ({ workspaceId }) => {
+      settling.add(workspaceId);
+    },
+  );
+  subscribe<string>(GIT_EDITS_SETTLE_ENDED_CHANNEL, (workspaceId) => {
+    settling.delete(workspaceId);
+  });
 }
 
 /**
- * Gives the page in a browser the bridge preload gives the desktop window.
- * Only the router's half: every privileged bridge stays absent, which is how
- * the UI already knows a feature needs the desktop app.
+ * Gives the page in a browser the bridges preload gives the desktop window, so
+ * the interface is the same in both. Router calls are HTTP requests; the
+ * privileged ones share the event socket (`webConnection.ts`).
  */
 export function installWebBridge(): void {
-  const bridge: NonNullable<Window["__APIWEAVE_IPC__"]> = {
-    invoke,
-    onRunProgress: (runId, callback) =>
-      subscribe(runProgressChannel(runId), callback),
-    onRunStarted: (callback) => subscribe(RUN_STARTED_CHANNEL, callback),
-    onRunFinished: (callback) => subscribe(RUN_FINISHED_CHANNEL, callback),
-    onRunInputsMissing: (callback) =>
-      subscribe(RUN_INPUTS_MISSING_CHANNEL, callback),
-    onProjectRunChanged: (callback) =>
-      subscribe(PROJECT_RUN_CHANGED_CHANNEL, callback),
-    onAgentWrite: (callback) => subscribe(AGENT_WRITE_CHANNEL, callback),
-    onWorkflowChanged: (callback) =>
-      subscribe(WORKFLOW_CHANGED_CHANNEL, callback),
+  window.__APIWEAVE_IPC__ = { invoke, ...bridges.events };
+  window.__APIWEAVE_DESKTOP__ = {
+    ...bridges.background,
+    // The browser asks before closing a tab itself; see `main.tsx`.
+    onCloseRequested: () => () => undefined,
   };
-  window.__APIWEAVE_IPC__ = bridge;
-  connect(false);
+  window.__APIWEAVE_MCP__ = bridges.mcp;
+  window.__APIWEAVE_UPDATES__ = bridges.updates;
+  window.__APIWEAVE_AGENTS__ = {
+    ...bridges.agents,
+    attachOutput: attachWebOutput,
+  };
+  window.__APIWEAVE_OAUTH__ = bridges.oauth;
+  window.__APIWEAVE_NETWORK__ = bridges.network;
+  window.__APIWEAVE_STORAGE__ = bridges.storage;
+  window.__APIWEAVE_WEB__ = bridges.web;
+  window.__APIWEAVE_BROWSER__ = bridges.browser;
+  window.__APIWEAVE_GIT__ = bridges.git;
+  followUnfinished();
+  connect(resync);
 }

@@ -1,31 +1,39 @@
 import { EventEmitter } from "node:events"
-import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { describe, expect, it, vi } from "vitest"
 import type { GitMergePick } from "@shared/types/GitMergePick"
 import type { GitAccountList } from "@shared/types/GitAccountList"
 import type { HostCliService, HostCliSignInOptions } from "../../core/git/accounts/host_cli_service"
 import type { GitSyncService } from "../../core/git/git_sync_service"
-import { GIT_CHANNELS } from "../../core/ipc/channels"
+import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../../core/ipc/channels"
+import type { InterfaceClient } from "../../core/web"
 import type { CodeLink } from "../../core/git/code_link"
+import { PrivilegedCalls } from "../privileged_calls"
 import { GitSignIns, cancelSignInWhenDocumentGoes, registerGitHandlers, type GitSignInPorts } from "../git_sync"
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
 /**
- * The git handlers on a fake `ipcMain`, behind a guard that lets every sender
- * through, over a sync service that only records the call.
+ * The git handlers as one interface reaches them, over a sync service that only
+ * records the call.
  */
 const NO_PORTS: GitSignInPorts = {
   openExternal: async () => undefined,
-  showPrompt: () => undefined,
   focus: () => undefined,
 }
+
+/** The window, as whoever asks. */
+const client = (): InterfaceClient & { readonly send: ReturnType<typeof vi.fn> } => ({ kind: "window", isOpen: () => true, send: vi.fn() })
 
 const published = vi.fn()
 
 function handlersOf(gitSync: GitSyncService, hostCli = {} as HostCliService, ports = NO_PORTS): Map<string, Handler> {
   const handlers = new Map<string, Handler>()
-  const ipcMain = { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain
-  registerGitHandlers(ipcMain, (handler) => (_event, ...args) => handler(...args), gitSync, hostCli, ports, () => null, {} as CodeLink, published)
+  const from = client()
+  const calls: PrivilegedCalls = new PrivilegedCalls(
+    { handle: (channel) => void handlers.set(channel, (_event, ...args) => calls.call(from, channel, args)) },
+    from,
+  )
+  registerGitHandlers(calls, gitSync, hostCli, ports, () => null, {} as CodeLink, published)
   return handlers
 }
 
@@ -47,17 +55,15 @@ function bridge(): { readonly resolve: (picks: unknown) => Promise<unknown>; rea
 const PICK: GitMergePick = { recordId: "wf-1", path: "name", side: "theirs" }
 
 describe("the git bridge's registration", () => {
-  it("registers every git channel, each behind the trusted-sender guard", () => {
+  it("registers every git channel, each refusing a page that is not the app's own", async () => {
     const handlers = new Map<string, Handler>()
-    const ipcMain = { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain
-    const refuse = (): never => {
-      throw new Error("untrusted sender")
-    }
-    registerGitHandlers(ipcMain, () => refuse, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null, {} as CodeLink, () => undefined)
+    const calls = new PrivilegedCalls({ handle: (channel, handler) => void handlers.set(channel, handler) }, client())
+    registerGitHandlers(calls, {} as GitSyncService, {} as HostCliService, NO_PORTS, () => null, {} as CodeLink, () => undefined)
 
     expect([...handlers.keys()].sort()).toEqual(Object.values(GIT_CHANNELS).sort())
+    const stranger = { senderFrame: { url: "https://evil.example/" } } as unknown as IpcMainInvokeEvent
     for (const [channel, handler] of handlers) {
-      expect(() => handler({} as IpcMainInvokeEvent, "ws-1"), channel).toThrow("untrusted sender")
+      await expect(handler(stranger, "ws-1"), channel).rejects.toThrow("untrusted sender")
     }
   })
 })
@@ -143,12 +149,13 @@ describe("signing in", () => {
           given.signal?.addEventListener("abort", () => reject(new Error("Sign-in was cancelled.")))
         }),
     )
-    const ports = { openExternal: vi.fn(async () => undefined), showPrompt: vi.fn(), focus: vi.fn() }
+    const ports = { openExternal: vi.fn(async () => undefined), focus: vi.fn() }
     const signIns = new GitSignIns({ signIn } as unknown as HostCliService, ports)
     return {
       signIns,
       signIn,
       ports,
+      window: client(),
       prompt: () => options?.onPrompt({ code: "3F2A-9C1B", url: PAGE }),
       finish: () => finish?.(),
       signal: () => options?.signal,
@@ -157,28 +164,31 @@ describe("signing in", () => {
 
   it("shows the code, opens the page the tool printed, reopens only that page, and brings the app back when done", async () => {
     const run = pendingSignIn()
-    const signedIn = run.signIns.signIn("github", "github.com")
+    const signedIn = run.signIns.signIn("github", "github.com", run.window)
     run.signIns.openPage()
     expect(run.ports.openExternal).not.toHaveBeenCalled()
 
     run.prompt()
     run.signIns.openPage()
 
-    expect(run.ports.showPrompt).toHaveBeenCalledWith({ provider: "github", host: "github.com", code: "3F2A-9C1B", url: PAGE })
+    expect(run.window.send).toHaveBeenCalledWith(GIT_SIGN_IN_PROMPT_CHANNEL, { provider: "github", host: "github.com", code: "3F2A-9C1B", url: PAGE })
     expect(run.ports.openExternal.mock.calls).toEqual([[PAGE], [PAGE]])
     run.finish()
     await expect(signedIn).resolves.toEqual(ACCOUNT)
-    expect(run.ports.focus).toHaveBeenCalledOnce()
+    expect(run.ports.focus).toHaveBeenCalledExactlyOnceWith(run.window)
     run.signIns.openPage()
     expect(run.ports.openExternal).toHaveBeenCalledTimes(2)
   })
 
   it("cancels by aborting the tool, and resolves the cancel once the tool has gone", async () => {
     const run = pendingSignIn()
-    const first = run.signIns.signIn("github", "github.com")
+    const first = run.signIns.signIn("github", "github.com", run.window)
     const firstSignal = run.signal()
 
-    const cancelled = run.signIns.cancel()
+    // Another interface's page going away is not this one's dialog closing.
+    await run.signIns.cancelFor(client())
+    expect(firstSignal?.aborted).toBe(false)
+    const cancelled = run.signIns.cancelFor(run.window)
 
     expect(firstSignal?.aborted).toBe(true)
     await expect(first).rejects.toThrow("cancelled")
@@ -188,10 +198,10 @@ describe("signing in", () => {
 
   it("lets a new sign-in replace one still waiting — a reloaded window's — rather than lock it out", async () => {
     const run = pendingSignIn()
-    const abandoned = run.signIns.signIn("github", "github.com")
+    const abandoned = run.signIns.signIn("github", "github.com", run.window)
     const abandonedSignal = run.signal()
 
-    const second = run.signIns.signIn("gitlab", "gitlab.com")
+    const second = run.signIns.signIn("gitlab", "gitlab.com", run.window)
 
     await expect(abandoned).rejects.toThrow("cancelled")
     expect(abandonedSignal?.aborted).toBe(true)
@@ -211,9 +221,9 @@ describe("signing in", () => {
         }),
     )
     const signIns = new GitSignIns({ signIn } as unknown as HostCliService, NO_PORTS)
-    const abandoned = signIns.signIn("github", "github.com").catch((error: unknown) => error)
+    const abandoned = signIns.signIn("github", "github.com", client()).catch((error: unknown) => error)
 
-    const replacement = signIns.signIn("github", "github.com").catch((error: unknown) => error)
+    const replacement = signIns.signIn("github", "github.com", client()).catch((error: unknown) => error)
     const cancelled = signIns.cancel()
     exits.forEach((exit) => exit())
 

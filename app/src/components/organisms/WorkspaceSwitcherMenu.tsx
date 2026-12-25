@@ -16,7 +16,7 @@ import { WorkspaceSwitcherFooter } from "./WorkspaceSwitcherFooter";
 import { WorkspaceSwitcherSetup } from "./WorkspaceSwitcherSetup";
 
 const WIDTH = 560;
-/** With no branch column (the browser build). */
+/** With no branch column. */
 const NARROW_WIDTH = 280;
 const HEIGHT = 440;
 /** Below the button the menu shrinks this far; with less room it moves up over it. */

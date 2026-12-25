@@ -4,7 +4,6 @@ import { useReturnFocus } from "../../hooks/useReturnFocus";
 import { useSetupStatuses } from "../../hooks/useSetupStatuses";
 import type { SettingsReturn } from "../../types/SettingsReturn";
 import { GIT_SYNC_INTENT_TEXT } from "../../utils/gitSync";
-import { isWebInterface } from "../../utils/isWebInterface";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
 
@@ -14,28 +13,24 @@ const STEPS = [
     title: "Choose a theme",
     description: "Follow your system or pick a theme for the app.",
     destination: "Appearance",
-    desktopOnly: false,
   },
   {
     section: "mcp-server",
     title: "Connect an agent",
     description: "Let an agent read, edit and run your workflows through MCP.",
     destination: "MCP server",
-    desktopOnly: true,
   },
   {
     section: "git-accounts",
     title: "Sign in to GitHub or GitLab",
     description: "Use a GitHub or GitLab account to create repositories.",
     destination: "Git accounts",
-    desktopOnly: true,
   },
   {
     section: "version-history",
     title: "Sync this workspace",
     description: "Track changes locally or connect a remote repository.",
     destination: "Version history",
-    desktopOnly: true,
   },
 ] as const;
 
@@ -65,7 +60,7 @@ export function SetupChecklist({ headingLevel = 2 }: SetupChecklistProps) {
   return (
     <Card flush className="@container">
       <ol className="divide-y divide-border px-4 @lg:px-6">
-        {STEPS.filter((step) => !(step.desktopOnly && isWebInterface())).map((step, index) => {
+        {STEPS.map((step, index) => {
           const status = statuses[step.section];
           const focusId = `setup-${step.section}`;
           const titleId = `${focusId}-title`;

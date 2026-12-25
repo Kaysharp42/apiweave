@@ -1,12 +1,12 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { z } from "zod"
 import { WEB_EVENTS_PATH, WEB_INTERFACE_HOST, WEB_INVOKE_PATH } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
-import { WebHost } from "../host"
+import { WebHost, type WebHostOptions } from "../host"
 
 interface Reply {
   readonly status: number
@@ -18,6 +18,7 @@ let host: WebHost
 let saved: string | undefined
 let now: number
 const received: unknown[] = []
+const calls = { call: vi.fn<WebHostOptions["calls"]["call"]>(), closed: vi.fn<WebHostOptions["calls"]["closed"]>() }
 
 function createHost(ports: readonly number[] = []): WebHost {
   const router = new IpcRouter()
@@ -43,6 +44,7 @@ function createHost(ports: readonly number[] = []): WebHost {
   })
   return new WebHost({
     router,
+    calls,
     ports,
     now: () => now,
     serveFile: async (pathname) => new Response(`file ${pathname}`, { headers: { "Content-Type": "text/html" } }),
@@ -106,6 +108,8 @@ beforeEach(async () => {
   saved = undefined
   now = 1_000_000
   received.length = 0
+  calls.call.mockReset()
+  calls.closed.mockReset()
   host = createHost()
   await host.start()
 })
@@ -171,6 +175,30 @@ describe("WebHost for a signed-in browser", () => {
     const message = new Promise((resolve) => socket.on("message", (data) => resolve(JSON.parse(String(data)))))
     host.publish("apiweave:run-started", { runId: "r1" })
     expect(await message).toEqual({ channel: "apiweave:run-started", payload: { runId: "r1" } })
+  })
+
+  it("answers each privileged call by its id, for the tab that asked, until its sign-in ends", async () => {
+    calls.call.mockImplementation(async (_client, channel, args) => {
+      if (channel === "git:refused") throw new Error("Sign in first.")
+      return args
+    })
+    const socket = await openEvents({ Cookie: await signIn(), Origin: origin() })
+    const ask = (message: unknown): Promise<unknown> => {
+      const answer = new Promise((resolve) => socket.once("message", (data) => resolve(JSON.parse(String(data)))))
+      socket.send(JSON.stringify(message))
+      return answer
+    }
+
+    expect(await ask({ id: 1, channel: "git:status", args: ["ws"] })).toEqual({ id: 1, ok: true, data: ["ws"] })
+    expect(await ask({ id: 2, channel: "git:refused", args: [] })).toEqual({ id: 2, ok: false, message: "Sign in first." })
+    now += 30 * 24 * 60 * 60 * 1000
+    expect(await ask({ id: 3, channel: "git:status", args: ["ws"] })).toMatchObject({ id: 3, ok: false })
+    expect(calls.call).toHaveBeenCalledTimes(2)
+
+    const [tab] = host.clients()
+    socket.close()
+    await vi.waitFor(() => expect(calls.closed).toHaveBeenCalledWith(tab))
+    expect(host.clients()).toEqual([])
   })
 
   it("keeps the details of an unexpected error out of the reply", async () => {

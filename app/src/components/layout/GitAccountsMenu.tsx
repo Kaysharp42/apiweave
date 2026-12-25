@@ -164,7 +164,7 @@ function triggerLabel(account: GitAccountRef | null): string {
  * syncs as (a neutral person when it has none). The panel lists every `gh`/`glab` account by host, marks
  * the one this workspace uses, and signs in to another. Sync state is not
  * repeated here — the footer's sync control is the one place that says it.
- * Absent with no bridge to ask (the browser build).
+ * Absent with no bridge to ask.
  */
 export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
   const navigate = useNavigate();
