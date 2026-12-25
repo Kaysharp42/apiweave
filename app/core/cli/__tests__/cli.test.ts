@@ -847,8 +847,9 @@ describe("apiweave run — workspace repository", () => {
     const html = fs.readFileSync(path.join(dir, "apiweave-report.html"), "utf8")
     const details = /<details>[\s\S]*<\/details>/.exec(html)?.[0]
     if (details === undefined) return []
-    const text = (part: string): string => part.replace(/<\/td><td>/g, " | ").replace(/<[^>]+>/g, "").trim()
-    return [/<summary>.*<\/summary>/.exec(details)![0], ...(details.match(/<tr><td>.*?<\/tr>/g) ?? [])].map(text)
+    const [, count, reasons] = /<summary><b>([^<]*)<\/b>([^<]*)<\/summary>/.exec(details)!
+    const rows = details.matchAll(/<tr><td>([^<]*)<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td><\/tr>/g)
+    return [`${count}${reasons}`, ...Array.from(rows, ([, ...cells]) => cells.join(" | "))]
   }
 
   it("lists in the HTML report what did not run and why: disabled, in no project, not chosen", async () => {
