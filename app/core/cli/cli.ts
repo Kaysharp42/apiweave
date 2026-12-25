@@ -16,7 +16,6 @@ import {
   EnvironmentRepository,
   NodePresetRepository,
   ProjectRunRepository,
-  RunArtifactRepository,
   RunRepository,
   WorkflowRepository,
   WorkspaceRepository,
@@ -36,6 +35,7 @@ import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from ".
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { buildConsoleReport, buildReport, type ReportInput, type SingleReportInput } from "../runner/reporters"
+import { ArtifactFiles } from "./artifact_files"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
@@ -423,7 +423,6 @@ interface CliRepositories {
   readonly workspaces: WorkspaceRepository
   readonly workflows: WorkflowRepository
   readonly runs: RunRepository
-  readonly runArtifacts: RunArtifactRepository
   readonly environments: EnvironmentRepository
   readonly collections: CollectionRepository
   readonly presets: NodePresetRepository
@@ -451,12 +450,12 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   const database = initDatabase({ databasePath: ":memory:" })
   let scheduler: RunScheduler | undefined
   let http: CliHttp | undefined
+  let artifacts: ArtifactFiles | undefined
   try {
     const repos: CliRepositories = {
       workspaces: new WorkspaceRepository(database.kvStore),
       workflows: new WorkflowRepository(database.kvStore),
       runs: new RunRepository(database.kvStore, () => KEEP_EVERY_RUN),
-      runArtifacts: new RunArtifactRepository(database.kvStore),
       environments: new EnvironmentRepository(database.kvStore),
       collections: new CollectionRepository(database.kvStore),
       presets: new NodePresetRepository(database.kvStore),
@@ -502,6 +501,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
+    // Only --evidence-dir reads the screenshots back.
+    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir === undefined ? undefined : new ArtifactFiles()
+    artifacts = evidenceFiles
     const runScheduler = new RunScheduler({
       runs: repos.runs,
       workflows: repos.workflows,
@@ -515,9 +517,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(options.contract !== undefined ? { contract: options.contract } : {}),
       snapshots,
       ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
-      // The in-memory run's screenshot is kept for the life of this process,
-      // like the run row itself; nothing reads it back after the report.
-      saveArtifact: (artifact) => repos.runArtifacts.save(artifact),
+      ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
       browser: () => browserLaunch,
       resolveSecret: async (name) => {
         const plaintext = secrets.get(name)
@@ -546,10 +546,10 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     // it is there before they are built.
     const masked = mask(input)
     const evidence =
-      options.evidenceDir === undefined
+      options.evidenceDir === undefined || evidenceFiles === undefined
         ? undefined
         : writeEvidence(options.evidenceDir, masked, {
-            artifact: (id) => repos.runArtifacts.get(id),
+            artifact: (id) => evidenceFiles.get(id),
             // Masked like the report input: a called workflow's name and labels reach the reports as step names.
             loadRun: (runId) => mask(repos.runs.getById(runId)),
             loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
@@ -560,6 +560,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     await scheduler?.shutdown(0)
     await http?.close()
     database.close()
+    artifacts?.remove()
   }
 }
 

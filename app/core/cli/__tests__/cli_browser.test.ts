@@ -218,8 +218,12 @@ describe("apiweave run with browser steps", () => {
     for (const text of everything) expect(text).not.toContain(PASSWORD)
   })
 
-  it("writes every iteration's screenshots, past the app's run history limit", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+  it("writes every iteration's screenshots, past the app's run history limit, and leaves no temporary files", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
     if (channel === undefined) context.skip()
+    const temporary = path.join(dir, "tmp")
+    fs.mkdirSync(temporary)
+    for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, temporary)
+    context.onTestFinished(() => void vi.unstubAllEnvs())
     const result = await run([
       "run", "web.json", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com",
       "--iteration-count", "2", "--evidence-dir", "evidence",
@@ -228,6 +232,7 @@ describe("apiweave run with browser steps", () => {
     const evidence = path.join(dir, "evidence")
     const shots = fs.readdirSync(evidence).map((runDir) => fs.readdirSync(path.join(evidence, runDir)).filter((file) => file.endsWith(".jpg")).length)
     expect(shots).toEqual([5, 5])
+    expect(fs.readdirSync(temporary).filter((name) => name.startsWith("apiweave-run-"))).toEqual([])
   })
 
   it("opens a page whose certificate is not trusted only with --insecure, through --proxy", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
