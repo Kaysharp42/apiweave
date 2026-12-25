@@ -124,6 +124,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/web-fail/results.awb" -C "$RUNNER_TEMP/web-fail"
           jq -e --arg commit "$EXPECTED_COMMIT" --arg run "$GITHUB_RUN_ID" '.context.code.commit == $commit and .context.ci.runId == $run
             and (.pipeline.key | endswith(":" + $run)) and .outcome.status == "failed" and (.generator.browsers | length) == 1' "$RUNNER_TEMP/web-fail/manifest.json"
+          jq -e -s 'map(.steps[]) | any(.type == "browser" and .status == "failed" and .failureKind != "other" and .host != null)' "$RUNNER_TEMP"/web-fail/runs/*.json
           if grep -rq ci-browser-pass-4821 "$RUNNER_TEMP/web-fail" "$RUNNER_TEMP/evidence"; then
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1

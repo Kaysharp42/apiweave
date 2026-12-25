@@ -309,7 +309,7 @@ function projectContent(collection: Collection): ProjectContent {
 }
 
 /** Redacted on the way in as well as out: whatever a snapshot holds, a credential never reaches a file. */
-function repoWorkflowDocument(workflow: WorkflowContent & { readonly projectId: string | null }): Record<string, JsonValue> {
+export function repoWorkflowDocument(workflow: WorkflowContent & { readonly projectId: string | null }): Record<string, JsonValue> {
   return workflowDocument(exportWorkflow(workflow), { projectId: workflow.projectId })
 }
 
