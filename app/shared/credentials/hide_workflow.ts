@@ -40,6 +40,23 @@ const TEXT_LOGIN_RE = /\/\/((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^/?#\s"])+)@/g
 const ADDRESS_PARAMETER_RE = /([?&#])([^=&#?\s"'<>]+)=((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^&#])+)/g
 const TEXT_PARAMETER_RE = /([?&#])([^=&#?\s"'<>]+)=(?!=)((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^&#\s"'<>\\])+)/g
 
+/** An address that stops inside `user:password`: the `#` after it was part of the password. */
+const OPEN_LOGIN_RE = /\/\/[^/?]*:[^/?]*$/
+/** `name=value`, or a word alone, whose name the parameter rules read whole and whose value starts no query. */
+const PLAIN_PAIR_RE = /^[^=&#?\s"'<>/;]*(?:=[^?]*)?$/
+/** `#`, `&`, `;`, `=` or `?` written percent-encoded: a second layer that the address rules do not open. */
+const ENCODED_DELIMITER_RE = /%(?:23|26|3[BDF])/i
+
+/** Whether a fragment reads as the rest of an address does: a route or an anchor, then parameters. */
+function splitsSafely(address: string, fragment: string): boolean {
+  if (fragment.includes("@") && OPEN_LOGIN_RE.test(address)) return false
+  const query = fragment.indexOf("?")
+  const route = query >= 0 ? fragment.slice(0, query) : fragment.includes("=") ? "" : fragment
+  return !route.includes("=") && !ENCODED_DELIMITER_RE.test(route) &&
+    fragment.slice(route.length).replace(/^\?/, "").split(/[&#]/)
+      .every((pair) => PLAIN_PAIR_RE.test(pair) && !ENCODED_DELIMITER_RE.test(pair.split("=")[0]!))
+}
+
 /** True for references alone, or beside a scheme word, such as `Bearer {{…}}`. */
 function isReadable(value: string): boolean {
   const beside = value.replace(REF_SPAN_RE, "")
@@ -68,7 +85,10 @@ function isFields(value: unknown): value is Fields {
 
 function hideInAddresses(text: string, mark: string, isAddress: boolean): string {
   const whole = isAddress || ADDRESS_TEXT_RE.test(text)
-  return text
+  // Outside a `url` field, text after a space is prose and no part of the fragment.
+  const hash = whole && (isAddress || !/\s/.test(text.trim())) ? text.indexOf("#") : -1
+  const readable = hash < 0 || splitsSafely(text.slice(0, hash), text.slice(hash + 1)) ? text : `${text.slice(0, hash)}#${mark}`
+  return readable
     .replace(whole ? ADDRESS_LOGIN_RE : TEXT_LOGIN_RE, (all, login: string) =>
       login === mark || login.split(":").every((part) => part === "" || isReferenceOnlyValue(part)) ? all : `//${mark}@`,
     )
@@ -79,6 +99,13 @@ function hideInAddresses(text: string, mark: string, isAddress: boolean): string
         ? all
         : `${separator}${name}=${mark}`
     })
+}
+
+/** The `#…` of an address as a copy shows it: read by the address rules, or hidden whole. */
+export function hideFragment(address: string, fragment: string, mark: string): string {
+  return splitsSafely(address, fragment.slice(1))
+    ? hideCredentialShapes(hideInAddresses(fragment, mark, true), mark)
+    : `#${mark}`
 }
 
 /** A text that is not hidden whole: the credentials inside it are. */
