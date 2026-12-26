@@ -11,7 +11,10 @@ import { installedFirefox } from "../../core/runner/browser/installed_firefox"
 
 const appDir = path.resolve(__dirname, "..", "..")
 const hostPath = path.join(__dirname, "..", "browser_install_host.ts")
-const zipPath = path.join(__dirname, "fixtures", "tiny_firefox.zip")
+const zips = new Map<string, Buffer>([
+  ["firefox", fs.readFileSync(path.join(__dirname, "fixtures", "tiny_firefox.zip"))],
+  ["winldd", fs.readFileSync(path.join(__dirname, "fixtures", "tiny_winldd.zip"))],
+])
 const requireFromHere = createRequire(__filename)
 
 type HostMessage = BrowserInstallReply | { readonly type: "ready" }
@@ -22,12 +25,22 @@ interface DownloadServer {
   close(): Promise<void>
 }
 
+/** The file a download URL asks for: Playwright's `/builds/<file>/<revision>/<archive>` layout. */
+function askedFile(url: string): string | undefined {
+  return /^\/builds\/([^/]+)\//.exec(url)?.[1]
+}
+
 async function startServer(options: { readonly slow?: boolean } = {}): Promise<DownloadServer> {
-  const zip = fs.readFileSync(zipPath)
   const requests: string[] = []
   const sockets = new Set<Socket>()
   const server: Server = http.createServer((request, response) => {
-    requests.push(request.url ?? "")
+    const url = request.url ?? ""
+    requests.push(url)
+    const zip = zips.get(askedFile(url) ?? "")
+    if (zip === undefined) {
+      response.writeHead(404).end()
+      return
+    }
     response.writeHead(200, { "content-type": "application/zip", "content-length": String(zip.length) })
     if (options.slow !== true) {
       response.end(zip)
@@ -186,7 +199,8 @@ describe("browser install host", () => {
 
     expect(await messages.waitFor((message) => message.type === "installed" || message.type === "failed")).toEqual({ type: "installed" })
     await waitForExit(child)
-    expect(server.requests).toHaveLength(1)
+    // On Windows Playwright first fetches winldd, its dependency checker, then Firefox.
+    expect(server.requests.map(askedFile)).toEqual(process.platform === "win32" ? ["winldd", "firefox"] : ["firefox"])
     const executable = installedFirefox(browsersDir)
     expect(executable).toBeDefined()
     expect(fs.existsSync(executable!)).toBe(true)
