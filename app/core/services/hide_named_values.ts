@@ -1,4 +1,4 @@
-import { SECRET_PLACEHOLDER, isSentSensitiveName } from "./secret_utils"
+import { SECRET_PLACEHOLDER, isSentSensitiveName, isTokenCount } from "./secret_utils"
 
 /*
  * Hides, inside the text of a sent body, every value whose name says it is a
@@ -37,7 +37,7 @@ export function hideNamedValues(text: string): string {
 
 /** The value of one form field: hidden whole under a credential's name, else read as a text of its own. */
 export function hideFieldValue(name: string, fieldValue: string): string {
-  if (!isSentSensitiveName(name)) return hideNamedValues(fieldValue)
+  if (!isSentSensitiveName(name) || isTokenCount(name, fieldValue)) return hideNamedValues(fieldValue)
   return isHarmless(fieldValue) ? fieldValue : SECRET_PLACEHOLDER
 }
 
@@ -89,6 +89,11 @@ function value(text: string, start: number, end: number, next: number, replaceme
   return isHarmless(text.slice(start, end)) ? { next } : { hidden: { start, end, with: replacement }, next }
 }
 
+/** A value written without quotes, or as the text of an element or a part, where a number is a number. */
+function textValue(name: string, text: string, start: number, end: number, next: number, replacement?: string): Found {
+  return isTokenCount(name, text.slice(start, end)) ? { next } : value(text, start, end, next, replacement)
+}
+
 // ── <name …>value</name> ──
 
 function elementValue(text: string, at: number, name: string): Found | undefined {
@@ -106,7 +111,7 @@ function elementValue(text: string, at: number, name: string): Found | undefined
   if (inTag < 0 || text[close - 1] === "/") return undefined
   const closing = text.indexOf(`</${text.slice(open + 1, at + name.length)}`, close + 1)
   const end = closing < 0 ? text.length : closing
-  return value(text, close + 1, end, end)
+  return textValue(name, text, close + 1, end, end)
 }
 
 // ── Content-Disposition: form-data; name="name", a blank line, value ──
@@ -121,7 +126,7 @@ function partValue(text: string, at: number, name: string): Found | undefined {
   const start = after + blank.index + blank[0].length
   const boundary = text.indexOf("\n--", start)
   const end = boundary < 0 ? text.length : boundary - (text[boundary - 1] === "\r" ? 1 : 0)
-  return value(text, start, Math.max(start, end), Math.max(start, end))
+  return textValue(name, text, start, Math.max(start, end), Math.max(start, end))
 }
 
 // ── name: value, name=value, "name": value ──
@@ -163,8 +168,9 @@ function assignedValue(text: string, end: number, raw: string, decode: boolean):
   if (found === undefined) return undefined
   // `$password: String!` declares a GraphQL variable and holds nothing.
   if (found.quote === "" && raw.startsWith("$")) return undefined
-  if (!isSentSensitiveName(decodedName(raw))) return decode && found.separator === "=" ? encodedValue(text, found.at) : undefined
-  return quotedValue(text, found) ?? nestedValue(text, found) ?? bareValue(text, found)
+  const name = decodedName(raw)
+  if (!isSentSensitiveName(name)) return decode && found.separator === "=" ? encodedValue(text, found.at) : undefined
+  return quotedValue(text, found) ?? nestedValue(text, found) ?? bareValue(text, found, name)
 }
 
 /** A string in quotes, escaped as deeply as the text it is part of. */
@@ -210,13 +216,13 @@ function closingBracket(text: string, at: number): number {
   return text.length
 }
 
-function bareValue(text: string, { quote, separator, at }: Assignment): Found {
+function bareValue(text: string, { quote, separator, at }: Assignment, name: string): Found {
   // After `:` a bare word is a type, an alias or an enum. A number, or what a JSON key holds, is a value.
   if (separator === ":" && quote === "" && !/^-?\d/.test(text.slice(at, at + 2))) return { next: at }
   const terminator = new RegExp(separator === "=" ? FORM_END : LITERAL_END)
   terminator.lastIndex = at
   const end = terminator.exec(text)?.index ?? text.length
-  return value(text, at, end, end, separator === ":" ? `${quote}${SECRET_PLACEHOLDER}${quote}` : SECRET_PLACEHOLDER)
+  return textValue(name, text, at, end, end, separator === ":" ? `${quote}${SECRET_PLACEHOLDER}${quote}` : SECRET_PLACEHOLDER)
 }
 
 /** A form field whose value is encoded JSON or XML: read it decoded, and replace in it as written. */

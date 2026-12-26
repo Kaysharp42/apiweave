@@ -316,6 +316,22 @@ describe("the request run history keeps", () => {
     expect(runTables()).not.toContain("MARK")
   })
 
+  it("shows a count of tokens in a header, the address, a form and what an agent reads", async () => {
+    const api = await serve()
+    const post = (nodeId: string, config: Record<string, unknown>) => step(nodeId, { method: "POST", url: `${api.base}/${nodeId}`, ...config })
+    const { sent, evidence } = await runSteps([
+      post("json", { url: `${api.base}/json?max_tokens=50&page_tokens=MARKpage`, headers: rows({ "x-ratelimit-remaining-tokens": "999", "x-id-tokens": "MARKheader" }), bodyType: "json", body: '{"max_tokens":50,"otp":123456}' }),
+      post("form", { bodyType: "form-data", formDataEntries: rows({ max_tokens: "50", api_tokens: "MARKfield" }) }),
+    ])
+
+    expect(sent("json").url).toBe(`${api.base}/json?max_tokens=50&page_tokens=<SECRET>`)
+    expect(sent("json").headers).toMatchObject({ "x-ratelimit-remaining-tokens": "999", "x-id-tokens": "<SECRET>" })
+    expect(sent("json").body).toBe('{"max_tokens":50,"otp":"<SECRET>"}')
+    expect(sent("form").body).toEqual([{ name: "max_tokens", value: "50" }, { name: "api_tokens", value: "<SECRET>" }])
+    expect(evidence("json")!.preview).toContain('"max_tokens":50')
+    expect(evidence("form")!.preview).toContain("50")
+  })
+
   it("hides what authentication adds to the address of a stream, a socket and a redirect", async () => {
     const api = await serve((request, response) => {
       if (request.url.startsWith("/events")) response.writeHead(200, { "content-type": "text/event-stream" }).write("data: one\n\n")

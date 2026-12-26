@@ -41,6 +41,24 @@ describe("hideNamedValues", () => {
     expect(hideNamedValues(text)).toBe(text)
   })
 
+  const counts = [
+    ["JSON", '{"max_tokens":50,"total_tokens" : 9,"prompt_tokens":1,"tokens":2,"token_count":3,"maxCompletionTokens":4}'],
+    ["a form", "max_tokens=50&tokenCount=3&total_tokens=-1"],
+    ["JSON in a string and in a form field", '{"p":"{\\"max_tokens\\":50}"}&data=%7B%22max_tokens%22%3A50%7D'],
+    ["GraphQL and XML", "{ ask(maxTokens: 50) } <max_tokens>50</max_tokens>"],
+  ]
+  it.each(counts)("shows a number of tokens in %s", (_format, text) => {
+    expect(hideNamedValues(text)).toBe(text)
+  })
+
+  it.each([
+    ["a string under a counting name", '{"max_tokens":"50","tokens":["a"],"token_count":"abc"}', `{"max_tokens":"${H}","tokens":"${H}","token_count":"${H}"}`],
+    ["a text in a form", "tokens=abc&max_tokens=5x", `tokens=${H}&max_tokens=${H}`],
+    ["a number under any other name", '{"token":1,"otp":123456,"token_id":7,"tokens_secret":8}', `{"token":"${H}","otp":"${H}","token_id":"${H}","tokens_secret":"${H}"}`],
+  ])("still hides %s", (_case, text, hidden) => {
+    expect(hideNamedValues(text)).toBe(hidden)
+  })
+
   it("still hides what follows an unclosed tag", () => {
     expect(hideNamedValues('{"a":"<token","password":"abc"}')).toBe(`{"a":"<token","password":"${H}"}`)
   })

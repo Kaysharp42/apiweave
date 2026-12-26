@@ -128,20 +128,11 @@ function containsIndirectionRef(value: string): boolean {
  * ------------------------------------------------------------------------- */
 
 /**
- * The words that make a name a credential's: the one list. A payload leaving
- * the app is matched at the end of a key name, a sent request anywhere in it.
- */
-const SENSITIVE_WORDS = "token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential|session|signature"
-
-/**
  * Key names whose values are withheld from a payload leaving the app. Matched
  * against a camelCase-normalized key, so `apiKeys`, `userTokens` and
  * `masterKek` are caught the same way their snake_case spellings are.
  */
-const SYNC_SENSITIVE_NAME_RE = new RegExp(`(?:^|[_-])(${SENSITIVE_WORDS})s?$`)
-
-/** What a header, field or parameter of a sent request is also hidden for. */
-const SENT_SENSITIVE_NAME_RE = new RegExp(`${SENSITIVE_WORDS}|(?:access|auth)[_-]?key|authorization|authentication|cookie|jwt`, "i")
+const SYNC_SENSITIVE_NAME_RE = /(?:^|[_-])(token|password|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential)s?$/
 
 /**
  * Exact names that carry credentials without matching the pattern above:
@@ -160,6 +151,21 @@ const SYNC_SENSITIVE_EXACT: ReadonlySet<string> = new Set([
 export function isSyncSensitiveKey(key: string): boolean {
   const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").trim().toLowerCase()
   return isSecretKey(key) || SYNC_SENSITIVE_NAME_RE.test(normalized) || SYNC_SENSITIVE_EXACT.has(normalized)
+}
+
+/**
+ * What a header, field or parameter of a sent request is also hidden for,
+ * anywhere in its name. Only for sent requests: exports and Git sync do not read it.
+ */
+const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
+
+/** A count of tokens, as AI services name one: `max_tokens`, `totalTokens`, `token_count`. */
+const TOKEN_COUNT_NAME_RE = /tokens$|token[_-]?count$/i
+const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/
+
+/** True for a number that counts tokens: no credential, although its name says token. */
+export function isTokenCount(name: string, value: string): boolean {
+  return TOKEN_COUNT_NAME_RE.test(name) && PLAIN_NUMBER_RE.test(value.trim())
 }
 
 /**

@@ -3,7 +3,7 @@ import type { SentFormField } from "@shared/types/SentFormField"
 import type { SentRequest } from "@shared/types/SentRequest"
 import { MAX_RESPONSE_BODY_BYTES } from "../db/constants"
 import { hideFieldValue, hideNamedValues } from "../services/hide_named_values"
-import { SECRET_PLACEHOLDER, isSentSensitiveName, redactUrlForRunHistory } from "../services/secret_utils"
+import { SECRET_PLACEHOLDER, isSentSensitiveName, isTokenCount, redactUrlForRunHistory } from "../services/secret_utils"
 import type { OutgoingRequest } from "./safe_http"
 import { withoutCutSecret } from "./secret_masker"
 
@@ -34,7 +34,7 @@ export function sentRequest(sent: OutgoingRequest, context: SentRequestContext):
   const headers = Object.fromEntries(
     Object.entries(sent.headers).map(([name, value]) => [
       name,
-      isSentSensitiveName(name) || authHeaders.has(name.toLowerCase()) ? SECRET_PLACEHOLDER : value,
+      hiddenByName(name, value) || authHeaders.has(name.toLowerCase()) ? SECRET_PLACEHOLDER : value,
     ]),
   )
   const redirected = sent.url !== context.url || sent.method !== context.method.toUpperCase()
@@ -53,7 +53,12 @@ export function sentRequest(sent: OutgoingRequest, context: SentRequestContext):
  * credential. Nothing else is rewritten.
  */
 export function storedAddress(url: string, authQuery: readonly string[]): string {
-  return maskQuery(redactUrlForRunHistory(url), (name) => authQuery.includes(name) || ADDRESS_ONLY_NAME.test(name) || isSentSensitiveName(name))
+  return maskQuery(redactUrlForRunHistory(url), (name, value) => authQuery.includes(name) || ADDRESS_ONLY_NAME.test(name) || hiddenByName(name, value))
+}
+
+/** A header or parameter whose name says it holds a credential, and not a count of tokens. */
+function hiddenByName(name: string, value: string): boolean {
+  return isSentSensitiveName(name) && !isTokenCount(name, value)
 }
 
 type SentBody = Pick<SentRequest, "body" | "binary" | "bodySizeBytes" | "truncated">
@@ -104,7 +109,7 @@ function cutText(text: string, maxBytes: number, secrets: readonly string[]): st
 }
 
 /** `url` with the value of every query parameter `hidden` names replaced, and nothing else rewritten. */
-function maskQuery(url: string, hidden: (name: string) => boolean): string {
+function maskQuery(url: string, hidden: (name: string, value: string) => boolean): string {
   return url.replace(/([?&])([^=&#]+)=([^&#]+)/g, (all, separator: string, raw: string, value: string) => {
     // A placeholder nothing filled is no credential, and says what the step lacks.
     if (/^(?:\{\{|%7B%7B).*(?:\}\}|%7D%7D)$/i.test(value)) return all
@@ -114,6 +119,6 @@ function maskQuery(url: string, hidden: (name: string) => boolean): string {
     } catch {
       // Not percent-encoded text: compare it as written.
     }
-    return hidden(name) ? `${separator}${raw}=${SECRET_PLACEHOLDER}` : all
+    return hidden(name, value) ? `${separator}${raw}=${SECRET_PLACEHOLDER}` : all
   })
 }
