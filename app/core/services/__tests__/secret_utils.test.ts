@@ -11,6 +11,16 @@ import {
 } from "../secret_utils"
 
 describe("sanitizeExportValue", () => {
+  it("keeps what only a sent request hides: teammates and CI run the workflow from it", () => {
+    const names = { userSession: "a", signature: "b", pwd: "c", passwd: "d", passphrase: "e" }
+    // A body field named exactly `session` was withheld before; a variable, header or parameter was not.
+    const all = { ...names, session: "f" }
+    const rows = Object.entries(all).map(([key, value]) => ({ key, value }))
+    const workflow = { variables: all, nodes: [{ config: { headers: rows, queryParams: rows, body: JSON.stringify(names) } }] }
+
+    expect(sanitizeExportValue(workflow)).toEqual(workflow)
+  })
+
   it("redacts auth sub-config leaves by structural path, not key-name heuristic", () => {
     const config = {
       method: "GET",

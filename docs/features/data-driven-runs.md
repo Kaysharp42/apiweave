@@ -15,7 +15,7 @@ A data-driven run is a series of ordinary runs, one per data row, run one after 
 - is a normal run with its own entry in the [**Runs** tab](runs.md#the-run-list), timeline and report, labelled **Iteration 3/10**;
 - runs against the same environment, and starts from the workflow's own variables. Variables extracted in one iteration do not carry into the next.
 
-The data is supplied when the run starts. It is never saved with the workflow, and the row values are never stored in run history; an entry in the **Runs** tab records only which iteration it was.
+The data is supplied when the run starts. It is never saved with the workflow, and an entry in the **Runs** tab records only which iteration it was. A row's values do appear in run history where the run used them: in the [request a step sent](nodes/http.md#what-a-run-keeps-of-a-request), in an address, or in an answer that repeats them. Name a column that holds a credential `password`, `token` or the like and put it in a field of that name, so that it is hidden.
 
 ## The data file
 

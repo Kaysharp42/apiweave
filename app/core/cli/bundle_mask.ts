@@ -54,7 +54,8 @@ export function maskResult(result: RunResult, mask: Mask): RunResult {
   const { assertions, scripts, extractorOutcomes, sentCookies, subWorkflow, browser } = result
   return {
     ...result,
-    request: mask(result.request),
+    // Masked under its name, which tells the masker that a number in `request.body` is a size.
+    request: mask({ request: result.request }).request,
     response: mask(result.response),
     error: mask(result.error),
     attempts: result.attempts?.map((attempt) => ({ ...attempt, ...optional("error", mask(attempt.error)) })),

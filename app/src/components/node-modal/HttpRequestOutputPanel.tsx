@@ -14,6 +14,7 @@ import {
   createInspectorMetadata,
   getRawBody,
   getNumberValue,
+  sentRequestProps,
 } from "./nodeModalUtils";
 import { buildCurlCommand, buildFetchCommand } from "./copyAsCurl";
 import { ScriptOutcomes } from "./ScriptOutcomes";
@@ -246,6 +247,7 @@ export function HttpRequestOutputPanel({
               {...(metadata ? { metadata } : {})}
               {...(rawBody !== undefined ? { rawBody } : {})}
               {...(sentCookies ? { sentCookies } : {})}
+              {...sentRequestProps(outputRecord)}
               {...(extractors ? { extractors } : {})}
               {...(onAddExtractor ? { onAddExtractor } : {})}
               {...(onRemoveExtractor ? { onRemoveExtractor } : {})}

@@ -154,6 +154,30 @@ export function isSyncSensitiveKey(key: string): boolean {
 }
 
 /**
+ * What a header, field or parameter of a sent request is also hidden for,
+ * anywhere in its name. Only for sent requests: exports and Git sync do not read it.
+ */
+const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
+
+/** A count of tokens, as AI services name one: `max_tokens`, `totalTokens`, `token_count`. */
+const TOKEN_COUNT_NAME_RE = /tokens$|token[_-]?count$/i
+const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/
+
+/** True for a number that counts tokens: no credential, although its name says token. */
+export function isTokenCount(name: string, value: string): boolean {
+  return TOKEN_COUNT_NAME_RE.test(name) && PLAIN_NUMBER_RE.test(value.trim())
+}
+
+/**
+ * True if run history, a bundle and an agent must not see the value under this
+ * name of a sent request. Wider than the export rule: a request is only read,
+ * never run again, so hiding too much costs less than hiding too little.
+ */
+export function isSentSensitiveName(name: string): boolean {
+  return isSyncSensitiveKey(name) || SENT_SENSITIVE_NAME_RE.test(name)
+}
+
+/**
  * Lowercase stem a per-call placeholder is built from. Lowercase on purpose: a
  * reference in a URL *host* is normalised to lowercase by `URL`, and a
  * mixed-case token would come back unmatchable. A per-call random suffix makes
@@ -764,7 +788,8 @@ const URL_USERINFO_RE = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
  * were applied. A value a server puts in an address — a sign-in code, a signed
  * link, a session id — is therefore stored as it was; the run's own
  * `{{secrets.*}}` values are masked wherever they appear. The tutorial and
- * the MCP guide say so where testers and agents read run history.
+ * the MCP guide say so where testers and agents read run history. The address of
+ * a sent request hides credential parameters too: `storedAddress`.
  */
 export function redactUrlForRunHistory(value: string): string {
   return value.replace(URL_USERINFO_RE, "$1")

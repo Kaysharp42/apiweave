@@ -207,6 +207,7 @@ const TERMINAL_SQL = "status IN ('completed', 'failed', 'cancelled', 'interrupte
 
 /** The fields of a result that `run_blobs` holds when large, as `[parent, key]` in the result. */
 const BLOB_FIELDS = [
+  ["request", "body"],
   ["response", "body"],
   ["browser", "ariaSnapshot"],
 ] as const

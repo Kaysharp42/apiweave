@@ -25,10 +25,11 @@ export function evidenceFile(results: readonly RunResult[], files: BundleFiles, 
 
 function stepEvidence(result: RunResult, files: BundleFiles, pictures: Pictures, load: LoadPicture): RunBundleEvidence[string] {
   const { attempts, assertions, scripts, extractorOutcomes, sentCookies, secretRefs, unresolvedPlaceholders, expectedStatus } = result
+  const request = splitBody(result.request, files)
   const response = splitBody(result.response, files)
   return {
-    // Run history knows the method and the address of a request, not its headers and body.
-    request: result.request,
+    request: request.message,
+    requestBody: request.body,
     response: response.message,
     responseBody: response.body,
     attempts,
@@ -67,7 +68,7 @@ function pageOf(browser: RunResult["browser"], files: BundleFiles, pictures: Pic
 
 type Message = RunResult["response"]
 
-/** A response, its body apart when it is long. */
+/** A request or a response, its body apart when it is long. */
 function splitBody(message: Message, files: BundleFiles): { readonly message: Message; readonly body?: RunBundleBody | undefined } {
   const body = field(message, "body")
   if (body === undefined || body === null) return { message }

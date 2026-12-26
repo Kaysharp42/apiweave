@@ -24,3 +24,28 @@ describe("HttpRequestOutputPanel extractor warning", () => {
     expect(screen.queryByText(/No value for token/)).toBeNull();
   });
 });
+
+describe("HttpRequestOutputPanel sent request", () => {
+  it("shows what a request that got no answer had sent", () => {
+    render(
+      <HttpRequestOutputPanel
+        node={{ id: "http-1", type: "http-request", position: { x: 0, y: 0 }, data: { label: "Get", config: {} } }}
+        initialConfig={{}}
+        output={{ error: "Network error: connection refused", request: { method: "GET", url: "http://api.test/", headers: { accept: "*/*" } } }}
+      />,
+    );
+    expect(screen.getByText("Request headers (1)")).toBeInTheDocument();
+  });
+
+  it("offers no request tab for a run recorded before the request was kept", () => {
+    render(
+      <HttpRequestOutputPanel
+        node={{ id: "http-1", type: "http-request", position: { x: 0, y: 0 }, data: { label: "Get", config: {} } }}
+        initialConfig={{}}
+        output={{ statusCode: 200, request: { method: "GET", url: "http://api.test/" } }}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Timing" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Request" })).toBeNull();
+  });
+});

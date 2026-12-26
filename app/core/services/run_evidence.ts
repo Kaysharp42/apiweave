@@ -206,7 +206,11 @@ function buildRequestEvidence(
   const method = typeof record?.["method"] === "string" ? record["method"] : null
   const url = typeof record?.["url"] === "string" ? record["url"] : null
   // Names and sources only: the stored field never held a cookie value.
-  const cookies = sentCookies === undefined ? {} : { sentCookies: sentCookies.map((cookie) => ({ ...cookie })) }
+  const cookies = {
+    ...(sentCookies === undefined ? {} : { sentCookies: sentCookies.map((cookie) => ({ ...cookie })) }),
+    ...(record?.["truncated"] === true ? { storedTruncated: true } : {}),
+    ...(record?.["notSent"] === true ? { notSent: true } : {}),
+  }
   const body = record?.["body"]
   if (body === undefined) return { method, url, ...cookies }
   // Redact while the body is still structured: serializing first would turn

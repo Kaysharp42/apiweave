@@ -12,6 +12,10 @@ const EvidenceRequestSchema = z
     url: z.string().nullable(),
     // Cookie names (never values) the request carried, and whether the jar or the node supplied each.
     sentCookies: z.array(SentCookieSchema).optional(),
+    /** The stored body was cut, so `totalBytes` is the size of what was kept. */
+    storedTruncated: z.boolean().optional(),
+    /** No connection was made: the server received nothing. */
+    notSent: z.boolean().optional(),
     preview: z.string().optional(),
     previewTruncated: z.boolean().optional(),
     totalBytes: z.number().int().nonnegative().optional(),

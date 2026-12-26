@@ -3,6 +3,7 @@ import {
   useState,
   type ComponentType,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import {
   JsonViewer,
@@ -38,6 +39,7 @@ import type {
 } from "../../types";
 import { suggestVariableName } from "../../utils/extractorVariableName";
 import { previewValue } from "../../utils/previewValue";
+import { formatBytes } from "../../utils/formatBytes";
 import { httpStatusVariant } from "../../utils/httpStatusVariant";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
@@ -49,8 +51,10 @@ import {
 } from "../../constants/jsonEditorTheme";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
+import { NameValueTable } from "./NameValueTable";
 import { PanelTabs } from "./PanelTabs";
 import { SaveVariablePopover } from "./SaveVariablePopover";
+import { SentRequestView } from "./SentRequestView";
 import {
   JSON_TREE_ACTION_RESET,
   JSON_TREE_COPY_BUTTON,
@@ -58,7 +62,25 @@ import {
 } from "./JsonTreeActions";
 
 type ResponseInspectorTab =
-  "tree" | "raw" | "headers" | "cookies" | "preview" | "timing";
+  "tree" | "raw" | "headers" | "cookies" | "preview" | "timing" | "request";
+
+/** A request that got no answer has nothing else to show. */
+function initialTab(
+  response: ApiResponse | null,
+  metadata: NodeResultMetadata | undefined,
+  request: ResponseInspectorProps["request"],
+): ResponseInspectorTab {
+  if (request && !response?.status) return "request";
+  return getDefaultTab(response, metadata);
+}
+
+function requestSize(
+  request: ResponseInspectorProps["request"],
+): number | undefined {
+  if (!request) return undefined;
+  const sentNothing = (request.body ?? request.binary) === undefined;
+  return sentNothing ? 0 : request.bodySizeBytes;
+}
 
 interface CookieRow {
   name: string;
@@ -118,6 +140,31 @@ const RESPONSE_TABS: TabItem[] = [
   { key: "preview", icon: Eye, label: "Preview" },
   { key: "timing", icon: Gauge, label: "Timing" },
 ];
+
+const REQUEST_TAB: TabItem = { key: "request", icon: Send, label: "Request" };
+
+/** The tab strip and what it shows: a run that did not record the request keeps the tabs it had. */
+function tabsFor(
+  activeTab: ResponseInspectorTab,
+  request: ResponseInspectorProps["request"],
+): {
+  tabs: TabItem[];
+  shownTab: ResponseInspectorTab;
+  panelName: string;
+  requestPanel: ReactNode;
+} {
+  const tabs = request ? [...RESPONSE_TABS, REQUEST_TAB] : RESPONSE_TABS;
+  const shownTab = activeTab === "request" && !request ? "tree" : activeTab;
+  return {
+    tabs,
+    shownTab,
+    panelName: tabs.find((tab) => tab.key === shownTab)?.label ?? "",
+    requestPanel:
+      shownTab === "request" && request ? (
+        <SentRequestView request={request} />
+      ) : null,
+  };
+}
 
 function normalizeHeaderName(name: string): string {
   return name.trim().toLowerCase();
@@ -323,13 +370,6 @@ interface PendingExtraction {
   readonly anchorRect: DOMRect;
 }
 
-function formatBytes(bytes: number | undefined): string {
-  if (bytes === undefined || !Number.isFinite(bytes)) return "Not captured";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).length;
 }
@@ -472,6 +512,7 @@ function getMetricRows(
   response: ApiResponse,
   metadata: NodeResultMetadata | undefined,
   bodyText: string,
+  request: ResponseInspectorProps["request"],
 ) {
   const responseSizeBytes = metadata?.responseSizeBytes ?? byteLength(bodyText);
   const responseTimeMs = metadata?.responseTimeMs ?? response.responseTime;
@@ -487,7 +528,11 @@ function getMetricRows(
       value: `${response.responseTime} ms`,
       icon: GaugeCardIcon,
     },
-    { label: "Request size", value: "Not captured", icon: NetworkCardIcon },
+    {
+      label: "Request size",
+      value: formatBytes(requestSize(request)),
+      icon: NetworkCardIcon,
+    },
     {
       label: "Response size",
       value: formatBytes(responseSizeBytes),
@@ -502,12 +547,13 @@ export function ResponseInspector({
   rawBody,
   filterQuery = "",
   sentCookies,
+  request,
   extractors,
   onAddExtractor,
   onRemoveExtractor,
 }: ResponseInspectorProps) {
   const [activeTab, setActiveTab] = useState<ResponseInspectorTab>(() =>
-    getDefaultTab(response, metadata),
+    initialTab(response, metadata, request),
   );
   const [headerFilter, setHeaderFilter] = useState("");
   const [copied, setCopied] = useState(false);
@@ -684,7 +730,16 @@ export function ResponseInspector({
     // The library caps the tree at 600px; it fills its well instead.
     maxWidth: "none",
   } as const;
-  const metricRows = getMetricRows(response, effectiveMetadata, bodyText);
+  const metricRows = getMetricRows(
+    response,
+    effectiveMetadata,
+    bodyText,
+    request,
+  );
+  const { tabs, shownTab, panelName, requestPanel } = tabsFor(
+    activeTab,
+    request,
+  );
   const showJsonPreview = isJsonContent(contentType, response.body, bodyFormat);
   const showHtmlPreview = isHtmlContent(contentType, bodyFormat);
   const showImagePreview = isImageContent(contentType, bodyFormat);
@@ -713,38 +768,10 @@ export function ResponseInspector({
             aria-label="Filter response headers"
           />
 
-          <div className="overflow-auto rounded-(--aw-radius-md)">
-            <table className="min-w-full divide-y divide-border text-body">
-              <thead className="bg-surface-overlay text-left text-xs text-text-secondary">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Name</th>
-                  <th className="px-3 py-2 font-semibold">Value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border text-text-primary">
-                {filteredHeaders.map(([key, value]) => (
-                  <tr key={key}>
-                    <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text-primary truncate max-w-[200px]">
-                      {key}
-                    </td>
-                    <td className="px-3 py-2 align-top font-mono text-xs break-all">
-                      {value}
-                    </td>
-                  </tr>
-                ))}
-                {filteredHeaders.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={2}
-                      className="px-3 py-6 text-center text-body text-text-secondary"
-                    >
-                      No headers match the current filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <NameValueTable
+            rows={filteredHeaders}
+            empty="No headers match the current filter."
+          />
         </div>
       </Card>
     </div>
@@ -979,24 +1006,27 @@ export function ResponseInspector({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setActiveTab(getDefaultTab(response, metadata))}
+          onClick={() => setActiveTab(initialTab(response, metadata, request))}
         >
           Auto tab
         </Button>
       </div>
 
       <PanelTabs
-        tabs={RESPONSE_TABS}
-        activeTab={activeTab}
+        textOnly
+        tabs={tabs}
+        activeTab={shownTab}
         onTabChange={(key) => setActiveTab(key as ResponseInspectorTab)}
       />
 
       <div
-        id={`panel-tab-${activeTab}`}
+        id={`panel-tab-${shownTab}`}
         role="tabpanel"
         className="flex flex-1 min-h-0 flex-col gap-4"
+        aria-label={panelName}
       >
-        {activeTab === "tree" && (
+        {requestPanel}
+        {shownTab === "tree" && (
           <Card
             title="Response body tree"
             icon={BracesCardIcon}

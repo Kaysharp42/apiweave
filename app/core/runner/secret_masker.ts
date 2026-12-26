@@ -186,13 +186,14 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     return masked
   }
 
-  const mask = (value: unknown, data: boolean): unknown => {
+  const mask = (value: unknown, data: boolean, under = ""): unknown => {
     if (typeof value === "string") return maskString(value)
     if (typeof value === "number") return data && numbers.has(value) ? SECRET_PLACEHOLDER : value
     if (Array.isArray(value)) return value.map((entry) => mask(entry, data))
     if (value === null || typeof value !== "object") return value
     return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [maskString(key), mask(entry, data || DATA_KEYS.has(key))]),
+      // `request.body` is what a step sent, as text or form fields: its numbers are file sizes, not data.
+      Object.entries(value).map(([key, entry]) => [maskString(key), mask(entry, data || (DATA_KEYS.has(key) && !(under === "request" && key === "body")), key)]),
     )
   }
   const masker = (<T>(value: T, data = false): T => mask(value, data) as T) as SecretMasker
