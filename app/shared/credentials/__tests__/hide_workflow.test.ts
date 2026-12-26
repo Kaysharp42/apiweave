@@ -75,6 +75,10 @@ describe("hideWorkflowCredentials", () => {
     ["a query row that only an address names", { queryParams: [{ key: "code", value: X }] }],
     ["an element named SECRET with children", { body: `<SECRET><v>${X}</v></SECRET>` }],
     ["an element named SECRET with CDATA", { body: `<SECRET><![CDATA[${X}]]></SECRET>` }],
+    ["an element named SECRET with no end", { body: `<SECRET>${X}` }],
+    ["an element named SECRET inside another", { body: `<SECRET>${X}<SECRET>a</SECRET></SECRET>` }],
+    ["an element named SECRET with no end before a closed one", { body: `<SECRET>${X} <SECRET>a</SECRET>` }],
+    ["a typed password of several words", { action: "fill", locator: { kind: "label", value: "Password" }, value: `correct horse ${X}` }],
     ["a login after a reference with spaces, in a text", { body: json({ note: `go to https://{{ env.U }}:${X}@x.test now` }) }],
     ["a GraphQL default in quotes under a type named as a credential", { graphql: { query: `query ($password: Password = "${X}") { a }` } }],
   ])("hides %s, leaving nothing of it behind", (_, node) => {
@@ -142,6 +146,36 @@ describe("hideWorkflowCredentials", () => {
 
   it("finds a mark that is written percent-encoded, in any case", () => {
     expect(findMarkedPlaces({ a: ["x?y=%3cSecret%3e"] }, "<SECRET>")).toEqual(["a[0]"])
+  })
+
+  it.each(["#/login", "#/orders/42", "#top", "#/list?page=2", "#/docs#intro", "#:~:text=a%20b"])(
+    "keeps the fragment %s", (fragment) => {
+      const node = { url: `https://app.test/${fragment}` }
+      expect(hideWorkflowCredentials(node, "<REDACTED>")).toStrictEqual(node)
+    })
+
+  it.each([
+    ["#access_token=abc&state=x", "#access_token=<REDACTED>&state=x"],
+    ["#/reset?token=abc", "#/reset?token=<REDACTED>"],
+    ["#/a/eyJa.eyJb.cc", "#/a/<REDACTED>"],
+    ["#view=eyJa.eyJb.cc&page=2", "#view=<REDACTED>&page=2"],
+    // What the address rules cannot take apart is hidden whole.
+    ["#access_token%3Dabc", "#<REDACTED>"],
+    ["#state=x&access_token%3Dabc", "#<REDACTED>"],
+    ["#%2Freset%3Ftoken%3Dabc", "#<REDACTED>"],
+    ["#/cb/access_token=abc", "#<REDACTED>"],
+    ["#/a;token=abc", "#<REDACTED>"],
+    ["#to=/a?token=abc", "#<REDACTED>"],
+    ["#/a?next=/b?token=abc", "#<REDACTED>"],
+    ["#access token=abc", "#<REDACTED>"],
+  ])("shows the fragment %s as %s", (fragment, shown) => {
+    expect(hideWorkflowCredentials({ url: `https://app.test/${fragment}` }, "<REDACTED>")).toStrictEqual({ url: `https://app.test/${shown}` })
+  })
+
+  it("hides a fragment that is the end of a password, and keeps a line of text after an address", () => {
+    expect(config({ url: `https://u:12#${X}@x.test/` })).not.toContain(X)
+    const note = { content: "https://x.test/docs#intro then set page=2" }
+    expect(config(note)).toBe(json({ nodes: [{ config: note }] }))
   })
 
   it("hides a cookie that is more than a reference", () => {

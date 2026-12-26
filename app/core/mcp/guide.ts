@@ -966,7 +966,8 @@ conflicts and node search, which cannot match a withheld value.
 It cannot know every credential. One under another name, in a list of
 JSON-RPC params, in a binary message, in the path of an address, in free prose,
 in a workflow's name or tags, in the text of a script error or passed to a script
-function is shown.
+function is shown. So is a text of several words that a browser step expects on
+the page (\`expect-text\`), also at a password field.
 
 Cookie values are always withheld. Addresses keep their shape; what they lose
 over this bridge is listed under Run reads below.
@@ -1030,9 +1031,12 @@ withheld in every address field: any field named \`url\`, a browser
 \`actual\` when it is a URL. In those fields the value of a query parameter
 whose name suggests a credential (\`access_token\`, \`password\`, \`api_key\`) or
 whose value looks like one reads \`<SECRET>\` (form-encoded, \`%3CSECRET%3E\`).
-A login, a fragment and a path segment that looks like a credential read the same
-way in a field named \`url\`, and are dropped from the others; other parameters
-and the path are kept, so \`?page=2\` still reads.
+In a field named \`url\`, a login and a path segment that looks like a credential
+read \`<SECRET>\` too, and the fragment is read like the rest of the address:
+\`#/orders/42\` stays, \`#access_token=…\` loses its value, and a fragment that
+cannot be taken apart reads \`#<SECRET>\`. The other address fields drop login,
+fragment and such a segment. Other parameters and the path are kept, so
+\`?page=2\` still reads.
 A run variable that holds an address (\`runs_get\` with \`variables: true\`) is
 not an address field: it reads as stored unless its name suggests a
 credential. To see an address whole, open the run in the desktop app.

@@ -11,6 +11,10 @@ import {
 import { isSyncSensitiveKey } from "@shared/credentials/credentials"
 
 describe("what an agent read marks and an export leaves out", () => {
+  it("judges the fragment of a page address outside typed content too", () => {
+    expect(sanitizeAgentReadValue({ url: "https://x.test/#/reset?token=abc" })).toEqual({ url: "https://x.test/#/reset?token=<SECRET>" })
+  })
+
   it("marks a removed auth value, and keeps a login of references only", () => {
     const data = {
       url: "https://{{variables.u}}:{{secrets.P}}@x.test/a",

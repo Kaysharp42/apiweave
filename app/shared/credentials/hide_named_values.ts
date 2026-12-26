@@ -132,13 +132,13 @@ function elementValue(text: string, at: number, name: string, hiding: Hiding): F
 }
 
 /**
- * The mark `<SECRET>` that an earlier pass wrote reads as an opening tag. An
- * element of that name is closed before the next one opens. `<REDACTED>` is no
- * credential's name.
+ * The mark `<SECRET>` that an earlier pass wrote reads as an opening tag. A
+ * value follows an element's tag directly, or the element is closed before the
+ * next one opens. `<REDACTED>` is no credential's name.
  */
 function isMark(text: string, at: number, name: string): boolean {
   const end = at + name.length
-  if (name !== "SECRET" || text[at - 1] !== "<" || text[end] !== ">") return false
+  if (name !== "SECRET" || text[at - 1] !== "<" || text[end] !== ">" || /\w/.test(text[end + 1] ?? "")) return false
   const tags = new RegExp(`<(/?)${name}[\\s/>]`, "g")
   tags.lastIndex = end
   return tags.exec(text)?.[1] !== "/"

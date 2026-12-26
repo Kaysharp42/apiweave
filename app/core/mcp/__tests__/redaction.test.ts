@@ -148,6 +148,28 @@ describe("what MCP reads withhold", () => {
     expect(json(response)).not.toContain("<SECRET>")
   })
 
+  it("reads the fragment of a page address by the address rules, so that a route is saved as it was", async () => {
+    const page = (nodeId: string, fragment: string) => step(nodeId, "browser", { action: "navigate", url: `https://app.test/${fragment}` })
+    const nodes = [
+      page("route", "#/login"), page("order", "#/orders/42"), page("anchor", "#top"), page("list", "#/list?page=2"),
+      page("implicit", "#access_token=abc&state=x"), page("reset", "#/reset?token=abc"), page("jwt", `#/a/${JWT}`),
+      page("unsplit", "#/cb/access_token=abc"),
+    ]
+    await dispatch("workflows", "patch", { workspaceId, workflowId, upsertNodes: nodes })
+    const read = await call("workflows_get", { workflowId, view: "nodes", nodeIds: nodes.map((node) => node.nodeId) })
+    const shown = (read.result["nodes"] as Array<{ config: { url: string } }>).map((node) => node.config.url.slice("https://app.test/".length))
+    expect(shown).toEqual([
+      "#/login", "#/orders/42", "#top", "#/list?page=2",
+      "#access_token=<SECRET>&state=x", "#/reset?token=<SECRET>", "#/a/<SECRET>", "#<SECRET>",
+    ])
+
+    const before = await stored()
+    const [route] = read.result["nodes"] as Array<{ config: unknown }>
+    const written = await call("workflows_patch", { workflowId, upsertNodes: [{ nodeId: "route", config: route!.config }] })
+    expect(written.ok, written.text).toBe(true)
+    expect(json(JSON.parse(await stored()).nodes)).toBe(json(JSON.parse(before).nodes))
+  })
+
   it("does not let a node search find out a withheld value", async () => {
     expect((await call("workflows_searchNodes", { workflowId, query: `${X}6` })).result["totalMatched"]).toBe(0)
     expect((await call("workflows_searchNodes", { workflowId, query: "password" })).result["totalMatched"]).toBeGreaterThan(0)
@@ -182,7 +204,7 @@ describe("what MCP reads withhold", () => {
     await writtenBack("environments_update", { environmentId, swaggerDocUrl: environment["swaggerDocUrl"] }, "swaggerDocUrl")
     const [preset] = (await call("nodePresets_list")).result["items"] as Array<{ presetId: string; config: unknown }>
     await writtenBack("nodePresets_update", { presetId: preset!.presetId, config: preset!.config }, "config")
-    expect(await stored()).toBe(before)
+    expect(await held()).toBe(original)
 
     const patched = await call("workflows_patch", { workflowId, upsertNodes: [{ nodeId: "grpc", label: "Renamed" }] })
     expect(patched.ok, patched.text).toBe(true)

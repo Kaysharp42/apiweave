@@ -10,7 +10,7 @@
 
 import type { JsonValue } from "@shared/types/JsonValue"
 import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isDigitTokenCount, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, isTokenCount, REF_SPAN_RE } from "@shared/credentials/credentials"
-import { findMarkedPlaces, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
+import { findMarkedPlaces, hideFragment, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
 /** Placeholder written in place of a redacted secret value. */
@@ -567,7 +567,7 @@ function sanitizeBodyForAgentRead(body: string): string {
  *
  * Applied to every field named `url` in an export, and to a browser step's
  * address-valued evidence in an agent read (`run_evidence.ts`). An agent read of
- * a `url` field marks what this drops.
+ * a `url` field marks what this drops, and reads the fragment instead.
  * `keepsCounts` leaves the digits of a token count in the query.
  */
 export function sanitizeUrlForExport(value: string, keepsCounts = false): string {
@@ -596,6 +596,12 @@ export function sanitizeUrlWithReferences(
   isSensitiveKey: (key: string, value: string) => boolean,
   removed = "",
 ): string {
+  // A marked copy is read and saved again: a route such as `#/login` has to survive it.
+  const hash = removed === "" ? -1 : value.indexOf("#")
+  if (hash >= 0) {
+    const address = value.slice(0, hash)
+    return sanitizeUrlWithReferences(address, blank, isSensitiveKey, removed) + hideFragment(address, value.slice(hash), removed)
+  }
   const { tokenized, restore } = tokenizeUrlReferences(value)
   const parsed = parseTokenizedUrl(tokenized, value)
   if (parsed === undefined) {
@@ -655,7 +661,8 @@ function parseTokenizedUrl(
 
 /**
  * Strip userinfo, fragment and any credential-looking path segment, putting
- * `mark` where each was. A marked copy keeps a login made of references only.
+ * `mark` where a login or a segment was; a marked copy brings no fragment here,
+ * and keeps a login made of references only.
  * Returns whether it changed anything.
  */
 function redactUrlComponents(url: URL, mark: string, restore: (text: string) => string): boolean {
@@ -667,7 +674,7 @@ function redactUrlComponents(url: URL, mark: string, restore: (text: string) => 
     changed = true
   }
   if (url.hash !== "") {
-    url.hash = mark
+    url.hash = ""
     changed = true
   }
   const sanitizedPath = url.pathname
