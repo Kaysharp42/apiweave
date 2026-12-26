@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 import { createSecretMasker } from "../../runner/secret_masker"
 import {
   findRedactedPlaceholders,
-  isSyncSensitiveKey,
   redactUrlForRunHistory,
   sanitizeAgentReadValue,
   sanitizeExportValue,
   sanitizeUrlWithReferences,
   sanitizeVariablesForExport,
 } from "../secret_utils"
+import { isSyncSensitiveKey } from "@shared/credentials/credentials"
 
 describe("sanitizeExportValue", () => {
   it("keeps a count of tokens: a number in a body, digits in a header, query or form", () => {

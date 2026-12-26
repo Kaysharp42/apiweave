@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **MCP reads hide credentials typed into a workflow in every kind of body and step.** Earlier versions showed a connected agent some of them, for example in a JSON body with an unquoted `{{...}}` reference, a SOAP, gRPC or WebSocket message or a browser step. Keep credentials in secrets, and replace any that an agent may have read.
+
 ### Added
 
 - **A failed check in a run's video leads to the step it read.** A link under the video names the step and goes to it, also inside a called workflow. In a run bundle, checks in `films/` say which rule and which step they read, and steps and workflows that did not run say why as a fixed code.
@@ -44,6 +48,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **A blocked run no longer fills the screen with one message.** Steps that need review are counted in one message, and every other problem gets its own, naming the step. Messages wait their turn, three at a time, and a long one scrolls.
 - **Recorder warnings are no longer missed.** When several arrived together, the older ones could expire before they were shown.
 - **A film no longer shows a broken character where a long text is cut.** An emoji at the cut was split in two, and showed as �.
+- **The AI prompt of the JSON editor includes the current workflow** when **Include current workflow JSON (for updating)** is ticked, with its credentials hidden. No released version put the workflow into the prompt.
 
 ## [1.7.1] — 2026-12-26
 

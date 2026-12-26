@@ -267,7 +267,9 @@ export class IpcRouter {
     // so its zod failure must throw (HTTP-500 equivalent), not read as a client
     // `validation` error.
     const validated = this.parseOutput(handler, request, output)
-    return this.buildSuccessEnvelope(validated, opts)
+    // A config schema is the app's own text: nothing in it was typed by anybody.
+    const isSchema = request.domain === "workflows" && request.action === "nodeSchema"
+    return this.buildSuccessEnvelope(validated, isSchema ? undefined : opts)
   }
 
   /** A caller whose reads are redacted also has its writes checked for the

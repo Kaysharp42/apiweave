@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { hideNamedValues } from "../hide_named_values"
 
 const H = "<SECRET>"
+const hide = (text: string): string => hideNamedValues(text, { mark: H })
 
 describe("hideNamedValues", () => {
   it.each([
@@ -13,7 +14,7 @@ describe("hideNamedValues", () => {
     ["a cut JSON text", '{"a":1,"password":"abc', `{"a":1,"password":"${H}`],
     ["a cut object", '{"token":{"v":"abc', `{"token":"${H}"`],
     ["NDJSON", '{"password":"a"}\n{"password":"b"}', `{"password":"${H}"}\n{"password":"${H}"}`],
-    ["JSON in a string", '{"payload":"{\\"password\\":\\"a\\\\\\"b\\",\\"pin\\":1}","x":"y"}', `{"payload":"{\\"password\\":\\"${H}\\",\\"pin\\":1}","x":"y"}`],
+    ["JSON in a string", '{"payload":"{\\"password\\":\\"a\\\\\\"b\\",\\"pin\\":1}","x":"y"}', `{"payload":"{\\"password\\":\\"${H}\\",\\"pin\\":\\"${H}\\"}","x":"y"}`],
     ["a number in JSON in a string", '{"p":"{\\"token\\":77}"}', `{"p":"{\\"token\\":\\"${H}\\"}"}`],
     ["a form", "grant_type=password&password=a b&x=1&pass%77ord=c&a*b=2&user%5Bpwd%5D=d", `grant_type=password&password=${H}&x=1&pass%77ord=${H}&a*b=2&user%5Bpwd%5D=${H}`],
     ["JSON in an encoded form field", "data=%7B%22user%22%3A%22ada%22%2C%22password%22%3A%22a+b%22%7D&x=1", `data=%7B%22user%22%3A%22ada%22%2C%22password%22%3A%22${H}%22%7D&x=1`],
@@ -23,10 +24,10 @@ describe("hideNamedValues", () => {
       `<soap:Body><wsse:Password Type="x#PasswordText">${H}</wsse:Password><user token="${H}" id="7"/><apiKey>${H}</apiKey></soap:Body>`],
     ["cut XML", "<a><password>abc", `<a><password>${H}`],
     ["a GraphQL literal", 'mutation($password: String!) { token: login(password: "a", pin: 2, secret: 3, block: """x""", pwd: """y"z""") }',
-      `mutation($password: String!) { token: login(password: "${H}", pin: 2, secret: ${H}, block: """x""", pwd: """${H}""") }`],
+      `mutation($password: String!) { token: login(password: "${H}", pin: ${H}, secret: ${H}, block: """x""", pwd: """${H}""") }`],
     ["GraphQL in JSON", '{"query":"{ login(password: \\"a\\") }","variables":{"password":"b"}}', `{"query":"{ login(password: \\"${H}\\") }","variables":{"password":"${H}"}}`],
   ])("hides the values in %s and nothing else", (_format, text, hidden) => {
-    expect(hideNamedValues(text)).toBe(hidden)
+    expect(hide(text)).toBe(hidden)
   })
 
   it.each([
@@ -38,7 +39,7 @@ describe("hideNamedValues", () => {
     "if (token == other) { use(\"<token\") }",
     "dG9rZW4==",
   ])("leaves %s as it is", (text) => {
-    expect(hideNamedValues(text)).toBe(text)
+    expect(hide(text)).toBe(text)
   })
 
   const counts = [
@@ -48,7 +49,7 @@ describe("hideNamedValues", () => {
     ["GraphQL and XML", "{ ask(maxTokens: 50) } <max_tokens>50</max_tokens>"],
   ]
   it.each(counts)("shows a number of tokens in %s", (_format, text) => {
-    expect(hideNamedValues(text)).toBe(text)
+    expect(hide(text)).toBe(text)
   })
 
   it.each([
@@ -56,11 +57,11 @@ describe("hideNamedValues", () => {
     ["a text in a form", "tokens=abc&max_tokens=5x", `tokens=${H}&max_tokens=${H}`],
     ["a number under any other name", '{"token":1,"otp":123456,"token_id":7,"tokens_secret":8}', `{"token":"${H}","otp":"${H}","token_id":"${H}","tokens_secret":"${H}"}`],
   ])("still hides %s", (_case, text, hidden) => {
-    expect(hideNamedValues(text)).toBe(hidden)
+    expect(hide(text)).toBe(hidden)
   })
 
   it("still hides what follows an unclosed tag", () => {
-    expect(hideNamedValues('{"a":"<token","password":"abc"}')).toBe(`{"a":"<token","password":"${H}"}`)
+    expect(hide('{"a":"<token","password":"abc"}')).toBe(`{"a":"<token","password":"${H}"}`)
   })
 
   it("reads a text once, however it is built", { timeout: 60_000 }, () => {
@@ -68,7 +69,7 @@ describe("hideNamedValues", () => {
     for (const piece of adversaries) {
       const text = piece.repeat(Math.ceil((2 * 1024 * 1024) / piece.length))
       const started = performance.now()
-      hideNamedValues(text)
+      hide(text)
       // Once through takes under a second. Reading on from each of 200,000 pieces would take minutes.
       expect(performance.now() - started, piece).toBeLessThan(10_000)
     }

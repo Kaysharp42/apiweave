@@ -1,8 +1,7 @@
-import { isTokenCount } from "@shared/credentials/credentials"
-import { SECRET_PLACEHOLDER, isSentSensitiveName } from "./secret_utils"
+import { isSentSensitiveName, isTokenCount } from "./credentials"
 
 /*
- * Hides, inside the text of a sent body, every value whose name says it is a
+ * Hides, inside a text such as a request body, every value whose name says it is a
  * credential: JSON, form-encoded, multipart, XML and GraphQL, also JSON inside
  * a string or an encoded field. Only the value is replaced, so the rest stays
  * byte for byte and a cut or broken body needs no parse. It reads the text
@@ -14,6 +13,17 @@ interface Hidden {
   readonly start: number
   readonly end: number
   readonly with: string
+}
+
+export interface Hiding {
+  /** What stands where a value was. */
+  readonly mark: string
+  /** A value that stays although its name says credential. */
+  readonly keeps?: (value: string) => boolean
+  /** The text is code: only a value in quotes is one, the rest is an expression. */
+  readonly quotedOnly?: boolean
+  /** A bare word after `name:` is a type or an alias also where it ends its line, as in GraphQL. */
+  readonly typed?: boolean
 }
 
 /** What was looked at: the value to replace, if any, and where to go on. */
@@ -31,15 +41,17 @@ const LITERAL_END = /[,}\])\s"<\\&]/g
 /** A value that is a form-encoded JSON or XML text. */
 const ENCODED_TEXT = /%(?:7B|5B|3C)/iy
 const UNRESOLVED = /^\{\{[^{}]*\}\}$/
+/** A text that starts as a form body does, `name=`. */
+const FORM_TEXT = /^[\w.[\]%+-]+=/
+const FIELD_END = /[&\r\n]/g
+/** What is written on to a `{{…}}` and belongs to the same value. */
+const AFTER_REFERENCE = /(?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^\s,;}\])&"'<\\])*/y
+/** `"name": "password", "value"`, with up to four short members between the two. */
+const PAIR_VALUE =
+  /(?:[ \t\r\n]*,[ \t\r\n]*\\*["']?(?!value\b)[\w-]{1,40}\\*["']?[ \t\r\n]*:[ \t\r\n]*(?:\\*"[^"\\\r\n]{0,200}\\*"|[\w.-]{1,40})){0,4}[ \t\r\n]*,[ \t\r\n]*\\*["']?value\b/y
 
-export function hideNamedValues(text: string): string {
-  return replace(text, findHidden(text, true))
-}
-
-/** The value of one form field: hidden whole under a credential's name, else read as a text of its own. */
-export function hideFieldValue(name: string, fieldValue: string): string {
-  if (!isSentSensitiveName(name) || isTokenCount(name, fieldValue)) return hideNamedValues(fieldValue)
-  return isHarmless(fieldValue) ? fieldValue : SECRET_PLACEHOLDER
+export function hideNamedValues(text: string, hiding: Hiding): string {
+  return replace(text, findHidden(text, hiding, true))
 }
 
 function replace(text: string, hidden: readonly Hidden[]): string {
@@ -52,11 +64,11 @@ function replace(text: string, hidden: readonly Hidden[]): string {
   return out + text.slice(done)
 }
 
-function findHidden(text: string, decode: boolean): Hidden[] {
+function findHidden(text: string, hiding: Hiding, decode: boolean): Hidden[] {
   const hidden: Hidden[] = []
   const names = new RegExp(NAME)
   for (let match = names.exec(text); match !== null; match = names.exec(text)) {
-    const found = look(text, match.index, match[0], decode)
+    const found = look(text, match.index, match[0], hiding, decode)
     if (found === undefined) continue
     if (found.hidden) hidden.push(found.hidden)
     names.lastIndex = Math.max(names.lastIndex, found.next)
@@ -65,12 +77,14 @@ function findHidden(text: string, decode: boolean): Hidden[] {
 }
 
 /** The value `name` stands for, by the shape around it; undefined when there is none to skip. */
-function look(text: string, at: number, raw: string, decode: boolean): Found | undefined {
+function look(text: string, at: number, raw: string, hiding: Hiding, decode: boolean): Found | undefined {
   const end = at + raw.length
-  return elementValue(text, at, raw) ?? partValue(text, at, raw) ?? assignedValue(text, end, raw, decode)
+  return elementValue(text, at, raw, hiding) ?? partValue(text, at, raw, hiding) ?? formValue(text, at, raw, hiding) ??
+    pairValue(text, end, raw, hiding) ?? assignedValue(text, end, raw, hiding, decode)
 }
 
-function decodedName(raw: string): string {
+/** A percent-encoded name as it reads. */
+export function decodeName(raw: string): string {
   try {
     return decodeURIComponent(raw.replace(/\+/g, " "))
   } catch {
@@ -80,24 +94,24 @@ function decodedName(raw: string): string {
 }
 
 /** Nothing to hide: empty, a literal that is no credential, or a placeholder nothing filled. */
-function isHarmless(value: string): boolean {
+export function isHarmlessValue(value: string, { mark, keeps }: Hiding): boolean {
   const trimmed = value.trim()
   return trimmed === "" || trimmed === "null" || trimmed === "true" || trimmed === "false" || trimmed === "{}" || trimmed === "[]" ||
-    trimmed === SECRET_PLACEHOLDER || UNRESOLVED.test(trimmed)
+    trimmed === mark || UNRESOLVED.test(trimmed) || keeps?.(trimmed) === true
 }
 
-function value(text: string, start: number, end: number, next: number, replacement = SECRET_PLACEHOLDER): Found {
-  return isHarmless(text.slice(start, end)) ? { next } : { hidden: { start, end, with: replacement }, next }
+function value(text: string, start: number, end: number, next: number, hiding: Hiding, replacement = hiding.mark): Found {
+  return isHarmlessValue(text.slice(start, end), hiding) ? { next } : { hidden: { start, end, with: replacement }, next }
 }
 
 /** A value written without quotes, or as the text of an element or a part, where a number is a number. */
-function textValue(name: string, text: string, start: number, end: number, next: number, replacement?: string): Found {
-  return isTokenCount(name, text.slice(start, end)) ? { next } : value(text, start, end, next, replacement)
+function textValue(name: string, text: string, start: number, end: number, next: number, hiding: Hiding, replacement?: string): Found {
+  return isTokenCount(name, text.slice(start, end)) ? { next } : value(text, start, end, next, hiding, replacement)
 }
 
 // ── <name …>value</name> ──
 
-function elementValue(text: string, at: number, name: string): Found | undefined {
+function elementValue(text: string, at: number, name: string, hiding: Hiding): Found | undefined {
   let open = at - 1
   if (text[open] === ":") {
     // A namespace prefix, such as <wsse:Password>.
@@ -112,12 +126,12 @@ function elementValue(text: string, at: number, name: string): Found | undefined
   if (inTag < 0 || text[close - 1] === "/") return undefined
   const closing = text.indexOf(`</${text.slice(open + 1, at + name.length)}`, close + 1)
   const end = closing < 0 ? text.length : closing
-  return textValue(name, text, close + 1, end, end)
+  return textValue(name, text, close + 1, end, end, hiding)
 }
 
 // ── Content-Disposition: form-data; name="name", a blank line, value ──
 
-function partValue(text: string, at: number, name: string): Found | undefined {
+function partValue(text: string, at: number, name: string, hiding: Hiding): Found | undefined {
   const after = at + name.length
   if (text[after] !== "\"" || !/\Wname="$/i.test(text.slice(Math.max(0, at - 7), at))) return undefined
   if (!text.slice(Math.max(0, at - 200), at).toLowerCase().includes("content-disposition") || !isSentSensitiveName(name)) return undefined
@@ -127,7 +141,41 @@ function partValue(text: string, at: number, name: string): Found | undefined {
   const start = after + blank.index + blank[0].length
   const boundary = text.indexOf("\n--", start)
   const end = boundary < 0 ? text.length : boundary - (text[boundary - 1] === "\r" ? 1 : 0)
-  return textValue(name, text, start, Math.max(start, end), Math.max(start, end))
+  return textValue(name, text, start, Math.max(start, end), Math.max(start, end), hiding)
+}
+
+// ── name=value& in a form body: all up to the next field is the value ──
+
+function formValue(text: string, at: number, name: string, hiding: Hiding): Found | undefined {
+  const end = at + name.length
+  if (hiding.quotedOnly || text[end] !== "=" || !(at === 0 || text[at - 1] === "&" || text[at - 1] === "\n")) return undefined
+  if (!FORM_TEXT.test(text) || !isSentSensitiveName(decodeName(name))) return undefined
+  const stop = endOf(text, end + 1, FIELD_END)
+  return textValue(name, text, end + 1, stop, stop, hiding)
+}
+
+function endOf(text: string, from: number, terminator: RegExp): number {
+  const search = new RegExp(terminator)
+  search.lastIndex = from
+  return search.exec(text)?.index ?? text.length
+}
+
+// ── {"name": "password", "value": "…"} ──
+
+function pairValue(text: string, end: number, raw: string, hiding: Hiding): Found | undefined {
+  if (!/^(?:name|key)$/i.test(raw)) return undefined
+  const found = assignment(text, end, false)
+  if (found?.separator !== ":") return undefined
+  const escapes = backslashesFrom(text, found.at)
+  const quote = text.slice(found.at, found.at + escapes + 1)
+  if (!/["']$/.test(quote)) return undefined
+  // A name is short.
+  const start = found.at + quote.length
+  const length = text.slice(start, start + 100).indexOf(quote)
+  const name = text.slice(start, start + length)
+  if (length < 0 || !isSentSensitiveName(name)) return undefined
+  PAIR_VALUE.lastIndex = start + length + quote.length
+  return PAIR_VALUE.test(text) ? assignedValue(text, PAIR_VALUE.lastIndex, name, hiding, false) : undefined
 }
 
 // ── name: value, name=value, "name": value ──
@@ -151,11 +199,13 @@ function backslashesFrom(text: string, at: number): number {
   return count
 }
 
-function assignment(text: string, end: number): Assignment | undefined {
+function assignment(text: string, end: number, inCode: boolean | undefined): Assignment | undefined {
   const escapes = backslashesFrom(text, end)
   const mark = text[end + escapes]
   const quote = mark === "\"" || mark === "'" ? text.slice(end, end + escapes + 1) : ""
-  const at = skip(text, end + quote.length, SPACE)
+  // In code a name can be a subscript: headers["Authorization"] = "…"
+  const subscript = inCode && quote !== "" && text[end + quote.length] === "]" ? 1 : 0
+  const at = skip(text, end + quote.length + subscript, SPACE)
   const separator = text[at]
   if (separator !== ":" && separator !== "=") return undefined
   // Not `==`, a comparison or the padding of base64, nor `=>`.
@@ -164,18 +214,33 @@ function assignment(text: string, end: number): Assignment | undefined {
   return { quote, separator, at: skip(text, at + 1, separator === "=" ? INLINE_SPACE : SPACE) }
 }
 
-function assignedValue(text: string, end: number, raw: string, decode: boolean): Found | undefined {
-  const found = assignment(text, end)
+function assignedValue(text: string, end: number, raw: string, hiding: Hiding, decode: boolean): Found | undefined {
+  const found = assignment(text, end, hiding.quotedOnly)
   if (found === undefined) return undefined
   // `$password: String!` declares a GraphQL variable and holds nothing.
   if (found.quote === "" && raw.startsWith("$")) return undefined
-  const name = decodedName(raw)
-  if (!isSentSensitiveName(name)) return decode && found.separator === "=" ? encodedValue(text, found.at) : undefined
-  return quotedValue(text, found) ?? nestedValue(text, found) ?? bareValue(text, found, name)
+  const name = decodeName(raw)
+  if (!isSentSensitiveName(name)) return decode && found.separator === "=" ? encodedValue(text, found.at, hiding) : undefined
+  const quoted = quotedValue(text, found, hiding)
+  if (quoted !== undefined || hiding.quotedOnly) return quoted
+  return lineValue(text, end - raw.length, found, name, hiding) ?? nestedValue(text, found, hiding) ??
+    bareValue(text, found, name, hiding)
+}
+
+/** `password: hunter2` on a line of its own, as YAML, STOMP and notes write it: the rest of the line. */
+function lineValue(text: string, nameAt: number, { quote, separator, at }: Assignment, name: string, hiding: Hiding): Found | undefined {
+  if (hiding.typed || separator !== ":" || quote !== "") return undefined
+  const before = text.slice(Math.max(0, nameAt - 80), nameAt)
+  if (!(nameAt <= 80 ? /(?:^|\n)[ \t]*(?:- )?$/ : /\n[ \t]*(?:- )?$/).test(before)) return undefined
+  // An object, a list or a block on the lines below.
+  if (/^(?:\{(?!\{)|\[|[|>\r\n])/.test(text.slice(at, at + 2))) return undefined
+  let end = endOf(text, at, /[\r\n]/g)
+  while (end > at && /[\s,;]/.test(text[end - 1]!)) end -= 1
+  return textValue(name, text, at, end, end, hiding)
 }
 
 /** A string in quotes, escaped as deeply as the text it is part of. */
-function quotedValue(text: string, { quote: named, at }: Assignment): Found | undefined {
+function quotedValue(text: string, { quote: named, at }: Assignment, hiding: Hiding): Found | undefined {
   const escapes = backslashesFrom(text, at)
   const quote = text[at + escapes]
   if (quote !== "\"" && quote !== "'") return undefined
@@ -184,23 +249,27 @@ function quotedValue(text: string, { quote: named, at }: Assignment): Found | un
   if (escapes === 0 && text.startsWith("\"\"\"", at)) {
     const close = text.indexOf("\"\"\"", at + 3)
     const end = close < 0 ? text.length : close
-    return value(text, at + 3, end, end + 3)
+    return value(text, at + 3, end, end + 3, hiding)
   }
   const start = at + escapes + 1
   for (let close = text.indexOf(quote, start); close >= 0; close = text.indexOf(quote, close + 1)) {
     let run = 0
     while (text[close - 1 - run] === "\\") run += 1
     // At this depth a quote closes after `escapes` backslashes, give or take escaped pairs.
-    if (run % (2 * (escapes + 1)) === escapes) return value(text, start, close - escapes, close + 1)
+    if (run % (2 * (escapes + 1)) === escapes) return value(text, start, close - escapes, close + 1, hiding)
   }
-  return value(text, start, text.length, text.length)
+  return value(text, start, text.length, text.length, hiding)
 }
 
 /** An object or a list under such a name goes whole. */
-function nestedValue(text: string, { quote, at }: Assignment): Found | undefined {
+function nestedValue(text: string, { quote, at }: Assignment, hiding: Hiding): Found | undefined {
   if (text[at] !== "{" && text[at] !== "[") return undefined
-  const end = closingBracket(text, at)
-  return value(text, at, end, end, `${quote}${SECRET_PLACEHOLDER}${quote}`)
+  let end = closingBracket(text, at)
+  if (text.startsWith("{{", at)) {
+    AFTER_REFERENCE.lastIndex = end
+    end += AFTER_REFERENCE.exec(text)![0].length
+  }
+  return value(text, at, end, end, hiding, `${quote}${hiding.mark}${quote}`)
 }
 
 /** Just behind the bracket that closes the one at `at`; the end of a text that is cut before it. */
@@ -217,24 +286,20 @@ function closingBracket(text: string, at: number): number {
   return text.length
 }
 
-function bareValue(text: string, { quote, separator, at }: Assignment, name: string): Found {
+function bareValue(text: string, { quote, separator, at }: Assignment, name: string, hiding: Hiding): Found {
   // After `:` a bare word is a type, an alias or an enum. A number, or what a JSON key holds, is a value.
   if (separator === ":" && quote === "" && !/^-?\d/.test(text.slice(at, at + 2))) return { next: at }
-  const terminator = new RegExp(separator === "=" ? FORM_END : LITERAL_END)
-  terminator.lastIndex = at
-  const end = terminator.exec(text)?.index ?? text.length
-  return textValue(name, text, at, end, end, separator === ":" ? `${quote}${SECRET_PLACEHOLDER}${quote}` : SECRET_PLACEHOLDER)
+  const end = endOf(text, at, separator === "=" ? FORM_END : LITERAL_END)
+  return textValue(name, text, at, end, end, hiding, separator === ":" ? `${quote}${hiding.mark}${quote}` : hiding.mark)
 }
 
 /** A form field whose value is encoded JSON or XML: read it decoded, and replace in it as written. */
-function encodedValue(text: string, at: number): Found | undefined {
+function encodedValue(text: string, at: number, hiding: Hiding): Found | undefined {
   ENCODED_TEXT.lastIndex = at
   if (!ENCODED_TEXT.test(text)) return undefined
-  const terminator = new RegExp(FORM_END)
-  terminator.lastIndex = at
-  const end = terminator.exec(text)?.index ?? text.length
+  const end = endOf(text, at, FORM_END)
   const { decoded, places } = decodeForm(text.slice(at, end))
-  const inner = findHidden(decoded, false).map((found) => ({ ...found, start: places[found.start]!, end: places[found.end]! }))
+  const inner = findHidden(decoded, hiding, false).map((found) => ({ ...found, start: places[found.start]!, end: places[found.end]! }))
   const written = text.slice(at, end)
   const replaced = replace(written, inner)
   return replaced === written ? { next: end } : { hidden: { start: at, end, with: replaced }, next: end }
