@@ -412,11 +412,6 @@ const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "con
  * The request to send to `nextUrl` after a `status` redirect, per the fetch
  * spec's HTTP-redirect fetch: 303 turns anything but GET/HEAD into a bodiless
  * GET, and so does 301/302 for a POST; 307/308 resend the method and body.
- * Credentials the user attached (Authorization, Cookie, Proxy-Authorization
- * and what `bound` calls one) are for the origin they named and are dropped
- * when the redirect leaves it. What only `bound` calls one stays on the usual
- * upgrade of its host to HTTPS. Dropped from the init the chain carries, so a
- * redirect back does not get them again.
  */
 function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string, bound: OriginBound | undefined): RequestInit {
   const method = (init.method ?? "GET").toUpperCase()
@@ -427,16 +422,26 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
     delete next.body
     for (const name of BODY_HEADERS) headers.delete(name)
   }
-  const { origin } = new URL(nextUrl)
-  if (new URL(currentUrl).origin !== origin) {
-    const upgrade = isHttpsUpgrade(currentUrl, nextUrl)
-    for (const [name, value] of [...headers]) {
-      if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredentialHeader(name, value) !== true)) continue
-      headers.delete(name)
-      bound?.onWithheld(name, origin)
-    }
-  }
+  dropCredentials(headers, currentUrl, nextUrl, bound)
   return next
+}
+
+/**
+ * Credentials the user attached (Authorization, Cookie, Proxy-Authorization
+ * and what `bound` calls one) are for the origin they named and are dropped
+ * when the redirect leaves it. What only `bound` calls one stays on the usual
+ * upgrade of its host to HTTPS. Dropped from the headers the chain carries, so
+ * a redirect back does not get them again.
+ */
+function dropCredentials(headers: Headers, currentUrl: string, nextUrl: string, bound: OriginBound | undefined): void {
+  const { origin } = new URL(nextUrl)
+  if (new URL(currentUrl).origin === origin) return
+  const upgrade = isHttpsUpgrade(currentUrl, nextUrl)
+  for (const [name, value] of [...headers]) {
+    if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredentialHeader(name, value) !== true)) continue
+    headers.delete(name)
+    bound?.onWithheld(name, origin)
+  }
 }
 
 /**

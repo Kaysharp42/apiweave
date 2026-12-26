@@ -1676,12 +1676,7 @@ export class WorkflowExecutor {
       originBound = await this.applyAuthForOrigin(auth, headers, queryParams, {
         signal: cancelSignal, timeoutMs: timeout * 1000, sslVerify, forceRefresh: forceRefreshToken,
       }, withheld)
-      if (auth?.type === "digest") {
-        digest = {
-          username: this.substituteVariables(auth.digest?.username ?? ""),
-          password: this.authSecret("Digest auth", "password", auth.digest?.password, true)!,
-        }
-      }
+      digest = this.digestLogin(auth)
     } catch (authError) {
       if (!(authError instanceof AuthError)) throw authError
       return withExtractorOutcomes({ status: "error", error: authError.message, method, url, duration: 0 })
@@ -3779,6 +3774,15 @@ export class WorkflowExecutor {
   }
 
   // -------------------- HTTP auth / body construction --------------------
+
+  /** What a Digest challenge is answered with; `undefined` for every other auth type. */
+  private digestLogin(auth: HttpAuthConfig | undefined): { readonly username: string; readonly password: string } | undefined {
+    if (auth?.type !== "digest") return undefined
+    return {
+      username: this.substituteVariables(auth.digest?.username ?? ""),
+      password: this.authSecret("Digest auth", "password", auth.digest?.password, true)!,
+    }
+  }
 
   /**
    * `applyAuthConfig`, and what stays with the origin when a redirect leaves
