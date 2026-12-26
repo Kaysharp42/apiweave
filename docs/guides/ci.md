@@ -45,12 +45,12 @@ apiweave run ./tests --env Staging
 ```
 
 For a repeatable pipeline, replace `latest` with the release tag you want to
-pin. Pin 1.7.0 or later for a repository in format version 3; see
+pin. Pin 1.7.1 or later for a repository in format version 3; see
 [Format version 3](git-workflows.md#format-version-3-and-older-apiweave-versions):
 
 ```bash
 curl -fsSL -o apiweave-cli.tgz \
-  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.0/apiweave-cli.tgz
+  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.1/apiweave-cli.tgz
 ```
 
 The package is named `@apiweave/cli`; it is distributed as the release tarball
@@ -121,7 +121,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 
 `--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports and evidence files you ask for.
 
-The console report lists each workflow, a line per step with its time, and the failure message and failed assertion rules under a failed step, then a summary table. It uses colour only on a terminal, and never when `NO_COLOR` is set. An [extractor that finds no value](../features/variables-and-extractors.md#when-a-value-is-missing) is a warning under the step and does not change the exit code, unless the step is set to fail on it. The JUnit and HTML files are the same reports the app exports; see [Run reports](../features/visualization-and-debugging.md#5-run-reports-junit-and-html).
+The console report lists each workflow, a line per step with its time, and the failure message and failed assertion rules under a failed step, then a summary table. It uses colour only on a terminal, and never when `NO_COLOR` is set. An [extractor that finds no value](../features/variables-and-extractors.md#when-a-value-is-missing) is a warning under the step and does not change the exit code, unless the step is set to fail on it. The JUnit and HTML files are the same reports the app exports; see [Run reports](../features/visualization-and-debugging.md#5-run-reports-junit-and-html). Report files keep values as received, so a tool that prints them must escape them.
 
 This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
 

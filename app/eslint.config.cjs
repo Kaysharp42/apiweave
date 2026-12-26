@@ -94,6 +94,11 @@ module.exports = [
     },
   },
   {
+    // The CLI's output is read by CI systems: it goes through core/runner/log_text.ts, never the console.
+    files: ["core/cli/**/*.ts", "core/runner/**/*.ts"],
+    rules: { "no-console": "error" },
+  },
+  {
     files: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
     rules: {
       "no-console": "off",

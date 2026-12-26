@@ -27,7 +27,10 @@ beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests += 1
     onRequest()
-    if (request.url === "/cookies") {
+    if (request.url === "/away") {
+      // The same server under its other name: another origin.
+      response.writeHead(307, { location: `${baseUrl.replace("127.0.0.1", "localhost")}/health.json` }).end()
+    } else if (request.url === "/cookies") {
       response.writeHead(200, { "Set-Cookie": ["session=SENTCOOKIE1; Path=/; HttpOnly", "theme=SENTCOOKIE2; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/", "old=; Max-Age=0"] }).end()
     } else if (request.url === "/large") {
       response.writeHead(200, { "content-type": "text/plain" }).end(`${request.headers.authorization} ${"a".repeat(20_000)}`)
@@ -196,6 +199,11 @@ describe("the runs of a bundle", () => {
       queryNames: ["api", "page"], queryNamesHidden: 1, statusCode: 200, checks: { passed: 0, failed: 1, skipped: 0 }, warnings: 0,
     })
     expect(only!.steps.map((step) => step.type)).not.toContain("start")
+  })
+
+  it("count what a redirect to another origin left behind as a warning, as the reports show one", async () => {
+    await run([projectWith({ url: "{{env.baseUrl}}/away", headers: [{ key: "Authorization", value: "Bearer of-the-first-origin" }] }), ...withUrl()])
+    expect(open().runs[0]!.steps[0]).toMatchObject({ status: "passed", warnings: 1 })
   })
 
   it("name the operation a step was imported from, and what its contract found", async () => {

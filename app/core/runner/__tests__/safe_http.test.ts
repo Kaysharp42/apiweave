@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { SafeHttp, SafeUrlError, MAX_REDIRECT_HOPS, describeNetworkError } from "../safe_http"
-import type { RequestInit, Response } from "undici"
+import { SafeHttp, SafeUrlError, MAX_REDIRECT_HOPS, describeNetworkError, isHttpsUpgrade } from "../safe_http"
+import { Headers, Response, type RequestInit } from "undici"
 
 const http = new SafeHttp()
 
@@ -41,6 +41,41 @@ describe("SafeHttp.isSafeUrl / validateUrl (pure)", () => {
   it("validateUrl throws SafeUrlError for a non-http(s) URL, returns void for allowed", () => {
     expect(() => http.validateUrl("file:///etc/passwd")).toThrow(SafeUrlError)
     expect(() => http.validateUrl("http://example.com")).not.toThrow()
+  })
+})
+
+describe("the upgrade of a host to HTTPS", () => {
+  it.each([
+    ["http://example.test/a", "https://example.test/b", true],
+    ["http://example.test:80/a", "https://EXAMPLE.test:443/a", true],
+    ["http://example.test/a", "https://www.example.test/a", false],
+    ["http://example.test:8080/a", "https://example.test/a", false],
+    ["http://example.test/a", "https://example.test:8443/a", false],
+    ["http://example.test:443/a", "https://example.test/a", false],
+    ["https://example.test/a", "http://example.test/a", false],
+    ["http://example.test/a", "http://example.test:443/a", false],
+    ["https://example.test/a", "https://example.test:80/a", false],
+  ])("from %s to %s: %s", (from, to, upgrade) => {
+    expect(isHttpsUpgrade(from, to)).toBe(upgrade)
+  })
+
+  it("takes along what only the run knows to be a credential, not Authorization or Cookie", async () => {
+    const sent: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = async (url: unknown, init?: RequestInit) => {
+      sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init?.headers)) })
+      const location = "https://example.test/a?api_key=k"
+      return new Response(null, sent.length === 1 ? { status: 307, headers: { location } } : { status: 200 })
+    }
+    const withheld: string[] = []
+
+    await new SafeHttp({ fetchImpl: fetchImpl as never }).safeFetch(
+      "http://example.test/a",
+      { headers: { "X-Api-Key": "k", Authorization: "Bearer t", Cookie: "s=1" } },
+      { originBound: { isCredentialHeader: () => true, isCredentialParam: () => true, onWithheld: (name) => withheld.push(name) } },
+    )
+
+    expect(sent[1]).toEqual({ url: "https://example.test/a?api_key=k", headers: { "x-api-key": "k" } })
+    expect(withheld).toEqual(["authorization", "cookie"])
   })
 })
 

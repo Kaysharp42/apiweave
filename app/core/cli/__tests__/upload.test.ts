@@ -623,7 +623,7 @@ describe("apiweave upload", () => {
     server.fault = () => ({ status: 409, body: { code: hostile, detail: hostile.repeat(20), requestId: hostile } })
     const refused = await upload([await makeBundle("hostile")])
     expect(refused.out.split("\n")).toHaveLength(2)
-    expect(refused.out).not.toContain("##")
+    expect(refused.out).not.toMatch(/##(?:\[|vso\[|teamcity\[)/i)
     expect(refused.out).toContain("<SECRET>")
     expect(refused.out.length).toBeLessThan(1100)
 
@@ -632,6 +632,20 @@ describe("apiweave upload", () => {
       server.resultUrl = link
       expect((await upload([await makeBundle(name)])).out).toMatch(/: uploaded\.\n$/)
     }
+  })
+
+  it("masks the token before it makes the line safe", async () => {
+    const token = "awe_##[token"
+    server.fault = () => ({ status: 409, body: { detail: token } })
+    const refused = await upload([await makeBundle("token")], { APIWEAVE_TOKEN: token })
+    expect(refused.out).toContain("<SECRET>")
+    expect(refused.out).not.toContain("awe_")
+
+    // And hands the masker on, for what Node or a library prints.
+    let mask = (text: string): string => text
+    const quiet = { write: () => undefined }
+    await runUpload([await makeBundle("handed")], { env: { APIWEAVE_TOKEN: token, APIWEAVE_SERVER_URL: server.url }, cwd: dir, stdout: quiet, stderr: quiet, onMask: (next) => (mask = next) }, FAST)
+    expect(mask(token)).toBe("<SECRET>")
   })
 
   it("does not read an answer without end", async () => {

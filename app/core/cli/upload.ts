@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { parseArgs } from "node:util"
 import { Agent, type Dispatcher } from "undici"
 import { z } from "zod"
+import { logText } from "../runner/log_text"
 import { NetworkDispatchers, loadCaCertificates } from "../runner/network"
 import { createSecretMasker } from "../runner/secret_masker"
 import { isSameJob } from "./ci_context"
@@ -23,7 +24,7 @@ import { UPLOAD_TIMING, UploadEnd, createUploadServer, problemOf, refusal, type 
  * over 0.
  */
 
-const UPLOAD_USAGE = `Usage: apiweave upload <bundle>... [options]
+const UPLOAD_USAGE = logText`Usage: apiweave upload <bundle>... [options]
 
 Sends run bundles (apiweave run --bundle) to a server that receives them. The
 token is read from APIWEAVE_TOKEN. Sending a bundle again is safe, and goes on
@@ -42,6 +43,7 @@ Options:
 const PARTS_AT_ONCE = 4
 const MAX_PARTS = 10_000
 const MAX_LINE = 1000
+const LINE_BREAKS = /[\n\r\v\f\u0085\u2028\u2029]+/g
 
 /** What every answer about an upload holds. An answer that does not is not one, whatever its status. */
 const UploadSchema = z.object({
@@ -75,15 +77,16 @@ interface Sending {
 
 export async function runUpload(argv: readonly string[], io: CliIo, timing: UploadTiming = UPLOAD_TIMING): Promise<number> {
   let mask = <T>(value: T): T => value
-  // Every line starts with our own word, so that no text in it can begin a CI command.
+  // One line for each message, however many the server's text holds. Masked first: `logText` changes characters.
   const say = (stream: CliIo["stdout"], message: string): void => {
-    stream.write(`apiweave: ${mask(logLine(message)).slice(0, MAX_LINE)}\n`)
+    stream.write(logText`apiweave: ${mask(message).replace(LINE_BREAKS, " ").slice(0, MAX_LINE)}\n`)
   }
   let setup: UploadSetup | "help"
   let dispatcher: Dispatcher
   try {
     const token = io.env["APIWEAVE_TOKEN"]?.trim() ?? ""
     if (token !== "") mask = createSecretMasker([token])
+    io.onMask?.(mask)
     setup = readSetup(argv, token, io)
     if (setup === "help") {
       io.stdout.write(UPLOAD_USAGE)
@@ -177,11 +180,6 @@ const isThisMachine = (host: string): boolean => host === "localhost" || host ==
 function dispatcherOf({ server, caCerts }: UploadSetup, io: CliIo): Dispatcher {
   const proxy = server.protocol === "http:" ? {} : readProxy(undefined, io.env)
   return new NetworkDispatchers({ ...proxy, ca: loadCaCertificates(caCerts) }).dispatcherFor(server.href, true) ?? new Agent()
-}
-
-/** One line of a CI log out of text nobody here wrote: no line break, no terminal code, no `##` command of a CI system. */
-function logLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/#(?=#)/g, "# ")
 }
 
 function endOf(error: unknown, signal: AbortSignal, stop: AbortSignal | undefined, timing: UploadTiming): UploadEnd {

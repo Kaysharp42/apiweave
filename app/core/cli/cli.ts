@@ -36,6 +36,7 @@ import { convertPostmanCollection, isPostmanCollection } from "../services/postm
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
+import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
@@ -77,7 +78,8 @@ import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
  * secret references only; the
  * values come from the environment (`APIWEAVE_SECRET_<NAME>`), `--secret` or
  * `--secrets-file` and stay in memory. Every line written, and every report,
- * goes through the run's secret masker.
+ * goes through the run's secret masker, and what is written through `logText`
+ * or the console report (see ../runner/log_text.ts).
  *
  * Exit codes: 0 every run passed, 1 a test failed, 2 usage or configuration
  * error (nothing ran).
@@ -86,8 +88,10 @@ import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
 export interface CliIo {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
-  readonly stdout: { write(text: string): unknown; readonly isTTY?: boolean }
-  readonly stderr: { write(text: string): unknown }
+  readonly stdout: { write(text: LogText): unknown; readonly isTTY?: boolean }
+  readonly stderr: { write(text: LogText): unknown }
+  /** Told the run's secret masker, for what is printed outside `runCli`. */
+  readonly onMask?: (mask: (text: string) => string) => void
   /** Aborted to stop early: the runs are cancelled and the reports written with what there is. */
   readonly stop?: AbortSignal
 }
@@ -101,7 +105,7 @@ export const SECRET_ENV_PREFIX = "APIWEAVE_SECRET_"
 
 const REPORTERS = new Set(["cli", "junit", "html"])
 
-export const USAGE = `Usage: apiweave run <path> [options]
+export const USAGE = logText`Usage: apiweave run <path> [options]
        apiweave upload <bundle>... [options]   (apiweave upload --help)
 
 Runs a workspace repository (a folder holding .apiweave/format.json: every
@@ -185,29 +189,32 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   if (argv[0] === "upload") return runUpload(argv.slice(1), io)
   let mask = <T>(value: T): T => value
   const fail = (message: string): number => {
-    io.stderr.write(mask(`apiweave: ${message}\n`))
+    io.stderr.write(logText`apiweave: ${mask(message)}\n`)
     return EXIT_USAGE
   }
   let options: CliOptions | "help" | "version"
   try {
     options = parseCliArgs(argv, io.cwd)
   } catch (error) {
-    return fail(`${errorMessage(error)}\n\n${USAGE}`)
+    const code = fail(errorMessage(error))
+    for (const text of [logText`\n`, USAGE, logText`\n`]) io.stderr.write(text)
+    return code
   }
   if (options === "help") {
     io.stdout.write(USAGE)
     return EXIT_PASSED
   }
   if (options === "version") {
-    io.stdout.write(`${version}\n`)
+    io.stdout.write(logText`${version}\n`)
     return EXIT_PASSED
   }
   try {
     const secrets = collectSecrets(options, io.env)
     mask = createSecretMasker(secrets.values())
+    io.onMask?.(mask)
     const code = await execute(options, secrets, io, mask)
     if (io.stop?.aborted !== true) return code
-    io.stderr.write("apiweave: stopped early; the reports hold what ran until then\n")
+    io.stderr.write(logText`apiweave: stopped early; the reports hold what ran until then\n`)
     return EXIT_FAILED
   } catch (error) {
     return fail(errorMessage(error))
@@ -513,7 +520,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const imported = repository === undefined
       ? await importFile(bundle, postmanEnvironment, options, workspaceId, repos)
       : importRepository(repository, options, rows !== undefined, workspaceId, repos)
-    for (const note of imported.notes) io.stderr.write(mask(`apiweave: ${note}\n`))
+    for (const note of imported.notes) io.stderr.write(logText`apiweave: ${mask(note)}\n`)
     const { targets } = imported
     if (options.bundle !== undefined) requireBundleIds(repos.workflows.listIdentities(workspaceId))
 
@@ -639,7 +646,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const plan = planOf(input)
     writeReports(masked, options, io, frameOf(plan), evidence)
     if (evidence !== undefined && evidence.missingScreenshots > 0) {
-      io.stderr.write(`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
+      io.stderr.write(logText`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
     }
     return await finish(input, plan, passed)
   } finally {
@@ -705,10 +712,10 @@ async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) =>
       if (!isDiskFull(error) || pictures?.dropFootage() !== true) throw error
       await write()
     }
-    if (pictures?.droppedFootage === true) io.stderr.write("apiweave: the disk is full, so the run bundle holds no footage\n")
-    if (options.reporters.has("cli")) io.stdout.write(`Run bundle: ${options.bundle}\n`)
+    if (pictures?.droppedFootage === true) io.stderr.write(logText`apiweave: the disk is full, so the run bundle holds no footage\n`)
+    if (options.reporters.has("cli")) io.stdout.write(logText`Run bundle: ${options.bundle!}\n`)
   } catch (error) {
-    io.stderr.write(mask(`apiweave: the run bundle could not be written: ${errorMessage(error)}\n`))
+    io.stderr.write(logText`apiweave: the run bundle could not be written: ${mask(errorMessage(error))}\n`)
   }
 }
 
@@ -1091,7 +1098,7 @@ function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, frame
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd, frame), "utf8")
-    if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
+    if (options.reporters.has("cli")) io.stdout.write(logText`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }
 

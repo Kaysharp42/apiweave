@@ -11,6 +11,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import type { Workflow } from "@shared/types/Workflow"
 import type { LoadRun } from "@shared/types/LoadRun"
+import { logSafeValues, type LogText } from "./log_text"
 import { errorKind } from "./stored_error"
 
 /**
@@ -409,7 +410,11 @@ function nodeCase({ nodeId, node, type, outcome, result, message }: ReachedStep,
 function passedWarnings(result: RunResult | undefined): string[] {
   const contract = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule)
   const called = subWorkflowWarning(result?.subWorkflow ?? {})
-  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
+  return [...redirectLines(result), ...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
+}
+
+function redirectLines(result: RunResult | undefined): string[] {
+  return result?.redirectWarning === undefined ? [] : [result.redirectWarning]
 }
 
 /** A passed browser step's evidence note, shown without any other browser line. */
@@ -513,7 +518,8 @@ function details(result: RunResult | undefined, outcome: Outcome): string[] {
   if (result === undefined) return []
   return [
     ...requestLines(result),
-    ...(outcome === "failed" ? browserLines(result) : []),
+    // A passed step shows it as a warning.
+    ...(outcome === "failed" ? [...redirectLines(result), ...browserLines(result)] : []),
     ...(result.assertions ?? []).filter((rule) => outcome !== "failed" || rule.outcome === "fail").flatMap((rule) => describeRule(rule)),
     ...(result.scripts ?? []).flatMap((script) => scriptLines(script, result.error ?? "", outcome)),
   ]
@@ -999,11 +1005,12 @@ function consoleCase(testCase: ReportCase, width: number, paint: (style: string,
  * Plain text for a terminal or a CI log: one block per workflow run with a
  * line per step, failure messages and details under failed steps, then a
  * summary table. `color` adds ANSI colours; leave it off for NO_COLOR or a
- * non-TTY stream.
+ * non-TTY stream. Every string of the report is made safe for a CI log before
+ * the layout and colours, which are ours, go around it.
  */
-export function buildConsoleReport(input: ReportInput, color: boolean, evidence?: ReportEvidenceLookup): string {
+export function buildConsoleReport(input: ReportInput, color: boolean, evidence?: ReportEvidenceLookup): LogText {
   const paint = (style: string, text: string): string => (color ? `${style}${text}${ANSI.reset}` : text)
-  const report = toReport(input, evidence)
+  const report = logSafeValues(toReport(input, evidence))
   const lines: string[] = [paint(ANSI.bold, report.title) + paint(ANSI.dim, ` · ${report.status}`), ""]
   for (const suite of report.suites) {
     const suiteOutcome: Outcome = suite.status === "completed" ? "passed" : notRun(suite) ? "skipped" : "failed"
@@ -1039,7 +1046,7 @@ export function buildConsoleReport(input: ReportInput, color: boolean, evidence?
       lines.push(...report.load.breachedThresholds.map((breach) => `  ${breach}`))
     }
   }
-  return lines.join("\n")
+  return lines.join("\n") as LogText
 }
 
 // -------------------- Entry points --------------------
