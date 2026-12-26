@@ -152,6 +152,10 @@ export interface SchedulerDeps {
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
   /** Whether browser steps' moving pictures are kept for the run's video (Settings › Storage), read as each run starts. Absent: they are not. */
   readonly keepFootage?: () => boolean
+  /** Secrets no screenshot or footage may show, whether or not a run looks them up (the CLI's, for a bundle). */
+  readonly hiddenOnPages?: ExecutorDeps["hiddenOnPages"]
+  /** Told why a recorded step has no footage (the CLI, for a bundle). */
+  readonly onFootageSkipped?: ExecutorDeps["onFootageSkipped"]
   /**
    * Writes a secret back into the scope it resolved from — a refreshed OAuth
    * token set replacing the one it was refreshed from. Absent: never written.
@@ -632,6 +636,8 @@ export class RunScheduler {
         ...(browserResolution.kind === "refused" ? { browserRefusal: browserResolution.message } : {}),
         ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),
         ...this.footageDeps(run),
+        ...(this.deps.hiddenOnPages !== undefined ? { hiddenOnPages: this.deps.hiddenOnPages } : {}),
+        ...(this.deps.onFootageSkipped !== undefined ? { onFootageSkipped: this.deps.onFootageSkipped } : {}),
         ...(saveSecret
           ? {
               saveSecret: async (name: string, value: string) => {

@@ -54,6 +54,13 @@ describe("browserStepLabel", () => {
     expect(label.length).toBeLessThanOrEqual(40)
   })
 
+  it("never cuts an emoji in half at the ellipsis", () => {
+    const label = browserStepLabel({ action: "click", locator: { kind: "text", value: `${"a".repeat(30)}😀bc` } })
+    expect(label).toBe(`Click ${"a".repeat(30)}…`)
+    // encodeURIComponent throws on a lone surrogate.
+    expect(() => encodeURIComponent(label)).not.toThrow()
+  })
+
   it.each([
     ["a fill's value", { action: "fill", locator: email, value: "hunter2-secret" }, "hunter2"],
     ["a select's options", { action: "select", locator: { kind: "label", value: "Plan" }, values: ["secret-plan"] }, "secret-plan"],

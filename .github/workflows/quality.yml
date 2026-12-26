@@ -128,6 +128,11 @@ jobs:
           # The film names the picture of the failed step, and it is a JPEG.
           shot="$(jq -r '.steps[] | select(.nodeId == "b5") | .screenshotId' "$RUNNER_TEMP"/web-fail/films/*.json)"
           file "$RUNNER_TEMP/web-fail/blobs/$shot" | grep -q JPEG
+          # Footage of typing the email, a header and then pictures, and none of typing the password.
+          jq -e -s 'map(.steps[]) | any(.nodeId == "b2" and .footage == "kept") and any(.nodeId == "b3" and .footage == "secret_on_page")' "$RUNNER_TEMP"/web-fail/runs/*.json
+          video="$(jq -r '.steps[] | select(.nodeId == "b2") | .footageId' "$RUNNER_TEMP"/web-fail/films/*.json)"
+          jq -e --arg path "blobs/$video" 'any(.files[]; .path == $path and .mediaType == "application/x-apiweave-footage")' "$RUNNER_TEMP/web-fail/manifest.json"
+          python3 -I -c 'import json, sys; data = open(sys.argv[1], "rb").read(); end = 4 + int.from_bytes(data[:4], "big"); frames = json.loads(data[4:end])["frames"]; sys.exit(not (frames and data[end:end + 2] == b"\xff\xd8" and end + sum(f["size"] for f in frames) == len(data)))' "$RUNNER_TEMP/web-fail/blobs/$video"
           if grep -rq ci-browser-pass-4821 "$RUNNER_TEMP/web-fail" "$RUNNER_TEMP/evidence"; then
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1

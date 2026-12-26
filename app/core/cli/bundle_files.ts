@@ -24,6 +24,8 @@ interface BundleFile {
 export class BundleFiles {
   private readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-bundle-"))
   private readonly files: BundleFile[] = []
+  /** Where the bytes of each file are. */
+  private readonly sources: string[] = []
 
   private readonly blobs = new Set<string>()
 
@@ -32,16 +34,22 @@ export class BundleFiles {
     this.add(name, body, sha256Of(body), "application/json")
   }
 
-  /** A picture or a long text, named by its hash and kept once. Returns the hash. */
-  public addBlob(body: Buffer, mediaType: string): string {
+  /**
+   * A picture or a long text, named by its hash and kept once. Returns the hash.
+   * `file` already holds `body` and stays until the archive is written: it is
+   * read from there, so that pictures are not on disk twice.
+   */
+  public addBlob(body: Buffer, mediaType: string, file?: string): string {
     const sha256 = sha256Of(body)
-    if (!this.blobs.has(sha256)) this.add(`blobs/${sha256}`, body, sha256, mediaType)
+    if (!this.blobs.has(sha256)) this.add(`blobs/${sha256}`, body, sha256, mediaType, file)
     this.blobs.add(sha256)
     return sha256
   }
 
-  private add(name: string, body: Buffer, sha256: string, mediaType: string): void {
-    fs.writeFileSync(path.join(this.dir, String(this.files.length)), body)
+  private add(name: string, body: Buffer, sha256: string, mediaType: string, file?: string): void {
+    const source = file ?? path.join(this.dir, String(this.files.length))
+    if (file === undefined) fs.writeFileSync(source, body)
+    this.sources.push(source)
     this.files.push({ path: name, size: body.length, sha256, mediaType })
   }
 
@@ -72,7 +80,7 @@ export class BundleFiles {
     yield padding(manifest.length)
     for (const [index, file] of this.files.entries()) {
       yield tarHeader(file.path, file.size, modified)
-      yield* fs.createReadStream(path.join(this.dir, String(index))) as AsyncIterable<Buffer>
+      yield* fs.createReadStream(this.sources[index]!) as AsyncIterable<Buffer>
       yield padding(file.size)
     }
     yield Buffer.alloc(BLOCK * 2)

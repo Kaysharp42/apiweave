@@ -28,6 +28,8 @@ export interface BundleRecords {
   readonly workflow: (workflowId: string) => Workflow | undefined
   readonly environmentName: (environmentId: string | null) => string | null
   readonly picture: LoadPicture
+  /** Why a step of a recorded run has no footage, when the recorder could say. */
+  readonly footageSkipped: (runId: string, nodeId: string) => "secret_on_page" | "nothing_moved" | "limit" | undefined
 }
 
 /** Where a run the invocation started itself stands in it. */
@@ -49,7 +51,7 @@ export function callerOf(run: Run, callers: Callers): CalledBy {
 /** `runs/<runId>.json`. `pictures` are those the bundle holds of it; undefined when they were not asked for. */
 export function runFile(run: Run, place: RunPlace | undefined, calledBy: CalledBy, pictures: Pictures | undefined, records: BundleRecords, mask: Mask): RunBundleRun {
   const workflow = records.workflow(run.workflowId)
-  const steps = stepsOf(run, workflow, records.contract, pictures, mask)
+  const steps = stepsOf(run, workflow, records.contract, pictures, mask, (nodeId) => records.footageSkipped(run.runId, nodeId))
   return {
     runId: run.runId,
     workflowId: run.workflowId,
@@ -101,7 +103,14 @@ export function workflowFile(workflow: Workflow): unknown {
   return JSON.parse(stableJson(repoWorkflowDocument({ ...workflow, projectId: workflow.collectionId ?? null })))
 }
 
-function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow | undefined, contract: ContractMode | undefined, pictures: Pictures | undefined, mask: Mask): RunBundleStep[] {
+function stepsOf(
+  run: Pick<Run, "results" | "nodeStatuses">,
+  workflow: Workflow | undefined,
+  contract: ContractMode | undefined,
+  pictures: Pictures | undefined,
+  mask: Mask,
+  skipped?: (nodeId: string) => RunBundleStep["footage"],
+): RunBundleStep[] {
   return reachedSteps(run, workflow ?? null).map((step): RunBundleStep => {
     const { nodeId, node, type, outcome, result, message } = step
     // The film's own account of the step, so that both count the same checks.
@@ -124,7 +133,7 @@ function stepsOf(run: Pick<Run, "results" | "nodeStatuses">, workflow: Workflow 
       warnings: outcome === "passed" ? warningsOf(result) : 0,
       ...openapiOf(node, mask),
       ...(result?.subWorkflow === undefined ? {} : { calls: callsOf(result).map((call) => call.runId) }),
-      ...(result?.browser === undefined ? {} : { screenshot: screenshotOf(result.browser, pictures) }),
+      ...(result?.browser === undefined ? {} : { screenshot: screenshotOf(result.browser, pictures), footage: footageOf(result.browser, pictures, skipped?.(nodeId)) }),
     }
   })
 }
@@ -204,6 +213,13 @@ function screenshotOf({ screenshotArtifactId, evidenceNote }: NonNullable<RunRes
   if (pictures === undefined) return "not_asked"
   if (screenshotArtifactId !== undefined && pictures.has(screenshotArtifactId)) return "kept"
   return evidenceNote?.includes(SCREENSHOT_TOO_LARGE_NOTE) === true ? "limit" : "not_possible"
+}
+
+/** The same for its moving pictures. */
+function footageOf({ footageArtifactId }: NonNullable<RunResult["browser"]>, pictures: Pictures | undefined, skipped: RunBundleStep["footage"]): NonNullable<RunBundleStep["footage"]> {
+  if (pictures === undefined) return "not_asked"
+  if (footageArtifactId !== undefined && pictures.has(footageArtifactId)) return "kept"
+  return skipped ?? "not_possible"
 }
 
 /** The runs a step started: its one call, or one for each item. */

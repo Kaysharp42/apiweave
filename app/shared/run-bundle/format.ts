@@ -179,6 +179,8 @@ const StepSchema = z.object({
   calls: z.array(z.string()).optional(),
   /** Of a browser step: whether the bundle has its picture, or why not. */
   screenshot: z.enum(["kept", "not_asked", "limit", "not_possible"]).optional(),
+  /** The same for its moving pictures. */
+  footage: z.enum(["kept", "not_asked", "secret_on_page", "nothing_moved", "limit", "not_possible"]).optional(),
 })
 
 /** A text of more than 16 KB, kept as `blobs/<sha256>`. */

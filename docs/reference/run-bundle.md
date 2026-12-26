@@ -1,6 +1,6 @@
 # Run Bundle
 
-*The one file `apiweave run --bundle <file>` writes: every run with its steps, films, screenshots and answers, which workflows did not run and why, how it ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
+*The one file `apiweave run --bundle <file>` writes: every run with its steps, films, screenshots, footage of browser steps and answers, which workflows did not run and why, how it ended, and which commit and CI job it belongs to. It is for programs that read results, not for people.*
 
 ```bash
 apiweave run ./tests --bundle results/apiweave-results.awb
@@ -22,7 +22,7 @@ tar -xzOf apiweave-results.awb manifest.json
 | `load/<loadRunId>.json` | The figures of a load run. Its single runs are not kept |
 | `films/<id>.json` | What the app's Watch dialog plays: one for each run in `runIds`, and one for each project run |
 | `evidence/<runId>.json` | What each step asked, and what came back. For a load run, by its `loadRunId`, that of its first failures |
-| `blobs/<sha256>` | A screenshot, or a text of more than 16 KB. Kept once, however often it is used |
+| `blobs/<sha256>` | A screenshot, the footage of a browser step, or a text of more than 16 KB. Kept once, however often it is used |
 | `workflows/<workflowId>.json` | A workflow as it ran, once, however often it ran |
 
 Only the manifest has a fixed place. A workflow id names a file here, so `--bundle` refuses one with more than 64 characters, or with others than letters, digits, `-` and `_`, before anything runs.
@@ -125,10 +125,11 @@ A step. What does not apply to it is absent:
 | `openapi` | The operation it was imported from |
 | `calls` | The runs it started |
 | `screenshot` | Of a browser step: `kept`, or why the bundle has none. `not_asked` (by `--bundle-evidence`), `limit` (over 1 MB) or `not_possible` |
+| `footage` | The same for its [moving pictures](#footage): `kept`, `not_asked`, `secret_on_page`, `nothing_moved` (fewer than two pictures), `limit` (this step's would take the run over 50 MB) or `not_possible` |
 
 ## `films/<id>.json`
 
-A run or a project run told as a list of steps, the ones that did not run included: a caption, the checks with the compared values where they are short and harmless, and why a step failed or did not run. It has no headers, bodies or query strings. `screenshotId` is the name of a file in `blobs/`, or null. A for-each call is one step. Load runs have no film.
+A run or a project run told as a list of steps, the ones that did not run included: a caption, the checks with the compared values where they are short and harmless, and why a step failed or did not run. It has no headers, bodies or query strings. `screenshotId` and `footageId` are names of files in `blobs/`, or null. A for-each call is one step. Load runs have no film.
 
 ## `evidence/<runId>.json`
 
@@ -147,8 +148,29 @@ An object by `nodeId`. Which runs have such a file:
 | `responseBody` | `blob`, `size`, `mediaType` and `truncated`, instead of `response.body` when that is over 16 KB. The text is what the server sent: never show it as a web page |
 | `attempts`, `assertions`, `scripts`, `extractorOutcomes`, `expectedStatus` | What was tried, compared, printed and saved |
 | `sentCookies`, `secretRefs`, `unresolvedPlaceholders` | Names only |
-| `browser` | The `action`, the page's `url` and `title`, what was `expected` and found, Playwright's `detail`, the page structure in `ariaSnapshot`, and in `screenshotArtifactId` the name of a file in `blobs/` |
+| `browser` | The `action`, the page's `url` and `title`, what was `expected` and found, Playwright's `detail`, the page structure in `ariaSnapshot`, and in `screenshotArtifactId` and `footageArtifactId` the names of files in `blobs/` |
 | `ariaSnapshot` | Like `responseBody`, instead of `browser.ariaSnapshot` when that is over 16 KB |
+
+## Footage
+
+The moving pictures of one browser step, which the Watch dialog plays. Its `mediaType` in the manifest is `application/x-apiweave-footage`. The file is:
+
+1. four bytes: the length of the header, big-endian;
+2. the header, JSON;
+3. the JPEG pictures, one after another.
+
+| Header field | Meaning |
+|---|---|
+| `durationMs` | How long the step took |
+| `frames` | `atMs` and `size` of each picture, in order. A picture stands until the next |
+| `start` | `x` and `y` of the pointer before the step, or null |
+| `points` | Where the step clicked or typed: `atMs`, `x`, `y`, and the `box` of the element when known |
+
+Places and sizes are shares of the page's width and height. A step has at most 60 pictures, about 12 a second, and the last one can be the step's screenshot. A run has at most 50 MB of footage, those of the workflows it calls included; a data row is a run of its own.
+
+Footage is recorded with `--bundle`, unless `--bundle-evidence` is `none`. With `failed`, every run is recorded, because nobody knows yet which will fail, and only the footage of the runs that level keeps goes in. Load runs are not recorded. Neither are the steps of a workflow that is called for each item: they say `not_possible`.
+
+A step also says `not_possible` when the browser cannot be recorded, when its page could not be checked for secrets, such as the browser's own error page or a page that is gone, or when the disk was full. On a full disk the CLI gives up the footage of every step, keeps the rest of the bundle and says so on stderr.
 
 ## `load/<loadRunId>.json`
 
@@ -165,8 +187,10 @@ Text is masked like in the reports: names of workspaces, projects, workflows, st
 What masking cannot do:
 
 - A secret of fewer than 4 characters stays. `masking.unmaskedShortSecrets` counts them.
-- Something the run did not know was secret stays: a password typed into a workflow and not given to the CLI, or a token the tested system made up. A screenshot also shows a secret that was typed into the workflow instead of used as `{{secrets.NAME}}`.
-- Personal data in answers and on pages is not masked. Test with invented data, or use `--bundle-evidence none`.
+- Something the run did not know was secret stays: a password typed into a workflow and not given to the CLI, or a token the tested system made up.
+- Pictures cannot be masked afterwards, so they are protected while they are taken. In a run with `--bundle`, every secret the CLI was given counts, also one that no workflow reads, such as one typed into a workflow as plain text. A screenshot paints it over. A step keeps no footage when it typed a secret or a password, or when its page showed one before or after it.
+- Footage can still show a secret that appears and disappears within one step. Both kinds of picture can show one that is not text on the page as written: drawn into an image or a canvas, encoded, or inside a closed shadow root. If that can happen on your pages, use `--bundle-evidence none`.
+- Personal data in answers, on pages and in footage is not masked. Test with invented data, or use `--bundle-evidence none`.
 
 ## Changes to the format
 

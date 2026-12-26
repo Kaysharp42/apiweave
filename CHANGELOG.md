@@ -28,6 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
 - **An agent changing branch now also waits for unsaved edits in open browser tabs**, not only in the desktop window.
 - **`apiweave run` uses less memory in long browser suites.** Screenshots wait in a temporary folder until `--evidence-dir` writes them, and are not kept at all without it.
+- **Recording a run's video asks less of the machine on pages that keep changing.** The browser is now asked for about twelve pictures a second, instead of having most of what it makes thrown away.
 - **A run's video always plays every step.** In a run of more than 40 steps, passed steps were shortened to one scene unless you turned on **Every step**, so a long passed run was little more than its result. The videos of long runs are now minutes long, and quick browser steps that check nothing, such as a key press, take less time in them. A project run's video still shortens passed steps, and keeps **Every step**.
 
 ### Fixed
@@ -35,6 +36,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message. If a screenshot cannot be kept for another reason, such as a full disk, one line on stderr now says how many are missing.
 - **A blocked run no longer fills the screen with one message.** Steps that need review are counted in one message, and every other problem gets its own, naming the step. Messages wait their turn, three at a time, and a long one scrolls.
 - **Recorder warnings are no longer missed.** When several arrived together, the older ones could expire before they were shown.
+- **A film no longer shows a broken character where a long text is cut.** An emoji at the cut was split in two, and showed as �.
 
 ## [1.7.0] — 2026-12-24
 

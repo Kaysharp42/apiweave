@@ -95,7 +95,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
 | `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
 | `--bundle <file>` | Also write one file with everything the run produced, for other tools to read: results, films, screenshots, answers, what did not run and where it ran. See [Run Bundle](../reference/run-bundle.md). |
-| `--bundle-evidence <level>` | Whose answers and screenshots go into it: `all` runs (default), `failed` runs, or `none`. |
+| `--bundle-evidence <level>` | Whose answers, screenshots and footage go into it: `all` runs (default), `failed` runs, or `none`, which also records no footage. |
 | `--pipeline <key>` | Join the bundles of one CI run under this key. Default: taken from the CI system. |
 | `--shard <i>/<n>` | Name this run part `i` of `n` in the HTML report. A label only: it does not choose the tests, `--project` does. |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
@@ -261,6 +261,23 @@ A workflow with `browser` nodes runs headless with the same one-browser-per-run 
 apiweave run api.aweproject --env Staging                       # first browser that starts
 apiweave run api.aweproject --env Staging --browser msedge --headed
 ```
+
+### Footage and busy pages
+
+With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
+
+Recording costs time where a page keeps changing. It was measured on GitHub's `ubuntu-latest` runner with Chrome, using all 4 of its CPUs and only 2 of them. **Tests** is the time the workflows take. **Whole command** also counts writing the bundle, which is what a CI job waits for.
+
+| Page | CPUs | Tests | Whole command |
+|---|---|---|---|
+| Not moving | 4 | 1 to 3% more | 2 to 3% more |
+| Not moving | 2 | 4 to 6% more | 5 to 7% more |
+| 400 moving elements | 4 | 6 to 9% more | 12 to 15% more |
+| 400 moving elements | 2 | 23 to 30% more | 29 to 35% more |
+
+The lower number is without any secret given to the CLI, the higher one with a secret: the CLI then also reads each page for it. GitHub's machines are not all alike, so your numbers can differ a lot from these.
+
+Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and about 4 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, and the bundle is a second copy of them, so leave free space for twice their size. When the disk is full, the CLI gives up the footage rather than the bundle, and says so.
 
 ### Which browser
 
