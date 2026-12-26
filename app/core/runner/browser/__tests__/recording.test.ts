@@ -400,7 +400,7 @@ describe("BrowserRecording", () => {
       })
       expect(JSON.stringify({ steps, warnings })).not.toMatch(/hunt/i)
       // Nothing tells these fields apart, so the gap stays visible; it holds nothing of the selector, which does hold the typed text.
-      expect(steps).toContainEqual({ action: "needs-review", reason: "ambiguous-target", locator: { kind: "role", role: "textbox" } })
+      expect(steps).toContainEqual({ action: "needs-review", reason: "ambiguous-target", locator: { kind: "role", role: "textbox" }, description: "Recorded on match 2 of 3 for this element on the page." })
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -1041,6 +1041,7 @@ describe("BrowserRecording", () => {
           action: "needs-review",
           reason: "ambiguous-target",
           locator: { kind: "role", role: "heading" },
+          description: "Recorded on match 1 of 1 for this element on the page.",
         },
       ])
     },

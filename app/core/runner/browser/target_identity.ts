@@ -38,6 +38,8 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
   type Durability = "id" | "name" | "value" | "state" | "moves"
   interface Engine { $$(selector: string): Element[]; ariaSnapshot(element: Element, options: object): string; readonly generateLocator?: unknown }
 
+  /** The most it may take to say where an element is that could not be identified. */
+  const PLACE_BUDGET_MS = 150
   const CONTROL =
     "button,a,input,select,textarea,summary,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=treeitem],[onclick]"
   const FIELD = "input:not([type=button i],[type=submit i],[type=reset i],[type=image i]),select,textarea"
@@ -60,6 +62,8 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
   const DATE = /\b\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\b|(?<!\p{L}\s?)\b\d{1,2}\.\d{1,2}\.\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2}\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}\.?\s+\p{L}{3,9}\.?,?\s+\d{4}\b|\b\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}\b|^\d{1,2}\.?\s+\p{Lu}\p{L}{2,8}\.?$|^\d{1,2}\.(?:(?:0[1-9]|1[0-2])\.?|[1-9]\.)$|^\d{1,2}\/\d{1,2}$/u
   const AMOUNT = /^[^\p{L}\d]*\d[\d\s.,'’]*\s*(?:%|\p{Sc}|\p{L}{1,4})?\.?$|\p{Sc}\s*\d|\d\s*\p{Sc}|\b(?:usd|eur|gbp|rs|chf|inr|jpy|cad|aud)\b\.?\s*\d|\d\s*(?:usd|eur|gbp|chf|inr|jpy|cad|aud)\b|^\d[\d.,]*k?\s+\p{L}+$/iu
   const COUNT = /^\(?\d{1,3}\)?$|^\d{1,3}\s\p{Ll}/u
+  /** Says which part of a list is shown, such as `1 - 10 sur 312` or `Page 2 of 14`: it is about the list, not about a record, and changes with it. */
+  const PAGER = /^\D{0,40}\d[\d\s.,]*(?:-|–|—|to|à|a|al|bis)\s*\d[\d\s.,]*(?:of|sur|von|de|di|\/)\s*\d[\d\s.,]*\D{0,30}$|^page\s+\d+\s*(?:of|sur|von|de|di|\/)\s*\d+$/iu
   const STATUS =
     /^(?:new|open(?:ed)?|closed?|paid|unpaid|due|overdue|pending|waiting|draft|sent|shipped|delivered|cancell?ed|refunded|active|inactive|enabled|disabled|online|offline|done|todo|to do|doing|in progress|in review|blocked|completed?|failed|passed|success|error|warning|ok|yes|no|on|off|none|n\/a|approved|rejected|confirmed|processing|archived|published|unpublished|available|unavailable|in stock|out of stock|sold out|locked|unlocked|running|stopped|queued|ready|expired|valid|invalid|low|medium|high|critical|latest|beta|sale|free|busy|away)$/i
   const STATE_COLUMN =
@@ -321,6 +325,11 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       }
       return found
     },
+    /** What a developer or the page calls a field, never what was typed in it. */
+    fieldNames(field: Element): string[] {
+      const placeholder = field.getAttribute("placeholder") ?? ""
+      return [h.attribute(field, "name"), h.attribute(field, "id"), h.usable(placeholder) && m.clean(placeholder) !== "" ? `[placeholder=${h.quote(placeholder)}]` : null].filter((name) => name !== null)
+    },
     /** What names the element itself, best first. */
     own(element: Element, textLast: boolean): Candidate[] {
       if (element === document.body || element === document.documentElement) return [h.byCss(element.localName)]
@@ -359,6 +368,8 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       if (aria === null || aria.name === "") {
         if (element.matches("input[type=image i]")) for (const src of h.icons([element])) rest.push(h.byCss(src))
         for (const icon of h.icons(Array.from(element.querySelectorAll("*")))) rest.push(h.byCss(`${element.localName}:has(${icon})`))
+        const held = element.localName === "label" ? [] : h.fields(element)
+        if (held.length === 1) for (const name of h.fieldNames(held[0]!)) rest.push(h.byCss(`${element.localName}:has(${name})`))
         if (element.localName === "label" && (element as HTMLLabelElement).control !== null) {
           const control = (element as HTMLLabelElement).control!
           for (const name of ["name", "id"] as const) {
@@ -403,6 +414,14 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       const first = /^([\p{L}]+(?:\s+(?:id|no\.?|nr\.?|number|#))?)[\s:#]+\S*\d\S*$/iu.exec(text)?.[1]
       return first !== undefined && OWN_ID.test(first)
     },
+    /** Whether `from` is, or is a piece of, a text in `item` that says which part of a list is shown. */
+    pager(item: Element, from = item): boolean {
+      for (let up: Element | null = from; up !== null && (up.textContent ?? "").length <= 400; up = h.parent(up)) {
+        if (PAGER.test(m.clean(m.text(up)))) return true
+        if (up === item) return false
+      }
+      return false
+    },
     /** The record (table row, list item, card, dialog) the element belongs to. */
     record(element: Element, from = element): Row | null {
       for (let item = from, up = h.parent(item); up !== null && item !== document.body; item = up, up = h.parent(item)) {
@@ -419,7 +438,7 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
           if ((size > 1 || m.headers(item).size > 1) && (others.length > 0 || m.headers(item).size > 0 || h.lone(item))) return { item, others: others.filter((other) => !h.hidden(other)), table: true }
           continue
         }
-        if (item === element || (item === from && from !== element) || item.matches(NOT_A_RECORD)) continue
+        if (item === element || (item === from && from !== element) || item.matches(NOT_A_RECORD) || h.pager(item)) continue
         const others = Array.from(up.children).filter((other) => {
           h.tick()
           return other !== item && h.alike(item, other)
@@ -457,6 +476,7 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
         const texts = (columns ? others.map((all) => all.filter((at) => at.column === column).map((at) => at.cell)) : row.others.slice(0, 200).map((other) => [other])).map((cells) => (h.tick(), new Set(cells.flatMap((at) => m.pieces(at).map((piece) => piece.text)))))
         const all = texts.flatMap((of) => [...of])
         for (const { text, from } of m.pieces(cell)) {
+          if (h.pager(row.item, from)) continue
           const own = element.contains(from)
           if (!own && text.length <= 200 && h.secret(text) && !/\bcode\b/i.test(text) && !KEY.test(text) && !SECRET.test(text) && !SECRET.test(header) && !labelled.has(from)) unsure.add(row.item)
           if (!own && labelled.has(from)) unsure.add(row.item)
@@ -600,6 +620,24 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       }
       return all
     },
+    /** The fields in `scope` that a developer named for a person to use. */
+    fields(scope: Element): Element[] {
+      return Array.from(scope.querySelectorAll(FIELD)).filter((field) => !field.matches("[type=hidden i]"))
+    },
+    /** The smallest box around `element` that holds exactly one other field, by that field: a custom dropdown's button beside its own `select`. */
+    fieldBox(element: Element): { readonly locator: Loc; readonly at: Element }[] {
+      for (let up = h.parent(element), level = 0; up !== null && up !== document.body && level < 6; up = h.parent(up), level++) {
+        h.tick()
+        const at = up
+        const fields = h.fields(at).filter((field) => field !== element)
+        if (fields.length === 0) continue
+        if (fields.length > 1) return []
+        const path: string[] = []
+        for (let step = h.parent(fields[0]!); step !== null && step !== at; step = h.parent(step)) path.unshift(step.localName)
+        return h.fieldNames(fields[0]!).map((name) => ({ at, locator: { kind: "css", value: `${at.localName}:has(> ${[...path, name].join(" > ")})` } }))
+      }
+      return []
+    },
     /** The heading a person would say `element` is under, when its words last. */
     under(element: Element): string | null {
       const heading = m.heading(element)
@@ -673,6 +711,14 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
         }
         return null
       }
+      /** The control beside the one field of its box. Its own words come last: a dropdown's button shows the chosen option. */
+      const besideField = (): Loc | null => {
+        for (const box of h.fieldBox(element)) {
+          if (!h.only(h.findNamed(box), box.at)) continue
+          for (const candidate of [...(role === "" ? [] : [h.byRole(role, null, element)]), ...own]) if (h.only(candidate.find(box.at), element)) return { ...candidate.locator, within: box.locator }
+        }
+        return null
+      }
       const isAction = element.matches("button,input,select,textarea,[role=button],label")
       // A tag or an avatar in a small box of its own belongs to the record around that box.
       let row = h.record(element)
@@ -705,6 +751,9 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
           if (link !== undefined)
             for (const parent of [...h.named(element), ...h.regions(element)])
               if (h.only(h.findNamed(parent), parent.at) && h.only(link.find(parent.at), element)) return { ...link.locator, within: parent.locator }
+          // One of a form's parts, not a record: each holds a field of its own.
+          const part = !row.table && row.others.some((other) => h.fields(other).length > 0) ? besideField() : null
+          if (part !== null) return part
           // The record shows only things that change, so nothing says which record this is.
           // A calendar's day is no part of a record: it is found by its number, in its named table.
           const isDay = row.table && /^\d{1,2}$/.test(ownText) && h.roleAndName(element)?.name === ownText
@@ -743,6 +792,8 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       if (found !== null) return found
       const region = scoped(h.regions(element))
       if (region !== null) return region
+      const part = besideField()
+      if (part !== null) return part
       // The page's only checkbox, or only text field, needs no name.
       if (own.length === 0 && isField) for (const candidate of bare) if (h.only(candidate.find(document), element)) return candidate.locator
       return null
@@ -766,6 +817,37 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
       if (aria === null) return { kind: "css", value: element.localName }
       return { kind: "role", role: aria.role, ...(h.usable(aria.name) ? { name: aria.name, exact: true } : {}) }
     },
+    /** A lasting text right beside the element, or undefined when there is none or it may stand beside a secret. */
+    near(element: Element): string | undefined {
+      for (let up = h.parent(element), level = 0; up !== null && level < 5 && (up.textContent ?? "").length <= 2_000; up = h.parent(up), level++) {
+        const said = m.pieces(up).filter(({ from }) => !element.contains(from) && !h.hidden(from))
+        if (said.length === 0) continue
+        const row = up.closest("tr,[role=row]")
+        if ([...said.map(({ text }) => text), ...(row === null ? [] : m.headers(row).values())].some((text) => SECRET.test(text))) return undefined
+        const before = said.filter(({ from }) => (from.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+        const { text, from } = before.at(-1) ?? said[0]!
+        if (!h.usable(text) || h.durability(text, "", []) !== "name" || h.pager(up, from)) return undefined
+        h.surround(from)
+        return text
+      }
+      return undefined
+    },
+    /** Where the element is among those its hint finds, for whoever repairs the step. No run uses it. */
+    place(element: Element, hint: Loc): Record<string, unknown> | undefined {
+      h.deadline = performance.now() + PLACE_BUDGET_MS
+      h.around = []
+      try {
+        h.surround(element)
+        const like = hint["kind"] === "role" ? h.byRole(String(hint["role"]), hint["name"] === undefined ? null : String(hint["name"]), element) : h.byCss(String(hint["value"]))
+        const all = like.find(document, 201)
+        const index = all.indexOf(element) + 1
+        if (index === 0 || all.length > 200) return undefined
+        const near = h.near(element)
+        return { index, count: all.length, ...(near === undefined ? {} : { near }) }
+      } catch {
+        return undefined
+      }
+    },
     /** Typing in rich text belongs to the editor, not to the paragraph inside it. */
     host(element: Element): Element {
       let host = element
@@ -787,7 +869,7 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
     },
   }
 
-  const last: { element: Element | null; target: Loc | null; field: string; clicked: Element | null; hint: Loc | undefined; around: string[] } = { hint: undefined, around: [], element: null, target: null, field: "", clicked: null }
+  const last: { element: Element | null; target: Loc | null; field: string; clicked: Element | null; hint: Loc | undefined; place: Record<string, unknown> | undefined; around: string[] } = { hint: undefined, place: undefined, around: [], element: null, target: null, field: "", clicked: null }
   // Each frame has a chooser of its own, so its fields need names no other frame gives.
   const frame = Math.random().toString(36).slice(2)
   let fields = 0
@@ -815,6 +897,7 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
         const same = typing && last.element === element
         const target = same ? last.target : h.run(element, action["name"] === "assertText")
         if (!same) last.hint = target === null ? h.hint(element) : undefined
+        if (!same) last.place = last.hint === undefined ? undefined : h.place(element, last.hint)
         if (!same) last.around = h.around
         // Clicking a checkbox's label also reports the tick, before the browser does anything else: both are one gesture.
         const touched = globalThis.event?.composedPath()[0]
@@ -824,7 +907,7 @@ export function installChooser(arg: ChooserArg, m: RecordMatcher): void {
         last.target = target
         last.clicked = action["name"] === "click" && touched instanceof Element ? touched : null
         if (last.clicked !== null) setTimeout(() => (last.clicked = null))
-        return { target, ...(completes ? { completesClick: true } : {}), ...(target === null ? { hint: last.hint } : {}), around: last.around, ...(typing ? { field: last.field } : {}) }
+        return { target, ...(completes ? { completesClick: true } : {}), ...(target === null ? { hint: last.hint, place: last.place } : {}), around: last.around, ...(typing ? { field: last.field } : {}) }
       } catch {
         return { target: null }
       }
