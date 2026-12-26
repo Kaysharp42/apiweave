@@ -57,6 +57,17 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
+  /** What a redirect that leaves the origin must not take along, beside Authorization, Cookie and Proxy-Authorization. */
+  readonly originBound?: OriginBound
+}
+
+export type OriginBound = {
+  /** Whether this request header is a credential. The name is in lower case. */
+  readonly isCredentialHeader: (name: string, value: string) => boolean
+  /** Whether this parameter, whose value the query just sent held, is a credential. */
+  readonly isCredentialParam: (name: string, value: string) => boolean
+  /** Told each header or parameter left behind: its name, never its value, and the origin it did not reach. */
+  readonly onWithheld: (name: string, origin: string) => void
 }
 
 export class SafeHttp {
@@ -224,8 +235,8 @@ export class SafeHttp {
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
       if (hopResult.done) return hopResult.response
       await response.body?.cancel()
-      requestInit = redirectInit(requestInit, response.status, currentUrl, hopResult.nextUrl)
-      currentUrl = hopResult.nextUrl
+      requestInit = redirectInit(requestInit, response.status, currentUrl, hopResult.nextUrl, opts.originBound)
+      currentUrl = redirectUrl(currentUrl, hopResult.nextUrl, opts.originBound)
     }
     throw new SafeUrlError(`Too many redirects (>${this.maxRedirectHops}) — last URL: ${currentUrl}`)
   }
@@ -401,10 +412,13 @@ const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "con
  * The request to send to `nextUrl` after a `status` redirect, per the fetch
  * spec's HTTP-redirect fetch: 303 turns anything but GET/HEAD into a bodiless
  * GET, and so does 301/302 for a POST; 307/308 resend the method and body.
- * Credentials the user attached (Authorization, Cookie, Proxy-Authorization)
- * are for the origin they named and are dropped when the redirect leaves it.
+ * Credentials the user attached (Authorization, Cookie, Proxy-Authorization
+ * and what `bound` calls one) are for the origin they named and are dropped
+ * when the redirect leaves it. What only `bound` calls one stays on the usual
+ * upgrade of its host to HTTPS. Dropped from the init the chain carries, so a
+ * redirect back does not get them again.
  */
-function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string): RequestInit {
+function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string, bound: OriginBound | undefined): RequestInit {
   const method = (init.method ?? "GET").toUpperCase()
   const headers = new Headers(init.headers)
   const next: RequestInit = { ...init, headers }
@@ -413,10 +427,50 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
     delete next.body
     for (const name of BODY_HEADERS) headers.delete(name)
   }
-  if (new URL(currentUrl).origin !== new URL(nextUrl).origin) {
-    for (const name of CREDENTIAL_HEADERS) headers.delete(name)
+  const { origin } = new URL(nextUrl)
+  if (new URL(currentUrl).origin !== origin) {
+    const upgrade = isHttpsUpgrade(currentUrl, nextUrl)
+    for (const [name, value] of [...headers]) {
+      if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredentialHeader(name, value) !== true)) continue
+      headers.delete(name)
+      bound?.onWithheld(name, origin)
+    }
   }
   return next
+}
+
+/**
+ * The same host name going from HTTP on port 80 to HTTPS on port 443: not
+ * another party, as Python's `requests` has it too.
+ */
+export function isHttpsUpgrade(from: string, to: string): boolean {
+  const before = new URL(from)
+  const after = new URL(to)
+  // A scheme's default port reads as "".
+  return before.protocol === "http:" && after.protocol === "https:" && before.hostname === after.hostname && before.port === "" && after.port === ""
+}
+
+/**
+ * The address to request next. A server that redirects elsewhere often copies
+ * the query along, an API key in it too: such a parameter is taken out when the
+ * origin changes (the HTTPS upgrade aside). Only a value the query just sent
+ * held can be a copy: the rest, a sign-in's `client_id` or a signed download
+ * address, is the server's own and stays as it wrote it.
+ */
+function redirectUrl(currentUrl: string, nextUrl: string, bound: OriginBound | undefined): string {
+  const next = new URL(nextUrl)
+  if (bound === undefined || new URL(currentUrl).origin === next.origin || isHttpsUpgrade(currentUrl, nextUrl)) return nextUrl
+  const sent = new Set(new URL(currentUrl).searchParams.values())
+  const pairs = next.search.slice(1).split("&")
+  const kept = pairs.filter((pair) => {
+    const [name, value] = [...new URLSearchParams(pair)][0] ?? []
+    if (name === undefined || !sent.has(value!) || !bound.isCredentialParam(name, value!)) return true
+    bound.onWithheld(name, next.origin)
+    return false
+  })
+  if (kept.length === pairs.length) return nextUrl
+  next.search = kept.join("&")
+  return next.toString()
 }
 
 /**

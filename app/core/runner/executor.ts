@@ -10,7 +10,7 @@ import { AuthError } from "./auth_error"
 import { signAwsSigV4 } from "./aws_sigv4"
 import { digestAuthorization, parseDigestChallenge } from "./digest_auth"
 import { signJwt } from "./jwt"
-import { toHeaderRecord } from "./safe_http"
+import { toHeaderRecord, type OriginBound } from "./safe_http"
 import { StreamHandshakeError, collectStreamMessages, type StreamAdapter, type StreamMessage } from "./stream_listener"
 import { SseAdapter } from "./streams/sse"
 import { WebsocketAdapter, type WebsocketMessageToSend } from "./streams/websocket"
@@ -365,6 +365,8 @@ interface PreparedStream {
   readonly finishConditions: readonly StreamFinishCondition[]
   readonly extractors: Record<string, string> | undefined
   readonly unresolvedPlaceholders: readonly string[]
+  /** Filled while the stream opens (SSE: the one stream that follows redirects). */
+  readonly withheld?: WithheldLog
 }
 
 /** A readable cause for a stream failure: a blocked URL, a network error, or the error itself. */
@@ -497,6 +499,8 @@ export interface NodeResult {
   readonly unresolvedPlaceholders?: readonly string[]
   /** http-request: the cookies the request carried (names and source, never values). */
   readonly sentCookies?: readonly SentCookie[]
+  /** What a redirect to another origin did not take along. Names only. */
+  readonly redirectWarning?: string
   readonly assertionEvaluations?: readonly AssertionEvaluation[]
   readonly extractorOutcomes?: readonly ExtractorOutcome[]
   /** Every request a retrying http-request node sent; the rest of the result is the last one's. */
@@ -566,6 +570,25 @@ function waitFor(ms: number, signal: AbortSignal | undefined): Promise<boolean> 
     }, ms)
     signal?.addEventListener("abort", onAbort, { once: true })
   })
+}
+
+/** Headers of ordinary content negotiation, where a short secret such as `json` is just a word. */
+const NEGOTIATION_HEADER = /^(accept|user-agent$|content-)/
+
+/** What a node's redirects left behind, for its result: names and origins, never values. */
+class WithheldLog {
+  private readonly origins = new Map<string, Set<string>>()
+
+  public readonly record = (name: string, origin: string): void => {
+    this.origins.set(origin, (this.origins.get(origin) ?? new Set()).add(name))
+  }
+
+  public field(): Pick<NodeResult, "redirectWarning"> {
+    if (this.origins.size === 0) return {}
+    const [first, ...rest] = [...this.origins].map(([origin, names]) => ({ origin, names: [...names].join(", ") }))
+    const others = rest.map(({ origin, names }) => `; to ${origin}: ${names}`).join("")
+    return { redirectWarning: `Not sent to ${first!.origin} after a redirect to another origin: ${first!.names}${others}. Send the request to that address directly.` }
+  }
 }
 
 /** Adds the node's cookie rows to the request's Cookie header, after any `Cookie` header row it already has. */
@@ -1647,10 +1670,12 @@ export class WorkflowExecutor {
     addCookieRows(headers, this.normalizeKeyValueField(config["cookies"] as KVField))
 
     let digest: { readonly username: string; readonly password: string } | undefined
+    const withheld = new WithheldLog()
+    let originBound: OriginBound
     try {
-      await this.applyAuthConfig(auth, headers, queryParams, {
+      originBound = await this.applyAuthForOrigin(auth, headers, queryParams, {
         signal: cancelSignal, timeoutMs: timeout * 1000, sslVerify, forceRefresh: forceRefreshToken,
-      })
+      }, withheld)
       if (auth?.type === "digest") {
         digest = {
           username: this.substituteVariables(auth.digest?.username ?? ""),
@@ -1744,6 +1769,7 @@ export class WorkflowExecutor {
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
         onCookiesSent: sentCookies.record,
+        originBound,
         ...(useCookieJar ? { cookieJar: this.cookieJar } : {}),
       }
       let response = await this.deps.http.safeFetch(url, fetchInit, fetchOptions)
@@ -1845,6 +1871,7 @@ export class WorkflowExecutor {
         },
         ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
         ...sentCookies.field(),
+        ...withheld.field(),
       }
 
       return withScripts(result)
@@ -1859,11 +1886,13 @@ export class WorkflowExecutor {
           ...(expectedStatus !== undefined ? { expectedStatus } : {}),
           ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
           ...sentCookies.field(),
+          ...withheld.field(),
         })
       }
       return withScripts({
         status: "error",
         ...sentCookies.field(),
+        ...withheld.field(),
         // Sent but unanswered (refused, reset, timed out): a retry may get through.
         networkError: true,
         error: cancelSignal?.aborted
@@ -2209,7 +2238,7 @@ export class WorkflowExecutor {
       await adapter.open()
     } catch (error) {
       await adapter.close().catch(() => undefined)
-      const base: NodeResult = { status: "error", ...request, duration: Date.now() - startTime, ...unresolved }
+      const base: NodeResult = { status: "error", ...request, duration: Date.now() - startTime, ...unresolved, ...prepared.withheld?.field() }
       this.completeStreamNode(node, error instanceof StreamHandshakeError
         ? { ...base, ...error.details, error: error.message }
         : { ...base, error: streamErrorText(error, request.url) }, startedAt, secretRefs)
@@ -2239,7 +2268,7 @@ export class WorkflowExecutor {
   }): Promise<void> {
     const { node, prepared, startedAt, secretRefs, startTime } = input
     const { adapter, request, maxMessages, finishConditions, extractors, unresolvedPlaceholders } = prepared
-    const unresolved = unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}
+    const unresolved = { ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}), ...prepared.withheld?.field() }
     try {
       await this.prepareRules(finishConditions)
       const collected = await collectStreamMessages(adapter, {
@@ -2289,11 +2318,13 @@ export class WorkflowExecutor {
     if (this.deps.baseUrl && !url.startsWith("http")) url = `${this.deps.baseUrl}${url}`
     let headers = this.normalizeKeyValueField(config["headers"] as KeyValueRows)
     const queryParams = this.normalizeKeyValueField(config["queryParams"] as KeyValueRows)
+    const withheld = new WithheldLog()
+    let originBound: OriginBound
     try {
-      await this.applyAuthConfig(auth, headers, queryParams, {
+      originBound = await this.applyAuthForOrigin(auth, headers, queryParams, {
         // A zero SSE timeout means "no deadline" for the stream, not for the token request.
         signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
-      })
+      }, withheld)
       if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE stream nodes")
       for (const key of Object.keys(headers)) if (key.toLowerCase() === "accept") delete headers[key]
       headers["Accept"] = "text/event-stream"
@@ -2308,13 +2339,14 @@ export class WorkflowExecutor {
     const eventType = config["eventType"] as string | undefined
     return {
       adapter: new SseAdapter({
-        http: this.deps.http, url, headers, signal, sslVerify, timeoutMs: timeout * 1000,
+        http: this.deps.http, url, headers, signal, sslVerify, timeoutMs: timeout * 1000, originBound,
         followRedirects: followRedirects && auth?.type !== "awsSigV4",
         cookieJar: this.cookieJar,
         maskedValues: this.maskedValues(),
         ...(eventType === undefined ? {} : { eventType }),
       }),
       request: { method: "GET", url },
+      withheld,
       maxMessages: (config["maxEvents"] as number | undefined) ?? 1,
       finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
       extractors: config["extractors"] as Record<string, string> | undefined,
@@ -3159,7 +3191,7 @@ export class WorkflowExecutor {
     }
     const stepName = target.nodes.find((node) => node.nodeId === failedNodeId)?.label || failedNodeId
     const result = childOutput.results.find((entry) => entry.nodeId === failedNodeId)
-    const cause = this.maskThenCut(this.failedNodeCause(result), 300)
+    const cause = this.maskThenCut([this.failedNodeCause(result), result?.redirectWarning].filter(Boolean).join(". "), 300)
     const others = childOutput.failedNodes.length - 1
     return `Sub-workflow ${targetLabel} failed at "${stepName}": ${cause}${others > 0 ? ` (+${others} more)` : ""}`
   }
@@ -3749,6 +3781,32 @@ export class WorkflowExecutor {
   // -------------------- HTTP auth / body construction --------------------
 
   /**
+   * `applyAuthConfig`, and what stays with the origin when a redirect leaves
+   * it: what the auth config added, under whatever name, and any value that
+   * holds a secret of the run, typed by hand or set by a script.
+   */
+  private async applyAuthForOrigin(
+    auth: HttpAuthConfig | undefined,
+    headers: Record<string, string>,
+    queryParams: Record<string, string>,
+    context: AuthRequestContext,
+    withheld: WithheldLog,
+  ): Promise<OriginBound> {
+    const added: Record<string, string> = {}
+    const addedQuery: Record<string, string> = {}
+    await this.applyAuthConfig(auth, added, addedQuery, context)
+    Object.assign(headers, added)
+    Object.assign(queryParams, addedQuery)
+    const names = new Set(Object.keys(added).map((name) => name.toLowerCase()))
+    const holdsSecret = (value: string): boolean => this.masker(value) !== value
+    return {
+      isCredentialHeader: (name, value) => names.has(name) || (!NEGOTIATION_HEADER.test(name) && holdsSecret(value)),
+      isCredentialParam: (name, value) => addedQuery[name] === value || holdsSecret(value),
+      onWithheld: withheld.record,
+    }
+  }
+
+  /**
    * Apply the panel's auth config as an Authorization header or an apiKey
    * header/query entry. OAuth 2.0 fetches its token first; its failures are
    * thrown as `OAuthError` for the caller to report on the node.
@@ -4253,7 +4311,7 @@ function subWorkflowWarnings(workflowName: string, results: readonly RunResult[]
 }
 
 type RunResultDiagnostics = Partial<
-  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "sentCookies" | "extractorOutcomes" | "subWorkflow" | "scripts">
+  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "sentCookies" | "redirectWarning" | "extractorOutcomes" | "subWorkflow" | "scripts">
 >
 
 function copySubWorkflow(sub: NonNullable<NodeResult["subWorkflow"]>): NonNullable<RunResult["subWorkflow"]> {
@@ -4273,6 +4331,7 @@ function buildRunResultDiagnostics(result: NodeResult): RunResultDiagnostics {
       : {}),
     // Kept when empty: "none were sent" is a finding, unlike an absent field.
     ...(result.sentCookies ? { sentCookies: result.sentCookies.map((cookie) => ({ ...cookie })) } : {}),
+    ...(result.redirectWarning ? { redirectWarning: result.redirectWarning } : {}),
     ...(result.extractorOutcomes ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
     ...(result.scripts
       ? { scripts: result.scripts.map((script) => ({ ...script, logs: [...script.logs], tests: script.tests.map((test) => ({ ...test })) })) }
