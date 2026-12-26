@@ -41,6 +41,8 @@ const LITERAL_END = /[,}\])\s"<\\&]/g
 /** A value that is a form-encoded JSON or XML text. */
 const ENCODED_TEXT = /%(?:7B|5B|3C)/iy
 const UNRESOLVED = /^\{\{[^{}]*\}\}$/
+/** What stands before the type of a GraphQL variable: `$name: ` and a list's brackets. */
+const GRAPHQL_TYPE_PLACE = /\$\w+[ \t]*:[ \t]+\[*$/
 /** A text that starts as a form body does, `name=`. */
 const FORM_TEXT = /^[\w.[\]%+-]+=/
 const FIELD_END = /[&\r\n]/g
@@ -119,7 +121,7 @@ function elementValue(text: string, at: number, name: string, hiding: Hiding): F
     while (at - open < 64 && /[\w.-]/.test(text[open] ?? ""))
   }
   const after = text[at + name.length] ?? ""
-  if (text[open] !== "<" || !/[\s/>]/.test(after) || !isSentSensitiveName(name)) return undefined
+  if (text[open] !== "<" || !/[\s/>]/.test(after) || !isSentSensitiveName(name) || isMark(text, at, name)) return undefined
   // A tag is short. The bound keeps a text full of unclosed ones from being read over and over.
   const inTag = text.slice(at + name.length, at + name.length + 4000).indexOf(">")
   const close = at + name.length + inTag
@@ -127,6 +129,19 @@ function elementValue(text: string, at: number, name: string, hiding: Hiding): F
   const closing = text.indexOf(`</${text.slice(open + 1, at + name.length)}`, close + 1)
   const end = closing < 0 ? text.length : closing
   return textValue(name, text, close + 1, end, end, hiding)
+}
+
+/**
+ * The mark `<SECRET>` that an earlier pass wrote reads as an opening tag. An
+ * element of that name is closed before the next one opens. `<REDACTED>` is no
+ * credential's name.
+ */
+function isMark(text: string, at: number, name: string): boolean {
+  const end = at + name.length
+  if (name !== "SECRET" || text[at - 1] !== "<" || text[end] !== ">") return false
+  const tags = new RegExp(`<(/?)${name}[\\s/>]`, "g")
+  tags.lastIndex = end
+  return tags.exec(text)?.[1] !== "/"
 }
 
 // ── Content-Disposition: form-data; name="name", a blank line, value ──
@@ -223,6 +238,8 @@ function assignedValue(text: string, end: number, raw: string, hiding: Hiding, d
   if (!isSentSensitiveName(name)) return decode && found.separator === "=" ? encodedValue(text, found.at, hiding) : undefined
   const quoted = quotedValue(text, found, hiding)
   if (quoted !== undefined || hiding.quotedOnly) return quoted
+  // In `$auth: Auth = none`, GraphQL names a type, and a default follows it.
+  if (GRAPHQL_TYPE_PLACE.test(text.slice(Math.max(0, end - raw.length - 80), end - raw.length))) return undefined
   return lineValue(text, end - raw.length, found, name, hiding) ?? nestedValue(text, found, hiding) ??
     bareValue(text, found, name, hiding)
 }

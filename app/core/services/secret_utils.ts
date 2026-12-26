@@ -391,7 +391,7 @@ export const SECRET_REFERENCE_AUTH_FIELDS: ReadonlyArray<readonly [string, reado
   ["jwt", ["secret"]],
 ]
 
-function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>): Record<string, JsonValue> {
+function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>, blank: string): Record<string, JsonValue> {
   const sanitized: Record<string, JsonValue> = { ...auth }
   const { bearer, basic, apiKey } = sanitized
   const leaf = (value: string): JsonValue => (isCredentialFreeReference(value) ? value : SECRET_PLACEHOLDER)
@@ -405,12 +405,15 @@ function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>): Record<st
     sanitized["apiKey"] = { ...apiKey, value: leaf(apiKey["value"]) }
   }
   // These secret fields hold only `{{secrets.NAME}}` references (the schema
-  // refuses a literal); anything else blanks to "" so the bundle still imports.
+  // refuses a literal); anything else takes `blank`, which an export leaves
+  // empty so the bundle still imports.
   for (const [type, fields] of SECRET_REFERENCE_AUTH_FIELDS) {
     const config = sanitized[type]
     if (!isRecord(config)) continue
     const redacted = { ...config }
-    for (const field of fields) if (config[field] !== undefined) redacted[field] = referenceOrBlank(config[field], "")
+    for (const field of fields) {
+      if (config[field] !== undefined && config[field] !== "") redacted[field] = referenceOrBlank(config[field], blank)
+    }
     sanitized[type] = redacted
   }
   return sanitized
@@ -562,8 +565,9 @@ function sanitizeBodyForAgentRead(body: string): string {
  * {@link sanitizeUrlWithReferences}). A value that does not parse as a URL is
  * withheld whole only when it carries credential material.
  *
- * Applied to every field named `url` in an export and in an agent read, and to
- * a browser step's address-valued evidence in an agent read (`run_evidence.ts`).
+ * Applied to every field named `url` in an export, and to a browser step's
+ * address-valued evidence in an agent read (`run_evidence.ts`). An agent read of
+ * a `url` field marks what this drops.
  * `keepsCounts` leaves the digits of a token count in the query.
  */
 export function sanitizeUrlForExport(value: string, keepsCounts = false): string {
@@ -590,6 +594,7 @@ export function sanitizeUrlWithReferences(
   value: string,
   blank: string,
   isSensitiveKey: (key: string, value: string) => boolean,
+  removed = "",
 ): string {
   const { tokenized, restore } = tokenizeUrlReferences(value)
   const parsed = parseTokenizedUrl(tokenized, value)
@@ -598,7 +603,7 @@ export function sanitizeUrlWithReferences(
   }
   const { url, syntheticScheme } = parsed
 
-  const componentsChanged = redactUrlComponents(url)
+  const componentsChanged = redactUrlComponents(url, removed, restore)
   const queryChanged = redactUrlQueryParams(url, blank, isSensitiveKey, restore)
   if (!componentsChanged && !queryChanged) {
     return value
@@ -648,21 +653,26 @@ function parseTokenizedUrl(
   }
 }
 
-/** Strip userinfo, fragment and any credential-looking path segment. Returns whether it changed anything. */
-function redactUrlComponents(url: URL): boolean {
+/**
+ * Strip userinfo, fragment and any credential-looking path segment, putting
+ * `mark` where each was. A marked copy keeps a login made of references only.
+ * Returns whether it changed anything.
+ */
+function redactUrlComponents(url: URL, mark: string, restore: (text: string) => string): boolean {
   let changed = false
-  if (url.username !== "" || url.password !== "") {
-    url.username = ""
+  const login = [url.username, url.password].filter((part) => part !== "")
+  if (login.length > 0 && (mark === "" || !login.every((part) => isReferenceOnlyValue(restore(part))))) {
+    url.username = mark
     url.password = ""
     changed = true
   }
   if (url.hash !== "") {
-    url.hash = ""
+    url.hash = mark
     changed = true
   }
   const sanitizedPath = url.pathname
     .split("/")
-    .map((segment) => (containsCredentialMaterial(segment) ? "" : segment))
+    .map((segment) => (containsCredentialMaterial(segment) ? mark : segment))
     .join("/")
   if (sanitizedPath !== url.pathname) {
     url.pathname = sanitizedPath
@@ -776,13 +786,21 @@ function hideTypedContent(data: JsonValue): JsonValue {
 }
 
 /**
+ * What stands where something is taken out of a structure. A read may be written
+ * back, which must be refused rather than lose what was there; an export drops it.
+ */
+function removedMark(mode: SanitizeMode): string {
+  return mode === "agent-read" ? SECRET_PLACEHOLDER : ""
+}
+
+/**
  * Per-field rules, keyed by the field name they claim. A rule returns
  * `undefined` for "not my shape" so the caller falls through to the generic
  * walk — table lookup rather than an if/else ladder, so adding a structural
  * field is one entry instead of another branch.
  */
 const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: SanitizeMode) => JsonValue | undefined>> = {
-  auth: (value) => (isRecord(value) ? sanitizeAuthConfigForExport(value) : undefined),
+  auth: (value, mode) => (isRecord(value) ? sanitizeAuthConfigForExport(value, removedMark(mode)) : undefined),
   fileUploads: (value) => (Array.isArray(value) ? sanitizeFileUploadsForExport(value) : undefined),
   cookies: (value, mode) => (Array.isArray(value) ? sanitizeKeyValueArray(value, true, mode) : undefined),
   // Extractor values are response paths ("response.body.data.access_token") by
@@ -791,7 +809,9 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // The path itself is still scanned: a credential pasted as a path is withheld
   // so it cannot ride an export bundle.
   extractors: (value) => (isRecord(value) ? sanitizeExtractorValues(value, SECRET_PLACEHOLDER) : undefined),
-  url: (value, mode) => (typeof value === "string" ? sanitizeUrlForExport(value, mode !== "export-before-counts") : undefined),
+  url: (value, mode) => typeof value === "string"
+    ? sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, mode === "export-before-counts" ? isSecretKey : isSecretParameter, removedMark(mode))
+    : undefined,
   // Export redacts a body leaf-by-leaf rather than flattening it to the
   // placeholder. A body is workflow config, and the bundle it lands in is what
   // rebuilds that workflow on another machine — flattening loses every request
@@ -832,9 +852,10 @@ function sanitizeField(key: string, value: JsonValue, mode: SanitizeMode): JsonV
   return undefined
 }
 
-function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
+/** `typed` says that `data` is inside a field a user typed into, which a reader may write back. */
+function sanitizeValue(data: JsonValue, mode: SanitizeMode, typed = false): JsonValue {
   if (Array.isArray(data)) {
-    return data.map((item) => sanitizeValue(item, mode))
+    return data.map((item) => sanitizeValue(item, mode, typed))
   }
   if (!isRecord(data)) {
     return data
@@ -842,9 +863,11 @@ function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
   const sanitized: Record<string, JsonValue> = {}
   for (const [key, value] of Object.entries(data)) {
     if (isForbiddenSecretStorageKey(key)) {
+      // Elsewhere such a key can be a node's id, and is left out as before.
+      if (typed && removedMark(mode) !== "") sanitized[key] = removedMark(mode)
       continue
     }
-    sanitized[key] = sanitizeField(key, value, mode) ?? sanitizeValue(value, mode)
+    sanitized[key] = sanitizeField(key, value, mode) ?? sanitizeValue(value, mode, typed || TYPED_CONTENT_FIELDS.has(key))
   }
   return sanitized
 }

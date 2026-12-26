@@ -8,6 +8,7 @@ import { createMcpServer } from "../server"
 
 /** Every value that must not reach an agent holds this. */
 const X = "Zq7hunter2Wx"
+const JWT = "eyJhbGciOi.eyJzdWIiOjF9.c2lnbmF0dXJl"
 const json = JSON.stringify
 const at = { x: 0, y: 0 }
 
@@ -27,6 +28,11 @@ const NODES = [
   http("yaml", { body: `user: a\npassword: ${X}8\n` }),
   http("query", { url: `https://x.test/a?password=my ${X}9` }),
   http("beside", { headers: [{ key: "Authorization", value: `{{env.A}}${X}a` }] }),
+  { ...http("labelled", { url: "https://x.test/a?password=b" }), label: `password=${X}L` },
+  http("login", { url: `https://u:${X}b@x.test/a?page=2` }),
+  http("fragment", { url: `https://x.test/a#access_token=${X}c` }),
+  http("path", { url: `https://x.test/${JWT}/a` }),
+  step("route", "browser", { action: "navigate", url: "https://x.test/#/home" }),
 ]
 
 let db: ReturnType<typeof createMcpBenchmarkRuntime>["db"]
@@ -71,11 +77,12 @@ beforeEach(async () => {
     description: `password: ${X}d`,
     nodes: NODES,
     edges: [],
-    variables: { db_pass: `${X}v`, keep: "seen" },
+    variables: { db_pass: `${X}v`, keep: "seen", dsn: `https://u:${X}f@x.test/#top`, account: { private_key: `${X}k`, user: "u" } },
   })).workflowId
   await dispatch("workflows", "attachToCollection", { workspaceId, workflowId, collectionId: projectId })
   environmentId = (await dispatch<{ environmentId: string }>("environments", "create", { workspaceId, name: "E" })).environmentId
   await dispatch("environments", "setVariable", { workspaceId, environmentId, name: "pin", value: `${X}e` })
+  await dispatch("environments", "update", { workspaceId, environmentId, swaggerDocUrl: `https://u:${X}s@x.test/o.json` })
   await dispatch("workflows", "setEnvironment", { workspaceId, workflowId, environmentId })
   await dispatch("nodePresets", "create", {
     workspaceId,
@@ -112,6 +119,7 @@ describe("what MCP reads withhold", () => {
     for (const [name, read] of Object.entries(reads)) {
       expect.soft(read.ok, `${name}: ${read.text.slice(0, 300)}`).toBe(true)
       expect.soft(read.text, name).not.toContain(X)
+      expect.soft(read.text, name).not.toContain(JWT)
     }
     expect(reads.nodes.text).toContain("{{env.KEEP}}")
     expect(reads.nodes.text).toContain("{{variables.id}}")
@@ -119,22 +127,61 @@ describe("what MCP reads withhold", () => {
     expect(reads.exported.text).toContain("seen")
   })
 
+  it("keeps what stands after a hidden value readable", async () => {
+    const nodes = [
+      http("address", { url: "https://x.test/a?token=abc&page=2&sort=name" }),
+      http("body", { body: json({ grant_type: "password", after: "KEPT1" }) }),
+      http("script", { scripts: { preRequest: 'const url = "https://x.test/?token=abc"\nconst after = "KEPT2"' } }),
+      http("pair", { body: json({ name: "password", value: `${X}q` }) }),
+    ]
+    await dispatch("workflows", "patch", { workspaceId, workflowId, upsertNodes: nodes })
+    const read = await call("workflows_get", { workflowId, view: "nodes", nodeIds: nodes.map((node) => node.nodeId) })
+    expect(read.text).toContain("page=2&sort=name")
+    expect(read.text).toContain("KEPT1")
+    expect(read.text).toContain("KEPT2")
+    expect(read.text).not.toContain(X)
+  })
+
+  it("reads a node config schema, which is the app's own text, as it is", async () => {
+    const response = await client.callTool({ name: "workflows_nodeSchema", arguments: { type: "grpc" } })
+    expect(response.isError).not.toBe(true)
+    expect(json(response)).not.toContain("<SECRET>")
+  })
+
   it("does not let a node search find out a withheld value", async () => {
     expect((await call("workflows_searchNodes", { workflowId, query: `${X}6` })).result["totalMatched"]).toBe(0)
     expect((await call("workflows_searchNodes", { workflowId, query: "password" })).result["totalMatched"]).toBeGreaterThan(0)
   })
 
-  it("refuses the mark written back, in every field it hides, and keeps what a patch leaves out", async () => {
+  it("loses nothing when a read is written back: the write is refused with the place named, or changes nothing", async () => {
     const before = await stored()
-    const read = await call("workflows_get", { workflowId, view: "nodes", nodeIds: NODES.map((node) => node.nodeId) })
-    const nodes = read.result["nodes"] as Array<{ nodeId: string; config: Record<string, unknown> }>
-    for (const node of nodes.filter((candidate) => candidate.nodeId !== "s")) {
-      const written = await call("workflows_patch", { workflowId, upsertNodes: [{ nodeId: node.nodeId, config: node.config }] })
-      expect.soft(written.ok, node.nodeId).toBe(false)
-      expect.soft(written.text, node.nodeId).toContain("<SECRET>")
+    const held = async () => {
+      const workflow = await dispatch<{ nodes: Array<Record<string, unknown>>; variables: unknown }>("workflows", "get", { workspaceId, workflowId })
+      const environment = await dispatch<Record<string, unknown>>("environments", "get", { workspaceId, environmentId })
+      const presets = await dispatch("nodePresets", "list", { workspaceId })
+      return json([workflow.nodes.map((node) => [node["label"], node["config"]]), workflow.variables, environment["variables"], environment["swaggerDocUrl"], presets])
     }
-    expect((await call("workflows_patch", { workflowId, setVariables: { db_pass: "<SECRET>" } })).ok).toBe(false)
-    expect((await call("environments_setVariable", { environmentId, name: "pin", value: "<SECRET>" })).ok).toBe(false)
+    const original = await held()
+    const writtenBack = async (tool: string, args: Record<string, unknown>, place: string) => {
+      const written = await call(tool, args)
+      if (written.ok) expect.soft(await held(), place).toBe(original)
+      else expect.soft(written.text, place).toMatch(new RegExp(`placeholder.*${place}`))
+    }
+
+    const read = await call("workflows_get", { workflowId, view: "nodes", nodeIds: NODES.map((node) => node.nodeId) })
+    for (const { nodeId, label, config } of read.result["nodes"] as Array<{ nodeId: string; label?: string; config: unknown }>) {
+      await writtenBack("workflows_patch", { workflowId, upsertNodes: [{ nodeId, config }] }, "config")
+      if (label?.includes("<SECRET>")) await writtenBack("workflows_patch", { workflowId, upsertNodes: [{ nodeId, label }] }, "label")
+    }
+    const full = await call("workflows_get", { workflowId, view: "full" })
+    for (const [name, value] of Object.entries(full.result["variables"] as Record<string, unknown>)) {
+      await writtenBack("workflows_patch", { workflowId, setVariables: { [name]: value } }, name)
+    }
+    const environment = (await call("environments_get", { environmentId })).result
+    await writtenBack("environments_update", { environmentId, variables: environment["variables"] }, "pin")
+    await writtenBack("environments_update", { environmentId, swaggerDocUrl: environment["swaggerDocUrl"] }, "swaggerDocUrl")
+    const [preset] = (await call("nodePresets_list")).result["items"] as Array<{ presetId: string; config: unknown }>
+    await writtenBack("nodePresets_update", { presetId: preset!.presetId, config: preset!.config }, "config")
     expect(await stored()).toBe(before)
 
     const patched = await call("workflows_patch", { workflowId, upsertNodes: [{ nodeId: "grpc", label: "Renamed" }] })

@@ -148,9 +148,9 @@ export function isSyncSensitiveKey(key: string): boolean {
 const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
 
 /** Short names of credentials, which count only as a whole word: `db_pass`, not `bypass`. `auth` only ends a name. */
-const SENT_SENSITIVE_WORD_RE = /(?:^|_)(?:pass|passcode|pin|totp|otp|pw|creds|(?:api|private|account|signing|encryption)_?key)(?:_|$)|(?:^|_)auth$/
+const SENT_SENSITIVE_WORD_RE = /(?:^|_)(?:pass|passcode|pin|totp|otp|pw|creds|(?:api|private|account|signing|encryption|primary|secondary)_?key)(?:_|$)|(?:^|_)auth$/
 /** Names that say something about a credential, or a key that is none, although a word in them says otherwise. */
-const DESCRIBING_NAME_RE = /_(?:type|timeout|rate|policy|duration)$|(?<!tokens?)_count$|(?:^|_)(?:idempotency|sort|primary|foreign|partition)_key$|^client_auth$/
+const DESCRIBING_NAME_RE = /_(?:type|timeout|rate|policy|duration|length)$|(?<!tokens?)_count$|(?:^|_)(?:idempotency|sort|foreign|partition)_key$|^client_auth$/
 
 /** `userPass`, `User pass` and `user_pass` as `user_pass`. */
 function wordsOf(name: string): string {

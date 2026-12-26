@@ -457,7 +457,6 @@ describe("agents and branches", () => {
     expect(again.result, again.text).toMatchObject({ merged: true, branch: "main" })
   }, 120_000)
 
-  /** `count` workflows renamed both on "feat" and on main, with "feat" open. */
   it("hides the credentials in the pieces a conflict holds", async () => {
     const nodes = (mark: string) => [
       { nodeId: "g", type: "grpc" as const, position: { x: 0, y: 0 }, config: { target: "h:1", message: JSON.stringify({ password: `Zq7hunter2Wx-${mark}` }) } },
@@ -476,8 +475,14 @@ describe("agents and branches", () => {
     const stopped = await agent.call("branches_merge")
     expect(stopped.result["conflicts"], stopped.text).toHaveLength(3)
     expect(stopped.text).not.toContain("Zq7hunter2Wx")
+
+    const [first] = stopped.result["conflicts"] as Array<{ recordId: string }>
+    const saved = await agent.call("branches_merge", { picks: [{ recordId: first!.recordId, path: "variables.db_pass", value: "Zq7hunter2Wx-mine" }] })
+    expect(saved.result["picks"], saved.text).toHaveLength(1)
+    expect(saved.text).not.toContain("Zq7hunter2Wx")
   })
 
+  /** `count` workflows renamed both on "feat" and on main, with "feat" open. */
   async function conflicts(count: number): Promise<Agent> {
     const ids = Array.from({ length: count }, (_, at) => device.repositories.workflows.create({ workspaceId, name: `Shared ${at}` }).workflowId)
     await startHost()
