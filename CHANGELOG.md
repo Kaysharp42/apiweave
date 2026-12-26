@@ -34,6 +34,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message. If a screenshot cannot be kept for another reason, such as a full disk, one line on stderr now says how many are missing.
 - **A blocked run no longer fills the screen with one message.** Steps that need review are counted in one message, and every other problem gets its own, naming the step. Messages wait their turn, three at a time, and a long one scrolls.
 - **Recorder warnings are no longer missed.** When several arrived together, the older ones could expire before they were shown.
+- **A film no longer shows a broken character where a long text is cut.** An emoji at the cut was split in two, and showed as �.
 
 ## [1.7.0] — 2026-12-24
 

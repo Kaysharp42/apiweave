@@ -1,4 +1,5 @@
 import type { BrowserAction } from "../types/BrowserAction"
+import { shortenText } from "../utils/shortenText"
 
 /**
  * The browser actions in the order the panel offers them, with the words a
@@ -44,8 +45,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 function shortened(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length > NAME_MAX ? `${flat.slice(0, NAME_MAX - 1).trimEnd()}…` : flat
+  return shortenText(text.replace(/\s+/g, " ").trim(), NAME_MAX)
 }
 
 /**

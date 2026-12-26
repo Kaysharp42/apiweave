@@ -3,6 +3,7 @@ import { assertionFailureMessage } from "@shared/analysis/assertion_failure"
 import { browserStepLabel } from "@shared/browser/browser_action_labels"
 import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
 import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
+import { shortenText } from "@shared/utils/shortenText"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { Run } from "@shared/types/Run"
 import type { RunFilmCheck } from "@shared/types/RunFilmCheck"
@@ -262,5 +263,5 @@ function valueText(value: unknown): string | undefined {
     .replace(/\s+/g, " ")
     .trim()
   if (flat === "") return "an empty text"
-  return flat.length > VALUE_MAX ? `${flat.slice(0, VALUE_MAX - 1).trimEnd()}…` : flat
+  return shortenText(flat, VALUE_MAX)
 }
