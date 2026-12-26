@@ -1,15 +1,20 @@
 /**
  * What a frame shows as text, which of it holds a secret, and which elements to
- * paint over for it. The frame is read and painted in the page; the comparison
- * happens here, so no secret ever enters the page.
+ * paint over for it. The frame is read and painted in Playwright's utility
+ * world, where what the page has done to built-ins does not reach, and the
+ * comparison happens here, so no secret ever enters the page.
  *
  * Every secret is looked for in each element's own text, with invisible
  * characters dropped and any run of spaces and line breaks read as one space. A
  * distinctive secret is also looked for in the running text of the frame, in any
  * case and with all spaces dropped, so it is found when split over elements.
  */
-import type { Frame, JSHandle } from "playwright-core"
+import type { Frame } from "playwright-core"
 import { INVISIBLE, MIN_MASKED_SECRET_LENGTH, foldCase, isDistinctiveSecret } from "../secret_masker"
+import { serverHalf } from "./page_tracker"
+
+/** The most text one frame may show and still be read: comparing more holds up the whole app. */
+const MAX_TEXT_CHARS = 5_000_000
 
 /** A frame's text, piece by piece: first what reads as running text, then what does not. */
 export interface ShownText {
@@ -20,17 +25,30 @@ export interface ShownText {
   readonly flow: number
 }
 
-/** The same, with what stays in the page: the element of each entry. */
+/** The same, with what stays in the page: how to paint over the entries. */
 export interface ShownPage extends ShownText {
-  readonly elements: readonly Element[]
-  /** Entries of generated content that may be drawn outside their element, so painting it would not cover them. */
-  readonly stray: readonly boolean[]
+  readonly paint: (hits: readonly number[], mark: string) => Painted | null
 }
 
-/** The elements painted over, and where they and the text they were painted for are now. */
+/** The elements painted over: how many, where they and their text are now, and how to take the mark off. */
 export interface Painted {
-  readonly targets: Element[]
-  readonly places: () => number[]
+  readonly count: number
+  readonly places: () => string
+  readonly clear: () => void
+}
+
+/** A value in the page, as Playwright's server half holds it. */
+export interface PageHandle<T> {
+  evaluate<R>(pageFunction: (value: T) => R): Promise<R>
+  evaluateHandle<R, A>(pageFunction: (value: T, arg: A) => R, arg: A): Promise<PageHandle<R>>
+  dispose(): void
+}
+
+/** The server half of a frame, as far as running in its utility world goes. */
+interface ServerFrame {
+  utilityContext(): Promise<{
+    evaluateExpressionHandle(expression: string, options: { readonly isFunction: true }, arg: number): Promise<PageHandle<ShownPage>>
+  }>
 }
 
 const SPACES = /\s+/g
@@ -94,8 +112,9 @@ function findSecrets(shown: ShownText, values: readonly string[]): number[] {
 }
 
 /** What a frame shows, and which of its entries hold one of `values`. */
-export async function findInFrame(frame: Frame, values: readonly string[]): Promise<{ shown: JSHandle<ShownPage>; hits: number[] }> {
-  const shown = await frame.evaluateHandle(readShown)
+export async function findInFrame(frame: Frame, values: readonly string[]): Promise<{ shown: PageHandle<ShownPage>; hits: number[] }> {
+  const context = await serverHalf<ServerFrame>(frame).utilityContext()
+  const shown = await context.evaluateExpressionHandle(String(readShown), { isFunction: true }, MAX_TEXT_CHARS)
   // Three strings: thousands of array entries cost more to bring over than to read.
   const { all, lengths, owners, flow } = await shown.evaluate((page) => ({
     all: page.texts.join(""),
@@ -111,22 +130,49 @@ export async function findInFrame(frame: Frame, values: readonly string[]): Prom
 /**
  * In the page: everything under `body` that shows text, in reading order: text
  * nodes, field values and placeholders, options, the alt text of an image that
- * did not load, and `content` from CSS. Open shadow roots are read where their
+ * did not load, and generated `content`. Open shadow roots are read where their
  * slots put them. A closed shadow root cannot be reached from script, and a
- * child frame is a document of its own. Changes nothing.
+ * child frame is a document of its own. Changes nothing until asked to paint.
+ * Throws on more than `limit` characters of text.
  */
-function readShown(): ShownPage {
+function readShown(limit: number): ShownPage {
+  // A form field named like a property stands in for it on its form. So what
+  // matters of an element is read past the object. A form's tag name does not:
+  // no stand-in for it is a name looked for here.
+  const through = <T>(prototype: object, name: string): ((of: object) => T) => {
+    const { get } = Object.getOwnPropertyDescriptor(prototype, name)!
+    return (of) => get!.call(of) as T
+  }
+  const typeOf = through<number>(Node.prototype, "nodeType")
+  const childrenOf = through<NodeList>(Node.prototype, "childNodes")
+  const parentOf = through<Node | null>(Node.prototype, "parentNode")
+  const shadowOf = through<ShadowRoot | null>(Element.prototype, "shadowRoot")
+  const slotOf = through<HTMLSlotElement | null>(Element.prototype, "assignedSlot")
+  const widthOf = through<number>(Element.prototype, "clientWidth")
+  const boxes = (element: Element): number => Element.prototype.getClientRects.call(element).length
+  const rectOf = (element: Element): DOMRect => Element.prototype.getBoundingClientRect.call(element)
+  /** The name of an HTML element, and "" for any other. By name, as a node made in another document is one too. */
+  const tag = (element: Element): string => (element.namespaceURI === "http://www.w3.org/1999/xhtml" ? element.localName : "")
+  /** What an element draws inside it: its shadow tree, what its slot takes, or its own nodes. */
+  const drawn = (element: Element): Node[] => {
+    const assigned = tag(element) === "slot" ? (element as HTMLSlotElement).assignedNodes() : []
+    return assigned.length > 0 ? assigned : Array.from(childrenOf(shadowOf(element) ?? element))
+  }
+
   const elements: Element[] = []
-  const stray: boolean[] = []
+  const generated: boolean[] = []
   const texts: string[] = []
   const owners: number[] = []
   const aside: Array<[string, number]> = []
-  const entry = (element: Element, anywhere = false): number => {
-    stray.push(anywhere)
+  let size = 0
+  const entry = (element: Element, isGenerated = false): number => {
+    generated.push(isGenerated)
     return elements.push(element) - 1
   }
   const add = (text: string, owner: number, running: boolean): void => {
     if (text === "") return
+    size += text.length
+    if (size > limit) throw new Error("the page shows too much text to read")
     if (!running) aside.push([text, owner])
     else {
       texts.push(text)
@@ -138,20 +184,13 @@ function readShown(): ShownPage {
     if (transform === "lowercase") return text.toLowerCase()
     return text.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
   }
-  /** The strings of a computed `content`: quoted ones, and what `attr()` names where the browser leaves it in. */
-  const contentOf = (element: Element, content: string): string => {
-    if (content === "none" || content === "normal") return ""
-    let text = ""
-    for (const [, quoted, attribute] of content.matchAll(/"((?:\\.|[^"\\])*)"|attr\(\s*([^\s,)]+)/g)) {
-      text +=
-        attribute !== undefined
-          ? (element.getAttribute(attribute) ?? "")
-          : quoted!.replace(/\\(?:([0-9a-f]{1,6}) ?|(.))/gi, (_, hex: string | undefined, char: string) =>
-              hex === undefined ? char : String.fromCodePoint(Number.parseInt(hex, 16)),
-            )
-    }
-    return text
-  }
+  /** The strings of a computed `content`, unescaped. The browser has put what `attr()` names among them. */
+  const contentOf = (content: string): string =>
+    Array.from(content.matchAll(/"((?:\\.|[^"\\])*)"/g), ([, quoted]) =>
+      quoted!.replace(/\\(?:([0-9a-f]{1,6}) ?|(.))/gi, (_, hex: string | undefined, char: string) =>
+        hex === undefined ? char : String.fromCodePoint(Number.parseInt(hex, 16)),
+      ),
+    ).join("")
 
   /** One element being read: whether it is in the page, whether its text reads as running text, and its entry. */
   interface At {
@@ -161,145 +200,123 @@ function readShown(): ShownPage {
     readonly running: boolean
     readonly own: () => number
   }
-  const visit = (element: Element, style: CSSStyleDeclaration, parent: (() => number) | null, rendered: boolean): At => {
+  const visit = (element: Element, style: CSSStyleDeclaration, parent: () => number, rendered: boolean): At => {
     const inPage = rendered && style.display !== "none"
     let made: number | undefined
-    // An element without a box of its own is painted through the one around it.
-    const own = style.display === "contents" && parent !== null ? parent : (): number => (made ??= entry(element))
+    // An element in the page with no box of its own, as `display: contents` leaves it, is painted through the one around it.
+    const own = (): number => (made ??= inPage && boxes(element) === 0 ? parent() : entry(element))
     return { element, style, inPage, running: inPage && style.visibility === "visible", own }
   }
-  const read = ({ element, style, running, own }: At, text: string): void => {
-    add(text, own(), running)
+  /** One piece of text, and as `text-transform` shows it. */
+  const read = ({ element, style }: At, text: string, owner: number, running: boolean): void => {
+    add(text, owner, running)
     if (style.textTransform !== "none" && text.trim() !== "") add(cased(text, style.textTransform), entry(element), false)
   }
-  /** Whether generated content may be drawn outside the box of its element. */
-  const strays = ({ element, style }: At, pseudo: CSSStyleDeclaration): boolean => {
-    if (pseudo.position !== "static" || pseudo.float !== "none" || pseudo.transform !== "none") return true
-    return style.overflowX === "visible" && element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1
-  }
-  const generated = (at: At, name: "::before" | "::after"): void => {
-    const pseudo = getComputedStyle(at.element, name)
-    const text = contentOf(at.element, pseudo.content)
-    if (text === "" || pseudo.display === "none") return
-    const anywhere = strays(at, pseudo)
-    add(text, anywhere ? entry(at.element, true) : at.own(), at.running && pseudo.visibility === "visible")
-    if (pseudo.textTransform !== "none") add(cased(text, pseudo.textTransform), entry(at.element, anywhere), false)
+  const pseudo = (at: At, name: "::before" | "::after", already: string): void => {
+    const style = getComputedStyle(at.element, name)
+    const text = contentOf(style.content)
+    // Firefox draws the label of a group and the alt text of a missing image this way, and both are read already.
+    if (text === "" || style.display === "none" || text.replaceAll("\u200b", "") === already) return
+    // Generated text can be drawn anywhere and script cannot ask where, so its entry is never painted.
+    add(text, entry(at.element, true), at.running && style.visibility === "visible")
+    if (style.textTransform !== "none") add(cased(text, style.textTransform), entry(at.element, true), false)
   }
   const field = (at: At, element: HTMLInputElement | HTMLTextAreaElement): void => {
-    read(at, element.value)
-    if (element.value === "") read(at, element.placeholder)
-    if (element.type === "image") read(at, (element as HTMLInputElement).alt)
+    read(at, element.value, at.own(), at.running)
+    if (element.value === "") read(at, element.placeholder, at.own(), at.running)
+    if (element.type === "image") read(at, (element as HTMLInputElement).alt, at.own(), at.running)
   }
-  /** Each option apart, and all painted through the box that shows the chosen one. */
-  const list = ({ style, running }: At, element: HTMLSelectElement): void => {
-    const all = element.multiple || element.size > 1
-    for (const option of Array.from(element.options)) {
-      const shown = entry(element)
-      add(option.label, shown, running && (all || option.selected))
-      if (option.textContent !== option.label) add(option.textContent ?? "", shown, false)
-      if (style.textTransform !== "none") add(cased(option.label, style.textTransform), entry(element), false)
-    }
-    for (const group of Array.from(element.querySelectorAll("optgroup"))) add(group.label, entry(element), false)
-  }
-  const child = (at: At, node: Node, inside: boolean): void => {
-    if (node instanceof Element) walk(node, at.own, inside)
-    else if (node.nodeType !== Node.TEXT_NODE) return
-    else if (inside) read(at, (node as Text).data)
-    else add((node as Text).data, at.own(), false)
-  }
-  /** What the element draws inside it: its shadow tree, what its slot takes, or its own nodes. */
-  const contents = (at: At): void => {
+  const inside = (at: At): void => {
     const { element, inPage } = at
-    if (element.shadowRoot !== null) {
-      for (const node of Array.from(element.shadowRoot.childNodes)) child(at, node, inPage)
-      // What no slot takes is not on screen.
-      for (const node of Array.from(element.childNodes)) if ((node as Element | Text).assignedSlot === null) child(at, node, false)
-      return
+    const name = tag(element)
+    const alt = name === "img" ? (element as HTMLImageElement).alt : ""
+    if (name === "img" && (!(element as HTMLImageElement).complete || (element as HTMLImageElement).naturalWidth === 0)) {
+      read(at, alt, at.own(), at.running)
     }
-    const slotted = element instanceof HTMLSlotElement ? element.assignedNodes() : []
-    for (const node of slotted.length > 0 ? slotted : Array.from(element.childNodes)) child(at, node, inPage)
+    const already = name === "optgroup" ? (element as HTMLOptGroupElement).label : alt
+    if (inPage) pseudo(at, "::before", already)
+    for (const node of drawn(element)) {
+      if (typeOf(node) === Node.ELEMENT_NODE) walk(node as Element, at.own, inPage)
+      else if (typeOf(node) === Node.TEXT_NODE) read(at, (node as Text).data, at.own(), at.running)
+    }
+    if (inPage) pseudo(at, "::after", already)
   }
-  const other = (at: At): void => {
-    const { element, style, inPage } = at
-    if (element instanceof HTMLImageElement && (!element.complete || element.naturalWidth === 0)) read(at, element.alt)
-    const content = contentOf(element, style.content)
-    if (content !== "") read(at, content)
-    if (inPage) generated(at, "::before")
-    contents(at)
-    if (inPage) generated(at, "::after")
+  /** The list's box shows the chosen option. An open list draws each option in a box of its own too. */
+  const option = (at: At, element: HTMLOptionElement, list: HTMLSelectElement): void => {
+    const shown = list.multiple || list.size > 1 || element.selected
+    read(at, element.label, entry(list), at.running && shown)
+    if (boxes(element) > 0) inside(at)
+    else if (element.text !== element.label) add(element.textContent ?? "", entry(list), false)
   }
-  const walk = (element: Element, parent: (() => number) | null, rendered: boolean): void => {
+  const walk = (element: Element, parent: () => number, rendered: boolean): void => {
     const style = getComputedStyle(element)
+    const name = tag(element)
     // Not text on the page, unless a style shows it. Reading it would cost time, and footage for nothing.
-    if (style.display === "none" && element.matches("script, style, noscript")) return
+    if (style.display === "none" && (name === "script" || name === "style" || name === "noscript")) return
     const at = visit(element, style, parent, rendered)
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) field(at, element)
-    else if (element instanceof HTMLSelectElement) list(at, element)
-    else other(at)
+    if (name === "input" || name === "textarea") return field(at, element as HTMLInputElement)
+    if (name === "optgroup") add((element as HTMLOptGroupElement).label, at.own(), false)
+    const list = name === "option" ? element.closest("select") : null
+    if (list === null) inside(at)
+    else option(at, element as HTMLOptionElement, list as HTMLSelectElement)
   }
 
-  const root = document.body ?? document.documentElement
-  if (root !== null) walk(root, null, true)
+  // A page may have no body, whatever the type says.
+  const body = document.body as HTMLElement | null
+  if (body !== null) {
+    let top: number | undefined
+    walk(body, () => (top ??= entry(document.documentElement)), true)
+  }
   const flow = texts.length
   for (const [text, owner] of aside) {
     texts.push(text)
     owners.push(owner)
   }
-  return { elements, stray, texts, owners, flow }
-}
 
-/**
- * In the page: set `mark` on what has to be painted to cover the entries in
- * `hits`. That is the entry's element, or the nearest one around it whose box
- * holds all of its text: text wider than its box would show past the paint.
- * Null, with nothing marked, when that cannot be told.
- */
-export function paintShown(shown: ShownPage, { hits, mark }: { hits: number[]; mark: string }): Painted | null {
-  /** Where the element's own text is drawn inside the window. */
+  /** Where the element's own text is drawn. */
   const textRects = (element: Element): DOMRect[] => {
     const rects: DOMRect[] = []
     const range = document.createRange()
-    const visit = (node: Node): void => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        // Word by word: kept spaces at a line's end reach past the box and show nothing.
-        for (const word of (node as Text).data.matchAll(/\S+/g)) {
-          range.setStart(node, word.index)
-          range.setEnd(node, word.index + word[0].length)
-          rects.push(...Array.from(range.getClientRects()))
-        }
-      } else if (node instanceof Element && getComputedStyle(node).display === "contents") inside(node)
+    const visitNode = (node: Node): void => {
+      if (typeOf(node) === Node.TEXT_NODE) {
+        // Without the spaces at either end: kept ones reach past the box and show nothing.
+        const first = (node as Text).data.search(/\S/)
+        if (first < 0) return
+        range.setStart(node, first)
+        range.setEnd(node, (node as Text).data.trimEnd().length)
+        for (const rect of Array.from(range.getClientRects())) rects.push(rect)
+      } else if (typeOf(node) === Node.ELEMENT_NODE && boxes(node as Element) === 0) drawn(node as Element).forEach(visitNode)
     }
-    const inside = (of: Element): void => {
-      const slotted = of instanceof HTMLSlotElement ? of.assignedNodes() : []
-      for (const node of slotted.length > 0 ? slotted : Array.from(of.childNodes)) visit(node)
-      for (const node of Array.from(of.shadowRoot?.childNodes ?? [])) visit(node)
-    }
-    if (!(element instanceof HTMLSelectElement) && !(element instanceof HTMLTextAreaElement)) inside(element)
-    return rects.filter((rect) => rect.width > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight)
+    drawn(element).forEach(visitNode)
+    return rects
   }
   const holds = (target: Element, rects: readonly DOMRect[]): boolean => {
-    const box = target.getBoundingClientRect()
+    const box = rectOf(target)
     return rects.every((rect) => {
       // A tight line height lets letters reach a little above and below their box.
       const slack = rect.height / 4
+      // What reaches past the window's right or lower edge is not in the picture.
       return (
-        Math.max(rect.left, 0) >= box.left - 1 &&
+        rect.left >= box.left - 1 &&
         Math.min(rect.right, innerWidth) <= box.right + 1 &&
-        Math.max(rect.top, 0) >= box.top - slack &&
+        rect.top >= box.top - slack &&
         Math.min(rect.bottom, innerHeight) <= box.bottom + slack
       )
     })
   }
   const around = (element: Element): Element | null => {
-    const root = element.parentNode
-    return element.assignedSlot ?? element.parentElement ?? (root instanceof ShadowRoot ? root.host : null)
+    const parent = parentOf(element)
+    if (parent === null) return null
+    const up = typeOf(parent) === Node.ELEMENT_NODE ? (parent as Element) : ((parent as ShadowRoot).host ?? null)
+    return slotOf(element) ?? up
   }
   /** Whether a box cuts off the text below it, given how far out of the flow that text was taken. */
   const cutsOff = (target: Element, escapes: string): boolean => {
     // The page's own overflow cuts at the window instead.
-    if (target === document.body || target === document.documentElement || target.clientWidth === 0) return false
-    const { overflowX, position } = getComputedStyle(target)
-    if (overflowX === "visible" || escapes === "fixed") return false
+    if (target === document.body || target === document.documentElement || widthOf(target) === 0) return false
+    const { overflowX, overflowY, position } = getComputedStyle(target)
+    // `clip` can cut one axis alone, and can be told to reach past the box.
+    if (/visible|clip/.test(overflowX + overflowY) || escapes === "fixed") return false
     return escapes !== "absolute" || position !== "static"
   }
   /** The element, or the nearest one around it, that covers all of its text: what a box cuts off cannot show outside it. */
@@ -315,22 +332,33 @@ export function paintShown(shown: ShownPage, { hits, mark }: { hits: number[]; m
     }
     return target
   }
-  const targets = new Set<Element>()
-  const found = new Set<Element>()
-  for (const hit of hits) {
-    const element = shown.elements[hit]!
-    const target = shown.stray[hit] === false ? covering(element) : null
-    if (target === null) return null
-    targets.add(target)
-    found.add(element)
+  /**
+   * Set `mark` on what has to be painted to cover the entries in `hits`. Null,
+   * with nothing marked, when one cannot be covered with certainty.
+   */
+  const paint = (hits: readonly number[], mark: string): Painted | null => {
+    // The paint is laid out inside the root, so a zoomed one puts it beside what it should cover.
+    if (getComputedStyle(document.documentElement).zoom !== "1") return null
+    const targets = new Set<Element>()
+    const found = new Set<Element>()
+    for (const hit of hits) {
+      const element = elements[hit]!
+      const target = generated[hit] === false ? covering(element) : null
+      if (target === null) return null
+      targets.add(target)
+      found.add(element)
+    }
+    for (const target of targets) Element.prototype.setAttribute.call(target, mark, "paint")
+    return {
+      count: targets.size,
+      places: () =>
+        [...Array.from(targets, rectOf), ...Array.from(found).flatMap((element) => [rectOf(element), ...textRects(element)])]
+          .map((rect) => `${rect.x} ${rect.y} ${rect.width} ${rect.height}`)
+          .join(),
+      clear: () => {
+        for (const target of targets) Element.prototype.removeAttribute.call(target, mark)
+      },
+    }
   }
-  for (const target of targets) target.setAttribute(mark, "paint")
-  const numbers = (rects: readonly DOMRect[]): number[] => rects.flatMap((rect) => [rect.x, rect.y, rect.width, rect.height])
-  return {
-    targets: [...targets],
-    places: () => [
-      ...[...targets].flatMap((element) => numbers([element.getBoundingClientRect()])),
-      ...[...found].flatMap((element) => numbers([element.getBoundingClientRect(), ...textRects(element)])),
-    ],
-  }
+  return { paint, texts, owners, flow }
 }

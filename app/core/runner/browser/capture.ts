@@ -1,7 +1,7 @@
-import type { BrowserContext, Frame, JSHandle, Locator, Page } from "playwright-core"
+import type { BrowserContext, Frame, Locator, Page } from "playwright-core"
 import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../secret_masker"
 import { ERROR_PAGE_TEXT, FIREFOX_ERROR_URL, isErrorPageUrl } from "./error_page"
-import { findInFrame, paintShown, type Painted } from "./shown_secret"
+import { findInFrame } from "./shown_secret"
 
 /** The ARIA snapshot kept on every executed browser step's result. */
 export const ARIA_SNAPSHOT_MAX_CHARS = 64 * 1024
@@ -185,7 +185,7 @@ export async function showsSensitive(page: Page, sensitiveValues: readonly strin
   const shown = await Promise.all(
     frames.map(async (frame) => {
       const found = await within(findInFrame(frame, values), FRAME_ANSWER_MS, null)
-      await found?.shown.dispose().catch(() => undefined)
+      found?.shown.dispose()
       return found === null || found.hits.length > 0
     }),
   )
@@ -421,36 +421,31 @@ async function markFrame(frame: Frame, values: readonly string[]): Promise<Marke
   const found = await within(findInFrame(frame, values), 2_000, null)
   if (found === null) return null
   const { shown, hits } = found
-  const painted: JSHandle<Painted | null> | null =
-    hits.length === 0 ? null : await within(shown.evaluateHandle(paintShown, { hits, mark: SENSITIVE_MARK }), 1_000, null)
-  await shown.dispose().catch(() => undefined)
-  if (hits.length === 0) return "clean"
-  if (painted === null) return null
-  const count = await within(painted.evaluate((held) => held?.targets.length ?? 0), 1_000, 0)
-  const clear = (): Promise<void> =>
-    within(
-      painted.evaluate((held, mark) => {
-        for (const element of held?.targets ?? []) element.removeAttribute(mark)
-      }, SENSITIVE_MARK),
-      1_000,
-      undefined,
-    )
-  if (count === 0) {
-    await clear()
-    await painted.dispose().catch(() => undefined)
+  if (hits.length === 0) {
+    shown.dispose()
+    return "clean"
+  }
+  const painted = await within(
+    shown.evaluateHandle((page, { hits, mark }) => page.paint(hits, mark), { hits, mark: SENSITIVE_MARK }),
+    1_000,
+    null,
+  )
+  shown.dispose()
+  // None to count: a hit that cannot be covered with certainty, or no answer in time.
+  const count = painted === null ? 0 : await within(painted.evaluate((held) => held?.count ?? 0), 1_000, 0)
+  if (painted === null || count === 0) {
+    painted?.dispose()
     return null
   }
   return {
     frame,
     count,
-    clear,
-    dispose: async () => {
-      await painted.dispose().catch(() => undefined)
-    },
+    clear: () => within(painted.evaluate((held) => held?.clear()), 1_000, undefined),
+    dispose: async () => painted.dispose(),
     places: () =>
       within<string | null>(
         Promise.all([
-          painted.evaluate((held) => held?.places() ?? []),
+          painted.evaluate((held) => held?.places() ?? ""),
           // A frame moves with the element that holds it, which its own places do not tell.
           frame.parentFrame() === null ? null : frame.frameElement().then((element) => element.boundingBox().finally(() => element.dispose())),
         ]).then((places) => JSON.stringify(places)),

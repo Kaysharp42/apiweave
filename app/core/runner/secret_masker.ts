@@ -221,13 +221,22 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     if (typeof value === "number") return data && numbers.has(value) ? SECRET_PLACEHOLDER : value
     if (Array.isArray(value)) return value.map((entry) => mask(entry, data))
     if (value === null || typeof value !== "object") return value
+    const names = new Set<string>()
     return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [maskString(key), mask(entry, data || DATA_KEYS.has(key))]),
+      Object.entries(value).map(([key, entry]) => [freeName(maskString(key), names), mask(entry, data || DATA_KEYS.has(key))]),
     )
   }
   const masker = (<T>(value: T, data = false): T => mask(value, data) as T) as SecretMasker
   masker.add = addValue
   return masker
+}
+
+/** Keys that differ only in a secret mask to one name: number the later ones, so no value is lost. */
+function freeName(name: string, taken: Set<string>): string {
+  let free = name
+  for (let n = 2; taken.has(free); n++) free = `${name} ${n}`
+  taken.add(free)
+  return free
 }
 
 function textsOf(value: string): string[] {

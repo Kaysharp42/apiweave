@@ -275,7 +275,7 @@ browser, and a wildcard host entry is skipped there.
   another case, with spaces added or left out, and split over elements. So a page
   that shows `hunter 2.0` has it painted when `hunter2` is a secret.
 
-  **These stay visible, in screenshots and in videos:**
+  **These can stay visible, in screenshots and in videos:**
 
   - a secret in an image, a canvas, a video or a PDF;
   - a secret inside a closed shadow root, which script cannot read;
@@ -287,13 +287,26 @@ browser, and a wildcard host entry is skipped there.
     (`admin`, `password`), when it is split over elements or written in another
     case (a change of case made by CSS alone is found within one element);
   - a secret split between two frames;
+  - a copy of a secret that a style draws away from the text, such as
+    `text-shadow` or `-webkit-box-reflect`;
+  - a secret shown by a running view transition, or by a popover that is closed
+    and opened again while the picture is taken;
   - other sensitive text that is not a value the run knows.
 
-  No screenshot is taken when something found cannot be painted over with
-  certainty: it moves while the picture is taken, it is CSS `content` drawn away
-  from or past its element, a frame cannot be read, or a mark cannot be found. A
-  page that changes its text, rewrites a secret field or replaces its frame in the
-  instant before a screenshot can still show the value. A
+  There is no screenshot when the app sees that it cannot paint a value over: the
+  value moves while the picture is taken, it is in CSS `::before` or `::after`
+  content, the page's root element is zoomed, or a mark cannot be found. A value
+  found on a page also costs the step's moving pictures. A page whose text cannot
+  be read, because it takes longer than 2 seconds or is more than 5 million
+  characters, gets neither. A page that changes its text, rewrites a secret field
+  or replaces its frame in the instant before a screenshot can still show the
+  value.
+
+  Matching can also paint or drop more than needed. A secret such as `123456` is
+  found in page links that read 1 2 3 4 5 6. A secret that is an ordinary user
+  name can cost screenshots on a page that shows that name on something moving.
+
+  A
   step's screenshot is stored with the run and never travels in an
   export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
   for the reports to link, `browser_inspect` takes one only when asked, and hands
@@ -637,10 +650,15 @@ browser, and a wildcard host entry is skipped there.
   typed, and connected agents can read that URL. Use `{{secrets.NAME}}` in
   bodies, and a URL without credentials.
 - **A secret on a page can stay visible in a screenshot or a run video.** This
-  happens when it is not shown as text, and when a short or letters-only secret
-  is split over several elements. See
+  happens, for example, when it is not shown as text, and when a short or
+  letters-only secret is split over several elements. See
   [what a screenshot covers](#browser-steps), and look at a video or a
   screenshot before you share it.
+- **A secret that a page splits up can stay in the stored page structure.** The
+  ARIA snapshot and other stored text are masked as text. They do not hide a
+  secret that the page shows in separate table cells, or with a space added by
+  its elements, such as `hunter2 -key`, even where the screenshot paints it
+  over.
 - **A secret that is itself a JSON object is not masked as a whole.** When a
   response echoes its fields as ordinary values, each field is treated like any
   other text, so a short field name or value can stay readable. Keep secrets

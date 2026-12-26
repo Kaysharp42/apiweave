@@ -18,6 +18,27 @@ describe("createSecretMasker", () => {
     expect(withoutCutSecret("x HUNTER2-K", ["Hunter2-key"])).toBe("x ")
   })
 
+  it("takes 12 letters, or 6 characters with another one among them, to mask another case", () => {
+    const mask = createSecretMasker(["elevenchars", "twelvecharss", "ab-12", "abc-12"])
+    expect(mask("ELEVENCHARS TWELVECHARSS AB-12 ABC-12")).toBe("ELEVENCHARS <SECRET> AB-12 <SECRET>")
+  })
+
+  it("folds a case without moving what follows", () => {
+    // "İ" lowers to two characters, and a last "Σ" to "ς".
+    const mask = createSecretMasker(["istanbul-99", "\u03bf\u03b4\u03bf\u03c3-99"])
+    expect(mask("İİ İSTANBUL-99 x \u039f\u0394\u039f\u03a3-99 y")).toBe("İİ <SECRET> x <SECRET> y")
+  })
+
+  it("decodes escapes that only another case of a secret uses", () => {
+    // Short enough that no base64 form of it brings its capitals along, and in letters no escape is written with.
+    expect(createSecretMasker(["kv-7-zj"])("%4B%56-7-%5A%4A")).toBe("<SECRET>")
+  })
+
+  it("keeps both values of keys that mask to one name", () => {
+    const mask = createSecretMasker(["Hunter2-key"])
+    expect(mask({ "Hunter2-key": 1, "HUNTER2-KEY": 2, "hunter2-key": 3 })).toEqual({ "<SECRET>": 1, "<SECRET> 2": 2, "<SECRET> 3": 3 })
+  })
+
   it("masks the longest overlapping value whole", () => {
     const mask = createSecretMasker(["abcd", "abcdefgh"])
     expect(mask("abcdefgh abcd")).toBe("<SECRET> <SECRET>")

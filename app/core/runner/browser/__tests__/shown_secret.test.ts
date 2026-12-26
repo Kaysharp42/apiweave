@@ -1,13 +1,14 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Browser, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { capturePage, showsSensitive } from "../capture"
 import { FootageRecorder } from "../footage"
 import { launchChannel } from "../launch_channel"
+import * as shownSecret from "../shown_secret"
 
 /** Set to a folder to keep the screenshots and look at them. */
 const KEEP = process.env["APIWEAVE_KEEP_SHOTS"]
@@ -15,18 +16,16 @@ const KEEP = process.env["APIWEAVE_KEEP_SHOTS"]
 interface Shown {
   readonly name: string
   readonly secret: string
-  /** The element with id `s` is where the secret is on screen. */
+  /** The text in the element with id `s`, or its box, is where the secret is on screen. An element with id `o` is never painted. */
   readonly html: string
 }
 
 const SHOWN: readonly Shown[] = [
   { name: "placeholder", secret: "hunter2-key", html: `<input id="s" placeholder="hunter2-key" style="width:300px;font-size:24px">` },
   { name: "split over elements", secret: "hunter2", html: `<p><span id="s"><b>hun</b><i>ter2</i></span> is the key</p>` },
-  { name: "split over blocks", secret: "hunter2", html: `<div id="s" style="width:200px"><div>hun</div><div>ter2</div></div>` },
+  { name: "split over blocks", secret: "hunter2", html: `<div style="width:200px"><div id="s">hun</div> <div>ter2</div> <div id="o">other</div></div>` },
   { name: "other case", secret: "hunter2", html: `<p><span id="s">HunTER2</span></p>` },
   { name: "other case by CSS", secret: "swordfish", html: `<p><span id="s" style="text-transform:lowercase">SWORDFISH</span></p>` },
-  { name: "::before content", secret: "hunter2", html: `<style>#s::before{content:"hunter2"}</style><p><span id="s"></span></p>` },
-  { name: "::after with attr()", secret: "hunter2", html: `<style>#s::after{content:"key " attr(data-k)}</style><p><span id="s" data-k="hunter2"></span></p>` },
   { name: "alt of a missing image", secret: "hunter2", html: `<img id="s" src="data:," alt="hunter2" width="200" height="40">` },
   { name: "other spaces", secret: "correct horse battery", html: `<p><span id="s">correct&nbsp;horse<br> batte\u200bry</span></p>` },
   { name: "a short phrase with &nbsp;", secret: "my pw", html: `<p><span id="s">my&nbsp;pw</span></p>` },
@@ -39,8 +38,86 @@ const SHOWN: readonly Shown[] = [
     secret: "hunter2",
     html: `<div id="s" style="width:200px"><template shadowrootmode="open"><b>hun</b><slot></slot></template><i>ter2</i></div>`,
   },
-  { name: "split in a frame", secret: "hunter2", html: `<iframe id="s" style="width:300px;height:60px;border:0" srcdoc="<body style=margin:0><b>HUN</b><i>ter2</i></body>"></iframe>` },
+  { name: "split in a frame", secret: "hunter2", html: `<iframe style="width:300px;height:60px;border:0" srcdoc="<body style=margin:0><span id=s><b>HUN</b><i>ter2</i></span></body>"></iframe>` },
   { name: "SVG text split over spans", secret: "hunter2", html: `<svg width="300" height="60"><text id="s" x="10" y="30" font-size="24"><tspan>hun</tspan><tspan>ter2</tspan></text></svg>` },
+  { name: "split around what is not displayed", secret: "hunter2", html: `<p><span id="s"><b>hun</b><i style="display:none">zz</i><u>ter2</u></span></p>` },
+  { name: "upper case by CSS", secret: "SWORDFISH", html: `<p><span id="s" style="text-transform:uppercase">swordfish</span></p>` },
+  { name: "capitals by CSS", secret: "Swordfish", html: `<p><span id="s" style="text-transform:capitalize">swordfish</span></p>` },
+  { name: "spaces that collapse to almost nothing", secret: "a    b", html: `<pre id="s" style="width:200px">a    b</pre>` },
+  { name: "alt of an image button", secret: "hunter2", html: `<input id="s" type="image" src="data:," alt="hunter2" width="200" height="40">` },
+  { name: "group label of an open list", secret: "hunter2", html: `<select size="4" style="width:200px"><optgroup id="s" label="hunter2"><option>x</option></optgroup></select>` },
+  // Elements the page can make that are not what they look like to a script.
+  {
+    name: "made in another document",
+    secret: "hunter2",
+    html: `<iframe style="width:0;height:0;border:0"></iframe><div id="box"></div><script>const p=document.querySelector("iframe").contentDocument.createElement("p");p.id="s";p.textContent="hunter2";document.getElementById("box").append(p)</script>`,
+  },
+  {
+    name: "text made in another document",
+    secret: "hunter2",
+    html: `<iframe style="width:0;height:0;border:0"></iframe><div id="s"></div><script>const t=document.querySelector("iframe").contentDocument.createTextNode("hunter2");document.getElementById("s").append(t)</script>`,
+  },
+  {
+    name: "a field made in another document",
+    secret: "hunter2",
+    html: `<iframe style="width:0;height:0;border:0"></iframe><div id="box"></div><script>const i=document.querySelector("iframe").contentDocument.createElement("input");i.id="s";i.value="hunter2";document.getElementById("box").append(i)</script>`,
+  },
+  { name: "built-ins the page replaced", secret: "hunter2", html: `<script>class Element{};Array.prototype.join=()=>""</script><p id="s">hunter2</p>` },
+  {
+    name: "form fields named like properties",
+    secret: "hunter2",
+    html: `<div style="height:200px"><form style="width:40px;white-space:nowrap"><span id="s" style="display:contents">key: hunter2</span>${["childNodes", "nodeType", "localName", "namespaceURI", "shadowRoot", "parentNode", "assignedSlot", "clientWidth", "getClientRects", "getBoundingClientRect", "closest"].map((name) => `<input name="${name}" hidden>`).join("")}</form></div>`,
+  },
+  { name: "a painted form with fields named like methods", secret: "hunter2", html: `<form id="s" style="width:200px">hunter2<input name="setAttribute" hidden><input name="removeAttribute" hidden></form>` },
+  {
+    name: "images and forms named like the document's own",
+    secret: "hunter2",
+    html: `<form name="body"></form><img name="documentElement" alt=""><img name="createRange" alt=""><div style="height:200px"><div id="s" style="width:40px;white-space:nowrap">key: hunter2</div></div>`,
+  },
+  { name: "a body without a box", secret: "hunter2", html: `<style>body{display:contents}</style><span id="s">hunter2</span>` },
+  // Text that reaches past the box it belongs to.
+  { name: "lines below a low box", secret: "hunter2", html: `<div style="height:200px"><div id="s" style="height:20px">one<br>two<br>hunter2</div></div>` },
+  { name: "lines above a low box", secret: "hunter2", html: `<div style="padding:80px 0"><div id="s" style="height:20px;display:flex;flex-direction:column;justify-content:flex-end"><div style="display:contents">hunter2<br>two<br>three</div></div></div>` },
+  { name: "text pulled out to the left", secret: "hunter2", html: `<div style="padding:20px 200px"><div id="s" style="text-indent:-100px">hunter2</div></div>` },
+  { name: "past a box without boxes of its own", secret: "hunter2", html: `<div style="height:200px"><div style="width:40px;white-space:nowrap"><span id="s" style="display:contents">key: hunter2</span></div></div>` },
+  { name: "past a shadow host", secret: "hunter2", html: `<div style="height:200px"><div id="s" style="width:40px;white-space:nowrap"><template shadowrootmode="open">key: hunter2</template></div></div>` },
+  {
+    name: "past a box inside a shadow root",
+    secret: "hunter2",
+    html: `<div style="height:200px"><div id="s"><template shadowrootmode="open"><div style="width:10px;white-space:nowrap">hunter2</div></template></div></div>`,
+  },
+  {
+    name: "slotted into a box that leaves a clipping host",
+    secret: "hunter2",
+    html: `<div style="height:200px"><div style="width:40px;height:20px;overflow:hidden"><template shadowrootmode="open"><div style="position:absolute;width:30px;white-space:nowrap"><slot></slot></div></template><div id="s" style="width:20px">key: hunter2</div></div></div>`,
+  },
+  {
+    name: "positioned out of a clipping box",
+    secret: "hunter2",
+    html: `<div style="height:200px"><div style="width:40px;height:20px;overflow:hidden"><div id="s" style="position:absolute;width:30px;white-space:nowrap">key: hunter2</div></div></div>`,
+  },
+  {
+    name: "fixed out of a clipping box",
+    secret: "hunter2",
+    html: `<div style="height:200px"><div style="position:relative;width:40px;height:20px;overflow:hidden"><div style="position:absolute"><div id="s" style="position:fixed;width:30px;white-space:nowrap">key: hunter2</div></div></div></div>`,
+  },
+  {
+    name: "past an inline form with overflow set",
+    secret: "hunter2",
+    html: `<div style="height:200px"><form style="display:inline;overflow:hidden"><span id="s" style="display:inline-block;width:20px;white-space:nowrap">key: hunter2</span><input name="clientWidth" hidden></form></div>`,
+  },
+  { name: "past a body with its overflow hidden", secret: "hunter2", html: `<style>body{overflow:hidden;width:50px}</style><div id="s" style="white-space:nowrap">key: hunter2</div>` },
+  { name: "below a box that cuts one axis only", secret: "hunter2", html: `<div style="height:200px"><div id="s" style="overflow-x:clip;height:20px;width:300px">one<br>two<br>hunter2</div></div>` },
+  { name: "in the clip margin of a box", secret: "hunter2", html: `<div style="height:200px"><div id="s" style="overflow:clip;overflow-clip-margin:200px;width:30px;white-space:nowrap">key hunter2</div></div>` },
+  { name: "split around what is hidden", secret: "hunter2", html: `<p><span id="s"><b>hun</b><i style="visibility:hidden">zz</i><u>ter2</u></span></p>` },
+  { name: "lower case by CSS", secret: "admin", html: `<p><span id="s" style="text-transform:lowercase">ADMIN</span></p>` },
+  // Too plain to be looked for across elements, but one without a box is part of the one around it.
+  { name: "split by an element without a box", secret: "password", html: `<p id="s">pass<span style="display:contents">word</span></p>` },
+  // What must not make the paint grow.
+  { name: "spaces kept past the box", secret: "hunter2", html: `<div id="s" style="width:100px;white-space:pre">hunter2${" ".repeat(60)}</div><p id="o">below</p>` },
+  { name: "a tight line height", secret: "hunter2", html: `<h1 id="s" data-box style="line-height:.8;font-size:60px">hunter2</h1><p id="o" style="margin-top:80px">below</p>` },
+  { name: "a line past the window's right edge", secret: "hunter2", html: `<style>body{margin:0}</style><pre id="s">key: hunter2 ${"x".repeat(200)}</pre><p id="o">below</p>` },
+  { name: "lines past the window's lower edge", secret: "hunter2", html: `<p id="o">above</p><div id="s" style="height:500px;line-height:30px">hunter2${"<br>line".repeat(20)}</div>` },
 ]
 
 /** Pages where the picture cannot be painted with certainty, so none is kept. */
@@ -55,8 +132,32 @@ const LEFT_OUT: readonly Shown[] = [
     secret: "hunter2",
     html: `<div id="s" style="position:absolute;left:0">hunter2</div><script>const move=t=>{document.getElementById("s").style.left=(t/3%600)+"px";requestAnimationFrame(move)};requestAnimationFrame(move)</script>`,
   },
-  { name: "generated text wider than its box", secret: "hunter2", html: `<style>#s::before{content:"hunter2"}</style><div id="s" style="width:20px"></div>` },
-  { name: "generated text placed away", secret: "hunter2", html: `<style>#s::before{content:"hunter2";position:absolute;top:200px}</style><div id="s">x</div>` },
+  { name: "::before content", secret: "hunter2", html: `<style>#s::before{content:"hunter2"}</style><p><span id="s"></span></p>` },
+  { name: "::before content with escapes", secret: 'pa"ss\\word-1', html: String.raw`<style>#s::before{content:"pa\"ss\\word-1"}</style><p><span id="s"></span></p>` },
+  { name: "::after with attr()", secret: "hunter2", html: `<style>#s::after{content:"key " attr(data-k)}</style><p><span id="s" data-k="hunter2"></span></p>` },
+  { name: "::before beside its element", secret: "hunter2", html: `<style>#s::before{content:"hunter2";margin-left:-250px}</style><div id="s" style="margin-left:300px"></div>` },
+  { name: "a zoomed page", secret: "hunter2", html: `<style>html{zoom:1.5}</style><p id="s" style="margin:80px 0 0 200px">hunter2</p>` },
+  {
+    name: "text moving in a box that stays",
+    secret: "hunter2",
+    html: `<style>@keyframes t{to{text-indent:600px}}</style><div id="s" style="animation:t 1s linear infinite alternate">hunter2</div>`,
+  },
+  {
+    name: "a painted box that changes around still text",
+    secret: "hunter2",
+    html: `<style>@keyframes h{to{height:60px}}</style><div style="height:300px;animation:h 1s linear infinite alternate"><div id="s" style="width:10px;white-space:nowrap">hunter2</div></div>`,
+  },
+  {
+    name: "a moving frame",
+    secret: "hunter2",
+    html: `<style>@keyframes m{to{transform:translateX(500px)}}</style><iframe style="width:200px;height:60px;border:0;animation:m 1s linear infinite alternate" srcdoc="<p>hunter2</p>"></iframe>`,
+  },
+]
+
+/** Not on screen as it is, so only looked for: what 1.7.0 dropped footage for still does. */
+const UNSEEN: readonly Shown[] = [
+  { name: "not displayed", secret: "hunter2", html: `<div style="display:none">hunter2</div>` },
+  { name: "an option that shows its label", secret: "hunter2", html: `<select><option label="x">hunter2</option></select>` },
 ]
 
 /** Short and common secrets, and text that is only like a secret. None of it may be painted. */
@@ -65,7 +166,9 @@ const HARMLESS = `<h1>ADMIN Admin</h1><p>test TEST <span style="text-transform:u
 <p>ad<b>m</b>in 12 34 <b>12</b><b>34</b> hunter 3.0 hunter <b>3</b> Swordfish correct horse</p>
 <nav><a>1</a><a>2</a><a>3</a><a>4</a></nav>
 <style>p::after{content:" Admin"}</style><input placeholder="Admin TEST"><select><option>Password</option></select><img src="data:," alt="TEST">
-<div>hun</div><div style="display:none">x</div><div>ter</div>`
+<div>hun</div><div style="display:none">x</div><div>ter</div>
+<div style="display:none">hun</div><div style="display:none">ter2</div><script type="application/json">"hunter2"</script>
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>" alt="hunter2"><select><option>one</option><option>hun</option><option>ter2</option></select>`
 
 let channel: BrowserChannel | undefined
 let browser: Browser | undefined
@@ -114,32 +217,49 @@ async function paint(shot: Buffer, places: readonly { x: number; y: number; widt
 }
 
 /**
- * Where the text in `#s` is drawn, in its shadow root or frame too; the box of
- * `#s` when no text is drawn there, as for a field, an image or CSS content.
+ * Where the text in `#s` is drawn inside the window, in its shadow root too; the
+ * box of `#s` when no text is drawn there, as for a field or an image, or when it
+ * is marked `data-box` because its letters' rectangles reach past what they draw. Walked
+ * with a tree walker, which a page's form fields cannot mislead.
  */
-async function placesOf(page: Page): Promise<{ x: number; y: number; width: number; height: number }[]> {
+async function placesOf(page: Page, id: string): Promise<{ x: number; y: number; width: number; height: number }[]> {
   const textRects = (root: Element): { x: number; y: number; width: number; height: number }[] => {
     const rects: DOMRect[] = []
-    const range = document.createRange()
+    const range = new Range()
+    const shadowOf = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(HTMLElement.prototype), "shadowRoot")!.get!
     const collect = (from: Node): void => {
-      if (from instanceof HTMLOptionElement) return
-      if (from.nodeType === Node.TEXT_NODE) {
-        range.selectNodeContents(from)
-        if (from.textContent!.trim() !== "") rects.push(...Array.from(range.getClientRects()))
+      const walker = document.createTreeWalker(from)
+      for (let node: Node | null = walker.currentNode; node !== null; node = walker.nextNode()) {
+        if (node instanceof Text) {
+          if (node.data.trim() === "" || node.parentElement?.localName === "option") continue
+          // Only what draws: not hidden text, and not the spaces at either end.
+          if (node.parentElement !== null && getComputedStyle(node.parentElement).visibility === "hidden") continue
+          range.setStart(node, node.data.search(/\S/))
+          range.setEnd(node, node.data.trimEnd().length)
+          rects.push(...Array.from(range.getClientRects()))
+        } else if (node instanceof HTMLElement) {
+          const shadow = shadowOf.call(node) as ShadowRoot | null
+          if (shadow !== null) collect(shadow)
+        }
       }
-      if (from instanceof Element && from.shadowRoot !== null) collect(from.shadowRoot)
-      from.childNodes.forEach(collect)
     }
-    collect(root)
-    return (rects.length > 0 ? rects : [root.getBoundingClientRect()])
-      .filter((rect) => rect.width > 3)
-      .map(({ x, y, width, height }) => ({ x, y, width, height }))
+    if (!root.hasAttribute("data-box")) collect(root)
+    return (rects.length > 0 ? rects : [HTMLElement.prototype.getBoundingClientRect.call(root)])
+      .map(({ left, top, right, bottom }) => ({
+        x: Math.max(left, 0),
+        y: Math.max(top, 0),
+        width: Math.min(right, innerWidth) - Math.max(left, 0),
+        height: Math.min(bottom, innerHeight) - Math.max(top, 0),
+      }))
+      .filter((rect) => rect.width > 3 && rect.height > 3)
   }
-  const frame = page.frames()[1]
-  if (frame === undefined) return page.locator("#s").evaluate(textRects)
-  const holder = (await (await frame.frameElement()).boundingBox())!
-  const inside = await frame.locator("body").evaluate(textRects)
-  return inside.map((rect) => ({ ...rect, x: rect.x + holder.x, y: rect.y + holder.y }))
+  for (const frame of page.frames()) {
+    if ((await frame.locator(id).count()) === 0) continue
+    const inside = await frame.locator(id).evaluate(textRects)
+    const holder = frame === page.mainFrame() ? { x: 0, y: 0 } : (await (await frame.frameElement()).boundingBox())!
+    return inside.map((rect) => ({ ...rect, x: rect.x + holder.x, y: rect.y + holder.y }))
+  }
+  return []
 }
 
 /** Whether a step that brings `html` onto the page keeps its footage. */
@@ -162,12 +282,13 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     if (channel === undefined) return
     const page = await openPage(html)
     try {
-      const places = await placesOf(page)
+      const places = await placesOf(page, "#s")
       expect(places.length).toBeGreaterThan(0)
       const { screenshot } = await capturePage(page, [secret])
       expect(screenshot).toBeDefined()
       if (KEEP !== undefined) writeFileSync(join(KEEP, `${channel}-${name.replace(/\W+/g, "-")}.jpg`), screenshot!)
       for (const share of await paint(screenshot!, places)) expect(share).toBeGreaterThan(0.97)
+      for (const share of await paint(screenshot!, await placesOf(page, "#o"))) expect(share).toBeLessThan(0.1)
       expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
       expect(await showsSensitive(page, [secret])).toBe(true)
       expect(await footageKept(html, [secret])).toBe(false)
@@ -185,6 +306,81 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       expect(capture.note).toBe("The screenshot could not be taken.")
       expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
       expect(await footageKept(html, [secret])).toBe(false)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it.each(UNSEEN)("keeps no footage of what it does not show: $name", async ({ secret, html }) => {
+    if (channel === undefined) return
+    expect(await footageKept(html, [secret])).toBe(false)
+  })
+
+  it("paints the option of an open list where it is drawn", async () => {
+    // Only Chromium draws an open list in the page.
+    if (channel === undefined || channel === "firefox") return
+    const page = await openPage(`<style>select,::picker(select){appearance:base-select}</style><select><option>one</option><option id="s">hunter2</option></select>`)
+    try {
+      await page.locator("select").click()
+      await expect.poll(() => page.locator("#s").isVisible()).toBe(true)
+      const { screenshot } = await capturePage(page, ["hunter2"])
+      const box = await page.locator("#s").boundingBox()
+      expect((await paint(screenshot!, [box!]))[0]).toBeGreaterThan(0.9)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it("does not count a frame it cannot read in time as clean", async () => {
+    if (channel === undefined) return
+    const spy = vi.spyOn(shownSecret, "findInFrame").mockReturnValue(new Promise(() => undefined))
+    const page = await openPage("<h1>nothing here</h1>")
+    try {
+      expect(await showsSensitive(page, ["hunter2"])).toBe(true)
+      expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
+      expect(await footageKept("<p>nothing</p>", ["hunter2"])).toBe(false)
+    } finally {
+      spy.mockRestore()
+      await page.close()
+    }
+  })
+
+  it("does not read a page with more text than it can compare", async () => {
+    if (channel === undefined) return
+    const page = await openPage("<h1>log</h1><pre></pre>")
+    const fill = (length: number) => page.locator("pre").evaluate((element, length) => (element.textContent = "line ".repeat(length / 5)), length)
+    try {
+      await fill(4_000_000)
+      expect(await showsSensitive(page, ["hunter2"])).toBe(false)
+      await fill(5_000_005)
+      expect(await showsSensitive(page, ["hunter2"])).toBe(true)
+      expect((await capturePage(page, ["hunter2"], { screenshot: true, ariaSnapshot: "x" })).screenshot).toBeUndefined()
+    } finally {
+      await page.close()
+    }
+  })
+
+  it("keeps no screenshot when a painted frame cannot tell where it is", async () => {
+    if (channel === undefined) return
+    const page = await openPage(`<iframe srcdoc="<p>hunter2</p>"></iframe>`)
+    try {
+      expect((await capturePage(page, ["hunter2"])).screenshot).toBeDefined()
+      const spy = vi.spyOn(page.frames()[1]!, "frameElement").mockRejectedValue(new Error("no element"))
+      try {
+        expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
+      } finally {
+        spy.mockRestore()
+      }
+    } finally {
+      await page.close()
+    }
+  })
+
+  it("keeps no screenshot when it finds more marks than it set", async () => {
+    if (channel === undefined) return
+    const page = await openPage(`<p data-apiweave-sensitive>its own</p><p>hunter2</p>`)
+    try {
+      expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
     } finally {
       await page.close()
     }
