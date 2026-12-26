@@ -228,8 +228,9 @@ function callsOf({ subWorkflow }: RunResult): { readonly runId: string; readonly
   return calls.flatMap(({ runId, item }) => (runId === undefined ? [] : [{ runId, item }]))
 }
 
-/** What a step that passed should still be looked at for: a contract that did not hold, a value not found, a warning in a called workflow. */
+/** What a step that passed should still be looked at for: a contract that did not hold, a value not found, a warning in a called workflow, something a redirect left behind. */
 function warningsOf(result: RunResult | undefined): number {
   const broken = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").length
-  return broken + extractorWarnings(result?.extractorOutcomes).length + (result?.subWorkflow?.warningCount === undefined ? 0 : 1)
+  const inCalled = result?.subWorkflow?.warningCount === undefined ? 0 : 1
+  return broken + extractorWarnings(result?.extractorOutcomes).length + inCalled + (result?.redirectWarning === undefined ? 0 : 1)
 }
