@@ -10,6 +10,14 @@ describe("createSecretMasker", () => {
     })
   })
 
+  it("masks a distinctive secret in another case, and leaves words alone", () => {
+    const mask = createSecretMasker(["Hunter2-key", "admin", "Test", "password"])
+    expect(mask("HUNTER2-KEY hunter2%2Dkey")).toBe("<SECRET> <SECRET>")
+    const words = "ADMIN test PASSWORD"
+    expect(mask(words)).toBe(words)
+    expect(withoutCutSecret("x HUNTER2-K", ["Hunter2-key"])).toBe("x ")
+  })
+
   it("masks the longest overlapping value whole", () => {
     const mask = createSecretMasker(["abcd", "abcdefgh"])
     expect(mask("abcdefgh abcd")).toBe("<SECRET> <SECRET>")

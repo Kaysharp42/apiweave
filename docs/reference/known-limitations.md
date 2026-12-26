@@ -265,15 +265,35 @@ browser, and a wildcard host entry is skipped there.
   its login. Check Settings → Network, or --proxy.`
 - **A screenshot covers only part of what the page displays.** Password fields
   are painted over, in every frame, and so is every field a secret was typed into
-  and every element whose text or field value contains a value the run masks — a
-  secret, a typed password, an OAuth token — because an image cannot be masked
-  after it is taken. The value-matching reads the page, its iframes and open
-  shadow roots; text inside a closed shadow root cannot be read from script, so
-  it is not painted over, and a frame that cannot be read at all or a mark that
-  cannot be found when the screenshot is taken means no screenshot is taken.
-  Other sensitive text the page renders is still visible. A page that rewrites
-  a secret field or replaces its frame in the instant before a screenshot can
-  still show the value in it. A
+  and every element showing a value the run masks — a secret, a typed password, an
+  OAuth token — because an image cannot be masked after it is taken. A value of
+  four characters or more is looked for in the text of each element, field values
+  and placeholders, list options, the alt text of an image that did not load and
+  CSS `content`, in the page, its iframes and open shadow roots, whatever the
+  spaces, line breaks and invisible characters between its words. A value of 12 or
+  more characters, or of 6 or more that are not all letters, is also found in
+  another case, with spaces added or left out, and split over elements. So a page
+  that shows `hunter 2.0` has it painted when `hunter2` is a secret.
+
+  **These stay visible, in screenshots and in videos:**
+
+  - a secret in an image, a canvas, a video or a PDF;
+  - a secret inside a closed shadow root, which script cannot read;
+  - a secret shown encoded (base64, URL encoding), only partly, with other visible
+    characters inside it, or in an order the page's styles change;
+  - a secret made by a CSS counter or a list marker, or drawn with an icon font;
+  - a secret shorter than four characters;
+  - a secret of fewer than 6 characters, or of fewer than 12 that are all letters
+    (`admin`, `password`), when it is split over elements or written in another
+    case (a change of case made by CSS alone is found within one element);
+  - a secret split between two frames;
+  - other sensitive text that is not a value the run knows.
+
+  No screenshot is taken when something found cannot be painted over with
+  certainty: it moves while the picture is taken, it is CSS `content` drawn away
+  from or past its element, a frame cannot be read, or a mark cannot be found. A
+  page that changes its text, rewrites a secret field or replaces its frame in the
+  instant before a screenshot can still show the value. A
   step's screenshot is stored with the run and never travels in an
   export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
   for the reports to link, `browser_inspect` takes one only when asked, and hands
@@ -616,10 +636,11 @@ browser, and a wildcard host entry is skipped there.
   environment's Swagger doc URL are written to the repository and to bundles as
   typed, and connected agents can read that URL. Use `{{secrets.NAME}}` in
   bodies, and a URL without credentials.
-- **A secret split across parts of a page can stay visible.** A screenshot or a
-  run video hides a secret that one element shows whole. When a page splits it
-  over several elements, it can stay readable. Look at a video or a screenshot
-  before you share it.
+- **A secret on a page can stay visible in a screenshot or a run video.** This
+  happens when it is not shown as text, and when a short or letters-only secret
+  is split over several elements. See
+  [what a screenshot covers](#browser-steps), and look at a video or a
+  screenshot before you share it.
 - **A secret that is itself a JSON object is not masked as a whole.** When a
   response echoes its fields as ordinary values, each field is treated like any
   other text, so a short field name or value can stay readable. Keep secrets

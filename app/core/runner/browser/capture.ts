@@ -1,6 +1,7 @@
-import type { BrowserContext, Frame, Locator, Page } from "playwright-core"
+import type { BrowserContext, Frame, JSHandle, Locator, Page } from "playwright-core"
 import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../secret_masker"
 import { ERROR_PAGE_TEXT, FIREFOX_ERROR_URL, isErrorPageUrl } from "./error_page"
+import { findInFrame, paintShown, type Painted } from "./shown_secret"
 
 /** The ARIA snapshot kept on every executed browser step's result. */
 export const ARIA_SNAPSHOT_MAX_CHARS = 64 * 1024
@@ -181,8 +182,14 @@ export async function showsSensitive(page: Page, sensitiveValues: readonly strin
   if (address === null || isErrorPageUrl(address) || frames.some((frame) => isErrorPageUrl(frame.url()))) return true
   const values = sensitiveValues.filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
   if (values.length === 0) return false
-  const shown = await Promise.all(frames.map((frame) => within<string[] | null>(frame.evaluate(readShownText, null), FRAME_ANSWER_MS, null)))
-  return shown.some((texts) => texts === null || texts.some((text) => values.some((value) => text.includes(value))))
+  const shown = await Promise.all(
+    frames.map(async (frame) => {
+      const found = await within(findInFrame(frame, values), FRAME_ANSWER_MS, null)
+      await found?.shown.dispose().catch(() => undefined)
+      return found === null || found.hits.length > 0
+    }),
+  )
+  return shown.includes(true)
 }
 
 const FRAME_ANSWER_MS = 2_000
@@ -199,6 +206,8 @@ interface HeldMark {
 interface Marked extends HeldMark {
   readonly frame: Frame
   readonly count: number
+  /** Where what is painted over is now, to tell whether it moved while the picture was taken. */
+  readonly places?: () => Promise<string | null>
 }
 
 /**
@@ -329,7 +338,11 @@ async function maskedScreenshot(page: Page, sensitiveValues: readonly string[]):
   if (marks === null) return null
   try {
     if (!(await paintMarks(marks, mask))) return null
-    return await page.screenshot({ type: "jpeg", quality: 70, timeout: 5_000, mask })
+    const before = await markPlaces(marks)
+    const picture = await page.screenshot({ type: "jpeg", quality: 70, timeout: 5_000, mask })
+    // The paint is put where things were. What moved since may show past it, so that picture is not kept.
+    const after = await markPlaces(marks)
+    return before !== null && before === after ? picture : null
   } finally {
     await releaseMarks(marks)
     if (values.length > 0 || silent.length > 0) {
@@ -363,6 +376,12 @@ async function collectMarks(frames: readonly Frame[], silent: readonly Frame[], 
   }
 }
 
+/** The places of every painted element, or null when one cannot be told. */
+async function markPlaces(marks: readonly Marked[]): Promise<string | null> {
+  const places = await Promise.all(marks.map((mark) => mark.places?.() ?? ""))
+  return places.includes(null) ? null : places.join("|")
+}
+
 /** Add one mask locator per frame with marks, after confirming each locator finds exactly the marks set. */
 async function paintMarks(marks: readonly Marked[], mask: Locator[]): Promise<boolean> {
   const counts = new Map<Frame, number>()
@@ -394,32 +413,50 @@ async function markSensitive(frames: readonly Frame[], values: readonly string[]
 }
 
 /**
- * Mark one frame's elements that show a value and keep handles to them. Null
- * when the frame could not be read or its marks could not be kept.
+ * Mark the elements to paint over for the values one frame shows, and keep
+ * handles to them. Null when the frame could not be read, something on it cannot
+ * be covered with certainty, or the marks could not be kept.
  */
 async function markFrame(frame: Frame, values: readonly string[]): Promise<Marked | "clean" | null> {
-  const shown = await within<string[] | null>(frame.evaluate(readShownText, SENSITIVE_MARK), 2_000, null)
-  if (shown === null) return null
-  const hits = shown.flatMap((text, index) => (values.some((value) => text.includes(value)) ? [index] : []))
-  if (hits.length === 0) {
-    const cleared = await within(frame.evaluate(clearAllMarks, SENSITIVE_MARK), 1_000, false)
-    return cleared ? "clean" : null
-  }
-  const kept = await within(frame.evaluateHandle(applyMarks, { mark: SENSITIVE_MARK, indexes: hits }), 1_000, null)
-  if (kept === null) return null
-  const count = await within(kept.evaluate((elements) => elements.length), 1_000, -1)
-  if (count !== hits.length) {
-    await within(kept.evaluate(clearElements, SENSITIVE_MARK), 1_000, undefined)
-    await kept.dispose().catch(() => undefined)
+  const found = await within(findInFrame(frame, values), 2_000, null)
+  if (found === null) return null
+  const { shown, hits } = found
+  const painted: JSHandle<Painted | null> | null =
+    hits.length === 0 ? null : await within(shown.evaluateHandle(paintShown, { hits, mark: SENSITIVE_MARK }), 1_000, null)
+  await shown.dispose().catch(() => undefined)
+  if (hits.length === 0) return "clean"
+  if (painted === null) return null
+  const count = await within(painted.evaluate((held) => held?.targets.length ?? 0), 1_000, 0)
+  const clear = (): Promise<void> =>
+    within(
+      painted.evaluate((held, mark) => {
+        for (const element of held?.targets ?? []) element.removeAttribute(mark)
+      }, SENSITIVE_MARK),
+      1_000,
+      undefined,
+    )
+  if (count === 0) {
+    await clear()
+    await painted.dispose().catch(() => undefined)
     return null
   }
   return {
     frame,
     count,
-    clear: () => within(kept.evaluate(clearElements, SENSITIVE_MARK), 1_000, undefined),
+    clear,
     dispose: async () => {
-      await kept.dispose().catch(() => undefined)
+      await painted.dispose().catch(() => undefined)
     },
+    places: () =>
+      within<string | null>(
+        Promise.all([
+          painted.evaluate((held) => held?.places() ?? []),
+          // A frame moves with the element that holds it, which its own places do not tell.
+          frame.parentFrame() === null ? null : frame.frameElement().then((element) => element.boundingBox().finally(() => element.dispose())),
+        ]).then((places) => JSON.stringify(places)),
+        1_000,
+        null,
+      ),
   }
 }
 
@@ -428,72 +465,9 @@ async function clearMarks(frames: readonly Frame[]): Promise<void> {
   await Promise.all(frames.map((frame) => within(frame.evaluate(clearAllMarks, SENSITIVE_MARK), 1_000, false)))
 }
 
-/**
- * In the page: number every element under `body` showing text (a field's value,
- * or its own text nodes) with the mark, and return those texts in that order.
- * Without a mark it only reads.
- *
- * Open shadow roots are walked, because a web component's text is in one and is
- * on screen all the same. A closed shadow root cannot be reached from script,
- * and a child frame is a document of its own, read by a call of its own.
- */
-function readShownText(mark: string | null): string[] {
-  const texts: string[] = []
-  // A field's value, or an element's own text nodes. Kept apart from the walk
-  // so the traversal below is a loop, a text check and a descend, not a nest.
-  const shownText = (element: Element): string => {
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
-    let text = ""
-    for (const child of Array.from(element.childNodes)) {
-      if (child.nodeType === Node.TEXT_NODE) text += child.textContent ?? ""
-    }
-    return text
-  }
-  const walk = (root: ParentNode): void => {
-    for (const element of Array.from(root.querySelectorAll("*"))) {
-      const text = shownText(element)
-      if (text.trim() !== "") {
-        if (mark !== null) element.setAttribute(mark, String(texts.length))
-        texts.push(text)
-      }
-      if (element.shadowRoot !== null) walk(element.shadowRoot)
-    }
-  }
-  if (document.body !== null) walk(document.body)
-  return texts
-}
-
-/**
- * In the page: keep the mark only on the elements whose index is in `indexes`,
- * and return those elements so the caller can remove their marks through
- * handles even if a closed shadow root hides them from a DOM walk.
- */
-function applyMarks({ mark, indexes }: { mark: string; indexes: number[] }): Element[] {
-  const keep = new Set(indexes.map(String))
-  const kept: Element[] = []
-  const roots: ParentNode[] = [document]
-  while (roots.length > 0) {
-    const root = roots.pop()!
-    for (const element of Array.from(root.querySelectorAll("*"))) {
-      const value = element.getAttribute(mark)
-      if (value !== null) {
-        if (keep.has(value)) kept.push(element)
-        else element.removeAttribute(mark)
-      }
-      if (element.shadowRoot !== null) roots.push(element.shadowRoot)
-    }
-  }
-  return kept
-}
-
 /** In the page: remove one element's mark, called through its handle. */
 function clearElementMark(element: Element, mark: string): void {
   element.removeAttribute(mark)
-}
-
-/** In the page: remove every element's mark in a set kept by `applyMarks`. */
-function clearElements(elements: Element[], mark: string): void {
-  for (const element of elements) element.removeAttribute(mark)
 }
 
 /** In the page: remove every mark from this document and its open shadow roots. */
