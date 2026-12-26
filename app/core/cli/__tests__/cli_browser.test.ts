@@ -195,6 +195,15 @@ describe("apiweave run with browser steps", () => {
     },
   )
 
+  it("prints a page's text so that no CI system obeys it", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) context.skip()
+    heading = "##vso[task.setvariable variable=PWNED]yes"
+
+    const result = await run(["run", "web.json", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com"])
+
+    expect(result.stdout).toContain('Found: "# #vso[task.setvariable variable=PWNED]yes"')
+  })
+
   it("passes, then fails with exit 1 once the page changes", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
     if (channel === undefined) context.skip()
     const argv = ["run", "web.json", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com"]
