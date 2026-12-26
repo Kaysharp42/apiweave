@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Crosshair } from "lucide-react";
 import type { RunFilm } from "@shared/types/RunFilm";
+import type { RunFilmStep } from "@shared/types/RunFilmStep";
 import { useFilmExport } from "../../hooks/useFilmExport";
 import { useFilmPages } from "../../hooks/useFilmPages";
 import { useFilmPlayer } from "../../hooks/useFilmPlayer";
@@ -33,6 +34,12 @@ function sceneStep(film: RunFilm, scene: FilmScene): number {
   return scene.kind === "closing" ? film.steps.findIndex((step) => step.outcome === "failed") : (scene.steps[0] ?? -1);
 }
 
+/** The other step whose response a failed check of `step` read, as an index into the film's steps; -1 for none. */
+function readStep(film: RunFilm, step: RunFilmStep | undefined): number {
+  const source = step?.checks.find((check) => check.outcome === "failed" && check.sourceStepId !== undefined)?.sourceStepId;
+  return source === step?.id ? -1 : film.steps.findIndex((candidate) => candidate.id === source);
+}
+
 const NOTHING: NonNullable<RunFilmPlayerProps["leftOut"]> = [];
 /** How many browser pages are held: the one before, the current one, and those after it, loaded ahead. */
 const HELD_PAGES = 3;
@@ -45,9 +52,19 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
   const timeline = useMemo(() => buildFilmTimeline(film, everyStep), [film, everyStep]);
   const player = useFilmPlayer(timeline.totalMs);
   const { timeMs, seek } = player;
-  const { scene, sceneIndex, previous, next, keepStep, handleKeyDown } = useFilmSteps(timeline, player);
+  const { scene, sceneIndex, previous, next, keepStep, showStep, handleKeyDown } = useFilmSteps(timeline, player);
+  const playRef = useRef<HTMLSpanElement | null>(null);
   const label = sceneLabel(film, scene);
   const step = film.steps[sceneStep(film, scene)];
+  const source = readStep(film, step);
+  const goToSource = () => {
+    player.pause();
+    // A chapter only lists its steps: what was read is in the step's own scene.
+    if (timeline.scenes.some((candidate) => candidate.kind === "chapter" && candidate.steps.includes(source))) setEveryStep(true);
+    showStep(source);
+    // The link goes away with its scene, and the focus must not go with it.
+    playRef.current?.querySelector("button")?.focus();
+  };
 
   const pictured = useMemo(() => {
     const near = timeline.scenes.slice(Math.max(0, sceneIndex - 1));
@@ -68,7 +85,7 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
       <FilmCanvas picture={picture} timeMs={timeMs} label={label} />
       <FilmScrubber film={film} timeline={timeline} timeMs={timeMs} label={label} onSeek={seek} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <FilmTransport player={player} totalMs={timeline.totalMs} onPrevious={previous} onNext={next} />
+        <FilmTransport player={player} totalMs={timeline.totalMs} onPrevious={previous} onNext={next} playRef={playRef} />
         {isGroupable(film) && (
           <Toggle
             label="Every step"
@@ -93,9 +110,18 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
         </div>
       </div>
       {saving.error !== null && <Notice tone="error">{saving.error}</Notice>}
-      <p className="text-xs text-text-secondary">
-        Watch the video before you share it: page screenshots, paths and checked values can show private data.
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs">
+        <p className="text-text-secondary">Watch the video before you share it: page screenshots, paths and checked values can show private data.</p>
+        {source !== -1 && (
+          <button
+            type="button"
+            onClick={goToSource}
+            className="ml-auto cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+          >
+            Go to the step it read: {film.steps[source]!.name}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

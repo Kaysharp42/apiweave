@@ -131,6 +131,14 @@ A step. What does not apply to it is absent:
 
 A run or a project run told as a list of steps, the ones that did not run included: a caption, the checks with the compared values where they are short and harmless, and why a step failed or did not run. It has no headers, bodies or query strings. `screenshotId` and `footageId` are names of files in `blobs/`, or null. A for-each call is one step. Load runs have no film.
 
+These fields are for programs and are optional: a film without them is as valid.
+
+| Field | On | Meaning |
+|---|---|---|
+| `ruleIndex` | A check made by a rule | Which rule of its step, counted from 0. The check of an expected status and that of a browser step have none |
+| `sourceStepId` | The same | The `id` of the step in this film whose response the rule read. It is the step itself for a rule about its own answer. Absent when that is not one certain step: the rule read a variable, several requests lead to it, or the request did not run |
+| `noteCode` | A step, or a part, that did not run | `earlier-failure`, `not-in-rerun`, `cancelled`, `interrupted` or `not-on-path`. `note` says the same to people |
+
 ## `evidence/<runId>.json`
 
 An object by `nodeId`. Which runs have such a file:

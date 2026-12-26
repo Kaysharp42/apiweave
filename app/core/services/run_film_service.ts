@@ -12,7 +12,7 @@ import { NotFoundError, ValidationError } from "../ipc/errors"
 import { downstreamOf } from "../runner/resume"
 import type { WorkflowRepository } from "../repositories"
 import type { ProjectRunService } from "./project_run_service"
-import { executedStep, stepName } from "./run_film_steps"
+import { executedStep, filmStepId, hasRun, stepName } from "./run_film_steps"
 import type { RunService } from "./run_service"
 
 export interface RunFilmDeps {
@@ -61,6 +61,7 @@ export class RunFilmService {
           runId,
           outcome: OUTCOMES[run.status],
           note: failed === undefined ? note : failureLine(failed),
+          ...(run.status === "cancelled" || run.status === "interrupted" ? { noteCode: run.status } : {}),
         },
       ],
       environmentName: this.environmentName(run.selectedEnvironmentId),
@@ -148,7 +149,7 @@ export class RunFilmService {
       // The call itself adds nothing once its steps are shown, unless it failed for a reason of its own.
       if (called.length > 0 && (result.status === "passed" || called.some((step) => step.outcome === "failed"))) continue
       steps.push({
-        id: `${run.runId}:${result.nodeId}`,
+        id: filmStepId(run.runId, result.nodeId),
         part: 0,
         nodeId,
         ...executedStep(run, result, node),
@@ -190,25 +191,23 @@ function failureLine(step: RunFilmStep): string {
 /** A project's workflow by the name and result the project run recorded; its own film says why it failed. */
 function partOf(projectRun: ProjectRun, item: ProjectRunItem, film: RunFilm | undefined): RunFilmPart {
   const outcome = item.status === "completed" || item.status === "failed" ? OUTCOMES[item.status] : "not-run"
-  return { workflowId: item.workflowId, name: item.workflowName || item.workflowId, runId: film === undefined ? null : item.runId, outcome, note: partNote(projectRun, item, film) }
+  return { workflowId: item.workflowId, name: item.workflowName || item.workflowId, runId: film === undefined ? null : item.runId, outcome, ...partNote(projectRun, item, film) }
 }
 
-function partNote(projectRun: ProjectRun, item: ProjectRunItem, film: RunFilm | undefined): string | null {
-  if (item.status === "cancelled") return "Cancelled before the end"
-  if (item.status === "interrupted") return "Interrupted before the end"
+function partNote(projectRun: ProjectRun, item: ProjectRunItem, film: RunFilm | undefined): Pick<RunFilmPart, "note" | "noteCode"> {
+  if (item.status === "cancelled") return { note: "Cancelled before the end", noteCode: "cancelled" }
+  if (item.status === "interrupted") return { note: "Interrupted before the end", noteCode: "interrupted" }
   if (item.runId === null) {
-    if (item.status === "failed") return "It could not be started"
-    if (projectRun.status === "cancelled") return "The project run was cancelled"
-    return projectRun.status === "interrupted" ? "The project run was interrupted" : "An earlier workflow stopped the project run"
+    if (item.status === "failed") return { note: "It could not be started" }
+    if (projectRun.status === "cancelled") return { note: "The project run was cancelled", noteCode: "cancelled" }
+    return projectRun.status === "interrupted"
+      ? { note: "The project run was interrupted", noteCode: "interrupted" }
+      : { note: "An earlier workflow stopped the project run", noteCode: "earlier-failure" }
   }
-  if (film === undefined) return "Its run is no longer in the history"
-  if (item.status === "failed") return film.parts[0]!.note
+  if (film === undefined) return { note: "Its run is no longer in the history" }
+  if (item.status === "failed") return { note: film.parts[0]!.note }
   const passed = film.steps.filter((step) => step.outcome === "passed").length
-  return `${passed} step${passed === 1 ? "" : "s"} passed`
-}
-
-function hasRun(result: RunResult): boolean {
-  return result.status === "passed" || result.status === "failed"
+  return { note: `${passed} step${passed === 1 ? "" : "s"} passed` }
 }
 
 /** Results by start time; a result without one keeps the place it was stored in. */
@@ -235,21 +234,21 @@ function notRunSteps(
   // A rerun keeps the results of the steps before it from the run it reused.
   const entries = run.resumeFromNodeIds ?? []
   const inRerun = run.resumeFromRunId && entries.length > 0 ? downstreamOf(graph.edges, entries) : undefined
-  const reasonFor = (nodeId: string): string => {
+  const reasonFor = (nodeId: string): { note: string; noteCode: RunFilmStep["noteCode"] } => {
     const blocker = blockers.find((candidate) => candidate.blocks.has(nodeId))
-    if (blocker !== undefined) return `${blocker.name} failed`
-    if (inRerun !== undefined && !inRerun.has(nodeId)) return "Not part of this rerun"
-    if (run.status === "cancelled") return "The run was cancelled"
-    if (run.status === "interrupted") return "The run was interrupted"
-    return "Not on the path this run took"
+    if (blocker !== undefined) return { note: `${blocker.name} failed`, noteCode: "earlier-failure" }
+    if (inRerun !== undefined && !inRerun.has(nodeId)) return { note: "Not part of this rerun", noteCode: "not-in-rerun" }
+    if (run.status === "cancelled") return { note: "The run was cancelled", noteCode: "cancelled" }
+    if (run.status === "interrupted") return { note: "The run was interrupted", noteCode: "interrupted" }
+    return { note: "Not on the path this run took", noteCode: "not-on-path" }
   }
   return graph.nodes
     .filter((node) => !ran.has(node.nodeId) && !NOT_STEPS.has(node.type) && !isCanvasOnlyNode(node))
     .map((node): RunFilmStep => {
       const name = stepName(node, node.nodeId)
-      const note = reasonFor(node.nodeId)
+      const { note, noteCode } = reasonFor(node.nodeId)
       return {
-        id: `${run.runId}:${node.nodeId}`,
+        id: filmStepId(run.runId, node.nodeId),
         part: 0,
         nodeId: callerId ?? node.nodeId,
         name,
@@ -265,6 +264,7 @@ function notRunSteps(
         checks: [],
         saved: [],
         note,
+        noteCode,
         screenshotId: null,
         footageId: null,
       }
