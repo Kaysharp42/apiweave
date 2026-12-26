@@ -25,9 +25,12 @@ export interface ShownText {
   readonly flow: number
 }
 
+/** Why what was found cannot be painted over with certainty. */
+export type Uncoverable = "styled" | "zoomed" | "outside"
+
 /** The same, with what stays in the page: how to paint over the entries. */
 export interface ShownPage extends ShownText {
-  readonly paint: (hits: readonly number[], mark: string) => Painted | null
+  readonly paint: (hits: readonly number[], mark: string) => Painted | Uncoverable
 }
 
 /** The elements painted over: how many, where they and their text are now, and how to take the mark off. */
@@ -333,30 +336,54 @@ function readShown(limit: number): ShownPage {
     return target
   }
   /**
-   * Set `mark` on what has to be painted to cover the entries in `hits`. Null,
-   * with nothing marked, when one cannot be covered with certainty.
+   * Whether a field draws dots and no text. Both browsers do so for a filled
+   * password field, also against a style that asks for the text. An empty one
+   * shows its placeholder.
    */
-  const paint = (hits: readonly number[], mark: string): Painted | null => {
-    // The paint is laid out inside the root, so a zoomed one puts it beside what it should cover.
-    if (getComputedStyle(document.documentElement).zoom !== "1") return null
+  const drawsDots = (element: Element): boolean =>
+    tag(element) === "input" && (element as HTMLInputElement).type === "password" && (element as HTMLInputElement).value !== ""
+  /**
+   * Set `mark` on what has to be painted to cover the entries in `hits`. When
+   * one cannot be covered with certainty, says why and marks nothing.
+   */
+  const paint = (hits: readonly number[], mark: string): Painted | Uncoverable => {
     const targets = new Set<Element>()
     const found = new Set<Element>()
+    const dots = new Set<Element>()
     for (const hit of hits) {
       const element = elements[hit]!
-      const target = generated[hit] === false ? covering(element) : null
-      if (target === null) return null
+      if (drawsDots(element)) {
+        dots.add(element)
+        continue
+      }
+      if (generated[hit] !== false) return "styled"
+      const target = covering(element)
+      if (target === null) return "outside"
       targets.add(target)
       found.add(element)
     }
-    for (const target of targets) Element.prototype.setAttribute.call(target, mark, "paint")
+    const zoomed = getComputedStyle(document.documentElement).zoom !== "1"
+    // The paint is laid out inside the root, so a zoomed one puts it beside what it should cover.
+    if (zoomed && targets.size > 0) return "zoomed"
+    // Dots show no secret, so where they are does not matter. Their fields are marked
+    // all the same: one the page turns into a text field before the picture stays covered.
+    const marked = new Set([...targets, ...dots])
+    for (const target of marked) Element.prototype.setAttribute.call(target, mark, "paint")
+    let reads = 0
     return {
-      count: targets.size,
-      places: () =>
-        [...Array.from(targets, rectOf), ...Array.from(found).flatMap((element) => [rectOf(element), ...textRects(element)])]
-          .map((rect) => `${rect.x} ${rect.y} ${rect.width} ${rect.height}`)
-          .join(),
+      count: marked.size,
+      places: () => {
+        const turned = Array.from(dots).filter((field) => !drawsDots(field))
+        const rects = [
+          ...Array.from(targets, rectOf),
+          ...Array.from(found).flatMap((element) => [rectOf(element), ...textRects(element)]),
+          ...turned.map(rectOf),
+        ].map((rect) => `${rect.x} ${rect.y} ${rect.width} ${rect.height}`)
+        // On a zoomed page the paint is beside a field that now shows text, so no two reads may agree.
+        return [...rects, ...(zoomed ? turned.map(() => ++reads) : [])].join()
+      },
       clear: () => {
-        for (const target of targets) Element.prototype.removeAttribute.call(target, mark)
+        for (const target of marked) Element.prototype.removeAttribute.call(target, mark)
       },
     }
   }

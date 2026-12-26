@@ -1,7 +1,7 @@
 import type { BrowserContext, Frame, Locator, Page } from "playwright-core"
 import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../secret_masker"
 import { ERROR_PAGE_TEXT, FIREFOX_ERROR_URL, isErrorPageUrl } from "./error_page"
-import { findInFrame } from "./shown_secret"
+import { findInFrame, type Painted, type PageHandle } from "./shown_secret"
 
 /** The ARIA snapshot kept on every executed browser step's result. */
 export const ARIA_SNAPSHOT_MAX_CHARS = 64 * 1024
@@ -107,6 +107,24 @@ export interface PageCapture {
 }
 
 /**
+ * Why a step has no screenshot, in the words its result shows. None of them names
+ * a secret, a selector or anything the page shows.
+ */
+const NO_SCREENSHOT = {
+  failed: "The screenshot could not be taken.",
+  unchecked: "No screenshot: the page could not be checked for secrets in time.",
+  tooMuchText: "No screenshot: the page shows too much text to check for secrets.",
+  moving: "No screenshot: a secret on this page was moving or changing, so it could not be covered.",
+  styled: "No screenshot: a secret on this page is drawn by the page's style (::before or ::after), so it could not be covered.",
+  zoomed: "No screenshot: the page is zoomed, so a secret on it could not be covered.",
+  outside: "No screenshot: a secret on this page reaches past every box that could cover it.",
+  frame: "No screenshot: a frame on this page did not answer and could not be covered.",
+  lost: "No screenshot: what had to be covered on this page could not be found again.",
+} as const
+
+type Refusal = keyof typeof NO_SCREENSHOT
+
+/**
  * The page's ARIA snapshot, masked and capped, and a screenshot with password
  * fields and every element showing one of `sensitiveValues` painted over. Best
  * effort and bounded in time: a page that is gone or stuck yields what could
@@ -135,14 +153,14 @@ export async function capturePage(
   if (snapshot === "") snapshot = await readAriaSnapshot(page, 2_000, 3_000)
   snapshot = (options.mask ?? createSecretMasker(sensitiveValues))(snapshot)
   if (snapshot === "") notes.push("The ARIA snapshot could not be taken.")
-  const screenshot = options.screenshot ? await within(maskedScreenshot(page, sensitiveValues), 8_000, null) : undefined
-  if (screenshot === null) notes.push("The screenshot could not be taken.")
+  const screenshot = options.screenshot ? await within<Buffer | Refusal>(maskedScreenshot(page, sensitiveValues), 8_000, "failed") : undefined
+  if (typeof screenshot === "string") notes.push(NO_SCREENSHOT[screenshot])
   else if (screenshot !== undefined && screenshot.length > SCREENSHOT_MAX_BYTES) notes.push("The screenshot was larger than 1 MB and was not kept.")
   return {
     ...(snapshot !== ""
       ? { ariaSnapshot: snapshot.length > ARIA_SNAPSHOT_MAX_CHARS ? `${snapshot.slice(0, ARIA_SNAPSHOT_MAX_CHARS)}\n… (truncated)` : snapshot }
       : {}),
-    ...(screenshot != null && screenshot.length <= SCREENSHOT_MAX_BYTES ? { screenshot } : {}),
+    ...(typeof screenshot === "object" && screenshot.length <= SCREENSHOT_MAX_BYTES ? { screenshot } : {}),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   }
 }
@@ -316,33 +334,34 @@ async function releaseMarks(marks: readonly HeldMark[]): Promise<void> {
 
 /**
  * A JPEG of the viewport, password fields, fields a secret was typed into and
- * elements showing a sensitive value painted over. Null when the page will not
- * paint over what it must.
+ * elements showing a sensitive value painted over. Says why instead when the page
+ * will not paint over what it must.
  *
  * A screenshot of the page is composited from every frame, so a password field
  * or a secret shown inside an iframe is as visible as one on the page: each
  * frame contributes its own masks, taken from the frame itself because
  * `page.locator` reaches only the main frame.
  */
-async function maskedScreenshot(page: Page, sensitiveValues: readonly string[]): Promise<Buffer | null> {
+async function maskedScreenshot(page: Page, sensitiveValues: readonly string[]): Promise<Buffer | Refusal> {
   const values = sensitiveValues.filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
   const all = page.frames()
   const answers = await Promise.all(all.map(frameAnswer))
   const frames = all.filter((_, index) => answers[index] === "answered")
   const silent = all.filter((_, index) => answers[index] === "silent")
-  if (!frames.includes(page.mainFrame())) return null
+  if (!frames.includes(page.mainFrame())) return "unchecked"
   const fields = await secretFieldMasks(page)
-  if (fields === null) return null
+  if (fields === null) return "unchecked"
   const mask: Locator[] = [...frames.map((frame) => frame.locator('input[type="password" i]')), ...fields]
   const marks = await collectMarks(frames, silent, values)
-  if (marks === null) return null
+  if (typeof marks === "string") return marks
   try {
-    if (!(await paintMarks(marks, mask))) return null
+    if (!(await paintMarks(marks, mask))) return "lost"
     const before = await markPlaces(marks)
     const picture = await page.screenshot({ type: "jpeg", quality: 70, timeout: 5_000, mask })
     // The paint is put where things were. What moved since may show past it, so that picture is not kept.
     const after = await markPlaces(marks)
-    return before !== null && before === after ? picture : null
+    if (before === null || after === null) return "unchecked"
+    return before === after ? picture : "moving"
   } finally {
     await releaseMarks(marks)
     if (values.length > 0 || silent.length > 0) {
@@ -351,20 +370,20 @@ async function maskedScreenshot(page: Page, sensitiveValues: readonly string[]):
   }
 }
 
-/** Every mark to paint, or null when a sensitive value or silent frame could not be marked. */
-async function collectMarks(frames: readonly Frame[], silent: readonly Frame[], values: readonly string[]): Promise<Marked[] | null> {
+/** Every mark to paint, or why a sensitive value or silent frame could not be marked. */
+async function collectMarks(frames: readonly Frame[], silent: readonly Frame[], values: readonly string[]): Promise<Marked[] | Refusal> {
   const marks: Marked[] = []
   try {
     if (values.length > 0) {
       const marked = await markSensitive(frames, values)
-      if (marked === null) return null
+      if (typeof marked === "string") return marked
       marks.push(...marked)
     }
     if (silent.length > 0) {
       const covered = await coverSilentFrames(silent, frames)
       if (covered === null) {
         await releaseMarks(marks)
-        return null
+        return "frame"
       }
       marks.push(...covered)
     }
@@ -398,57 +417,62 @@ async function paintMarks(marks: readonly Marked[], mask: Locator[]): Promise<bo
  * marks inside them too. The marks keep their element handles so they can be
  * removed even where a DOM walk cannot reach them.
  *
- * Null when a frame could not be read or its marks could not be kept, after
- * removing any marks already set: a secret that may be on screen is either
- * painted over or not captured at all.
+ * Says why when a frame could not be read or painted, after removing any marks
+ * already set: a secret that may be on screen is either painted over or not
+ * captured at all.
  */
-async function markSensitive(frames: readonly Frame[], values: readonly string[]): Promise<Marked[] | null> {
+async function markSensitive(frames: readonly Frame[], values: readonly string[]): Promise<Marked[] | Refusal> {
   const outcomes = await Promise.all(frames.map((frame) => markFrame(frame, values)))
-  if (outcomes.includes(null)) {
-    await releaseMarks(outcomes.filter((outcome): outcome is Marked => outcome !== null && outcome !== "clean"))
-    await clearMarks(frames)
-    return null
-  }
-  return outcomes.filter((outcome): outcome is Marked => outcome !== "clean" && outcome !== null)
+  const marks = outcomes.filter((outcome): outcome is Marked => typeof outcome !== "string")
+  const refusal = outcomes.find((outcome): outcome is Refusal => typeof outcome === "string" && outcome !== "clean")
+  if (refusal === undefined) return marks
+  await releaseMarks(marks)
+  await clearMarks(frames)
+  return refusal
 }
 
 /**
  * Mark the elements to paint over for the values one frame shows, and keep
- * handles to them. Null when the frame could not be read, something on it cannot
- * be covered with certainty, or the marks could not be kept.
+ * handles to them. Says why when the frame could not be read, or something on it
+ * cannot be covered with certainty.
  */
-async function markFrame(frame: Frame, values: readonly string[]): Promise<Marked | "clean" | null> {
-  const found = await within(findInFrame(frame, values), 2_000, null)
-  if (found === null) return null
+async function markFrame(frame: Frame, values: readonly string[]): Promise<Marked | "clean" | Refusal> {
+  const read = findInFrame(frame, values).catch((error: unknown) => (String(error).includes("too much text") ? "tooMuchText" : "unchecked"))
+  const found = await within<Awaited<typeof read>>(read, 2_000, "unchecked")
+  if (typeof found === "string") return found
   const { shown, hits } = found
   if (hits.length === 0) {
     shown.dispose()
     return "clean"
   }
-  const painted = await within(
+  const answer = await within(
     shown.evaluateHandle((page, { hits, mark }) => page.paint(hits, mark), { hits, mark: SENSITIVE_MARK }),
     1_000,
     null,
   )
   shown.dispose()
-  // None to count: a hit that cannot be covered with certainty, or no answer in time.
-  const count = painted === null ? 0 : await within(painted.evaluate((held) => held?.count ?? 0), 1_000, 0)
-  if (painted === null || count === 0) {
-    painted?.dispose()
-    return null
+  if (answer === null) return "unchecked"
+  // How many were marked, or why none was.
+  const count = await within<number | Refusal>(answer.evaluate((held) => (typeof held === "string" ? held : held.count)), 1_000, "unchecked")
+  if (typeof count === "string") {
+    answer.dispose()
+    return count
   }
+  const painted = answer as PageHandle<Painted>
   return {
     frame,
     count,
-    clear: () => within(painted.evaluate((held) => held?.clear()), 1_000, undefined),
+    clear: () => within(painted.evaluate((held) => held.clear()), 1_000, undefined),
     dispose: async () => painted.dispose(),
     places: () =>
       within<string | null>(
-        Promise.all([
-          painted.evaluate((held) => held?.places() ?? ""),
-          // A frame moves with the element that holds it, which its own places do not tell.
-          frame.parentFrame() === null ? null : frame.frameElement().then((element) => element.boundingBox().finally(() => element.dispose())),
-        ]).then((places) => JSON.stringify(places)),
+        painted.evaluate((held) => held.places()).then(async (places) => {
+          // A frame moves with the element that holds it, which its own places do
+          // not tell. With none to tell, as for dots alone, there is nothing to follow.
+          if (places === "" || frame.parentFrame() === null) return places
+          const element = await frame.frameElement()
+          return `${places} ${JSON.stringify(await element.boundingBox().finally(() => element.dispose()))}`
+        }),
         1_000,
         null,
       ),

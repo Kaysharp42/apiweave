@@ -295,12 +295,14 @@ browser, and a wildcard host entry is skipped there.
 
   There is no screenshot when the app sees that it cannot paint a value over: the
   value moves while the picture is taken, it is in CSS `::before` or `::after`
-  content, the page's root element is zoomed, or a mark cannot be found. A value
+  content, the page's root element is zoomed, or a mark cannot be found. The step
+  then says which. A filled password field shows only dots, so a value in it does
+  not count here: the screenshot is kept when the page moves or is zoomed. A value
   found on a page also costs the step's moving pictures. A page whose text cannot
   be read, because it takes longer than 2 seconds or is more than 5 million
   characters, gets neither. A page that changes its text, rewrites a secret field
   or replaces its frame in the instant before a screenshot can still show the
-  value.
+  value, and in Firefox a movement is not always noticed.
 
   Matching can also paint or drop more than needed. A secret such as `123456` is
   found in page links that read 1 2 3 4 5 6. A secret that is an ordinary user

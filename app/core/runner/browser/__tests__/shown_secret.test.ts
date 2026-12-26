@@ -120,39 +120,122 @@ const SHOWN: readonly Shown[] = [
   { name: "lines past the window's lower edge", secret: "hunter2", html: `<p id="o">above</p><div id="s" style="height:500px;line-height:30px">hunter2${"<br>line".repeat(20)}</div>` },
 ]
 
-/** Pages where the picture cannot be painted with certainty, so none is kept. */
-const LEFT_OUT: readonly Shown[] = [
+const MOVING = "No screenshot: a secret on this page was moving or changing, so it could not be covered."
+const STYLED = "No screenshot: a secret on this page is drawn by the page's style (::before or ::after), so it could not be covered."
+const ZOOMED = "No screenshot: the page is zoomed, so a secret on it could not be covered."
+
+/** An element, and a style given to it just before the picture: a move at a moment a test can count on. Firefox does not always advance an animation between two reads. */
+type Move = readonly [selector: string, property: string, value: string]
+
+/** Pages where the picture cannot be painted with certainty, so none is kept, and what the step says. */
+const LEFT_OUT: readonly (Shown & { readonly note: string; readonly move?: Move })[] = [
   {
-    name: "moving by CSS",
+    name: "moving by CSS", note: MOVING, move: ["#s", "margin-left", "37px"],
     secret: "hunter2",
     html: `<style>@keyframes m{to{transform:translateX(600px)}}</style><div id="s" style="width:100px;animation:m 1s linear infinite alternate">hunter2</div>`,
   },
   {
-    name: "moving by script",
+    name: "moving by script", note: MOVING, move: ["#s", "margin-top", "37px"],
     secret: "hunter2",
     html: `<div id="s" style="position:absolute;left:0">hunter2</div><script>const move=t=>{document.getElementById("s").style.left=(t/3%600)+"px";requestAnimationFrame(move)};requestAnimationFrame(move)</script>`,
   },
-  { name: "::before content", secret: "hunter2", html: `<style>#s::before{content:"hunter2"}</style><p><span id="s"></span></p>` },
-  { name: "::before content with escapes", secret: 'pa"ss\\word-1', html: String.raw`<style>#s::before{content:"pa\"ss\\word-1"}</style><p><span id="s"></span></p>` },
-  { name: "::after with attr()", secret: "hunter2", html: `<style>#s::after{content:"key " attr(data-k)}</style><p><span id="s" data-k="hunter2"></span></p>` },
-  { name: "::before beside its element", secret: "hunter2", html: `<style>#s::before{content:"hunter2";margin-left:-250px}</style><div id="s" style="margin-left:300px"></div>` },
-  { name: "a zoomed page", secret: "hunter2", html: `<style>html{zoom:1.5}</style><p id="s" style="margin:80px 0 0 200px">hunter2</p>` },
+  { name: "::before content", note: STYLED, secret: "hunter2", html: `<style>#s::before{content:"hunter2"}</style><p><span id="s"></span></p>` },
+  { name: "::before content with escapes", note: STYLED, secret: 'pa"ss\\word-1', html: String.raw`<style>#s::before{content:"pa\"ss\\word-1"}</style><p><span id="s"></span></p>` },
+  { name: "::after with attr()", note: STYLED, secret: "hunter2", html: `<style>#s::after{content:"key " attr(data-k)}</style><p><span id="s" data-k="hunter2"></span></p>` },
+  { name: "::before beside its element", note: STYLED, secret: "hunter2", html: `<style>#s::before{content:"hunter2";margin-left:-250px}</style><div id="s" style="margin-left:300px"></div>` },
+  { name: "a zoomed page", note: ZOOMED, secret: "hunter2", html: `<style>html{zoom:1.5}</style><p id="s" style="margin:80px 0 0 200px">hunter2</p>` },
   {
-    name: "text moving in a box that stays",
+    name: "text moving in a box that stays", note: MOVING, move: ["#s", "text-indent", "650px"],
     secret: "hunter2",
     html: `<style>@keyframes t{to{text-indent:600px}}</style><div id="s" style="animation:t 1s linear infinite alternate">hunter2</div>`,
   },
   {
-    name: "a painted box that changes around still text",
+    name: "a painted box that changes around still text", note: MOVING, move: ["body > div", "height", "370px"],
     secret: "hunter2",
     html: `<style>@keyframes h{to{height:60px}}</style><div style="height:300px;animation:h 1s linear infinite alternate"><div id="s" style="width:10px;white-space:nowrap">hunter2</div></div>`,
   },
   {
-    name: "a moving frame",
+    name: "a moving frame", note: MOVING, move: ["iframe", "margin-top", "37px"],
     secret: "hunter2",
     html: `<style>@keyframes m{to{transform:translateX(500px)}}</style><iframe style="width:200px;height:60px;border:0;animation:m 1s linear infinite alternate" srcdoc="<p>hunter2</p>"></iframe>`,
   },
+  { name: "a text field on a zoomed page", note: ZOOMED, secret: "hunter2", html: `<style>html{zoom:1.5}</style><input value="hunter2">` },
+  {
+    name: "the placeholder of an empty password field on a zoomed page",
+    note: ZOOMED,
+    secret: "hunter2",
+    html: `<style>html{zoom:1.5}</style><input type="password" placeholder="hunter2">`,
+  },
+  {
+    name: "text past every box",
+    note: "No screenshot: a secret on this page reaches past every box that could cover it.",
+    secret: "hunter2",
+    html: `<div style="overflow-x:clip;height:20px;width:300px">one<br>two<br>three<br>hunter2</div>`,
+  },
 ]
+
+const PASSWORD = `<input id="s" type="password" value="hunter2" style="font-size:24px">`
+const SLIDE = `<style>@keyframes m{to{transform:translateX(500px)}}</style>`
+
+/** Login pages: each takes what else the form holds, and says why a secret shown there costs the picture. */
+const LOGINS: readonly { readonly name: string; readonly page: (also: string) => string; readonly note: string; readonly move?: Move }[] = [
+  { name: "zoomed", page: (also) => `<style>html{zoom:1.5}</style><form>${PASSWORD}${also}</form>`, note: ZOOMED },
+  { name: "sliding in", page: (also) => `${SLIDE}<form style="animation:m 1s linear infinite alternate">${PASSWORD}${also}</form>`, note: MOVING, move: ["form", "margin-top", "37px"] },
+  {
+    name: "in a sliding frame",
+    page: (also) =>
+      `${SLIDE}<iframe style="width:260px;height:120px;border:0;animation:m 1s linear infinite alternate" srcdoc='${PASSWORD}${also}'></iframe>`,
+    note: MOVING,
+    move: ["iframe", "margin-top", "37px"],
+  },
+]
+
+/** Capture `page`, running `first` just before the picture is taken. */
+async function captureAfter(page: Page, secret: string, first: () => Promise<unknown>) {
+  const take = page.screenshot.bind(page)
+  const spy = vi.spyOn(page, "screenshot").mockImplementation(async (options) => {
+    await first()
+    return take(options)
+  })
+  try {
+    return await capturePage(page, [secret])
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+async function captureMoving(page: Page, secret: string, move: Move | undefined) {
+  if (move === undefined) return capturePage(page, [secret])
+  const [selector, property, value] = move
+  return captureAfter(page, secret, () =>
+    page.locator(selector).evaluate((element, [property, value]) => (element as HTMLElement).style.setProperty(property!, value!, "important"), [property, value]),
+  )
+}
+
+/** Run `turn` at one moment of the capture of `page`. */
+async function captureTurning(page: Page, when: "after the read" | "after the paint" | "at the picture") {
+  const turn = () => page.locator("#s").evaluate((field) => ((field as HTMLInputElement).type = "text"))
+  if (when === "at the picture") return captureAfter(page, "hunter2", turn)
+  const read = shownSecret.findInFrame
+  const spy = vi.spyOn(shownSecret, "findInFrame").mockImplementation(async (frame, values) => {
+    const found = await read(frame, values)
+    if (when === "after the read") await turn()
+    else {
+      const paint = found.shown.evaluateHandle.bind(found.shown)
+      found.shown.evaluateHandle = async (pageFunction, arg) => {
+        const painted = await paint(pageFunction, arg)
+        await turn()
+        return painted
+      }
+    }
+    return found
+  })
+  try {
+    return await capturePage(page, ["hunter2"])
+  } finally {
+    spy.mockRestore()
+  }
+}
 
 /** Not on screen as it is, so only looked for: what 1.7.0 dropped footage for still does. */
 const UNSEEN: readonly Shown[] = [
@@ -297,13 +380,13 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     }
   })
 
-  it.each(LEFT_OUT)("leaves the screenshot out: $name", async ({ secret, html }) => {
+  it.each(LEFT_OUT)("leaves the screenshot out: $name", async ({ secret, html, note, move }) => {
     if (channel === undefined) return
     const page = await openPage(html)
     try {
-      const capture = await capturePage(page, [secret])
+      const capture = await captureMoving(page, secret, move)
       expect(capture.screenshot).toBeUndefined()
-      expect(capture.note).toBe("The screenshot could not be taken.")
+      expect(capture.note).toBe(note)
       expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
       expect(await footageKept(html, [secret])).toBe(false)
     } finally {
@@ -337,7 +420,9 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     const page = await openPage("<h1>nothing here</h1>")
     try {
       expect(await showsSensitive(page, ["hunter2"])).toBe(true)
-      expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
+      const capture = await capturePage(page, ["hunter2"])
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe("No screenshot: the page could not be checked for secrets in time.")
       expect(await footageKept("<p>nothing</p>", ["hunter2"])).toBe(false)
     } finally {
       spy.mockRestore()
@@ -354,7 +439,9 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       expect(await showsSensitive(page, ["hunter2"])).toBe(false)
       await fill(5_000_005)
       expect(await showsSensitive(page, ["hunter2"])).toBe(true)
-      expect((await capturePage(page, ["hunter2"], { screenshot: true, ariaSnapshot: "x" })).screenshot).toBeUndefined()
+      const capture = await capturePage(page, ["hunter2"], { screenshot: true, ariaSnapshot: "x" })
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe("No screenshot: the page shows too much text to check for secrets.")
     } finally {
       await page.close()
     }
@@ -367,7 +454,9 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       expect((await capturePage(page, ["hunter2"])).screenshot).toBeDefined()
       const spy = vi.spyOn(page.frames()[1]!, "frameElement").mockRejectedValue(new Error("no element"))
       try {
-        expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
+        const capture = await capturePage(page, ["hunter2"])
+        expect(capture.screenshot).toBeUndefined()
+        expect(capture.note).toBe("No screenshot: the page could not be checked for secrets in time.")
       } finally {
         spy.mockRestore()
       }
@@ -380,7 +469,80 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     if (channel === undefined) return
     const page = await openPage(`<p data-apiweave-sensitive>its own</p><p>hunter2</p>`)
     try {
-      expect((await capturePage(page, ["hunter2"])).screenshot).toBeUndefined()
+      const capture = await capturePage(page, ["hunter2"])
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe("No screenshot: what had to be covered on this page could not be found again.")
+    } finally {
+      await page.close()
+    }
+  })
+
+  it.each(LOGINS)("keeps the picture of a login page that is $name, until the password is also shown as text", async ({ page: html, note, move }) => {
+    if (channel === undefined) return
+    for (const [also, expected] of [["", undefined], ["<p>hunter2</p>", note]] as const) {
+      const page = await openPage(html(also))
+      try {
+        const capture = await captureMoving(page, "hunter2", move)
+        expect(capture.note).toBe(expected)
+        expect(capture.screenshot !== undefined).toBe(expected === undefined)
+        expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
+        // A typed password still costs the step's moving pictures.
+        expect(await showsSensitive(page, ["hunter2"])).toBe(true)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  it("takes the same picture whatever was typed, also where a style asks for the text", async () => {
+    if (channel === undefined) return
+    const pictures: (Buffer | undefined)[] = []
+    for (const value of ["hunter2", "WMWMWMW"]) {
+      const page = await openPage(
+        `<style>html{zoom:1.5}input{-webkit-text-security:none!important}</style><input type="password" value="${value}" style="font-size:24px">`,
+      )
+      try {
+        pictures.push((await capturePage(page, [value])).screenshot)
+      } finally {
+        await page.close()
+      }
+    }
+    expect(pictures[0]).toBeDefined()
+    expect(pictures[0]!.equals(pictures[1]!)).toBe(true)
+  })
+
+  it.each(["after the read", "after the paint"] as const)("paints a password field the page turns into a text field %s", async (when) => {
+    if (channel === undefined) return
+    const page = await openPage(PASSWORD)
+    try {
+      const { screenshot } = await captureTurning(page, when)
+      expect(await page.locator("#s").getAttribute("type")).toBe("text")
+      expect((await paint(screenshot!, [(await page.locator("#s").boundingBox())!]))[0]).toBeGreaterThan(0.97)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it.each([
+    ["at the picture", "still", PASSWORD, MOVING],
+    ["after the read", "zoomed", `<style>html{zoom:1.5}</style>${PASSWORD}`, ZOOMED],
+    ["after the paint", "zoomed", `<style>html{zoom:1.5}</style>${PASSWORD}`, MOVING],
+    ["after the paint", "sliding in", `${SLIDE}<form style="animation:m 1s linear infinite alternate">${PASSWORD}</form>`, MOVING],
+  ] as const)("keeps no picture when a password field turns into a text field %s on a page that is %s", async (when, state, html, note) => {
+    if (channel === undefined) return
+    const page = await openPage(html)
+    // Sliding: move it at the picture as well, as for the pages left out above.
+    const take = page.screenshot.bind(page)
+    if (state === "sliding in") {
+      page.screenshot = async (options) => {
+        await page.locator("form").evaluate((form) => form.style.setProperty("margin-top", "37px", "important"))
+        return take(options)
+      }
+    }
+    try {
+      const capture = await captureTurning(page, when)
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe(note)
     } finally {
       await page.close()
     }
