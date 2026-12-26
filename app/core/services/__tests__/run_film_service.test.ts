@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { RunFilmStep } from "@shared/types/RunFilmStep"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import {
   CollectionRepository,
@@ -11,7 +12,7 @@ import {
   WorkflowRepository,
   WorkspaceRepository,
 } from "../../repositories"
-import { RunFilmService } from "../run_film_service"
+import { callAddsStep, isStep, requireVideo, RunFilmService, runEnding, whyNotRun } from "../run_film_service"
 import { RunService } from "../run_service"
 import { ScopeResolver } from "../scope_resolver"
 
@@ -122,6 +123,66 @@ function finish(
 }
 
 const named = (steps: readonly RunFilmStep[], name: string): RunFilmStep => steps.find((step) => step.name === name)!
+
+describe("the decisions of a film", () => {
+  it.each([
+    ["a finished run", "completed", undefined, true],
+    ["a waiting run", "pending", undefined, false],
+    ["a running run", "running", undefined, false],
+    ["a load run", "completed", { index: 0, count: 2, load: true }, false],
+  ] as const)("gives %s a video or not", (_case, status, iteration, watchable) => {
+    const asked = (): void => requireVideo({ status, iteration })
+
+    if (watchable) expect(asked).not.toThrow()
+    else expect(asked).toThrow()
+  })
+
+  const failedStep = { name: "Check", note: "It broke", checks: [] } as unknown as RunFilmStep
+  it.each([
+    ["completed", undefined, null, { outcome: "passed", note: null }],
+    ["failed", failedStep, null, { outcome: "failed", note: "Check: It broke" }],
+    ["failed", undefined, "No start", { outcome: "failed", note: "No start" }],
+    ["cancelled", undefined, "No start", { outcome: "not-run", note: "No start", noteCode: "cancelled" }],
+    ["interrupted", failedStep, null, { outcome: "not-run", note: "Check: It broke", noteCode: "interrupted" }],
+  ] as const)("ends a %s run", (status, failed, note, part) => {
+    expect(runEnding({ status, failureMessage: "No start", error: null }, failed)).toEqual({ note, part })
+  })
+
+  it.each([
+    ["no node", undefined, true],
+    ["a request", "http-request", true],
+    ["the start", "start", false],
+    ["the end", "end", false],
+    ["a note on the canvas", "note", false],
+  ])("counts %s as a step or not", (_case, type, step) => {
+    expect(isStep(type === undefined ? undefined : ({ nodeId: "n", type, position } as WorkflowNode))).toBe(step)
+  })
+
+  it.each([
+    ["no called step is shown", "passed", [], true],
+    ["the call passed", "passed", ["passed"], false],
+    ["a called step says why it failed", "failed", ["failed"], false],
+    ["it failed for a reason of its own", "failed", ["passed"], true],
+  ] as const)("adds the call itself as a step when %s, or not", (_case, status, outcomes, adds) => {
+    expect(callAddsStep(status, outcomes.map((outcome) => ({ outcome })))).toBe(adds)
+  })
+
+  it.each([
+    ["failed", "completed", "run", undefined],
+    ["failed", "failed", "run", undefined],
+    ["cancelled", "cancelled", "run", "cancelled"],
+    ["interrupted", "interrupted", null, "interrupted"],
+    ["failed", "failed", null, undefined],
+    ["cancelled", "skipped", null, "cancelled"],
+    ["interrupted", "skipped", null, "interrupted"],
+    ["failed", "skipped", null, "earlier-failure"],
+  ] as const)("says why a workflow of a %s project run, itself %s with run %s, did not run", (project, status, runId, noteCode) => {
+    const why = whyNotRun(project, { status, runId })
+
+    expect(why?.noteCode).toBe(noteCode)
+    expect(why === undefined).toBe(runId !== null && status !== "cancelled" && status !== "interrupted")
+  })
+})
 
 describe("RunFilmService", () => {
   it("tells a failed run: what was sent, expected against received, and what was never reached", async () => {

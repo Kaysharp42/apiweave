@@ -66,6 +66,8 @@ describe("RunFilmPlayer, a failed check", () => {
     expect(picture()).toBe("Check order caption");
 
     expect(link()).toHaveTextContent("Go to the step it read: Create order");
+    // Following the link from a playing film stops it there.
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
     // Where a keyboard user's focus is.
     link()!.focus();
     fireEvent.click(link()!);

@@ -9,7 +9,7 @@ import { sceneIndexAt } from "../utils/filmTimeline";
 const RESTART_AFTER_MS = 700;
 
 /** Moves a playing film by scene, with the buttons or the keyboard. */
-export function useFilmSteps(timeline: FilmTimeline, { timeMs, seek, toggle }: UseFilmPlayerResult): UseFilmStepsResult {
+export function useFilmSteps(timeline: FilmTimeline, { timeMs, seek, toggle, pause }: UseFilmPlayerResult): UseFilmStepsResult {
   const sceneIndex = sceneIndexAt(timeline, timeMs);
   const scene = timeline.scenes[sceneIndex]!;
 
@@ -31,14 +31,22 @@ export function useFilmSteps(timeline: FilmTimeline, { timeMs, seek, toggle }: U
   const next = () => seek(timeline.scenes[sceneIndex + 1]?.startMs ?? timeline.totalMs);
 
   // Kept until the timeline has a scene of the step's own: one inside a chapter has none yet.
-  const [wanted, showStep] = useState<number | null>(null);
+  const [wanted, setWanted] = useState<number | null>(null);
   useEffect(() => {
     const shown = timeline.scenes.find((candidate) => candidate.kind === "step" && candidate.steps[0] === wanted);
     if (shown === undefined) return;
     // Its last moment, when it has said all it says.
     seek(shown.startMs + shown.lengthMs - 1);
-    showStep(null);
+    setWanted(null);
   }, [wanted, timeline, seek]);
+
+  const playRef = useRef<HTMLSpanElement | null>(null);
+  const showStep = (step: number) => {
+    pause();
+    setWanted(step);
+    // Whatever asked may go away with its scene, and the focus must not go with it.
+    playRef.current?.querySelector("button")?.focus();
+  };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -50,5 +58,5 @@ export function useFilmSteps(timeline: FilmTimeline, { timeMs, seek, toggle }: U
     event.preventDefault();
   };
 
-  return { scene, sceneIndex, previous, next, keepStep, showStep, handleKeyDown };
+  return { scene, sceneIndex, previous, next, keepStep, showStep, playRef, handleKeyDown };
 }
