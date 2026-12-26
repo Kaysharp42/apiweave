@@ -34,6 +34,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A count of tokens is no longer withheld as a credential.** Exports, Git sync, run bundles and imports wrote `<SECRET>` (or `[FILTERED]`) for a number such as `"max_tokens": 1024` in a request body, so a shared workflow for an AI service did not run. The number now stays; a text under such a name is still withheld. A file made before still says `<SECRET>`; a repository gets the number back with the next commit from a machine that has it. Update every copy that shares a repository: see [what is written to it](docs/guides/git-workflows.md#secrets).
 - **The summary of a load run counts its workflow once.** A load run that no step failed printed `Workflows 1 1 -1 1` (total, passed, failed, skipped): one workflow counted as passed and also as never run.
 - **`apiweave run --evidence-dir` keeps every screenshot of a long data-driven run.** With more than 100 iterations, or a workflow called more than 100 times, the screenshots of the earlier runs were missing, without a message. If a screenshot cannot be kept for another reason, such as a full disk, one line on stderr now says how many are missing.
 - **A blocked run no longer fills the screen with one message.** Steps that need review are counted in one message, and every other problem gets its own, naming the step. Messages wait their turn, three at a time, and a long one scrolls.

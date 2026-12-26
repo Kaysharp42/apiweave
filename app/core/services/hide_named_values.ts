@@ -1,4 +1,5 @@
-import { SECRET_PLACEHOLDER, isSentSensitiveName, isTokenCount } from "./secret_utils"
+import { isTokenCount } from "@shared/credentials/credentials"
+import { SECRET_PLACEHOLDER, isSentSensitiveName } from "./secret_utils"
 
 /*
  * Hides, inside the text of a sent body, every value whose name says it is a

@@ -65,6 +65,7 @@ Secret values never reach a repository:
 
 - `{{secrets.NAME}}` references stay as written, so the repository says which secrets a workflow uses and CI supplies each as `APIWEAVE_SECRET_<NAME>`.
 - A credential that APIWeave recognises in a request or a variable is withheld, the way an `.aweproject` export withholds it: it becomes `<SECRET>`, or a secret-named header is left out. A password in a plain-text or XML body, or in an environment's Swagger doc URL, is not recognised and is committed as typed; use `{{secrets.NAME}}`.
+- A count of tokens is not a credential: a number such as `"max_tokens": 1024` in a JSON body, or the digits of one in a header, query or form field, is written as it is. A file from an earlier version says `<SECRET>` there. Reading it keeps the number you have, and your next commit writes it. Update every copy that shares the repository: an earlier version that reads such a request takes the file's config, so a password typed into the same request becomes `<SECRET>` there (the workflow's history keeps the version before).
 - Secret values, their ciphertext and keys, and the list of secret names stored on this machine are never written.
 - Never written either: user-scoped environments, run history, agents, and workflow revisions.
 - An environment's base environment is written as its id, and is validated when the repository is read: it must be another workspace-scoped environment in the same repository, and the chain may not form a cycle or run deeper than eight environments.

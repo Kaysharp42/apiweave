@@ -11,6 +11,40 @@ import {
 } from "../secret_utils"
 
 describe("sanitizeExportValue", () => {
+  it("keeps a count of tokens: a number in a body, digits in a header, query or form", () => {
+    const body = JSON.stringify({ max_tokens: 50, totalTokens: 1200, options: [{ tokens: 3 }], extra: { key: "max_tokens", value: 7 } })
+    const rows = [{ key: "auth_token_count", value: "50" }]
+    const config = {
+      body,
+      graphql: { variables: body },
+      jsonrpc: { params: body },
+      headers: rows,
+      queryParams: rows,
+      formDataEntries: rows,
+      urlEncodedEntries: rows,
+      url: "https://api.test/chat?auth_token_count=50",
+    }
+
+    expect(sanitizeExportValue(config)).toEqual(config)
+    const { headers, queryParams, url } = config
+    expect(sanitizeAgentReadValue({ headers, queryParams, url })).toEqual({ headers, queryParams, url })
+  })
+
+  it("still withholds what only looks like a count of tokens", () => {
+    const withheld = { max_tokens: "50", tokens: [1, 2], access_tokens: "abc", token: 5, password: 1 }
+    const exported = sanitizeExportValue({
+      body: JSON.stringify(withheld),
+      headers: [{ key: "auth_token_count", value: "-1" }, { key: "auth_token", value: "12345" }],
+      cookies: [{ key: "auth_token_count", value: "50" }],
+      url: "https://api.test/chat?auth_token_count=1.5",
+      auth_tokens: "50",
+    }) as Record<string, unknown>
+
+    expect(JSON.parse(exported["body"] as string)).toEqual(Object.fromEntries(Object.keys(withheld).map((name) => [name, "<SECRET>"])))
+    expect(exported).toMatchObject({ headers: [], cookies: [], url: "https://api.test/chat?auth_token_count=%3CSECRET%3E", auth_tokens: "<SECRET>" })
+    expect(sanitizeVariablesForExport({ auth_token_count: "50" })).toEqual({ auth_token_count: "<SECRET>" })
+  })
+
   it("keeps what only a sent request hides: teammates and CI run the workflow from it", () => {
     const names = { userSession: "a", signature: "b", pwd: "c", passwd: "d", passphrase: "e" }
     // A body field named exactly `session` was withheld before; a variable, header or parameter was not.

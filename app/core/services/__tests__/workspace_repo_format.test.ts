@@ -6,6 +6,7 @@ import { generateId } from "../../id"
 import { CollectionRepository, EnvironmentRepository, NodePresetRepository, SecretRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import {
   describeRecordFile,
+  exportNode,
   exportWorkflow,
   parseWorkspace,
   serializeWorkspace,
@@ -359,6 +360,13 @@ describe("workspace repository format", () => {
 
     expect(login.nodeTemplates).toEqual([{ name: "Login request", config: { headers: [], method: "GET", url: "{{env.baseUrl}}/login" } }])
     expect(files.get("workflows/login--wf-login.json")).not.toContain("template-literal-token")
+  })
+
+  it("writes a count of tokens in a request body as it is: a shared request to an AI service still works", () => {
+    const body = '{"model":"m","max_tokens":1024}'
+    const config = { method: "POST", url: "https://api.test/chat", body }
+
+    expect(exportNode({ nodeId: "n", type: "http-request", position: { x: 0, y: 0 }, config })).toMatchObject({ config: { body } })
   })
 
   it("writes byte-identical files whatever order its input comes in", () => {
