@@ -970,7 +970,7 @@ const CONSOLE_MARK: Record<Outcome, { mark: string; color: string }> = {
 
 /** A project workflow that never ran: no run, and no failed case standing in for one. */
 function notRun(suite: ReportSuite): boolean {
-  return suite.runId === null && !suite.cases.some((testCase) => testCase.outcome === "failed")
+  return suite.runId === null && suite.cases.some((testCase) => testCase.outcome === "skipped")
 }
 
 /** One step's line, then under a step that did not pass why, under a failed one its details and logs, and under any step with files its evidence. */

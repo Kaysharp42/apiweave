@@ -289,6 +289,8 @@ describe("buildJUnitReport — project run", () => {
     ])
     expect(all(all(suites[1]!, "testcase")[0]!, "skipped")[0]!.attrs["message"]).toMatch(/stopped before this workflow/)
     expect(all(all(suites[2]!, "testcase")[0]!, "skipped")[0]!.attrs["message"]).toMatch(/deleted from history/)
+    // The console counts the one that never ran as skipped, and no workflow twice.
+    expect(buildConsoleReport(input, false)).toMatch(/^Workflows +3 +1 +1 +1$/m)
   })
 
   it("fails a failed workflow whose run is not stored, in every format", () => {
@@ -866,6 +868,15 @@ describe("load run reports", () => {
     breachedThresholds: ["GET <users>: p95<100 (got 120ms)"],
   }
   const input: ReportInput = { kind: "load", title: "Users API", loadRun }
+
+  it.each([
+    ["completed", /^Workflows +1 +1 +0 +0$/m],
+    ["cancelled", /^Workflows +1 +0 +1 +0$/m],
+  ] as const)("counts a %s load run that no step failed as a workflow that ran", (status, summary) => {
+    const clean: LoadRun = { ...loadRun, status, nodeStats: loadRun.nodeStats.map((stats) => ({ ...stats, errorCount: 0, errorRate: 0 })), breachedThresholds: [] }
+
+    expect(buildConsoleReport({ kind: "load", title: "Users API", loadRun: clean }, false)).toMatch(summary)
+  })
 
   it("adds a latency table to the HTML report, escaped", () => {
     const html = buildHtmlReport(input)
