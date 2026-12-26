@@ -345,8 +345,8 @@ async function placesOf(page: Page, id: string): Promise<{ x: number; y: number;
   return []
 }
 
-/** Whether a step that brings `html` onto the page keeps its footage. */
-async function footageKept(html: string, secrets: readonly string[]): Promise<boolean> {
+/** What becomes of the footage of a step that brings `html` onto the page: "kept", or why not. */
+async function footageOf(html: string, secrets: readonly string[]) {
   const page = await openPage("<h1>start</h1>")
   try {
     const recorder = await FootageRecorder.start(page)
@@ -354,7 +354,8 @@ async function footageKept(html: string, secrets: readonly string[]): Promise<bo
     await page.goto(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><body><h1>next</h1>${html}`)}`)
     await page.locator("h1").first().click()
     await page.waitForTimeout(300)
-    return (await recorder.end(secrets)) !== null
+    const ended = await recorder.end(secrets)
+    return typeof ended === "function" ? "kept" : ended
   } finally {
     await page.close()
   }
@@ -374,7 +375,7 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       for (const share of await paint(screenshot!, await placesOf(page, "#o"))) expect(share).toBeLessThan(0.1)
       expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
       expect(await showsSensitive(page, [secret])).toBe(true)
-      expect(await footageKept(html, [secret])).toBe(false)
+      expect(await footageOf(html, [secret])).toBe("secret_on_page")
     } finally {
       await page.close()
     }
@@ -388,7 +389,7 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       expect(capture.screenshot).toBeUndefined()
       expect(capture.note).toBe(note)
       expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
-      expect(await footageKept(html, [secret])).toBe(false)
+      expect(await footageOf(html, [secret])).toBe("secret_on_page")
     } finally {
       await page.close()
     }
@@ -396,7 +397,7 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
 
   it.each(UNSEEN)("keeps no footage of what it does not show: $name", async ({ secret, html }) => {
     if (channel === undefined) return
-    expect(await footageKept(html, [secret])).toBe(false)
+    expect(await footageOf(html, [secret])).toBe("secret_on_page")
   })
 
   it("paints the option of an open list where it is drawn", async () => {
@@ -419,11 +420,11 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     const spy = vi.spyOn(shownSecret, "findInFrame").mockReturnValue(new Promise(() => undefined))
     const page = await openPage("<h1>nothing here</h1>")
     try {
-      expect(await showsSensitive(page, ["hunter2"])).toBe(true)
+      expect(await showsSensitive(page, ["hunter2"])).toBeNull()
       const capture = await capturePage(page, ["hunter2"])
       expect(capture.screenshot).toBeUndefined()
       expect(capture.note).toBe("No screenshot: the page could not be checked for secrets in time.")
-      expect(await footageKept("<p>nothing</p>", ["hunter2"])).toBe(false)
+      expect(await footageOf("<p>nothing</p>", ["hunter2"])).toBeNull()
     } finally {
       spy.mockRestore()
       await page.close()
@@ -438,7 +439,7 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       await fill(4_000_000)
       expect(await showsSensitive(page, ["hunter2"])).toBe(false)
       await fill(5_000_005)
-      expect(await showsSensitive(page, ["hunter2"])).toBe(true)
+      expect(await showsSensitive(page, ["hunter2"])).toBeNull()
       const capture = await capturePage(page, ["hunter2"], { screenshot: true, ariaSnapshot: "x" })
       expect(capture.screenshot).toBeUndefined()
       expect(capture.note).toBe("No screenshot: the page shows too much text to check for secrets.")
@@ -573,7 +574,7 @@ describe("a secret shown on a page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
       if (KEEP !== undefined) writeFileSync(join(KEEP, `${channel}-harmless.jpg`), checked.screenshot!)
       expect(checked.screenshot!.equals(plain.screenshot!)).toBe(true)
       expect(await showsSensitive(page, SECRETS)).toBe(false)
-      expect(await footageKept(HARMLESS, SECRETS)).toBe(true)
+      expect(await footageOf(HARMLESS, SECRETS)).toBe("kept")
     } finally {
       await page.close()
     }
