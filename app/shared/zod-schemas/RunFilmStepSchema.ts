@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { RunFilmCheckSchema } from "./RunFilmCheckSchema"
+import { RunFilmNoteCodeSchema } from "./RunFilmNoteCodeSchema"
 
 /** One step of a run film. Never a body, a header or a query string: a film is a file that leaves the app. */
 export const RunFilmStepSchema = z
@@ -28,6 +29,8 @@ export const RunFilmStepSchema = z
     saved: z.array(z.string()),
     /** Why the step failed or did not run. */
     note: z.string().nullable(),
+    /** Only on a step that did not run. */
+    noteCode: RunFilmNoteCodeSchema.optional(),
     screenshotId: z.string().min(1).nullable(),
     /** The step's moving pictures. They may be deleted since; the screenshot then stands in. */
     footageId: z.string().min(1).nullable(),

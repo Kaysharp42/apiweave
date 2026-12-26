@@ -89,7 +89,7 @@ export function loadFile({ workspaceId: _, firstFailures, ...loadRun }: LoadRun,
     breachedThresholds: mask(loadRun.breachedThresholds),
     nodeStats: loadRun.nodeStats.map((stats) => ({ ...stats, label: mask(stats.label) })),
     firstFailures: Object.fromEntries(
-      Object.entries(firstFailures).flatMap(([nodeId, result]) => stepsOf({ results: [result], nodeStatuses: {} }, ran, contract, undefined, mask).map((step) => [nodeId, step])),
+      Object.entries(firstFailures).flatMap(([nodeId, result]) => stepsOf({ runId: "", results: [result], nodeStatuses: {} }, ran, contract, undefined, mask).map((step) => [nodeId, step])),
     ),
   }
 }
@@ -104,7 +104,7 @@ export function workflowFile(workflow: Workflow): unknown {
 }
 
 function stepsOf(
-  run: Pick<Run, "results" | "nodeStatuses">,
+  run: Pick<Run, "runId" | "results" | "nodeStatuses">,
   workflow: Workflow | undefined,
   contract: ContractMode | undefined,
   pictures: Pictures | undefined,

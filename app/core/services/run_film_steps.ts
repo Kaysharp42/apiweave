@@ -40,7 +40,10 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
 }
 
 type StepRequest = NonNullable<RunFilmStep["request"]>
-type StoredResults = Pick<Run, "results" | "nodeStatuses">
+type StoredResults = Pick<Run, "runId" | "results" | "nodeStatuses">
+
+/** A called workflow's steps carry their own run's id, so the same node called twice gives two steps. */
+export const filmStepId = (runId: string, nodeId: string): string => `${runId}:${nodeId}`
 
 export function stepName(node: WorkflowNode | undefined, nodeId: string, request: StepRequest | null = null): string {
   const label = node?.label?.trim()
@@ -157,17 +160,34 @@ function ruleChecks(run: StoredResults, result: RunResult, node: WorkflowNode | 
     const hidden = namesSecret(rule)
     const expected = hidden ? HIDDEN : valueText(written)
     const text = ruleText(rule, expected)
-    if (rule.outcome === "pass") return { text, outcome: "passed" }
-    if (rule.outcome === "skipped") return { text, outcome: "skipped" }
+    const read = { ruleIndex: rule.ruleIndex, ...sourceStep(run, rule) }
+    if (rule.outcome === "pass") return { text, outcome: "passed", ...read }
+    if (rule.outcome === "skipped") return { text, outcome: "skipped", ...read }
     const received = hidden ? undefined : receivedText(run, rule)
     return {
       text,
       outcome: "failed",
+      ...read,
       ...compared("expected", expected),
       ...compared("received", received),
       ...(received === undefined ? { reason: assertionFailureMessage(rule) } : {}),
     }
   })
+}
+
+/**
+ * The step whose response a rule read. The run records no source for a
+ * variable, or when several requests lead to the rule, and a source that did
+ * not run is no step of the film.
+ */
+function sourceStep(run: StoredResults, rule: AssertionEvaluation): { sourceStepId?: string } {
+  const read = run.results.some((result) => result.nodeId === rule.sourceNodeId && hasRun(result))
+  return read ? { sourceStepId: filmStepId(run.runId, rule.sourceNodeId!) } : {}
+}
+
+/** Whether a result is a step that ran, not one that was skipped. */
+export function hasRun(result: RunResult): boolean {
+  return result.status === "passed" || result.status === "failed"
 }
 
 function compared<K extends "expected" | "received">(key: K, value: string | undefined): { [P in K]?: string } {
