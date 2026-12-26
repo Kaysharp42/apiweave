@@ -14,6 +14,7 @@ import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { openBundle } from "./bundle_reader"
 import { FootageRecorder } from "../../runner/browser/footage"
+import { launchChannel } from "../../runner/browser/launch_channel"
 import { decodeFootage } from "@shared/browser/footage_file"
 
 // The desktop's run limit, small enough for a test to pass it.
@@ -402,6 +403,28 @@ describe("apiweave run --bundle with browser steps", () => {
     "run", "web.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=qa@example.com", "--bundle", target(), ...more,
   ]
 
+  /** The largest difference of one colour channel of one pixel between two pictures. */
+  async function difference(channel: BrowserChannel, ...pictures: readonly Buffer[]): Promise<number> {
+    const browser = await launchChannel(channel, { headless: true })
+    try {
+      return await (await browser.newPage()).evaluate(async (sources) => {
+        const [one, other] = await Promise.all(
+          sources.map(async (source) => {
+            const image = new Image()
+            image.src = source
+            await image.decode()
+            const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!
+            context.drawImage(image, 0, 0)
+            return context.getImageData(0, 0, image.width, image.height).data
+          }),
+        )
+        return one!.reduce((most, value, index) => Math.max(most, Math.abs(value - other![index]!)), 0)
+      }, pictures.map((jpeg) => `data:image/jpeg;base64,${jpeg.toString("base64")}`))
+    } finally {
+      await browser.close()
+    }
+  }
+
   /** Where the temporary folders of the command go, so that what it leaves behind can be listed. */
   function temporaryFolders(context: TestContext): () => string[] {
     const temporary = path.join(dir, "tmp")
@@ -495,16 +518,17 @@ describe("apiweave run --bundle with browser steps", () => {
     expect(openBundle(target()).runs[0]!.steps.map((step) => step.footage).slice(1)).toEqual(["kept", "secret_on_page"])
   }, BROWSER_TEST_TIMEOUT_MS)
 
-  it("paints a secret the workflow never looks up over in screenshots", async (context) => {
+  it.for(["all", "none"] as const)("paints a secret the workflow never looks up over in screenshots, with --bundle-evidence %s", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (level, context) => {
     if (channel === undefined) return context.skip()
     // Painted over, the field looks the same whatever was typed into it.
     const typed = async (email: string): Promise<Buffer> => {
-      await run([...webRun(channel!), "--var", `TEST_EMAIL=${email}`, "--secret", `OTHER=${email}`])
-      const { films, blobs } = openBundle(target())
-      return blobs.get(films[0]!.steps.find((step) => step.id.endsWith(":b2"))!.screenshotId!)!
+      const evidence = path.join(dir, `evidence-${email}`)
+      await run([...webRun(channel!), "--var", `TEST_EMAIL=${email}`, "--secret", `OTHER=${email}`, "--bundle-evidence", level, "--evidence-dir", evidence])
+      return fs.readFileSync(path.join(evidence, fs.readdirSync(evidence)[0]!, "b2.jpg"))
     }
-    expect(await typed("qa@example.com")).toEqual(await typed("zz@other.test"))
-  }, BROWSER_TEST_TIMEOUT_MS)
+    // Not byte for byte: two pictures of the same page differ by a little JPEG noise.
+    expect(await difference(channel, await typed("qa@example.com"), await typed("zz@other.test"))).toBeLessThan(60)
+  })
 
   /** Every write into the run's folder that `full` picks fails as on a full disk. */
   function fillDisk(context: TestContext, full: (body: Buffer) => boolean): void {

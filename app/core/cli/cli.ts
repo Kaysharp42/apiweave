@@ -574,7 +574,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
       ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
       // A picture cannot be masked afterwards, so every secret counts, also one no workflow reads.
-      ...(bundlesPictures ? { keepFootage: () => true, hiddenOnPages: [...secrets.values()] } : {}),
+      ...(options.bundle === undefined ? {} : { hiddenOnPages: [...secrets.values()] }),
+      ...(bundlesPictures ? { keepFootage: () => true } : {}),
       ...(evidenceFiles === undefined ? {} : { onFootageSkipped: (...skip) => evidenceFiles.skip(...skip) }),
       browser: () => browserLaunch,
       ...(io.stop === undefined ? {} : { stop: io.stop }),
