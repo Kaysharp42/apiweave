@@ -511,6 +511,7 @@ With several bundles, `2` wins over `4`, and `4` over `0`.
 - Network errors, `408`, `429` and `5xx` answers are tried again for up to 5 minutes, and not sooner than `Retry-After` says. The whole command stops after 30 minutes. Other refusals are not tried again.
 - Once the CLI has given up on the server, each later bundle gets one try, so that a server that is down does not hold the job for 30 minutes.
 - After sending, the CLI waits up to 60 seconds for the server to read the bundle. If the server is still reading then, the exit code is `0` and the line says that the result is not known yet.
+- When the server imported the bundle but did not store every workflow of the plan, because the token does not cover their project, a second line for the bundle says how many, for example `apiweave: out/results.awb: 3 planned workflows were not stored: this token does not cover their project.` The exit code stays `0`.
 - `HTTPS_PROXY` and `NO_PROXY` apply. Redirects are not followed, so the token is sent only to the address you gave. `--insecure` is refused.
 - The bundle file is never deleted or changed. The CLI cannot keep it for you: on a hosted CI machine it is gone when the job ends.
 

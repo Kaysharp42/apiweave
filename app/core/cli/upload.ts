@@ -54,6 +54,8 @@ const UploadSchema = z.object({
   partsReceived: z.array(z.number().int()),
   pipelineRun: z.object({ url: z.string().max(2000).optional() }).nullish(),
   rejection: z.object({ code: z.string(), detail: z.string().optional() }).nullish(),
+  // A fact the line may add, not a part of the answer: a value that is not a whole number above 0 is left out, not refused.
+  planLeftOut: z.number().int().positive().optional().catch(undefined),
 })
 
 type Upload = z.infer<typeof UploadSchema>
@@ -113,7 +115,7 @@ export async function runUpload(argv: readonly string[], io: CliIo, timing: Uplo
     for (const file of setup.files) {
       current = file
       try {
-        say(io.stdout, `${file}: ${await send(server, path.resolve(io.cwd, file), setup.untrusted, io.env, signal)}`)
+        for (const line of await send(server, path.resolve(io.cwd, file), setup.untrusted, io.env, signal)) say(io.stdout, `${file}: ${line}`)
       } catch (error) {
         const end = endOf(error, signal, io.stop, timing)
         say(io.stderr, `${file}: ${end.message}`)
@@ -190,8 +192,8 @@ function endOf(error: unknown, signal: AbortSignal, stop: AbortSignal | undefine
   return new UploadEnd(2, errorMessage(error))
 }
 
-/** Sends one bundle, and says how it went. Throws an {@link UploadEnd} for one that is not on the server. */
-async function send(server: UploadServer, file: string, untrusted: boolean, env: CliIo["env"], signal: AbortSignal): Promise<string> {
+/** Sends one bundle, and says how it went: one line for the outcome, and one more when the server left workflows out. Throws an {@link UploadEnd} for one that is not on the server. */
+async function send(server: UploadServer, file: string, untrusted: boolean, env: CliIo["env"], signal: AbortSignal): Promise<string[]> {
   const sending = await openBundle(server, file, signal)
   const create = (): Promise<Upload> => createUpload(sending, untrusted, env)
   let upload = await create()
@@ -201,7 +203,8 @@ async function send(server: UploadServer, file: string, untrusted: boolean, env:
     // Where the server no longer has the upload as it was, ask again what there is.
     upload = ((await sendParts(sending, upload)) ? await complete(sending, upload) : undefined) ?? (await create())
   }
-  return outcome(await waitForImport(sending, upload), wasThere)
+  const finished = await waitForImport(sending, upload)
+  return [outcome(finished, wasThere), ...leftOutLine(finished)]
 }
 
 async function openBundle(server: UploadServer, file: string, signal: AbortSignal): Promise<Sending> {
@@ -321,6 +324,13 @@ function outcome(upload: Upload, wasThere: boolean): string {
   const result = link === undefined ? "" : ` Result: ${link}`
   if (upload.state !== "imported") return `sent, but the server has not said yet whether it takes it.${result}`
   return `${wasThere ? "already uploaded" : "uploaded"}.${result}`
+}
+
+/** The workflows of the plan that the server did not store, which only an imported bundle says. */
+function leftOutLine({ state, planLeftOut }: Upload): string[] {
+  if (state !== "imported" || planLeftOut === undefined) return []
+  if (planLeftOut === 1) return ["1 planned workflow was not stored: this token does not cover its project."]
+  return [`${planLeftOut} planned workflows were not stored: this token does not cover their project.`]
 }
 
 function refusedAtImport(rejection: Upload["rejection"]): UploadEnd {

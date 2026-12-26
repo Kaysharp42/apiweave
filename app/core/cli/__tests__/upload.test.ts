@@ -57,6 +57,8 @@ class FakeServer {
   /** Parts are not answered until this many are on their way. */
   public together = 0
   public imports: "imported" | "importing" | "expired" | { readonly code: string; readonly detail: string } = "imported"
+  /** What an imported upload says about the plan's workflows that were not stored. */
+  public planLeftOut: unknown = undefined
   public resultUrl = "https://results.example.com/runs/1"
   public mostAtOnce = 0
   private inFlight = 0
@@ -132,7 +134,7 @@ class FakeServer {
 
   private document(upload: Stored): Record<string, unknown> {
     const { id, state, partSize } = upload
-    const run = state === "receiving" ? {} : { pipelineRun: { url: this.resultUrl } }
+    const run = state === "receiving" ? {} : { pipelineRun: { url: this.resultUrl }, planLeftOut: this.planLeftOut }
     return { id, state, partSize, partCount: Math.ceil(upload.create.size / partSize), partsReceived: [...upload.parts.keys()], ...run }
   }
 
@@ -287,6 +289,39 @@ describe("apiweave upload", () => {
     server.seen.length = 0
     await upload([real], { ...GITHUB, RUNNER_NAME: "runner-2" })
     expect(server.creates()[0]).toMatchObject({ sameJob: false })
+  })
+
+  it.each<[string, number, string]>([
+    ["several", 3, "3 planned workflows were not stored: this token does not cover their project."],
+    ["one", 1, "1 planned workflow was not stored: this token does not cover its project."],
+  ])("says on a line of its own how many planned workflows the server left out, %s", async (_, left, line) => {
+    server.planLeftOut = left
+    expect(await upload([real])).toEqual({ code: 0, out: `apiweave: ${real}: uploaded. Result: https://results.example.com/runs/1\napiweave: ${real}: ${line}\n` })
+  })
+
+  it("says the same line for a bundle that was already uploaded", async () => {
+    server.planLeftOut = 3
+    await upload([real])
+    expect(await upload([real])).toEqual({ code: 0, out: `apiweave: ${real}: already uploaded. Result: https://results.example.com/runs/1\napiweave: ${real}: 3 planned workflows were not stored: this token does not cover their project.\n` })
+  })
+
+  it.each<[string, unknown]>([
+    ["null", null],
+    ["0", 0],
+    ["2.5", 2.5],
+    ["a text", "3"],
+    ["negative", -1],
+  ])("prints nothing about the plan when the server says %s, and exits 0", async (_, planLeftOut) => {
+    server.planLeftOut = planLeftOut
+    expect(await upload([real])).toEqual({ code: 0, out: `apiweave: ${real}: uploaded. Result: https://results.example.com/runs/1\n` })
+  })
+
+  it("says nothing about the plan before the server has imported the bundle", async () => {
+    server.planLeftOut = 2
+    server.imports = "importing"
+    const result = await upload([real], {}, { importMs: 300 })
+    expect(result).toMatchObject({ code: 0, out: expect.stringContaining("has not said yet") as string })
+    expect(result.out).not.toContain("planned workflow")
   })
 
   it("goes on where a broken upload stopped, and marks it untrusted when asked", async () => {
