@@ -295,9 +295,11 @@ could be confirmed, or \`input-before-recorder\` when page input happened
 before the recorder was listening), and it may keep the \`locator\` it saw. A
 run refuses while any such step exists. Repair it by replacing it with a
 supported action, keeping the locator if it is suitable, or delete it if the
-flow does not need it. For \`ambiguous-target\`, call \`browser_inspect\` and
-choose the element, or narrow its locator by the row or section it is in; never
-guess. For \`processing-error\`, \`delivery-unproven\` and
+flow does not need it. For \`ambiguous-target\`, read the step's
+\`description\`: it says which match of \`locator\` was used (counted from 1, on
+the page as recorded) and a text beside it. Then call \`browser_inspect\`, choose
+that element and narrow its locator by the field, row or section it is in; never
+guess, and never store the match number as \`nth\`. For \`processing-error\`, \`delivery-unproven\` and
 \`input-before-recorder\`, the user can re-record from here in the desktop app;
 re-recording is not an agent capability. Never invent the missing value, file
 name, URL or check; if the gap needs information only the user has, ask them.

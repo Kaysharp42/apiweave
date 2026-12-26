@@ -844,7 +844,19 @@ export class RecordingConverter {
     currentPassword?: string,
   ): BrowserNodeData {
     const converted = this.checked(this.needsReviewConfig(reason, action, selector), { name: action.name, ...(action.around === undefined ? {} : { around: action.around }) }, currentPassword)
-    return converted.kind === "config" ? converted.config : this.needsReviewConfig(reason, action, undefined)
+    if (converted.kind !== "config") return this.needsReviewConfig(reason, action, undefined)
+    const description = "locator" in converted.config && reason === "ambiguous-target" ? this.placeDescription(action, currentPassword) : undefined
+    return description === undefined ? converted.config : { ...converted.config, description }
+  }
+
+  /** Which of the look-alike elements was used, in words, for whoever repairs the step. The text beside it is checked like a locator's. */
+  private placeDescription(action: RecorderAction, currentPassword: string | undefined): string | undefined {
+    if (action.place === undefined) return undefined
+    const { index, count, near } = action.place
+    const which = `Recorded on match ${index} of ${count} for this element on the page`
+    if (near === undefined) return `${which}.`
+    const check = this.checked({ action: "expect-visible", locator: { kind: "text", value: near } }, { name: action.name, ...(action.around === undefined ? {} : { around: action.around }) }, currentPassword)
+    return check.kind === "config" ? `${which}, near "${near}".` : `${which}.`
   }
 
   private convertNeedsReview(reason: BrowserNeedsReviewReason, action: RecorderAction, currentPassword?: string): CheckedResult {

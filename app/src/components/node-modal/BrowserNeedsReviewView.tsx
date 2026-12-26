@@ -50,6 +50,9 @@ export function BrowserNeedsReviewView({
               <p className="break-all font-mono text-xs text-text-secondary">
                 {`page.${describeLocator(draft.locator)}`}
               </p>
+              {draft.description !== "" ? (
+                <p className="text-xs text-text-secondary">{draft.description}</p>
+              ) : null}
             </div>
           ) : null}
           <FormField

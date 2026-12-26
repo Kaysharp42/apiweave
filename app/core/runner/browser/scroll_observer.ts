@@ -151,7 +151,7 @@ function installScrollObserverInPage(key: string): void {
     (action: unknown, ...rest: unknown[]): unknown => {
       if (typeof action !== "object" || action === null) return original.call(globalThis, action, ...rest)
       // The chooser's function (target_identity.ts) is read-only, and what the page itself put in these fields is dropped.
-      let next: Record<string, unknown> = { ...action, scrollTo: undefined, target: undefined, hint: undefined, around: undefined, field: undefined, completesClick: undefined }
+      let next: Record<string, unknown> = { ...action, scrollTo: undefined, target: undefined, hint: undefined, place: undefined, around: undefined, field: undefined, completesClick: undefined }
       const target = (globalThis as unknown as Record<symbol, ((action: unknown) => Record<string, unknown>) | undefined>)[TARGET]
       for (const add of [decorate, target]) {
         try {

@@ -385,6 +385,56 @@ describe("target identity", () => {
   )
 
   it(
+    "finds the button beside a list's count after the count changed",
+    async () => {
+      const bar = (count: string): string =>
+        `<!doctype html><meta charset="utf-8"><div class="flex"><span>Filters</span><button>Clear</button></div><div class="flex" data-id="x"><span>${count}</span>${BUTTON("Add", "x")}</div>`
+      const counts: readonly (readonly [string, string])[] = [
+        ["1 - 10 sur 312", "1 - 10 sur 313"],
+        ["Showing <b>1</b> to <b>10</b> of <b>312</b> entries", "Showing <b>1</b> to <b>10</b> of <b>1,313</b> entries"],
+        ["Page 1 of 32", "Page 1 of 33"],
+      ]
+      for (const [before, after] of counts) {
+        const step = mainStep(await record(bar(before), async (page) => { await page.locator('[data-id="x"] button').click() }))
+        expect(step.action, before).toBe("click")
+        if (step.action !== "click") return
+        expect(await replayClick(bar(after), step.locator), before).toEqual({ count: 1, hit: "x" })
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "finds a dropdown's nameless button by the field it belongs to, whatever is chosen in it",
+    async () => {
+      const select = (name: string): string => `<select name="${name}" aria-hidden="true" tabindex="-1" style="position:absolute;opacity:0;width:1px"><option>Lexus</option></select>`
+      const beside = (name: string, chosen: string): string => `<div class="field"><button type="button" ${HIT(name)}><span>${chosen}</span></button>${select(name)}</div>`
+      const around = (name: string, chosen: string): string => `<div class="field"><button type="button" ${HIT(name)}><i>${chosen}</i>${select(name)}</button></div>`
+      for (const field of [beside, around]) {
+        const form = (order: readonly string[], chosen: string): string => `<!doctype html><meta charset="utf-8"><form>${order.map((name) => field(name, chosen)).join("")}</form>`
+        const step = mainStep(await record(form(["brand", "model", "trim"], "Choose"), async (page) => { await page.locator("button").nth(1).click() }))
+        expect(step.action).toBe("click")
+        if (step.action !== "click") return
+        expect(await replayClick(form(["trim", "model", "brand"], "Lexus"), step.locator)).toEqual({ count: 1, hit: "model" })
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "says which look-alike a gap was recorded on, and nothing that stands beside a secret",
+    async () => {
+      const boxes = (first: string, second: string): string => `<!doctype html><meta charset="utf-8"><div><p><input type=checkbox></p><b>${first}</b><p><input type=checkbox></p><b>${second}</b></div>`
+      const tick = async (page: Page): Promise<void> => { await page.locator("input").nth(1).click() }
+      const step = mainStep(await record(boxes("Billing", "Delivery"), tick))
+      expect(step).toMatchObject({ action: "needs-review", reason: "ambiguous-target", description: 'Recorded on match 2 of 2 for this element on the page, near "Billing".' })
+      const secret = mainStep(await record(boxes("Password", "correct-horse"), tick))
+      expect(secret).toMatchObject({ action: "needs-review", description: "Recorded on match 2 of 2 for this element on the page." })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
     "does not let the page add or change what a step acts on",
     async () => {
       const forged = `{ target: { kind: "css", value: "li:first-child button" }, completesClick: true, field: "forged" }`

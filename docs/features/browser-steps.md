@@ -167,6 +167,10 @@ For a control inside a row, list item or card, the recorder reads what that reco
 
 Otherwise it is a plain part of the page. A button there is found by its own name. The heading above it (`Under heading`) is stored only when the page has several such buttons, because a heading can hold a month, a count or a greeting that changes.
 
+**A list's own count is never stored.** A text such as `1 - 10 sur 312`, `Showing 1 to 10 of 312 entries` or `Page 2 of 14` says which part of a list is shown, and changes with every new record. A button beside it is found by its own name; one without a name that looks like others on the page becomes a **Needs review** step.
+
+**Custom dropdowns.** A button that has no other lasting detail is found by the field it belongs to, when the smallest box around it, or the button itself, holds exactly one field with a `name`, `id` or placeholder of its own. The option shown in it can then change.
+
 **Tabs and grids.** Tabs whose parts are the same kind of box are told apart by their texts, even while the others are hidden. A control in a tab panel always gets the panel. In a grid of divs, a list item or card can be found by which part it is, by number from 1, when all records have the same number of parts and no heading.
 
 **Text that looks like a secret is not stored** in a name, text, hint or link address. The recorder leaves out:
@@ -180,7 +184,7 @@ Otherwise it is a plain part of the page. A button there is found by its own nam
 
 The words are known in English, French, German and Spanish. Any other secret is stored like ordinary text. If too little is left to tell the record apart, the step becomes **Needs review**.
 
-If none of these finds exactly one element, the action becomes a **Needs review** step with reason `ambiguous-target`. It never uses a position, a shortened name, a generated id or class, a hidden field, a typed value or rich-text content.
+If none of these finds exactly one element, the action becomes a **Needs review** step with reason `ambiguous-target`. Its description says which of the look-alike elements you used and a text beside it, such as `Recorded on match 2 of 6 for this element on the page, near "Model".`, so you or an agent can find it again; the text is left out when it may stand beside a secret. The recorder never uses a position, a shortened name, a generated id or class, a hidden field, a typed value or rich-text content.
 
 When a record has its own number, a changed price, status or count does not matter, but a changed date, or a number that looks like one, makes the step fail. Without its own number, the prices, dates and other numbers beside its names are stored too, and with only one name also the status. If one of those changes, the step fails instead of guessing. If a record's lasting details change (for example a name is edited) or the record is gone, the step fails with "found nothing". It can act on another record only when that one shows all the same stored details. A click on day "15" in a calendar is recorded as "15" and clicks the 15th of whichever month is shown; it is not tied to that month.
 

@@ -13,6 +13,8 @@ export interface RecordMatcher {
   /** The engine: `[root]` when `root` holds the fact in `body`, else nothing. */
   queryAll(root: Element, body: string): Element[]
   clean(text: string | null | undefined): string
+  /** `element`'s text without what was typed or chosen in it, and without button labels. */
+  text(element: Element): string
   cells(row: Element): RecordCell[]
   /** The parts of a list item or card: its child elements, inside any wrapper that holds nothing else. Empty when it has text of its own beside them. */
   parts(item: Element): RecordCell[]
@@ -112,7 +114,6 @@ export function recordMatcher(): RecordMatcher {
       table.headers = found
       return found
     },
-    /** `element`'s text without what was typed or chosen in it. */
     text(element: Element): string {
       let text = ""
       for (let node = element.firstChild; node !== null; node = node.nextSibling)
