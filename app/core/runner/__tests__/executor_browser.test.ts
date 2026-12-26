@@ -182,6 +182,12 @@ beforeAll(async () => {
     } else if (path === "/unsettled") {
       const ms = Number(new URLSearchParams((request.url ?? "").split("?")[1] ?? "").get("ms") ?? "300")
       response.writeHead(200, { "content-type": "text/html" }).end(unsettledPage(ms))
+    } else if (path === "/vanishing") {
+      response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><input aria-label="Code" oninput="this.remove()"><p>Thanks</p>`)
+    } else if (path === "/moving") {
+      response
+        .writeHead(200, { "content-type": "text/html" })
+        .end(`<!doctype html><title>Moving</title><body><script>let n = 0; setInterval(() => { document.body.style.background = "hsl(" + ((n += 37) % 360) + " 80% 50%)" }, 16)</script>`)
     } else if (path === "/arrived") {
       response.writeHead(200, { "content-type": "text/html" }).end(arrivedPage())
     } else if (path === "/locale") {
@@ -339,6 +345,8 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
   let events: string[]
   /** Whether runs keep moving pictures; the tests that count artifacts want screenshots only. */
   let keepFootage: boolean
+  /** Why each recorded step has no footage, by node. */
+  let skipped: Map<string, string>
 
   beforeEach((context) => {
     if (channel === undefined) context.skip()
@@ -353,6 +361,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     artifacts = []
     events = []
     keepFootage = false
+    skipped = new Map()
     const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
     const rng = new SeededRandomProvider("0xDEADBEEF")
     scheduler = new RunScheduler({
@@ -372,6 +381,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         return `artifact-${artifacts.length}`
       },
       keepFootage: () => keepFootage,
+      onFootageSkipped: (_runId, nodeId, reason) => void skipped.set(nodeId, reason),
     })
   })
 
@@ -628,10 +638,14 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
         step("secret", { action: "fill", locator: role("textbox", "Query"), value: "{{secrets.TEST_PASSWORD}}" }),
         step("shown", { action: "click", locator: role("button", "Delete"), dialog: "accept" }),
         step("leave", { action: "navigate", url: `${base}/arrived` }),
+        step("still", { action: "press", key: "Shift" }),
       ]),
     )
 
     expect(stored.results.map(({ nodeId, status }) => [nodeId, status])).not.toContainEqual([expect.anything(), "failed"])
+    expect(["secret", "shown", "leave"].map((nodeId) => skipped.get(nodeId))).toEqual(Array(3).fill("secret_on_page"))
+    // Firefox sends a still page again, so there it keeps the two pictures.
+    expect(skipped.get("still")).toBe(channel === "firefox" ? undefined : "nothing_moved")
     const footageOf = (nodeId: string) => artifacts.find((artifact) => artifact.kind === "footage" && artifact.nodeId === nodeId)
     expect(["secret", "shown", "leave"].map(footageOf)).toEqual([undefined, undefined, undefined])
     expect(storedBrowser(stored, "secret")).toMatchObject({ screenshotArtifactId: expect.any(String) })
@@ -655,6 +669,30 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(decodeFootage(footageOf("again")!.body).start).toEqual({ x: points[0]!.x, y: points[0]!.y })
   })
 
+  it("keeps no footage of a step that typed a secret into a field the page then removed", async () => {
+    keepFootage = true
+    const stored = await run(
+      create([
+        step("open", { action: "navigate", url: `${base}/vanishing` }),
+        step("code", { action: "fill", locator: role("textbox", "Code"), value: "{{secrets.TEST_PASSWORD}}" }),
+      ]),
+    )
+
+    expect(stored.status, JSON.stringify(stored.results.map((r) => [r.nodeId, r.error]))).toBe("completed")
+    expect(skipped.get("code")).toBe("secret_on_page")
+  })
+
+  it("ends the footage of a page that never stops moving with the step's screenshot", async () => {
+    keepFootage = true
+    const stored = await run(create([step("open", { action: "navigate", url: `${base}/moving` }), step("key", { action: "press", key: "Shift" })]))
+
+    const { footageArtifactId, screenshotArtifactId } = storedBrowser(stored, "key")
+    const artifact = (id: string): Buffer => artifacts[Number(id.slice("artifact-".length)) - 1]!.body
+    const { durationMs, frames } = decodeFootage(artifact(footageArtifactId!))
+    expect(frames.at(-1)!.atMs).toBe(durationMs)
+    expect(Buffer.from(frames.at(-1)!.jpeg)).toEqual(artifact(screenshotArtifactId!))
+  })
+
   it("passes a step whose moving pictures cannot be taken or stored", async () => {
     keepFootage = true
     const steps = [step("open", { action: "navigate", url: `${base}/login` }), step("in", { action: "click", locator: role("button", "Sign in") })]
@@ -674,6 +712,10 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     start.mockRestore()
     expect(untaken.status).toBe("completed")
     expect(artifacts.map((artifact) => artifact.kind)).toEqual(["screenshot", "screenshot"])
+
+    // The browser's error page cannot be checked, which is not the same as showing a secret.
+    await run(create([step("down", { action: "navigate", url: "http://127.0.0.1:1/" })]))
+    expect(skipped.has("down")).toBe(false)
   })
 
   it("keeps a multi-line secret and a failed fill's value out of the stored run, agent read and reports", async () => {

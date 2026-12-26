@@ -248,6 +248,14 @@ export interface ExecutorDeps {
    * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
+  /**
+   * Secrets the caller holds that the run may never look up, such as one typed
+   * into a workflow. Painted over in screenshots and kept out of footage, like
+   * the run's own. Text is left to the caller to mask.
+   */
+  readonly hiddenOnPages?: readonly string[]
+  /** Why a recorded browser step has no footage. Not part of its result, so it is stored nowhere. */
+  readonly onFootageSkipped?: (runId: string, nodeId: string, reason: "secret_on_page" | "nothing_moved" | "limit") => void
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
   readonly saveSecret?: (name: string, value: string) => Promise<void>
   /** Workspace-scoped workflow lookup for `type: "workflow"` nodes. Undefined disables the node type entirely. */
@@ -1432,7 +1440,7 @@ export class WorkflowExecutor {
       return await this.browserSession.run(async (pages): Promise<NodeResult> => {
         const { page } = pages
         const recorder: FootageRecorder | null = this.deps.saveFootage === undefined ? null : await footageRecorder(page)
-        await recorder?.begin(this.maskedValues())
+        await recorder?.begin(this.hiddenOnPages())
         let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
         // one of its network codes; it never fails a step on its own.
@@ -1518,10 +1526,10 @@ export class WorkflowExecutor {
     // the step keeps the step's own facts.
     const facts = settled.ariaSnapshot !== undefined ? await pageFacts(page) : {}
     // Before the screenshot, which paints over the page as it is taken.
-    const footage = (await recorder?.end(this.maskedValues())) ?? null
+    const ended = (await recorder?.end(this.hiddenOnPages())) ?? null
     const evidence = await capturePage(
       page,
-      this.maskedValues(),
+      this.hiddenOnPages(),
       { screenshot: true, mask: (text) => this.masker(text), ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
     )
     recorder?.resume(evidence.screenshot)
@@ -1548,6 +1556,7 @@ export class WorkflowExecutor {
         notes.push("The screenshot could not be stored.")
       }
     }
+    const footage = typeof ended === "function" ? ended(evidence.screenshot) : ended
     const footageArtifactId = footage === null ? undefined : this.storeFootage(nodeId, footage)
     return {
       ...(footageArtifactId !== undefined ? { footageArtifactId } : {}),
@@ -1559,12 +1568,24 @@ export class WorkflowExecutor {
   }
 
   /** Without it the video shows the screenshot, so a failure needs no note. */
-  private storeFootage(nodeId: string, footage: Uint8Array): string | undefined {
+  private storeFootage(nodeId: string, footage: Uint8Array | "secret_on_page" | "nothing_moved"): string | undefined {
+    if (typeof footage === "string") {
+      this.deps.onFootageSkipped?.(this.activeRunId, nodeId, footage)
+      return undefined
+    }
     try {
-      return this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+      const footageArtifactId = this.deps.saveFootage?.(nodeId, Buffer.from(footage.buffer))
+      // The run has no room left for it.
+      if (footageArtifactId === undefined) this.deps.onFootageSkipped?.(this.activeRunId, nodeId, "limit")
+      return footageArtifactId
     } catch {
       return undefined
     }
+  }
+
+  /** What no picture of a page may show. */
+  private hiddenOnPages(): readonly string[] {
+    return [...this.maskedValues(), ...(this.deps.hiddenOnPages ?? [])]
   }
 
   /** Whether `node` acts on the run's page: a browser step, or a call into a workflow that has one. */
