@@ -22,65 +22,11 @@ import {
   matchShortcut,
   shortcutLabel,
 } from "../constants/keyboardShortcuts";
+import { findMarkedPlaces, hideWorkflowCredentials } from "@shared/credentials/hide_workflow";
 import type { WorkflowJsonEditorProps } from "../types";
 
-// Mirrors the key-name/structural-auth redaction rules in
-// app/core/services/secret_utils.ts, scoped for the renderer bundle (which
-// cannot import Electron-main code): the AI prompt is copied to an external
-// AI tool, so credentials must never appear in it.
-const SECRET_KEY_PATTERN =
-  /(api[_-]?key|secret|token|password|authorization|auth[_-]|credential)/i;
-const KEY_VALUE_FIELD_NAMES = new Set([
-  "headers",
-  "cookies",
-  "queryParams",
-  "pathVariables",
-  "formDataEntries",
-  "urlEncodedEntries",
-]);
-const REDACTED = "<REDACTED>";
-
-function sanitizeKeyValuePairs(items: readonly unknown[]): unknown[] {
-  return items.map((item) => {
-    if (!item || typeof item !== "object") return item;
-    const pair = item as Record<string, unknown>;
-    if (typeof pair["key"] === "string" && SECRET_KEY_PATTERN.test(pair["key"])) {
-      return { ...pair, value: REDACTED };
-    }
-    return pair;
-  });
-}
-
-export function sanitizeWorkflowJsonForPrompt(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitizeWorkflowJsonForPrompt);
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>);
-    const sanitized: Record<string, unknown> = {};
-    for (const [key, v] of entries) {
-      if (key === "auth" && v && typeof v === "object") {
-        const auth = v as Record<string, unknown>;
-        const { bearer, basic, apiKey } = auth as Record<
-          string,
-          Record<string, unknown> | undefined
-        >;
-        sanitized[key] = {
-          ...auth,
-          ...(bearer ? { bearer: { ...bearer, token: REDACTED } } : {}),
-          ...(basic ? { basic: { ...basic, password: REDACTED } } : {}),
-          ...(apiKey ? { apiKey: { ...apiKey, value: REDACTED } } : {}),
-        };
-      } else if (KEY_VALUE_FIELD_NAMES.has(key) && Array.isArray(v)) {
-        sanitized[key] = sanitizeKeyValuePairs(v);
-      } else if (typeof v === "string" && SECRET_KEY_PATTERN.test(key)) {
-        sanitized[key] = REDACTED;
-      } else {
-        sanitized[key] = sanitizeWorkflowJsonForPrompt(v);
-      }
-    }
-    return sanitized;
-  }
-  return value;
-}
+/** What stands in the AI prompt where a credential was: the prompt is pasted into an external tool. */
+const HIDDEN = "<REDACTED>";
 
 /**
  * Generates a comprehensive AI prompt for creating/updating workflows
@@ -91,10 +37,10 @@ function buildAIPrompt(
 ): string {
   const hasWorkflow =
     includeWorkflow &&
-    (currentWorkflowJson as Record<string, unknown>[])?.length > 0;
+    Boolean((currentWorkflowJson as { nodes?: unknown[] } | null)?.nodes?.length);
 
   const sanitizedWorkflowJson = hasWorkflow
-    ? sanitizeWorkflowJsonForPrompt(currentWorkflowJson)
+    ? hideWorkflowCredentials(currentWorkflowJson, HIDDEN)
     : currentWorkflowJson;
 
   const existingSection = hasWorkflow
@@ -104,6 +50,8 @@ function buildAIPrompt(
 ${JSON.stringify(sanitizedWorkflowJson, null, 2)}
 \`\`\`
 Modify the JSON above according to my instructions. Keep existing nodes/edges that should remain unchanged.
+
+A value shown as \`${HIDDEN}\` is a credential that was hidden from you. Leave it exactly as it is: I put the real value back before I apply your JSON.
 `
     : `
 ## Task
@@ -758,6 +706,15 @@ export function WorkflowJsonEditor({
       }
       if (!parsed.edges || !Array.isArray(parsed.edges)) {
         dispatch({ type: "set-error", value: '"edges" must be an array.' });
+        return;
+      }
+
+      const hidden = findMarkedPlaces(parsed, HIDDEN);
+      if (hidden.length > 0) {
+        dispatch({
+          type: "set-error",
+          value: `${HIDDEN} stands for a hidden credential. Put the real value back before applying: ${hidden.join(", ")}.`,
+        });
         return;
       }
 

@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The AI prompt of the JSON editor includes the current workflow** when **Include current workflow JSON (for updating)** is ticked, with its credentials hidden. No released version put the workflow into the prompt.
+
 ## [1.7.1] — 2026-12-26
 
 ### Security

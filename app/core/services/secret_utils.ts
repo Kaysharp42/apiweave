@@ -9,7 +9,7 @@
  */
 
 import type { JsonValue } from "@shared/types/JsonValue"
-import { containsCredentialMaterial, isSecretKey, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, REF_SPAN_RE } from "@shared/credentials/credentials"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
 /** Placeholder written in place of a redacted secret value. */
@@ -49,11 +49,9 @@ export function detectSecretsInValue(value: string): boolean {
   return SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value))
 }
 
-const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/
-
 /** Value-level secret heuristic used by export sanitizers: import patterns plus a bare-JWT check. */
 export function looksLikeSecretValue(value: string): boolean {
-  return detectSecretsInValue(value) || JWT_PATTERN.test(value)
+  return detectSecretsInValue(value) || containsJwt(value)
 }
 
 /**
@@ -85,27 +83,6 @@ export function isSecretReference(value: string): boolean {
   return new RegExp(`^${SECRET_REF_RE.source}$`).test(value)
 }
 
-/**
- * Any `{{...}}` placeholder a runtime interpolates against `env`/`variables`/
- * `prev`/`secrets` — a reference, not a literal. Round-trip redaction by value
- * (not key name) keys off this: a value that is one of these references holds
- * no secret and must survive a read verbatim, so `workflows_get` →
- * `workflows_patch` does not silently clobber `bearer.token: "{{variables.token}}"`,
- * `extractors.token: "response.body.token"`, or `body.password: "{{env.PASSWORD}}"`
- * with the `<SECRET>` literal. `{{funcName(...)}}` is intentionally out of scope: a function call only ever
- * yields a literal value, never the credential shape itself, and including it
- * risked false-positive preservation of opaque strings that happen to wrap in
- * braces.
- */
-// Case-sensitive to match `substituteVariables`, which resolves `varPath.startsWith("env.")`
-// etc. literally — `{{ENV.PASSWORD}}` is not a reference to the runtime, so redaction must
-// not treat it as one either.
-const INDIR_REF_RE = /\{\{\s*(?:env\.|variables\.|prev\b|secrets\.)/
-
-function containsIndirectionRef(value: string): boolean {
-  return INDIR_REF_RE.test(value)
-}
-
 /* ------------------------------------------------------------------------- *
  * Payload redaction contract
  *
@@ -128,32 +105,6 @@ function containsIndirectionRef(value: string): boolean {
  * ------------------------------------------------------------------------- */
 
 /**
- * Key names whose values are withheld from a payload leaving the app. Matched
- * against a camelCase-normalized key, so `apiKeys`, `userTokens` and
- * `masterKek` are caught the same way their snake_case spellings are.
- */
-const SYNC_SENSITIVE_NAME_RE = /(?:^|[_-])(token|password|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential)s?$/
-
-/**
- * Exact names that carry credentials without matching the pattern above:
- * transport auth/session headers, and this app's own vault field names (a
- * payload naming one of those is either a bug or a hostile import).
- * Exact-match on purpose — `cookies` is the config array holding cookie
- * entries, not a credential, and must survive.
- */
-const SYNC_SENSITIVE_EXACT: ReadonlySet<string> = new Set([
-  "authorization", "cookie", "set-cookie", "session", "sessionid", "sid", "jwt", "otp", "cvv",
-  "ciphertext", "plaintext", "kek", "dek", "master_kek", "wrapped_dek", "hmac_secret",
-  "secret_value", "encrypted_value", "encrypted_private_key",
-])
-
-/** True if a redacted payload must not carry a literal value under this key name. */
-export function isSyncSensitiveKey(key: string): boolean {
-  const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").trim().toLowerCase()
-  return isSecretKey(key) || SYNC_SENSITIVE_NAME_RE.test(normalized) || SYNC_SENSITIVE_EXACT.has(normalized)
-}
-
-/**
  * Lowercase stem a per-call placeholder is built from. Lowercase on purpose: a
  * reference in a URL *host* is normalised to lowercase by `URL`, and a
  * mixed-case token would come back unmatchable. A per-call random suffix makes
@@ -174,15 +125,6 @@ export function isEmptySyncValue(value: unknown): boolean {
 }
 
 /**
- * The one non-empty shape allowed under a sync-sensitive key: a value wired to
- * an `{{env.*}}`/`{{variables.*}}`/`{{prev...}}`/`{{secrets.*}}` slot on the
- * receiving machine, carrying no credential material of its own.
- */
-export function isCredentialFreeReference(value: unknown): boolean {
-  return typeof value === "string" && containsIndirectionRef(value) && !containsCredentialMaterial(value)
-}
-
-/**
  * The reference-preserving replacement shared by every redaction surface: a
  * credential-free `{{...}}` indirection keeps its value, everything else is
  * written back as `blank` (the empty string, `<SECRET>`, or `[FILTERED]`). Keeping
@@ -191,17 +133,6 @@ export function isCredentialFreeReference(value: unknown): boolean {
  */
 export function referenceOrBlank(value: unknown, blank: string): JsonValue {
   return isCredentialFreeReference(value) ? (value as JsonValue) : blank
-}
-
-/**
- * True when a string is nothing but `{{...}}` references (whitespace aside).
- * Cookie values are held to this stricter bar than a header's `Bearer
- * {{...}}`: session material can hide behind one appended reference, so only a
- * value that is purely a slot survives.
- */
-export function isReferenceOnlyValue(value: string): boolean {
-  const trimmed = value.trim()
-  return trimmed.length > 0 && trimmed.replace(REF_SPAN_RE, "").trim() === ""
 }
 
 const TEMPLATED_URL_START_RE = /^\s*\{\{[^{}]*\}\}/
