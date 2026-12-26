@@ -572,23 +572,26 @@ function waitFor(ms: number, signal: AbortSignal | undefined): Promise<boolean> 
   })
 }
 
-/** Adds the node's cookie rows to the request's Cookie header, after any `Cookie` header row it already has. */
-/** What a node's redirects left behind, for its result: names and the origin, never values. */
+/** Headers of ordinary content negotiation, where a short secret such as `json` is just a word. */
+const NEGOTIATION_HEADER = /^(accept|user-agent$|content-)/
+
+/** What a node's redirects left behind, for its result: names and origins, never values. */
 class WithheldLog {
-  private readonly names = new Set<string>()
-  private origin: string | undefined
+  private readonly origins = new Map<string, Set<string>>()
 
   public readonly record = (name: string, origin: string): void => {
-    this.names.add(name)
-    this.origin ??= origin
+    this.origins.set(origin, (this.origins.get(origin) ?? new Set()).add(name))
   }
 
   public field(): Pick<NodeResult, "redirectWarning"> {
-    if (this.origin === undefined) return {}
-    return { redirectWarning: `Not sent to ${this.origin} after a redirect to another origin: ${[...this.names].join(", ")}.` }
+    if (this.origins.size === 0) return {}
+    const [first, ...rest] = [...this.origins].map(([origin, names]) => ({ origin, names: [...names].join(", ") }))
+    const others = rest.map(({ origin, names }) => `; to ${origin}: ${names}`).join("")
+    return { redirectWarning: `Not sent to ${first!.origin} after a redirect to another origin: ${first!.names}${others}. Send the request to that address directly.` }
   }
 }
 
+/** Adds the node's cookie rows to the request's Cookie header, after any `Cookie` header row it already has. */
 function addCookieRows(headers: Record<string, string>, cookies: Readonly<Record<string, string>>): void {
   if (Object.keys(cookies).length === 0) return
   const cookieHeader = Object.entries(cookies)
@@ -3188,7 +3191,7 @@ export class WorkflowExecutor {
     }
     const stepName = target.nodes.find((node) => node.nodeId === failedNodeId)?.label || failedNodeId
     const result = childOutput.results.find((entry) => entry.nodeId === failedNodeId)
-    const cause = this.maskThenCut(this.failedNodeCause(result), 300)
+    const cause = this.maskThenCut([this.failedNodeCause(result), result?.redirectWarning].filter(Boolean).join(". "), 300)
     const others = childOutput.failedNodes.length - 1
     return `Sub-workflow ${targetLabel} failed at "${stepName}": ${cause}${others > 0 ? ` (+${others} more)` : ""}`
   }
@@ -3795,8 +3798,10 @@ export class WorkflowExecutor {
     Object.assign(headers, added)
     Object.assign(queryParams, addedQuery)
     const names = new Set(Object.keys(added).map((name) => name.toLowerCase()))
+    const holdsSecret = (value: string): boolean => this.masker(value) !== value
     return {
-      isCredential: (name, value) => names.has(name) || addedQuery[name] === value || this.masker(value) !== value,
+      isCredentialHeader: (name, value) => names.has(name) || (!NEGOTIATION_HEADER.test(name) && holdsSecret(value)),
+      isCredentialParam: (name, value) => addedQuery[name] === value || holdsSecret(value),
       onWithheld: withheld.record,
     }
   }

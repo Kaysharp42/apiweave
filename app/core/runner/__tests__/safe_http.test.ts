@@ -71,7 +71,7 @@ describe("the upgrade of a host to HTTPS", () => {
     await new SafeHttp({ fetchImpl: fetchImpl as never }).safeFetch(
       "http://example.test/a",
       { headers: { "X-Api-Key": "k", Authorization: "Bearer t", Cookie: "s=1" } },
-      { originBound: { isCredential: () => true, onWithheld: (name) => withheld.push(name) } },
+      { originBound: { isCredentialHeader: () => true, isCredentialParam: () => true, onWithheld: (name) => withheld.push(name) } },
     )
 
     expect(sent[1]).toEqual({ url: "https://example.test/a?api_key=k", headers: { "x-api-key": "k" } })

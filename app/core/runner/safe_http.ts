@@ -62,8 +62,10 @@ export type SafeFetchOptions = {
 }
 
 export type OriginBound = {
-  /** Whether this header, or this query parameter of the address redirected to, is a credential. */
-  readonly isCredential: (name: string, value: string) => boolean
+  /** Whether this request header is a credential. The name is in lower case. */
+  readonly isCredentialHeader: (name: string, value: string) => boolean
+  /** Whether this parameter, whose value the query just sent held, is a credential. */
+  readonly isCredentialParam: (name: string, value: string) => boolean
   /** Told each header or parameter left behind: its name, never its value, and the origin it did not reach. */
   readonly onWithheld: (name: string, origin: string) => void
 }
@@ -429,7 +431,7 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
   if (new URL(currentUrl).origin !== origin) {
     const upgrade = isHttpsUpgrade(currentUrl, nextUrl)
     for (const [name, value] of [...headers]) {
-      if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredential(name, value) !== true)) continue
+      if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredentialHeader(name, value) !== true)) continue
       headers.delete(name)
       bound?.onWithheld(name, origin)
     }
@@ -451,16 +453,18 @@ export function isHttpsUpgrade(from: string, to: string): boolean {
 /**
  * The address to request next. A server that redirects elsewhere often copies
  * the query along, an API key in it too: such a parameter is taken out when the
- * origin changes (the HTTPS upgrade aside), and the rest stays as the server
- * wrote it.
+ * origin changes (the HTTPS upgrade aside). Only a value the query just sent
+ * held can be a copy: the rest, a sign-in's `client_id` or a signed download
+ * address, is the server's own and stays as it wrote it.
  */
 function redirectUrl(currentUrl: string, nextUrl: string, bound: OriginBound | undefined): string {
   const next = new URL(nextUrl)
   if (bound === undefined || new URL(currentUrl).origin === next.origin || isHttpsUpgrade(currentUrl, nextUrl)) return nextUrl
+  const sent = new Set(new URL(currentUrl).searchParams.values())
   const pairs = next.search.slice(1).split("&")
   const kept = pairs.filter((pair) => {
     const [name, value] = [...new URLSearchParams(pair)][0] ?? []
-    if (name === undefined || !bound.isCredential(name, value!)) return true
+    if (name === undefined || !sent.has(value!) || !bound.isCredentialParam(name, value!)) return true
     bound.onWithheld(name, next.origin)
     return false
   })
