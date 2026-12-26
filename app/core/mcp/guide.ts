@@ -979,7 +979,9 @@ extractor-grammar path into the response record (body, headers, fault,
 trailers), capped text previews with explicit truncation accounting, a Call
 Workflow node's child run ids, and a browser step's URL, title, expected and
 actual values and masked ARIA snapshot; \`screenshot: true\` also returns that
-step's JPEG, with password fields and every masked value painted over.
+step's JPEG, with password fields and every masked value painted over. Its
+\`request\` section is the method, the address and a preview of the body that was
+sent; request headers never cross this bridge.
 \`workflows_debugContext\` returns the same kind of bounded evidence around a
 failure: truncated error previews with explicit byte accounting, and a failed
 browser step's URL, title, expected and actual values and the opening of its

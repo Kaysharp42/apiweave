@@ -1,6 +1,6 @@
 import type { CookieJar } from "tough-cookie"
 import type { SentCookie } from "@shared/types/SentCookie"
-import { Headers, fetch, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
+import { Headers, fetch, getGlobalDispatcher, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
 import { NetworkDispatchers, type NetworkConfig, type TlsClientOptions } from "./network"
 
 /**
@@ -57,6 +57,17 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
+  /** Called before each hop is sent with the request that goes out. It carries real credentials. */
+  readonly onSend?: (request: OutgoingRequest) => void
+}
+
+/** One hop as it goes out: after cookies and redirects, with the client's own default headers. */
+export type OutgoingRequest = {
+  readonly url: string
+  readonly method: string
+  /** Replaced by the headers the client dispatches, once it does. Names may be in any case. */
+  headers: Readonly<Record<string, string>>
+  readonly body: RequestInit["body"]
 }
 
 export class SafeHttp {
@@ -219,7 +230,8 @@ export class SafeHttp {
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)
       const { init: hopInit, sent } = withJarCookies(requestInit, jar, currentUrl)
       opts.onCookiesSent?.(sent)
-      const response = await this.fetchImpl(currentUrl, dispatcher ? { ...hopInit, dispatcher } : hopInit)
+      const via = opts.onSend ? watched(dispatcher, hopInit, currentUrl, opts.onSend) : dispatcher
+      const response = await this.fetchImpl(currentUrl, via ? { ...hopInit, dispatcher: via } : hopInit)
       if (jar) storeCookies(jar, response, currentUrl)
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
       if (hopResult.done) return hopResult.response
@@ -385,6 +397,31 @@ function withJarCookies(init: RequestInit, jar: CookieJar | undefined, url: stri
   if (fromJar.length === 0) return { init, sent }
   headers.set("cookie", [...fromJar.map((cookie) => cookie.cookieString()), ...(own ? [own] : [])].join("; "))
   return { init: { ...init, headers }, sent }
+}
+
+/**
+ * Report one hop to `onSend`, and return `dispatcher` wrapped to complete the
+ * report: `fetch` adds its default headers only on the way out. The wrapper
+ * shares the dispatcher's connection pools.
+ */
+function watched(
+  dispatcher: Dispatcher | undefined,
+  init: RequestInit,
+  url: string,
+  onSend: (request: OutgoingRequest) => void,
+): Dispatcher {
+  const request: OutgoingRequest = {
+    url,
+    method: (init.method ?? "GET").toUpperCase(),
+    headers: Object.fromEntries(new Headers(init.headers)),
+    body: init.body,
+  }
+  onSend(request)
+  return (dispatcher ?? getGlobalDispatcher()).compose((dispatch) => (options, handler) => {
+    // `fetch` passes its headers as a name to value record.
+    request.headers = { ...(options.headers as Record<string, string>) }
+    return dispatch(options, handler)
+  })
 }
 
 /** Store every Set-Cookie of `response`; one the jar refuses (another domain, a public suffix) is dropped. */

@@ -244,6 +244,8 @@ A project keeps its newest 50 finished project runs. The workflows' own runs fol
 
 Run history stays on this machine. Git sync never commits it.
 
+An HTTP step keeps [what it sent](nodes/http.md#what-a-run-keeps-of-a-request) as well as what came back, so large request bodies make the history larger. Keeping fewer runs in **Settings › Storage** makes it smaller.
+
 ## Agent Runs and Project Runs
 
 An agent's run started over MCP is an ordinary run: it appears in the workflow's **Runs** list and, while it is live, the canvas narrates it like a run started from the toolbar. Connected agents can read run history but cannot delete it.

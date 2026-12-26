@@ -83,7 +83,7 @@ export function openBundle(target: string): OpenedBundle {
   // Every blob is used, and every one that is used is there.
   const steps = [...evidence.values()].flatMap((steps) => Object.values(steps))
   const used = [
-    ...steps.flatMap(({ browser, responseBody, ariaSnapshot }) => [browser?.screenshotArtifactId, browser?.footageArtifactId, responseBody?.blob, ariaSnapshot?.blob]),
+    ...steps.flatMap(({ browser, requestBody, responseBody, ariaSnapshot }) => [browser?.screenshotArtifactId, browser?.footageArtifactId, requestBody?.blob, responseBody?.blob, ariaSnapshot?.blob]),
     ...films.flatMap((film) => film.steps.flatMap((step) => [step.screenshotId, step.footageId])),
   ].filter((hash) => typeof hash === "string")
   expect(new Set(used)).toEqual(new Set(blobs.keys()))

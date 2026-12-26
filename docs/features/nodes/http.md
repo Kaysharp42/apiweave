@@ -29,6 +29,7 @@
 - [Extractors](#extractors)
 - [Scripts](#scripts)
 - [The Response](#the-response)
+- [What a Run Keeps of a Request](#what-a-run-keeps-of-a-request)
 - [Troubleshooting](#troubleshooting)
 - [Related](#related)
 
@@ -290,6 +291,25 @@ A request that never gets a response fails with its network cause, such as "Netw
 The response body is kept up to 1 MiB. A larger body is cut there, the output panel shows **Body truncated to first 1 MB**, and the full size is recorded when the server declared one. A body that is not UTF-8 text (an image, a PDF) is stored base64-encoded and marked **Binary body (base64)**. The output panel also offers **Copy as cURL** and **Copy as fetch** for the request that produced the result.
 
 **Handles:** one input, one output.
+
+## What a Run Keeps of a Request
+
+A run keeps what an HTTP request really sent, and the **Request** tab of the step's result shows it: the method and address, the headers and the body, after placeholders, auth, signing, cookies and the pre-request script, with the headers the HTTP client adds itself. `Host`, `Connection` and what a proxy adds for itself are not listed.
+
+- A request that got no answer, refused or timed out, shows what it sent or tried to send.
+- After a redirect, the headers and body are those of the last request, and the tab says where it led. For a retried request they are the last attempt's.
+- A text body is kept as it was sent, up to 1 MiB, and marked when it is cut. A form keeps its fields, and for a file its name, type and size. Any other binary body keeps its size only. File contents are never stored.
+
+**Hidden as `<SECRET>`:**
+
+- Every secret the run knows, wherever it appears, also when the request encodes it (JSON escapes, URL encoding, base64), and every token the run fetched or signed.
+- Whatever their value: `Authorization`, `Proxy-Authorization` and `Cookie`; a header whose name contains `token`, `secret`, `password`, `passwd`, `api-key`, `session` or `signature`; and every header or query parameter the **Auth** tab adds.
+
+**Still visible:** a credential you typed as plain text into an ordinary field cannot be told from any other value. A `"password"` written into a JSON body, a key in a header with another name, or a token typed into the address is stored as it is, and so is any personal data in a body. A secret shorter than four characters is not masked either. Keep credentials in [secrets](../environments-and-secrets.md) or the **Auth** tab.
+
+The request stays in run history and goes into a [run bundle](../../reference/run-bundle.md) unless you pass `--bundle-evidence none`. HTML and JUnit reports and run videos do not contain it. A connected agent can read the method, the address and a preview of the body, with fields named like credentials withheld, but never the request headers.
+
+GraphQL, JSON-RPC and SOAP are HTTP requests and are kept the same way. gRPC, WebSocket and SSE steps keep their method and address only (gRPC also the target and RPC). The request for an OAuth token is not kept.
 
 ## Troubleshooting
 

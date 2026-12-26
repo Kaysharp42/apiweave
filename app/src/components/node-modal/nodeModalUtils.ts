@@ -2,6 +2,7 @@ import type {
   ApiResponse,
   NodeResultMetadata,
   ResponseCookie,
+  ResponseInspectorProps,
 } from "../../types";
 import type { NodeModalNodeType } from "../../types/NodeModalNodeType";
 import {
@@ -177,6 +178,16 @@ const countCookies = (
   if (!setCookieHeader) return 0;
   // The runner keeps every Set-Cookie header, one per line.
   return setCookieHeader.split("\n").filter((line) => line.trim()).length;
+};
+
+/** The stored request, when the run recorded what it sent: older runs kept the method and address only. */
+export const sentRequestProps = (
+  output: Record<string, unknown> | null,
+): Pick<ResponseInspectorProps, "request"> => {
+  const request = output?.request;
+  return isRecord(request) && isRecord(request.headers)
+    ? { request: request as ResponseInspectorProps["request"] & object }
+    : {};
 };
 
 export const createInspectorResponse = (

@@ -4,7 +4,8 @@ import type { ClockProvider, RngProvider } from "./harness/providers"
 import { FormData as UndiciFormData, Response as UndiciResponse, type RequestInit as UndiciRequestInit } from "undici"
 import { DynamicFunctions } from "./dynamic_functions"
 import { CookieJar } from "tough-cookie"
-import { SafeHttp, SafeUrlError, describeNetworkError } from "./safe_http"
+import { SafeHttp, SafeUrlError, describeNetworkError, type OutgoingRequest } from "./safe_http"
+import { maskQuery, sentRequest } from "./sent_request"
 import { OAuthError, oauthAccessToken, type OAuthTokenCache } from "./oauth"
 import { AuthError } from "./auth_error"
 import { signAwsSigV4 } from "./aws_sigv4"
@@ -39,6 +40,7 @@ import type { ExtractorOutcome } from "@shared/types/ExtractorOutcome"
 import type { ExtractorResolution } from "@shared/types/ExtractorResolution"
 import type { HttpAttempt } from "@shared/types/HttpAttempt"
 import type { SentCookie } from "@shared/types/SentCookie"
+import type { SentRequest } from "@shared/types/SentRequest"
 import type { HttpRetryConfig } from "@shared/types/HttpRetryConfig"
 import type { OAuth2AuthConfig } from "@shared/types/OAuth2AuthConfig"
 import type { AwsSigV4AuthConfig } from "@shared/types/AwsSigV4AuthConfig"
@@ -505,6 +507,10 @@ export interface NodeResult {
   readonly unresolvedPlaceholders?: readonly string[]
   /** http-request: the cookies the request carried (names and source, never values). */
   readonly sentCookies?: readonly SentCookie[]
+  /** http-request: the last request that went out, its credentials already hidden. */
+  readonly sent?: SentRequest
+  /** Query parameters authentication added: run history keeps their names only. */
+  readonly credentialQuery?: readonly string[]
   readonly assertionEvaluations?: readonly AssertionEvaluation[]
   readonly extractorOutcomes?: readonly ExtractorOutcome[]
   /** Every request a retrying http-request node sent; the rest of the result is the last one's. */
@@ -1644,9 +1650,14 @@ export class WorkflowExecutor {
     const extractors = config["extractors"] as Record<string, string> | undefined
     const expectedStatus = config["expectedStatus"] as number | readonly number[] | undefined
     const allowRpcError = (config["allowRpcError"] as boolean | undefined) ?? false
-    const withExtractorOutcomes = (result: NodeResult): NodeResult => extractors
-      ? { ...result, extractorOutcomes: this.extractVariables(node.nodeId, extractors, result) }
-      : result
+    // What authentication adds is kept apart, so that run history can hide it whatever its value is.
+    const authHeaders: Record<string, string> = {}
+    const authQuery: Record<string, string> = {}
+    const withExtractorOutcomes = (result: NodeResult): NodeResult => {
+      const hidden = Object.keys(authQuery)
+      const named = hidden.length > 0 ? { ...result, credentialQuery: hidden } : result
+      return extractors ? { ...named, extractorOutcomes: this.extractVariables(node.nodeId, extractors, named) } : named
+    }
 
     if (!url) {
       throw new Error("URL is required for HTTP request")
@@ -1669,9 +1680,11 @@ export class WorkflowExecutor {
 
     let digest: { readonly username: string; readonly password: string } | undefined
     try {
-      await this.applyAuthConfig(auth, headers, queryParams, {
+      await this.applyAuthConfig(auth, authHeaders, authQuery, {
         signal: cancelSignal, timeoutMs: timeout * 1000, sslVerify, forceRefresh: forceRefreshToken,
       })
+      Object.assign(headers, authHeaders)
+      Object.assign(queryParams, authQuery)
       if (auth?.type === "digest") {
         digest = {
           username: this.substituteVariables(auth.digest?.username ?? ""),
@@ -1719,6 +1732,7 @@ export class WorkflowExecutor {
     }
     const withScripts = (result: NodeResult): NodeResult =>
       withExtractorOutcomes(preRequest ? { ...result, scripts: [preRequest] } : result)
+    const form = fetchBody instanceof UndiciFormData ? fetchBody : undefined
 
     // Signed last, over exactly what is sent — after the script, on every attempt.
     if (auth?.type === "awsSigV4") {
@@ -1744,6 +1758,13 @@ export class WorkflowExecutor {
     ])
 
     const sentCookies = new SentCookieLog()
+    // The last hop of the last request: a redirect or a Digest answer replaces it.
+    let outgoing: OutgoingRequest | undefined
+    const sentFields = (): Pick<NodeResult, "sent"> => outgoing === undefined ? {} : {
+      sent: sentRequest(outgoing, {
+        url, method, form, authHeaders, authQuery, secrets: this.maskedValues(),
+      }),
+    }
     const startTime = Date.now()
 
     try {
@@ -1765,6 +1786,7 @@ export class WorkflowExecutor {
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
         onCookiesSent: sentCookies.record,
+        onSend: (request: OutgoingRequest) => { outgoing = request },
         ...(useCookieJar ? { cookieJar: this.cookieJar } : {}),
       }
       let response = await this.deps.http.safeFetch(url, fetchInit, fetchOptions)
@@ -1866,6 +1888,7 @@ export class WorkflowExecutor {
         },
         ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
         ...sentCookies.field(),
+        ...sentFields(),
       }
 
       return withScripts(result)
@@ -1880,11 +1903,13 @@ export class WorkflowExecutor {
           ...(expectedStatus !== undefined ? { expectedStatus } : {}),
           ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
           ...sentCookies.field(),
+          ...sentFields(),
         })
       }
       return withScripts({
         status: "error",
         ...sentCookies.field(),
+        ...sentFields(),
         // Sent but unanswered (refused, reset, timed out): a retry may get through.
         networkError: true,
         error: cancelSignal?.aborted
@@ -2310,21 +2335,23 @@ export class WorkflowExecutor {
     if (this.deps.baseUrl && !url.startsWith("http")) url = `${this.deps.baseUrl}${url}`
     let headers = this.normalizeKeyValueField(config["headers"] as KeyValueRows)
     const queryParams = this.normalizeKeyValueField(config["queryParams"] as KeyValueRows)
+    const authQuery: Record<string, string> = {}
     try {
-      await this.applyAuthConfig(auth, headers, queryParams, {
+      await this.applyAuthConfig(auth, headers, authQuery, {
         // A zero SSE timeout means "no deadline" for the stream, not for the token request.
         signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
       })
       if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE stream nodes")
       for (const key of Object.keys(headers)) if (key.toLowerCase() === "accept") delete headers[key]
       headers["Accept"] = "text/event-stream"
+      Object.assign(queryParams, authQuery)
       url = appendQueryParams(url, queryParams)
       if (auth?.type === "awsSigV4") {
         ({ url, headers } = await this.signAwsRequest(auth.awsSigV4, "GET", url, headers, undefined))
       }
     } catch (authError) {
       if (!(authError instanceof AuthError)) throw authError
-      throw new StreamHandshakeError(authError.message, { method: "GET", url })
+      throw new StreamHandshakeError(authError.message, { method: "GET", url, credentialQuery: Object.keys(authQuery) })
     }
     const eventType = config["eventType"] as string | undefined
     return {
@@ -2335,7 +2362,7 @@ export class WorkflowExecutor {
         maskedValues: this.maskedValues(),
         ...(eventType === undefined ? {} : { eventType }),
       }),
-      request: { method: "GET", url },
+      request: { method: "GET", url, credentialQuery: Object.keys(authQuery) },
       maxMessages: (config["maxEvents"] as number | undefined) ?? 1,
       finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
       extractors: config["extractors"] as Record<string, string> | undefined,
@@ -2360,18 +2387,20 @@ export class WorkflowExecutor {
     url = this.substituteVariables(url, { allowSecrets: false })
     const headers = this.normalizeKeyValueField(config["headers"] as KeyValueRows)
     const queryParams = this.normalizeKeyValueField(config["queryParams"] as KeyValueRows)
+    const authQuery: Record<string, string> = {}
     try {
-      await this.applyAuthConfig(auth, headers, queryParams, {
+      await this.applyAuthConfig(auth, headers, authQuery, {
         signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
       })
       if (auth?.type === "digest" || auth?.type === "awsSigV4") {
         throw new AuthError(`${auth.type === "digest" ? "Digest" : "AWS Signature V4"} auth: not supported on WebSocket nodes`)
       }
+      Object.assign(queryParams, authQuery)
       url = appendQueryParams(url, queryParams)
       this.deps.http.validateWebSocketUrl(url)
     } catch (error) {
       if (error instanceof AuthError || error instanceof SafeUrlError) {
-        throw new StreamHandshakeError(error.message, { method: "GET", url })
+        throw new StreamHandshakeError(error.message, { method: "GET", url, credentialQuery: Object.keys(authQuery) })
       }
       throw error
     }
@@ -2386,7 +2415,7 @@ export class WorkflowExecutor {
       adapter: new WebsocketAdapter({
         url, headers, signal, timeoutMs: timeout * 1000, dispatcher, subprotocols, messages: outbound,
       }),
-      request: { method: "GET", url },
+      request: { method: "GET", url, credentialQuery: Object.keys(authQuery) },
       maxMessages: (config["maxMessages"] as number | undefined) ?? 1,
       finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
       extractors: config["extractors"] as Record<string, string> | undefined,
@@ -4247,11 +4276,14 @@ function toJsonValue(value: unknown): JsonValue {
 }
 
 /** RunResult.request: only the fields that are actually present on the node result. */
-function buildRunResultRequest(result: NodeResult): { method?: string; url?: string } {
-  return {
+function buildRunResultRequest(result: NodeResult): JsonValue {
+  const url = result["url"]
+  const hidden = result.credentialQuery ?? []
+  return toJsonValue({
     ...(typeof result["method"] === "string" ? { method: result["method"] } : {}),
-    ...(typeof result["url"] === "string" ? { url: result["url"] } : {}),
-  }
+    ...(typeof url === "string" ? { url: maskQuery(url, (name) => hidden.includes(name)) } : {}),
+    ...result.sent,
+  })
 }
 
 /** RunResult.response: the raw response if captured, else a synthesized one from the loose statusCode/headers/body fields. */

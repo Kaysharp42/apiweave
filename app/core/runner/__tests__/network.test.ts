@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { SafeHttp, describeNetworkError } from "../safe_http"
+import { SafeHttp, describeNetworkError, type OutgoingRequest } from "../safe_http"
 import { NetworkDispatchers, hostMatches, loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../network"
 import { PFX_PASSPHRASE, fixture, fixturePath, startConnectProxy, startHttpsServer, type TestProxy, type TestServer } from "./network_test_servers"
 
@@ -148,6 +148,24 @@ describe("proxy", () => {
     const certificate = loadClientCertificate({ host: "127.0.0.1", pfxFile: fixturePath("client.pfx"), passphrase: PFX_PASSPHRASE })
     expect(await get({ proxy: proxy.url, ca: ca(), clientCertificates: [certificate] }, `${mtlsServer.url}/`)).toMatchObject({ client: "apiweave-client" })
     expect(proxy.tunnels).toHaveLength(1)
+  })
+
+  it("still reports each request it sends through the proxy, without the proxy's own credentials", async () => {
+    proxy.tunnels.length = 0
+    const proxyUrl = new URL(proxy.url)
+    proxyUrl.username = "alice"
+    proxyUrl.password = "secret"
+    const certificate = loadClientCertificate({ host: "127.0.0.1", pfxFile: fixturePath("client.pfx"), passphrase: PFX_PASSPHRASE })
+    const http = new SafeHttp({ network: { proxy: proxyUrl.toString(), ca: ca(), clientCertificates: [certificate] } })
+    const sent: OutgoingRequest[] = []
+    const response = await http.safeFetch(`${mtlsServer.url}/`, {}, { onSend: (request) => sent.push(request) })
+    expect(await response.json()).toMatchObject({ client: "apiweave-client" })
+    await http.close()
+
+    expect(proxy.tunnels).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.headers["user-agent"]).toBeDefined()
+    expect(Object.keys(sent[0]!.headers).map((name) => name.toLowerCase())).not.toContain("proxy-authorization")
   })
 
   it("reports an unreachable proxy as a network error", async () => {

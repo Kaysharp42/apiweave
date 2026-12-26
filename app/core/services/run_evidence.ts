@@ -8,7 +8,8 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { RunHistoryCursor, RunNodeResultSelection } from "../repositories/RunRepository"
 import { EVIDENCE_PREVIEW_DEFAULT_BYTES, INLINE_RESULT_BUDGET_BYTES, CALL_EVIDENCE_MAX_ITERATIONS, truncateUtf8, truncateUtf8Marked } from "./read_budgets"
 import { scopeAriaSnapshot } from "./aria_scope"
-import { isAbsoluteUrl, sanitizeAgentReadValue, sanitizeUrlForExport } from "./secret_utils"
+import { maskQuery } from "../runner/sent_request"
+import { SECRET_PLACEHOLDER, isAbsoluteUrl, isSyncSensitiveKey, redactBodyLeaves, sanitizeAgentReadValue, sanitizeUrlForExport } from "./secret_utils"
 import { assertCursorSnapshot, cursorScope, openKeysetCursor, sealCursor } from "../ipc/opaque_cursor"
 
 /* ------------------------------------------------------------------------- *
@@ -211,7 +212,7 @@ function buildRequestEvidence(
   if (body === undefined) return { method, url, ...cookies }
   // Redact while the body is still structured: serializing first would turn
   // the payload into one opaque string the key-aware redactor cannot walk.
-  const preview = previewValue(redactBody(body), bounds)
+  const preview = previewValue(redactSentBody(body), bounds)
   return {
     method,
     url,
@@ -355,6 +356,22 @@ function snapshotPreview(
  */
 function redactBody(body: JsonValue): JsonValue {
   return sanitizeAgentReadValue(body)
+}
+
+/**
+ * A sent body is kept as the text or the form fields that went out, so the
+ * names in it have to be read here for `redactBody`'s rule to reach them.
+ */
+function redactSentBody(body: JsonValue): JsonValue {
+  if (typeof body === "string") {
+    const formEncoded = /^[\w.%+[\]-]+=\S*$/.test(body)
+    return redactBodyLeaves(formEncoded ? maskQuery(`&${body}`, isSyncSensitiveKey).slice(1) : body, SECRET_PLACEHOLDER)
+  }
+  if (!Array.isArray(body)) return redactBody(body)
+  return body.map((field) => {
+    if (!isRecord(field) || typeof field["name"] !== "string" || typeof field["value"] !== "string") return field
+    return { ...field, value: isSyncSensitiveKey(field["name"]) ? SECRET_PLACEHOLDER : redactBodyLeaves(field["value"], SECRET_PLACEHOLDER) }
+  })
 }
 
 /**

@@ -205,7 +205,7 @@ export const RunBundleEvidenceSchema = z.record(
     unresolvedPlaceholders: true,
     expectedStatus: true,
     browser: true,
-  }).extend({ responseBody: BodySchema.optional(), ariaSnapshot: BodySchema.optional() }),
+  }).extend({ requestBody: BodySchema.optional(), responseBody: BodySchema.optional(), ariaSnapshot: BodySchema.optional() }),
 )
 
 /** `runs/<runId>.json`: one run, also of a workflow that another one called. */

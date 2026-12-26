@@ -763,7 +763,9 @@ Run tools return operational metadata suitable for an agent to monitor a run:
 Run responses intentionally omit raw request/response and variable content —
 except `runs_getNodeResult`, which returns one node's stored request/response,
 or a browser step's page address, values and masked ARIA snapshot, under the
-standard secret-redaction pass. Run history keeps a page address or request URL
+standard secret-redaction pass. Of the request that is the method, the address
+and a preview of the sent body, with fields named like credentials withheld, and
+never the request headers. Run history keeps a page address or request URL
 as the run visited or sent it, query and fragment included, losing only
 embedded userinfo: a value resolved from a secret reads `<SECRET>`, but a value
 a server put in the address (a sign-in code, a signed link, a session id) is

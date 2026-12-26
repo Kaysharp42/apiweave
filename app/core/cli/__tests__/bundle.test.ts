@@ -304,7 +304,7 @@ describe("the evidence of a bundle", () => {
     const { evidence, blobs, runs } = open()
     expect(evidence.size).toBe(2)
     const step = evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!
-    expect(step.request).toEqual({ method: "GET", url: `${baseUrl}/large` })
+    expect(step.request).toMatchObject({ method: "GET", url: `${baseUrl}/large`, headers: { Authorization: "<SECRET>" } })
     expect(step.response).toMatchObject({ statusCode: 200 })
     expect(step.response).not.toHaveProperty("body")
     expect(step.secretRefs).toEqual(["API_TOKEN"])
@@ -312,6 +312,21 @@ describe("the evidence of a bundle", () => {
     const body = blobs.get(step.responseBody!.blob)!
     expect(step.responseBody).toMatchObject({ size: body.length, truncated: false })
     expect(body.toString("utf8")).toContain("Bearer <SECRET> aaaa")
+  })
+
+  it("holds the headers and body that were sent, which the report files do not", async () => {
+    const body = `{"note":"SENTBODY","token":"{{secrets.API_TOKEN}}","fill":"${"b".repeat(20_000)}"}`
+    const file = projectWith({ method: "POST", bodyType: "raw", headers: [{ key: "X-Trace", value: "SENTHEADER" }], body, url: "{{env.baseUrl}}/down", expectedStatus: 500 })
+    await run([file, "-r", "junit,html", ...withUrl()])
+    const { evidence, blobs, films, report, runs, text } = open()
+    const step = evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!
+    expect(step.request).toMatchObject({ method: "POST", headers: { "X-Trace": "SENTHEADER" } })
+    expect(step.request).not.toHaveProperty("body")
+    expect(blobs.get(step.requestBody!.blob)!.toString("utf8")).toContain(`{"note":"SENTBODY","token":"<SECRET>"`)
+    expect(text).not.toContain(TOKEN)
+    // What is made to be passed on: the report files and the films.
+    const passedOn = [JSON.stringify([films, report, runs]), ...["apiweave-report.xml", "apiweave-report.html"].map((name) => fs.readFileSync(path.join(dir, name), "utf8"))]
+    for (const part of passedOn) expect(part).not.toMatch(/SENTHEADER|SENTBODY/)
   })
 
   it("is only that of failed runs, and of what they called, when asked for", async () => {

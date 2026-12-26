@@ -143,7 +143,8 @@ An object by `nodeId`. Which runs have such a file:
 
 | Field | Meaning |
 |---|---|
-| `request` | `method` and `url`. The headers and body that were sent are not recorded |
+| `request` | `method` and `url`, the step's address. An HTTP step that sent something also has `headers`, `body` and `bodySizeBytes`. `body` is the text as sent, or for a multipart form a list of fields: `name` and `value`, or `name`, `fileName`, `type` and `sizeBytes`, never a file's contents. A body of bytes has `binary` and its size only, and `truncated` marks one cut at 1 MiB. After a redirect, `redirectedTo` (`method`, `url`) says where it led, and `headers` and `body` are those of that last request. Credentials read `<SECRET>`: see [what a run keeps of a request](../features/nodes/http.md#what-a-run-keeps-of-a-request) |
+| `requestBody` | Like `responseBody`, instead of `request.body` when that is over 16 KB. A form's fields are `application/json` |
 | `response` | `statusCode`, `headers`, `body`. A body of more than 1 MiB is cut and marked `truncated`; one that is no text is in base64, with `bodyEncoding` |
 | `responseBody` | `blob`, `size`, `mediaType` and `truncated`, instead of `response.body` when that is over 16 KB. The text is what the server sent: never show it as a web page |
 | `attempts`, `assertions`, `scripts`, `extractorOutcomes`, `expectedStatus` | What was tried, compared, printed and saved |
