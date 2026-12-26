@@ -9,7 +9,7 @@
  */
 
 import type { JsonValue } from "@shared/types/JsonValue"
-import { containsCredentialMaterial, isSecretKey, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { containsCredentialMaterial, isDigitTokenCount, isSecretKey, isTokenCount, REF_SPAN_RE } from "@shared/credentials/credentials"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
 /** Placeholder written in place of a redacted secret value. */
@@ -25,8 +25,10 @@ export const SECRET_PLACEHOLDER = "<SECRET>"
  * - `agent-read` — a read crossing the local MCP bridge. Keep the shape intact
  *   (redacted values in place, not missing keys) so an agent can diff what it
  *   wrote against what was stored.
+ * - `export-before-counts` — `export` as it was while counts of tokens were
+ *   withheld. Only to recognise what was written then.
  */
-export type SanitizeMode = "export" | "agent-read"
+export type SanitizeMode = "export" | "agent-read" | "export-before-counts"
 
 /**
  * Value-level secret heuristic. Used by
@@ -159,15 +161,6 @@ export function isSyncSensitiveKey(key: string): boolean {
  */
 const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
 
-/** A count of tokens, as AI services name one: `max_tokens`, `totalTokens`, `token_count`. */
-const TOKEN_COUNT_NAME_RE = /tokens$|token[_-]?count$/i
-const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/
-
-/** True for a number that counts tokens: no credential, although its name says token. */
-export function isTokenCount(name: string, value: string): boolean {
-  return TOKEN_COUNT_NAME_RE.test(name) && PLAIN_NUMBER_RE.test(value.trim())
-}
-
 /**
  * True if run history, a bundle and an agent must not see the value under this
  * name of a sent request. Wider than the export rule: a request is only read,
@@ -270,7 +263,8 @@ export function sanitizeExtractorValues(
  * only credential-shaped leaves are withheld. JSON bodies are walked
  * structurally, a non-JSON body is withheld whole only when it carries
  * credential material, and a body with nothing to redact comes back
- * byte-for-byte so redaction never shows up as a spurious diff.
+ * byte-for-byte so redaction never shows up as a spurious diff. A number that
+ * counts tokens (`"max_tokens": 50`) is not a credential and stays.
  *
  * Shared by the export bundler (which writes `<SECRET>`, so
  * {@link findRedactedPlaceholders} can catch that placeholder being written
@@ -278,14 +272,14 @@ export function sanitizeExtractorValues(
  * differs: the same leaves are withheld whether the body is bundled or
  * imported.
  */
-export function redactBodyLeaves(body: string, blank: string): string {
+export function redactBodyLeaves(body: string, blank: string, keepsCounts = true): string {
   let parsed: unknown
   try {
     parsed = JSON.parse(body)
   } catch {
     return containsCredentialMaterial(body) ? blank : body
   }
-  const tally: RedactionTally = { redacted: false, blank }
+  const tally: RedactionTally = { redacted: false, blank, keepsCounts }
   const sanitized = redactBodyValue(parsed, null, tally)
   return tally.redacted ? JSON.stringify(sanitized, null, 2) : body
 }
@@ -294,10 +288,16 @@ export function redactBodyLeaves(body: string, blank: string): string {
 interface RedactionTally {
   redacted: boolean
   readonly blank: string
+  readonly keepsCounts: boolean
+}
+
+/** True if a body field under a secret-like name is only a count, and is kept. */
+function isKeptCount(name: string, value: unknown, tally: RedactionTally): boolean {
+  return tally.keepsCounts && typeof value === "number" && isTokenCount(name, String(value))
 }
 
 function redactBodyValue(value: unknown, keyName: string | null, tally: RedactionTally): JsonValue {
-  if (keyName !== null && isSyncSensitiveKey(keyName)) {
+  if (keyName !== null && isSyncSensitiveKey(keyName) && !isKeptCount(keyName, value, tally)) {
     return withheldBodyValue(value, tally)
   }
   if (Array.isArray(value)) {
@@ -319,7 +319,7 @@ function redactBodyRecord(record: Record<string, JsonValue>, tally: RedactionTal
   const pairSensitive = typeof pairKey === "string" && isSyncSensitiveKey(pairKey)
   const sanitized: Record<string, JsonValue> = {}
   for (const [key, child] of Object.entries(record)) {
-    sanitized[key] = pairSensitive && key === "value"
+    sanitized[key] = pairSensitive && key === "value" && !isKeptCount(pairKey, child, tally)
       ? withheldBodyValue(child, tally)
       : redactBodyValue(child, key, tally)
   }
@@ -537,6 +537,16 @@ function sanitizeKeyValueArray(items: readonly JsonValue[], redactAllValues: boo
   return sanitized
 }
 
+/** A header or parameter whose name says it holds a secret. The digits of a token count do not. */
+function isSecretParameter(name: string, value: string): boolean {
+  return isSecretKey(name) && !isDigitTokenCount(name, value)
+}
+
+/** Whether a pair's name says it holds a secret. `keepsCounts` excuses the digits of a token count. */
+function pairNamesSecret(key: JsonValue | undefined, value: string, keepsCounts: boolean): boolean {
+  return typeof key === "string" && (keepsCounts ? isSecretParameter : isSecretKey)(key, value)
+}
+
 /** One `{key, value}` entry, or `undefined` when export mode drops a literal secret entry. */
 function sanitizeKeyValueEntry(
   item: JsonValue,
@@ -544,16 +554,16 @@ function sanitizeKeyValueEntry(
   mode: SanitizeMode,
 ): JsonValue | undefined {
   if (!isRecord(item)) return item
-  const key = item["key"]
-  const secretKey = typeof key === "string" && isSecretKey(key)
   const value = item["value"]
   if (typeof value !== "string") return item
+  // Cookies (`redactAllValues`) are no place for a count.
+  const secretKey = pairNamesSecret(item["key"], value, !redactAllValues && mode !== "export-before-counts")
   if (isPreservedReferenceValue(value, redactAllValues)) {
     return item
   }
   // Export still drops a literal secret-named entry (rather than writing a
   // placeholder the operator might send upstream); an agent read keeps it.
-  if (secretKey && mode === "export") return undefined
+  if (secretKey && mode !== "agent-read") return undefined
   return withholdsPairValue(value, secretKey, redactAllValues)
     ? { ...item, value: SECRET_PLACEHOLDER }
     : item
@@ -637,9 +647,10 @@ function sanitizeBodyForAgentRead(body: string): string {
  *
  * Applied to every field named `url` in an export and in an agent read, and to
  * a browser step's address-valued evidence in an agent read (`run_evidence.ts`).
+ * `keepsCounts` leaves the digits of a token count in the query.
  */
-export function sanitizeUrlForExport(value: string): string {
-  return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, isSecretKey)
+export function sanitizeUrlForExport(value: string, keepsCounts = false): string {
+  return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, keepsCounts ? isSecretParameter : isSecretKey)
 }
 
 /**
@@ -661,7 +672,7 @@ export function sanitizeUrlForExport(value: string): string {
 export function sanitizeUrlWithReferences(
   value: string,
   blank: string,
-  isSensitiveKey: (key: string) => boolean,
+  isSensitiveKey: (key: string, value: string) => boolean,
 ): string {
   const { tokenized, restore } = tokenizeUrlReferences(value)
   const parsed = parseTokenizedUrl(tokenized, value)
@@ -747,7 +758,7 @@ function redactUrlComponents(url: URL): boolean {
 function redactUrlQueryParams(
   url: URL,
   blank: string,
-  isSensitiveKey: (key: string) => boolean,
+  isSensitiveKey: (key: string, value: string) => boolean,
   restore: (text: string) => string,
 ): boolean {
   // Iterate *entries*, not keys: `get(key)`/`set(key, ...)` collapses duplicate
@@ -759,7 +770,7 @@ function redactUrlQueryParams(
     if (isCredentialFreeReference(original)) {
       return [key, queryValue] as const
     }
-    if (isSensitiveKey(key) || containsCredentialMaterial(original)) {
+    if (isSensitiveKey(key, original) || containsCredentialMaterial(original)) {
       queryChanged = true
       return [key, blank] as const
     }
@@ -809,6 +820,15 @@ export function sanitizeExportValue(data: JsonValue): JsonValue {
 }
 
 /**
+ * {@link sanitizeExportValue} as it was before counts of tokens were kept. A
+ * workspace repository may still hold files written that way, and an import
+ * must see that they are the stored value withheld, not a change to it.
+ */
+export function sanitizeExportValueBeforeCounts(data: JsonValue): JsonValue {
+  return sanitizeValue(data, "export-before-counts")
+}
+
+/**
  * The read sanitizer for the MCP bridge. Same secret-safety floor as
  * {@link sanitizeExportValue} — no credential value ever crosses the wire — but
  * structure-preserving, because an agent's only way to confirm a write landed is
@@ -837,7 +857,7 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // The path itself is still scanned: a credential pasted as a path is withheld
   // so it cannot ride an export bundle.
   extractors: (value) => (isRecord(value) ? sanitizeExtractorValues(value, SECRET_PLACEHOLDER) : undefined),
-  url: (value) => (typeof value === "string" ? sanitizeUrlForExport(value) : undefined),
+  url: (value, mode) => (typeof value === "string" ? sanitizeUrlForExport(value, mode !== "export-before-counts") : undefined),
   // Export redacts a body leaf-by-leaf rather than flattening it to the
   // placeholder. A body is workflow config, and the bundle it lands in is what
   // rebuilds that workflow on another machine — flattening loses every request
@@ -847,7 +867,7 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // predicates decide what a body may carry as decide every other field.
   body: (value, mode) => {
     if (typeof value !== "string" || value.trim().length === 0) return undefined
-    return mode === "export" ? redactBodyLeaves(value, SECRET_PLACEHOLDER) : sanitizeBodyForAgentRead(value)
+    return mode === "agent-read" ? sanitizeBodyForAgentRead(value) : redactBodyLeaves(value, SECRET_PLACEHOLDER, mode === "export")
   },
   // A GraphQL request's variables are JSON text, redacted the way a body is.
   graphql: (value, mode) => {

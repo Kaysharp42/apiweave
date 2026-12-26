@@ -373,6 +373,37 @@ it("WorkspaceRepoImporter creates, updates and deletes presets by their stable i
     expect(store.presets.getById("preset-new")).toBeUndefined()
 })
 
+it("WorkspaceRepoImporter keeps a stored request when a file written before counts of tokens were kept says <SECRET> for one", () => {
+  const store = openStore()
+  seed(store)
+  const config = {
+    method: "POST" as const,
+    url: "https://api.example.test/chat",
+    headers: [{ key: "auth_token_count", value: "5" }],
+    body: '{"max_tokens":50,"password":"local-literal"}',
+  }
+  const nodes = [...store.workflows.getById("wf-member")!.nodes, { nodeId: "chat", type: "http-request", position: { x: 1, y: 0 }, config } as WorkflowNode]
+  store.workflows.update("wf-member", { nodes, nodeTemplates: [{ name: "Chat", type: "http-request", config }] })
+  store.presets.update("preset-main", { config })
+  // What those versions wrote: the count withheld in the body, the header row gone.
+  const old = { method: config.method, url: config.url, headers: [], body: JSON.stringify({ max_tokens: "<SECRET>", password: "<SECRET>" }, null, 2) }
+  const before = withSnapshot(snapshotOf(store), (draft) => {
+    const workflow = draft.workflows.find((item) => item.workflowId === "wf-member")!
+    for (const node of workflow.nodes as { type: string; config?: unknown }[]) if (node.type === "http-request") node.config = old
+    workflow.nodeTemplates = [{ name: "Chat", type: "http-request", config: old }]
+    draft.presets.find((item) => item.presetId === "preset-main")!.config = old
+  })
+  const stored = (): unknown[] => [
+    store.workflows.getById("wf-member")!.nodes.find((node) => node.type === "http-request")!.config,
+    store.workflows.getById("wf-member")!.nodeTemplates,
+    store.presets.getById("preset-main")!.config,
+  ]
+  const kept = stored()
+
+  expect(store.importer.apply(store.workspaceId, before)).toEqual([])
+  expect(stored()).toEqual(kept)
+})
+
 it("WorkspaceRepoImporter detaches selections for deleted environments but preserves user-scoped selections", () => {
     const store = openStore()
     seed(store)

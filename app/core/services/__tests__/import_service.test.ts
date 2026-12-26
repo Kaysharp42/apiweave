@@ -171,7 +171,7 @@ describe("ImportService — workflow bundle export/import", () => {
             method: "GET",
             url: "https://api.test/run?token={{variables.token}}&password=abc1234",
             headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
-            body: "{\"password\":\"abc1234\",\"user\":\"{{variables.token}}\"}",
+            body: "{\"password\":\"abc1234\",\"user\":\"{{variables.token}}\",\"max_tokens\":50}",
             extractors: { token: "response.body.token" },
             timeout: 30,
             followRedirects: true,
@@ -200,7 +200,7 @@ describe("ImportService — workflow bundle export/import", () => {
     const config = (bundle.workflow.nodes[0] as { config: Record<string, unknown> }).config
     expect(config["url"]).toBe("https://api.test/run?token={{variables.token}}&password=%3CSECRET%3E")
     expect(config["headers"]).toEqual([{ key: "Authorization", value: "Bearer {{variables.token}}" }])
-    expect(JSON.parse(config["body"] as string)).toEqual({ password: "<SECRET>", user: "{{variables.token}}" })
+    expect(JSON.parse(config["body"] as string)).toEqual({ password: "<SECRET>", user: "{{variables.token}}", max_tokens: 50 })
     expect(config["extractors"]).toEqual({ token: "response.body.token" })
     expect(bundle.workflow.variables).toEqual({
       token: "{{secrets.password}}",

@@ -548,7 +548,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
             method: "GET",
             url: "https://api.test/run?token={{variables.token}}&password=abc1234",
             headers: [{ key: "Authorization", value: "Bearer {{variables.token}}" }],
-            body: "{\"password\":\"abc1234\",\"user\":\"{{variables.token}}\"}",
+            body: "{\"password\":\"abc1234\",\"user\":\"{{variables.token}}\",\"max_tokens\":50}",
             extractors: { token: "response.body.token" },
           },
         },
@@ -563,7 +563,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     const http = exported.nodes.find((node) => (node as { nodeId?: string }).nodeId === "http-1") as { config: Record<string, unknown> }
     expect(http.config["url"]).toBe("https://api.test/run?token={{variables.token}}&password=%3CSECRET%3E")
     expect(http.config["headers"]).toEqual([{ key: "Authorization", value: "Bearer {{variables.token}}" }])
-    expect(JSON.parse(http.config["body"] as string)).toEqual({ password: "<SECRET>", user: "{{variables.token}}" })
+    expect(JSON.parse(http.config["body"] as string)).toEqual({ password: "<SECRET>", user: "{{variables.token}}", max_tokens: 50 })
     expect(http.config["extractors"]).toEqual({ token: "response.body.token" })
     expect(exported.variables).toEqual({ token: "{{secrets.password}}", password: "<SECRET>" })
     expect(exported.nodeTemplates).toEqual([{ name: "Reusable", type: "http-request", config: { token: "{{variables.token}}" } }])

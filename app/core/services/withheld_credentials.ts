@@ -3,8 +3,14 @@ import type { NodePreset } from "@shared/types/NodePreset"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { stableJson, toPlain } from "@shared/workspace-repo/format"
-import { exportNode, exportWorkflow } from "./workspace_repo_format"
-import { findRedactedPlaceholders, SECRET_PLACEHOLDER, sanitizeExportValue, sanitizeVariablesForExport } from "./secret_utils"
+import { findRedactedPlaceholders, SECRET_PLACEHOLDER, sanitizeExportValue, sanitizeExportValueBeforeCounts, sanitizeVariablesForExport } from "./secret_utils"
+
+/** Whether `incoming` is what an export of `stored` reads, today or before counts of tokens were kept. */
+function isExportOf(incoming: unknown, stored: unknown): boolean {
+  const text = stableJson(incoming)
+  const plain = toPlain(stored)
+  return stableJson(sanitizeExportValue(plain)) === text || stableJson(sanitizeExportValueBeforeCounts(plain)) === text
+}
 
 /** A withheld variable keeps its local literal only while the incoming value still matches its export. */
 export function keepWithheldVariables(stored: Record<string, JsonValue>, incoming: Record<string, JsonValue>): Record<string, JsonValue> {
@@ -19,15 +25,14 @@ export function keepWithheldVariables(stored: Record<string, JsonValue>, incomin
 export function keepWithheldConfig(node: WorkflowNode, stored: Workflow | undefined): WorkflowNode {
   const previous = stored?.nodes.find((candidate) => candidate.nodeId === node.nodeId)
   if (previous === undefined || previous.type !== node.type) return node
-  const exportedConfig = asRecord(exportNode(previous))["config"] ?? null
-  return stableJson(exportedConfig) === stableJson(toPlain(node.config ?? null))
+  return isExportOf(toPlain(node.config ?? null), previous.config ?? null)
     ? { ...node, config: previous.config } as WorkflowNode
     : node
 }
 
 /** A node-template array that still matches the export keeps its stored literals too. */
 export function keepWithheldNodeTemplates(stored: Workflow | undefined, incoming: readonly JsonValue[]): JsonValue[] {
-  return stored !== undefined && stableJson(exportWorkflow(stored).nodeTemplates ?? []) === stableJson(incoming)
+  return stored !== undefined && isExportOf(incoming, stored.nodeTemplates ?? [])
     ? [...stored.nodeTemplates]
     : [...incoming]
 }
@@ -43,7 +48,7 @@ export function keepWithheldPresetConfig(
   incoming: Record<string, JsonValue>,
 ): Record<string, JsonValue> {
   if (stored === undefined || stored.nodeType !== nodeType) return incoming
-  return stableJson(sanitizeExportValue(toPlain(stored.config))) === stableJson(incoming) ? stored.config : incoming
+  return isExportOf(incoming, stored.config) ? stored.config : incoming
 }
 
 /** What a workspace-repository import says about a workflow that still holds a withheld placeholder. */

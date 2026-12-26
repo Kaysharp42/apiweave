@@ -22,6 +22,7 @@ import {
   matchShortcut,
   shortcutLabel,
 } from "../constants/keyboardShortcuts";
+import { isDigitTokenCount } from "@shared/credentials/credentials";
 import type { WorkflowJsonEditorProps } from "../types";
 
 // Mirrors the key-name/structural-auth redaction rules in
@@ -40,11 +41,15 @@ const KEY_VALUE_FIELD_NAMES = new Set([
 ]);
 const REDACTED = "<REDACTED>";
 
-function sanitizeKeyValuePairs(items: readonly unknown[]): unknown[] {
+function sanitizeKeyValuePairs(items: readonly unknown[], keepsCounts: boolean): unknown[] {
   return items.map((item) => {
     if (!item || typeof item !== "object") return item;
     const pair = item as Record<string, unknown>;
-    if (typeof pair["key"] === "string" && SECRET_KEY_PATTERN.test(pair["key"])) {
+    if (
+      typeof pair["key"] === "string" &&
+      SECRET_KEY_PATTERN.test(pair["key"]) &&
+      !(keepsCounts && isDigitTokenCount(pair["key"], String(pair["value"])))
+    ) {
       return { ...pair, value: REDACTED };
     }
     return pair;
@@ -70,7 +75,7 @@ export function sanitizeWorkflowJsonForPrompt(value: unknown): unknown {
           ...(apiKey ? { apiKey: { ...apiKey, value: REDACTED } } : {}),
         };
       } else if (KEY_VALUE_FIELD_NAMES.has(key) && Array.isArray(v)) {
-        sanitized[key] = sanitizeKeyValuePairs(v);
+        sanitized[key] = sanitizeKeyValuePairs(v, key !== "cookies");
       } else if (typeof v === "string" && SECRET_KEY_PATTERN.test(key)) {
         sanitized[key] = REDACTED;
       } else {

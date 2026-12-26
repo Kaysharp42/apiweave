@@ -31,6 +31,23 @@ const SECRET_KEY_PATTERNS: readonly RegExp[] = [
   /[_-]client[_-]secret$/i,
 ]
 
+/** A count of tokens, as AI services name one: `max_tokens`, `totalTokens`, `token_count`. */
+const TOKEN_COUNT_NAME_RE = /tokens$|token[_-]?count$/i
+const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/
+
+/** True for a number that counts tokens: no credential, although its name says token. */
+export function isTokenCount(name: string, value: string): boolean {
+  return TOKEN_COUNT_NAME_RE.test(name) && PLAIN_NUMBER_RE.test(value.trim())
+}
+
+/**
+ * The narrower form for a header, query or form value, where a number is text:
+ * a count is digits only.
+ */
+export function isDigitTokenCount(name: string, value: string): boolean {
+  return TOKEN_COUNT_NAME_RE.test(name) && /^\d+$/.test(value)
+}
+
 /** True if a dict key name suggests it holds a secret value. */
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_PATTERNS.some((pattern) => pattern.test(key))

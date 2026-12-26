@@ -360,6 +360,13 @@ describe("reference-aware import sanitization", () => {
     expect(body).toContain("[FILTERED]")
   })
 
+  it("keeps a count of tokens in an imported body", () => {
+    const result = parseCurlCommands(`curl --data '{"password":"abc1234","max_tokens":50}' "https://api.example.com"`, { sanitize: true })
+    const http = result.nodes.find((node) => node.type === "http-request")
+
+    expect(JSON.parse(http?.type === "http-request" ? http.config.body ?? "" : "")).toEqual({ password: "[FILTERED]", max_tokens: 50 })
+  })
+
   it("redacts a mixed JSON body leaf while keeping references (HAR)", () => {
     const result = parseHarData(
       harWithRequest({
