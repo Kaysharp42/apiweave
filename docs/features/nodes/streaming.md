@@ -41,7 +41,7 @@ The output body carries the collected messages, a count and a `termination` valu
 | **Finish trigger** | Assertion-like rules evaluated against each matching event. All rules must match the same event to close the connection. Paths support `event`, `id`, raw `data`, and JSON `data.*` fields |
 | **Timeout (seconds)** | Maximum time to wait. Set to `0` only with a finish trigger to wait until that state arrives |
 | **Extract variables** | Name-and-path pairs stored as workflow variables, for example `eventPayload` ← `response.body.events[0].data` |
-| **Follow redirects** / **Verify TLS certificates** | HTTP transport controls, both enabled by default |
+| **Follow redirects** / **Verify TLS certificates** | HTTP transport controls, both enabled by default. A redirect to another origin treats credentials as for an [HTTP request](http.md) |
 | **Continue if stream test fails** | Whether a failed stream test lets the run continue |
 
 A stream that watches order updates:

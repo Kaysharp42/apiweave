@@ -2,7 +2,7 @@ import type { Response } from "undici"
 import type { CookieJar } from "tough-cookie"
 import { MAX_RESPONSE_BODY_BYTES } from "../../db/constants"
 import { withoutCutSecret } from "../secret_masker"
-import { toHeaderRecord, type SafeHttp } from "../safe_http"
+import { toHeaderRecord, type OriginBound, type SafeHttp } from "../safe_http"
 import { STREAM_MAX_CAPTURE_BYTES, StreamHandshakeError, type StreamAdapter, type StreamCollection, type StreamHandshake, type StreamMessage } from "../stream_listener"
 
 export interface SseAdapterOptions {
@@ -13,6 +13,7 @@ export interface SseAdapterOptions {
   readonly sslVerify: boolean
   readonly followRedirects: boolean
   readonly cookieJar?: CookieJar
+  readonly originBound: OriginBound
   readonly timeoutMs: number
   /** The run's secrets: an error body cut short does not end in part of one. */
   readonly maskedValues: readonly string[]
@@ -33,11 +34,11 @@ export class SseAdapter implements StreamAdapter {
   public constructor(private readonly options: SseAdapterOptions) {}
 
   public async open(): Promise<void> {
-    const { http, url, headers, signal, sslVerify, followRedirects, cookieJar, timeoutMs } = this.options
+    const { http, url, headers, signal, sslVerify, followRedirects, cookieJar, originBound, timeoutMs } = this.options
     const response = await http.safeFetch(
       url,
       { method: "GET", headers, signal },
-      { followRedirects, rejectUnauthorized: sslVerify, timeoutMs, ...(cookieJar ? { cookieJar } : {}) },
+      { followRedirects, rejectUnauthorized: sslVerify, timeoutMs, originBound, ...(cookieJar ? { cookieJar } : {}) },
     )
     this.response = response
     this.statusCode = response.status

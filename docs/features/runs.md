@@ -185,7 +185,7 @@ The video is drawn from the stored run each time, so any run in history can be w
 
 The video never shows bodies, headers or query strings. It does show request paths and hosts, page addresses, the names of saved values, checked values, error messages and page screenshots. A checked value is hidden when its name or content looks like a secret.
 
-Secrets are painted over in screenshots, but moving pictures cannot be painted over. So a step keeps none when it types a secret, or when a secret is on the page before or after it. **A secret that appears and disappears within one step can still be in the video.**
+Secrets are painted over in screenshots, but moving pictures cannot be painted over. So a step keeps none when it types a secret, or when a secret is on the page before or after it. **A secret that appears and disappears within one step can still be in the video.** So can one that the check cannot find, such as a secret in an image: see [what a screenshot covers](../reference/known-limitations.md#browser-steps).
 
 A load run's iterations have no video. To watch every workflow of a project run in one video, see [Watch a Project Run](projects.md#watch-a-project-run).
 

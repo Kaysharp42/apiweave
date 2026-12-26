@@ -32,6 +32,8 @@ export const RunResultSchema = z
     // Empty means none were sent; absent means nothing was recorded (a request
     // that never left, or a run recorded before this field existed).
     sentCookies: z.array(SentCookieSchema).optional(),
+    // What an HTTP or SSE node's redirect to another origin did not take along: header names, never values.
+    redirectWarning: z.string().optional(),
     request: RunJsonValueSchema.nullable().optional(),
     response: RunJsonValueSchema.nullable().optional(),
     error: z.string().nullable().optional(),

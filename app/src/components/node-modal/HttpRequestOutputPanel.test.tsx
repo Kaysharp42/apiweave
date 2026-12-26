@@ -9,6 +9,20 @@ const output = {
   ],
 };
 
+describe("HttpRequestOutputPanel redirect warning", () => {
+  it("shows above a refused step's response what a redirect did not take along", () => {
+    const redirectWarning = "Not sent to http://other.test after a redirect to another origin: x-api-key.";
+    render(
+      <HttpRequestOutputPanel
+        node={{ id: "http-1", type: "http-request", position: { x: 0, y: 0 }, data: { label: "Get", config: {}, executionStatus: "error" } }}
+        initialConfig={{}}
+        output={{ statusCode: 401, redirectWarning }}
+      />,
+    );
+    expect(screen.getByText(redirectWarning)).toBeInTheDocument();
+  });
+});
+
 describe("HttpRequestOutputPanel extractor warning", () => {
   it("lists each miss above a passed step's response only", () => {
     const panel = (executionStatus: "success" | "error") => (

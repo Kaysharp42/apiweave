@@ -220,7 +220,7 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       rememberSecretField(stuck, unanswered)
       const capture = await capturePage(stuck, [])
       expect(capture.screenshot).toBeUndefined()
-      expect(capture.note).toBe("The screenshot could not be taken.")
+      expect(capture.note).toBe("No screenshot: the page could not be checked for secrets in time.")
     } finally {
       await stuck.close()
     }
@@ -243,7 +243,8 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       expect(frame).toBeDefined()
       const capture = await capturePage(closed, [], { screenshot: true, ariaSnapshot: "- heading \"Closed\"" })
       expect(capture.screenshot).toBeUndefined()
-      expect(capture.note).toBe("The screenshot could not be taken.")
+      // Neither frame answers while the inner one loads, so it stops at the first check.
+      expect(capture.note).toBe("No screenshot: the page could not be checked for secrets in time.")
       const element = await frame!.frameElement()
       try {
         expect(await element.evaluate((node) => node.hasAttribute("data-apiweave-sensitive"))).toBe(false)
