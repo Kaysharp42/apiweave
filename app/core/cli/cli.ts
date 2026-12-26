@@ -31,6 +31,7 @@ import { convertPostmanCollection, isPostmanCollection } from "../services/postm
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
+import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
@@ -71,8 +72,10 @@ import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
 export interface CliIo {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
-  readonly stdout: { write(text: string): unknown; readonly isTTY?: boolean }
-  readonly stderr: { write(text: string): unknown }
+  readonly stdout: { write(text: LogText): unknown; readonly isTTY?: boolean }
+  readonly stderr: { write(text: LogText): unknown }
+  /** Told the run's secret masker, for what is printed outside `runCli`. */
+  readonly onMask?: (mask: (text: string) => string) => void
 }
 
 export const EXIT_PASSED = 0
@@ -84,7 +87,7 @@ export const SECRET_ENV_PREFIX = "APIWEAVE_SECRET_"
 
 const REPORTERS = new Set(["cli", "junit", "html"])
 
-export const USAGE = `Usage: apiweave run <path> [options]
+export const USAGE = logText`Usage: apiweave run <path> [options]
 
 Runs a workspace repository (a folder holding .apiweave/format.json: every
 project, or the one picked with --project), a workflow export (.json), a
@@ -149,14 +152,16 @@ class UsageError extends Error {}
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   let mask = <T>(value: T): T => value
   const fail = (message: string): number => {
-    io.stderr.write(mask(`apiweave: ${message}\n`))
+    io.stderr.write(logText`apiweave: ${mask(message)}\n`)
     return EXIT_USAGE
   }
   let options: CliOptions | "help"
   try {
     options = parseCliArgs(argv, io.cwd)
   } catch (error) {
-    return fail(`${errorMessage(error)}\n\n${USAGE}`)
+    const code = fail(errorMessage(error))
+    for (const text of [logText`\n`, USAGE, logText`\n`]) io.stderr.write(text)
+    return code
   }
   if (options === "help") {
     io.stdout.write(USAGE)
@@ -165,6 +170,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   try {
     const secrets = collectSecrets(options, io.env)
     mask = createSecretMasker(secrets.values())
+    io.onMask?.(mask)
     return await execute(options, secrets, io, mask)
   } catch (error) {
     return fail(errorMessage(error))
@@ -459,7 +465,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const imported = repository === undefined
       ? await importFile(bundle, postmanEnvironment, options, workspaceId, repos)
       : importRepository(repository, options, rows !== undefined, workspaceId, repos)
-    for (const note of imported.notes) io.stderr.write(mask(`apiweave: ${note}\n`))
+    for (const note of imported.notes) io.stderr.write(logText`apiweave: ${mask(note)}\n`)
     const { targets } = imported
 
     // -------- Environment --------
@@ -890,7 +896,7 @@ function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, evide
     if (!options.reporters.has(format)) continue
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     fs.writeFileSync(filePath, buildReport(format, masked, format === "html" ? evidence?.relativeTo(path.dirname(filePath)) : fromCwd), "utf8")
-    if (options.reporters.has("cli")) io.stdout.write(`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
+    if (options.reporters.has("cli")) io.stdout.write(logText`${format === "junit" ? "JUnit" : "HTML"} report: ${filePath}\n`)
   }
 }
 

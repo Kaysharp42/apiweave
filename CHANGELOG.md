@@ -11,6 +11,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.1]
+
+### Security
+
+- **Check pipelines that ran `apiweave run` against a system that others could control.** The command printed text from the tested system (page text, response values, console output, errors and names) as it was, and CI systems obey some lines of a log as commands. On Azure Pipelines and TeamCity such a line can set variables or parameters that later steps use; on GitHub Actions it can set a step's outputs, turn commands off, mask text or add false annotations. A gRPC server could also reach the log through metadata that the gRPC library refused, even when the run passed. Releases since 0.12.0 are affected, the gRPC way since 1.1.0. Such text is now printed as plain log lines: each further line of a value starts with `| `, control characters show as `�`, and command markers are broken up. Update to 1.7.1. If someone you do not trust could control what a tested system returned, review what those jobs did after the run, and rotate the secrets that their later steps could use.
+
 ## [1.7.0] — 2026-12-24
 
 > **Upgrade note: the first start upgrades the database and deletes older screenshots and backups.** Earlier versions cannot open the upgraded database. Screenshots of passed steps older than the newest 10 runs of each workflow are deleted, and older database backups are deleted once the backup for this upgrade is complete.

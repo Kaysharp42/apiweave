@@ -4,6 +4,11 @@ import type { TlsClientOptions } from "./network"
 import { schemaFromReflection } from "./grpc_reflection"
 import { GrpcSchemaError, schemaFromProtoFiles, unaryMethod, type GrpcSchema } from "./grpc_schema"
 
+// By default grpc-js prints metadata it refuses, as the server wrote it. Whoever sets its verbosity asks for its log.
+if (process.env["GRPC_NODE_VERBOSITY"] === undefined && process.env["GRPC_VERBOSITY"] === undefined) {
+  grpc.setLogVerbosity(grpc.logVerbosity.NONE)
+}
+
 /** Where a call goes and how its channel is secured. */
 export interface GrpcConnection {
   /** `host:port`. */

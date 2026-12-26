@@ -10,6 +10,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import type { Workflow } from "@shared/types/Workflow"
 import type { LoadRun } from "@shared/types/LoadRun"
+import { logSafeValues, type LogText } from "./log_text"
 
 /**
  * JUnit XML and HTML reports of a finished workflow run or project run.
@@ -832,9 +833,9 @@ function consoleCase(testCase: ReportCase, width: number, paint: (style: string,
  * summary table. `color` adds ANSI colours; leave it off for NO_COLOR or a
  * non-TTY stream.
  */
-export function buildConsoleReport(input: ReportInput, color: boolean, evidence?: ReportEvidenceLookup): string {
+export function buildConsoleReport(input: ReportInput, color: boolean, evidence?: ReportEvidenceLookup): LogText {
   const paint = (style: string, text: string): string => (color ? `${style}${text}${ANSI.reset}` : text)
-  const report = toReport(input, evidence)
+  const report = logSafeValues(toReport(input, evidence))
   const lines: string[] = [paint(ANSI.bold, report.title) + paint(ANSI.dim, ` · ${report.status}`), ""]
   for (const suite of report.suites) {
     const suiteOutcome: Outcome = suite.status === "completed" ? "passed" : notRun(suite) ? "skipped" : "failed"
@@ -870,7 +871,7 @@ export function buildConsoleReport(input: ReportInput, color: boolean, evidence?
       lines.push(...report.load.breachedThresholds.map((breach) => `  ${breach}`))
     }
   }
-  return lines.join("\n")
+  return lines.join("\n") as LogText
 }
 
 // -------------------- Entry points --------------------
