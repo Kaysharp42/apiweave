@@ -52,13 +52,21 @@ A project bundle is a JSON file with `"type": "aweproject"` and `"schemaVersion"
 The headless runner is `apiweave run <path>` from the `@apiweave/cli` package (or `node dist/cli/apiweave.cjs` in a source checkout).
 
 - **Documented flags and aliases are stable.** The options printed by `apiweave run --help` — for example `--project`, `-w/--workflow`, `-e/--env`, `--secret`, `-r/--reporter`, `--iteration-data`, `--bail` and `--timeout-request` — keep their names, short forms and meaning in 1.x. New optional flags may be added.
-- **Exit codes are the contract.**
+- **Exit codes are the contract.** Those of `apiweave run`:
 
   | Code | Meaning |
   | --- | --- |
   | `0` | Every run passed (including `--help`). |
   | `1` | At least one test failed. |
   | `2` | Usage or configuration error; nothing ran. |
+
+  Those of `apiweave upload`:
+
+  | Code | Meaning |
+  | --- | --- |
+  | `0` | Sent (including `--help`), or not taken only because the server is read-only. |
+  | `2` | Refused by the server, or a usage or set-up error. |
+  | `4` | Not sent: no answer, a certificate that is not trusted, or stopped. |
 
   A 1.x release does not add another successful exit code or reuse one of these for a different outcome.
 

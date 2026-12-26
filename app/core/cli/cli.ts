@@ -48,6 +48,8 @@ import type { BundleRecords } from "./bundle_runs"
 import { readBundleContext, readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { planWorkflows, workflowsNotRun, type PlannedWorkflow } from "./not_run"
+import { readProxy } from "./proxy"
+import { runUpload } from "./upload"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
@@ -60,7 +62,8 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
 
 /**
- * `apiweave run <file>`: the headless runner CI uses. Plain Node — no Electron,
+ * The command line CI uses. `apiweave upload` is in `upload.ts`; here is
+ * `apiweave run <file>`, the headless runner. Plain Node — no Electron,
  * keychain or MCP — so it runs under the `node` a CI image already has.
  *
  * CI has no APIWeave database, so the run starts from files: a workspace
@@ -99,6 +102,7 @@ export const SECRET_ENV_PREFIX = "APIWEAVE_SECRET_"
 const REPORTERS = new Set(["cli", "junit", "html"])
 
 export const USAGE = `Usage: apiweave run <path> [options]
+       apiweave upload <bundle>... [options]   (apiweave upload --help)
 
 Runs a workspace repository (a folder holding .apiweave/format.json: every
 project, or the one picked with --project), a workflow export (.json), a
@@ -178,6 +182,7 @@ const KEEP_EVERY_RUN: StorageSettings = {
 class UsageError extends Error {}
 
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  if (argv[0] === "upload") return runUpload(argv.slice(1), io)
   let mask = <T>(value: T): T => value
   const fail = (message: string): number => {
     io.stderr.write(mask(`apiweave: ${message}\n`))
@@ -405,17 +410,7 @@ function parseContract(raw: string | undefined): ContractMode | undefined {
  * Verification lives here, not in the HTTP client, so WebSocket and gRPC get it too.
  */
 function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>, env: CliIo["env"], cwd: string): NetworkConfig {
-  const proxy = options.proxy ?? env["HTTPS_PROXY"] ?? env["https_proxy"] ?? env["HTTP_PROXY"] ?? env["http_proxy"]
-  const noProxy = env["NO_PROXY"] ?? env["no_proxy"]
-  if (proxy !== undefined && proxy !== "") {
-    let parsed: URL | undefined
-    try {
-      parsed = new URL(proxy)
-    } catch {
-      parsed = undefined
-    }
-    if (parsed === undefined || !["http:", "https:"].includes(parsed.protocol)) throw new UsageError("the proxy must be an http:// or https:// URL")
-  }
+  const proxy = readProxy(options.proxy, env)
   const clientCertificates = options.clientCerts.map((spec) => {
     const separator = spec.indexOf("=")
     const files = separator < 0 ? [] : spec.slice(separator + 1).split(",").map((part) => part.trim())
@@ -437,8 +432,7 @@ function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>
     })
   })
   return {
-    ...(proxy ? { proxy } : {}),
-    ...(noProxy ? { noProxy } : {}),
+    ...proxy,
     ca: loadCaCertificates(options.caCerts),
     useSystemCa: options.useSystemCa,
     ...(options.insecure ? { rejectUnauthorized: false } : {}),
