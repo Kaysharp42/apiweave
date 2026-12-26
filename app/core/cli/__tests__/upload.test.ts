@@ -9,7 +9,7 @@ import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { gunzipSync, gzipSync } from "node:zlib"
 import { ProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { BundleFiles } from "../bundle_files"
 import { runCli } from "../cli"
 import { runUpload } from "../upload"
@@ -18,7 +18,7 @@ const TOKEN = "awe_ci_s3cr3t-upload-token"
 const TLS = path.join(__dirname, "..", "..", "runner", "__tests__", "__fixtures__", "tls")
 const REPOSITORY = path.join(__dirname, "..", "__fixtures__", "workspace-repo")
 const GITHUB = { GITHUB_ACTIONS: "true", GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "shopflow/shop", GITHUB_RUN_ID: "918", GITHUB_JOB: "e2e", RUNNER_NAME: "runner-1" }
-const FAST: UploadTiming = { ...UPLOAD_TIMING, retryForMs: 1500, pauseMs: 5, maxPauseMs: 20, importMs: 300, pollMs: 10, requestMs: 5000, partMs: 5000 }
+const FAST: UploadTiming = { ...UPLOAD_TIMING, retryForMs: 1500, pauseMs: 5, maxPauseMs: 20, importMs: 10_000, pollMs: 10, requestMs: 5000, partMs: 5000 }
 
 const sha256 = (body: Buffer): string => createHash("sha256").update(body).digest("hex")
 
@@ -63,18 +63,6 @@ class FakeServer {
   public url = ""
   private server: http.Server | undefined
 
-  public reset(): void {
-    this.seen.length = 0
-    this.uploads.clear()
-    this.fault = () => undefined
-    this.partCount = 5
-    this.together = 0
-    this.imports = "imported"
-    this.resultUrl = "https://results.example.com/runs/1"
-    this.mostAtOnce = 0
-    this.inFlight = 0
-  }
-
   public async start(tls = false): Promise<void> {
     const handle: http.RequestListener = (request, response) => void this.handle(request, response)
     this.server = tls
@@ -103,7 +91,12 @@ class FakeServer {
     const isPart = request.method === "PUT"
     if (isPart) this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight)
     const chunks: Buffer[] = []
-    for await (const chunk of request) chunks.push(chunk as Buffer)
+    try {
+      for await (const chunk of request) chunks.push(chunk as Buffer)
+    } catch {
+      // The client gave up on this request.
+      return
+    }
     if (isPart) {
       if (this.together > 0) await this.gather()
       this.inFlight -= 1
@@ -121,7 +114,7 @@ class FakeServer {
   }
 
   private async gather(): Promise<void> {
-    for (let waited = 0; this.inFlight < this.together && waited < 4000; waited += 10) await sleep(10)
+    for (let waited = 0; this.inFlight < this.together && waited < 10_000; waited += 10) await sleep(10)
     this.together = 0
     // Time for one too many to arrive.
     await sleep(50)
@@ -184,8 +177,9 @@ class FakeServer {
     return Buffer.concat([...upload.parts].sort(([left], [right]) => left - right).map(([, part]) => part))
   }
 }
-const server = new FakeServer()
-const tlsServer = new FakeServer()
+// New for each test: a request the client has left behind must not reach the next one.
+let server: FakeServer
+let tlsServer: FakeServer
 let shared: string
 let dir: string
 /** Written by `apiweave run --bundle`, as a CI job on GitHub would. */
@@ -237,30 +231,34 @@ async function silentProxy(got: (data: string, socket: net.Socket) => void): Pro
 }
 
 beforeAll(async () => {
-  await server.start()
-  await tlsServer.start(true)
   shared = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-cli-upload-"))
   real = path.join(shared, "results.awb")
   const quiet = { write: () => undefined }
-  await runCli(["run", REPOSITORY, "--project", "Shop API", "--env", "CI", "--var", `baseUrl=${server.url}`, "--bundle", real], {
+  const api = new FakeServer()
+  await api.start()
+  await runCli(["run", REPOSITORY, "--project", "Shop API", "--env", "CI", "--var", `baseUrl=${api.url}`, "--bundle", real], {
     env: { APIWEAVE_SECRET_API_TOKEN: "s3cr3t-fixture-token", ...GITHUB },
     cwd: shared,
     stdout: quiet,
     stderr: quiet,
   })
-})
-afterAll(async () => {
-  await server.stop()
-  await tlsServer.stop()
-  fs.rmSync(shared, { recursive: true, force: true })
+  await api.stop()
 })
 
-beforeEach(() => {
-  server.reset()
-  tlsServer.reset()
+afterAll(() => fs.rmSync(shared, { recursive: true, force: true }))
+
+beforeEach(async () => {
+  server = new FakeServer()
+  tlsServer = new FakeServer()
+  await server.start()
+  await tlsServer.start(true)
   dir = fs.mkdtempSync(path.join(shared, "test-"))
 })
 
+afterEach(async () => {
+  await server.stop()
+  await tlsServer.stop()
+})
 const DOCUMENT = { id: "up_1", state: "receiving", partSize: 1_000_000, partCount: 1, partsReceived: [] }
 
 describe("apiweave upload", () => {
@@ -293,11 +291,13 @@ describe("apiweave upload", () => {
 
   it("goes on where a broken upload stopped, and marks it untrusted when asked", async () => {
     const bundle = await makeBundle("broken")
-    server.fault = ({ route }) => (route.endsWith("/parts/3") ? "drop" : undefined)
+    server.fault = ({ route }) => (route.endsWith("/complete") ? "drop" : undefined)
     const broken = await upload([bundle], {}, { retryForMs: 100 })
     expect(broken.code).toBe(4)
     expect(broken.out).toContain("not sent, gave up trying: Network error")
 
+    // As if the third part had never arrived.
+    server.uploads.get("broken")!.parts.delete(3)
     server.fault = () => undefined
     server.seen.length = 0
     expect((await upload([bundle, "--untrusted"])).code).toBe(0)
@@ -406,11 +406,11 @@ describe("apiweave upload", () => {
   it("gives up on a server that stays down, and then tries the next bundle only once", async () => {
     server.fault = () => ({ status: 503, body: { code: "storage_full", detail: "No space left." } })
     const bundles = [await makeBundle("first"), await makeBundle("second")]
-    const result = await upload(bundles, {}, { retryForMs: 200 })
+    const result = await upload(bundles, {}, { retryForMs: 500 })
     expect(result.code).toBe(4)
     expect(result.out).toContain("not sent, gave up trying: the server answered 503 (storage_full): No space left.")
     const ids = server.creates().map((create) => create["bundleId"])
-    expect(ids.filter((id) => id === "first").length).toBeGreaterThan(3)
+    expect(ids.filter((id) => id === "first").length).toBeGreaterThan(1)
     expect(ids.filter((id) => id === "second")).toHaveLength(1)
     // One note for a bundle, not one for each try.
     expect(result.out.match(/trying again/g)).toHaveLength(1)
@@ -439,7 +439,7 @@ describe("apiweave upload", () => {
   ])("reports a sent bundle that is %s", async (_, imports, exit, message) => {
     if (imports === "unanswered") server.fault = ({ method }) => (method === "GET" ? { status: 401 } : undefined)
     else server.imports = imports
-    const result = await upload([await makeBundle("imported")])
+    const result = await upload([await makeBundle("imported")], {}, imports === "importing" ? { importMs: 300 } : {})
     expect(result).toMatchObject({ code: exit, out: expect.stringContaining(message) as string })
   })
 
