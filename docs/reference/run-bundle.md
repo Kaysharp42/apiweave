@@ -103,7 +103,7 @@ An entry of `plan`:
 | `startedAt`, `completedAt`, `durationMs` | Null when it never got that far |
 | `error`, `failureMessage`, `failedNodes` | Why it did not complete |
 | `failureKind` | That of the first failed step |
-| `projectRunId`, `iteration` | Its project run and its data row, `index` of `count` from 1. Both null for a called run. The values of the row are not in the bundle |
+| `projectRunId`, `iteration` | Its project run and its data row, `index` of `count` from 1. Both null for a called run. The row itself is not in the bundle; a step's [evidence](#evidencerunidjson) has the values its request carried |
 | `calledBy` | For a called run the `runId` and `nodeId` that called it, and `item`, the index in a for-each from 0. When the call was stopped, `nodeId` is null and `runId` is the run the chain of calls began with |
 | `secretNames` | The secrets it used, by name |
 | `steps` | In the order they ran, without Start and End |
@@ -143,7 +143,7 @@ An object by `nodeId`. Which runs have such a file:
 
 | Field | Meaning |
 |---|---|
-| `request` | `method` and `url`, the step's address. An HTTP step that sent something also has `headers`, `body` and `bodySizeBytes`. `body` is the text as sent, or for a multipart form a list of fields: `name` and `value`, or `name`, `fileName`, `type` and `sizeBytes`, never a file's contents. A body of bytes has `binary` and its size only, and `truncated` marks one cut at 1 MiB. After a redirect, `redirectedTo` (`method`, `url`) says where it led, and `headers` and `body` are those of that last request. Credentials read `<SECRET>`: see [what a run keeps of a request](../features/nodes/http.md#what-a-run-keeps-of-a-request) |
+| `request` | `method` and `url`, the step's address. An HTTP step that sent, or tried to send, something also has `headers`, `body` and `bodySizeBytes`. `body` is the text as sent, or for a multipart form a list of fields: `name` and `value`, or `name`, `fileName`, `type` and `sizeBytes`, never a file's contents. A body of bytes has `binary` and its size only, and `truncated` marks one cut at 1 MiB. After a redirect, `redirectedTo` (`method`, `url`) says where it led, and `headers` and `body` are those of that last request. `notSent` means that no connection was made. Credentials, by place and by name, read `<SECRET>`: see [what a run keeps of a request](../features/nodes/http.md#what-a-run-keeps-of-a-request) |
 | `requestBody` | Like `responseBody`, instead of `request.body` when that is over 16 KB. A form's fields are `application/json` |
 | `response` | `statusCode`, `headers`, `body`. A body of more than 1 MiB is cut and marked `truncated`; one that is no text is in base64, with `bodyEncoding` |
 | `responseBody` | `blob`, `size`, `mediaType` and `truncated`, instead of `response.body` when that is over 16 KB. The text is what the server sent: never show it as a web page |
@@ -195,7 +195,7 @@ What masking cannot do:
 
 ## Changes to the format
 
-A new optional field, a new file or a new value in a list keeps the version, so ignore what you do not know. A removed or renamed field, or one with another meaning, gets a new version number.
+A new optional field, a new file or a new value in a list keeps the version, so a reader ignores what it does not know. A removed or renamed field, or one with another meaning, gets a new version number.
 
 ## Related
 

@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib"
 import { expect } from "vitest"
 import {
   RunBundleEvidenceSchema,
+  RunBundleFilmSchema,
   RunBundleLoadSchema,
   RunBundleManifestSchema,
   RunBundleReportSchema,
@@ -18,7 +19,6 @@ import {
   type RunBundleWorkflow,
 } from "@shared/run-bundle/format"
 import type { RunFilm } from "@shared/types/RunFilm"
-import { RunFilmSchema } from "@shared/zod-schemas/RunFilmSchema"
 
 export interface OpenedBundle {
   readonly manifest: RunBundleManifest
@@ -73,8 +73,14 @@ export function openBundle(target: string): OpenedBundle {
   const all = <T>(folder: string, parse: (value: unknown) => T): T[] => names(folder).map((name) => parse(read(name)))
   const report = RunBundleReportSchema.strict().parse(read("report.json"))
   const runs = all("runs", (value) => RunBundleRunSchema.strict().parse(value))
-  const films = all("films", (value) => RunFilmSchema.parse(value))
-  const evidence = new Map(names("evidence").map((name) => [path.basename(name, ".json"), RunBundleEvidenceSchema.parse(read(name))]))
+  // A schema drops the fields it does not know: what the writer wrote must come back whole.
+  const whole = <T>(parse: (value: unknown) => T) => (value: unknown): T => {
+    const parsed = parse(value)
+    expect(parsed).toEqual(value)
+    return parsed
+  }
+  const films = all("films", whole((value) => RunBundleFilmSchema.parse(value)))
+  const evidence = new Map(names("evidence").map((name) => [path.basename(name, ".json"), whole((value) => RunBundleEvidenceSchema.parse(value))(read(name))]))
   const blobs = new Map(names("blobs").map((name) => [path.basename(name), entries.get(name)!]))
 
   expect(runs.map((run) => run.runId)).toEqual(expect.arrayContaining(report.runIds))

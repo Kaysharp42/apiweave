@@ -38,7 +38,10 @@ function RequestBody({ request }: { request: ShownRequest }) {
   const { body, binary, bodySizeBytes, headers } = request;
   if (typeof body === "string") {
     return (
-      <pre className="max-h-96 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word shadow-inset">
+      <pre
+        tabIndex={0}
+        aria-label="Request body"
+        className="focus-visible:outline-2 focus-visible:outline-(--aw-primary) max-h-96 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word shadow-inset">
         {body}
       </pre>
     );
@@ -64,19 +67,8 @@ function RequestBody({ request }: { request: ShownRequest }) {
   return <p className="text-body text-text-secondary">No body was sent.</p>;
 }
 
-/** What a run really sent for one step, with credentials already hidden: the "request" tab. */
-export function SentRequestView({
-  tab,
-  request,
-}: {
-  tab: string;
-  request: ResponseInspectorProps["request"];
-}) {
-  if (tab !== "request" || !request) return null;
-  return <SentRequest request={request} />;
-}
-
-function SentRequest({ request }: { request: ShownRequest }) {
+/** What a run sent for one step, with credentials already hidden. */
+export function SentRequestView({ request }: { request: ShownRequest }) {
   const headers = Object.entries(request.headers);
   const { body, redirectedTo } = request;
   const bodyText =
@@ -86,10 +78,20 @@ function SentRequest({ request }: { request: ShownRequest }) {
 
   return (
     <div className="space-y-4">
-      <Card title="Sent request" icon={Send} headingLevel={3}>
+      <Card
+        title={request.notSent ? "Request not sent" : "Sent request"}
+        icon={Send}
+        headingLevel={3}
+      >
         <p className="font-mono text-xs break-all text-text-primary">
           {request.method} {request.url}
         </p>
+        {request.notSent && (
+          <p className="mt-2 text-xs text-text-secondary">
+            No connection was made, so the server received nothing. This is what
+            would have been sent.
+          </p>
+        )}
         {redirectedTo && (
           <p className="mt-2 text-xs break-all text-text-secondary">
             Redirected. The headers and body below are those of the last request:{" "}

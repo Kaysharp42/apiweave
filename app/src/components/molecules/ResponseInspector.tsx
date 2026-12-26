@@ -3,6 +3,7 @@ import {
   useState,
   type ComponentType,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import {
   JsonViewer,
@@ -142,16 +143,26 @@ const RESPONSE_TABS: TabItem[] = [
 
 const REQUEST_TAB: TabItem = { key: "request", icon: Send, label: "Request" };
 
-/** The tab strip and the tab it shows: a run that did not record the request keeps the tabs it had. */
+/** The tab strip and what it shows: a run that did not record the request keeps the tabs it had. */
 function tabsFor(
   activeTab: ResponseInspectorTab,
   request: ResponseInspectorProps["request"],
-): { tabs: TabItem[]; shownTab: ResponseInspectorTab } {
-  if (request)
-    return { tabs: [...RESPONSE_TABS, REQUEST_TAB], shownTab: activeTab };
+): {
+  tabs: TabItem[];
+  shownTab: ResponseInspectorTab;
+  panelName: string;
+  requestPanel: ReactNode;
+} {
+  const tabs = request ? [...RESPONSE_TABS, REQUEST_TAB] : RESPONSE_TABS;
+  const shownTab = activeTab === "request" && !request ? "tree" : activeTab;
   return {
-    tabs: RESPONSE_TABS,
-    shownTab: activeTab === "request" ? "tree" : activeTab,
+    tabs,
+    shownTab,
+    panelName: tabs.find((tab) => tab.key === shownTab)?.label ?? "",
+    requestPanel:
+      shownTab === "request" && request ? (
+        <SentRequestView request={request} />
+      ) : null,
   };
 }
 
@@ -725,7 +736,10 @@ export function ResponseInspector({
     bodyText,
     request,
   );
-  const { tabs, shownTab } = tabsFor(activeTab, request);
+  const { tabs, shownTab, panelName, requestPanel } = tabsFor(
+    activeTab,
+    request,
+  );
   const showJsonPreview = isJsonContent(contentType, response.body, bodyFormat);
   const showHtmlPreview = isHtmlContent(contentType, bodyFormat);
   const showImagePreview = isImageContent(contentType, bodyFormat);
@@ -999,6 +1013,7 @@ export function ResponseInspector({
       </div>
 
       <PanelTabs
+        textOnly
         tabs={tabs}
         activeTab={shownTab}
         onTabChange={(key) => setActiveTab(key as ResponseInspectorTab)}
@@ -1008,8 +1023,9 @@ export function ResponseInspector({
         id={`panel-tab-${shownTab}`}
         role="tabpanel"
         className="flex flex-1 min-h-0 flex-col gap-4"
+        aria-label={panelName}
       >
-        <SentRequestView tab={shownTab} request={request} />
+        {requestPanel}
         {shownTab === "tree" && (
           <Card
             title="Response body tree"

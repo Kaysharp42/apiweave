@@ -2,18 +2,19 @@ import { FormData } from "undici"
 import type { SentFormField } from "@shared/types/SentFormField"
 import type { SentRequest } from "@shared/types/SentRequest"
 import { MAX_RESPONSE_BODY_BYTES } from "../db/constants"
-import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../services/secret_utils"
+import { hideFieldValue, hideNamedValues } from "../services/hide_named_values"
+import { SECRET_PLACEHOLDER, isSentSensitiveName, redactUrlForRunHistory } from "../services/secret_utils"
 import type { OutgoingRequest } from "./safe_http"
 import { withoutCutSecret } from "./secret_masker"
 
 /*
  * What run history keeps of an HTTP request. A credential is hidden here by
- * where it is, whatever its value; the run's masker then hides every secret
- * value wherever else it appears.
+ * where it is and by its name, whatever its value; the run's masker then hides
+ * every secret value wherever else it appears.
  */
 
-/** Header and query parameter names whose value is never kept. */
-const CREDENTIAL_NAME = /^(?:authorization|proxy-authorization|cookie)$|token|secret|passw(?:or)?d|api[-_]?key|session|signature/i
+/** Query parameters that sign somebody in or sign an address, under names too plain to hide anywhere else. */
+const ADDRESS_ONLY_NAME = /^(?:code|ticket|samlresponse|key|sig)$/i
 
 interface SentRequestContext {
   /** The address the step asked for: a request that went elsewhere was redirected. */
@@ -33,21 +34,26 @@ export function sentRequest(sent: OutgoingRequest, context: SentRequestContext):
   const headers = Object.fromEntries(
     Object.entries(sent.headers).map(([name, value]) => [
       name,
-      CREDENTIAL_NAME.test(name) || authHeaders.has(name.toLowerCase()) ? SECRET_PLACEHOLDER : value,
+      isSentSensitiveName(name) || authHeaders.has(name.toLowerCase()) ? SECRET_PLACEHOLDER : value,
     ]),
   )
   const redirected = sent.url !== context.url || sent.method !== context.method.toUpperCase()
   return {
     headers,
     ...sentBody(sent, context),
-    ...(redirected ? { redirectedTo: { method: sent.method, url: redirectAddress(sent.url, Object.keys(context.authQuery)) } } : {}),
+    // A redirect's fragment is never sent.
+    ...(redirected ? { redirectedTo: { method: sent.method, url: storedAddress(sent.url.split("#")[0]!, Object.keys(context.authQuery)) } } : {}),
+    ...(sent.started ? {} : { notSent: true }),
   }
 }
 
-/** An address a server chose: no userinfo, no fragment (never sent), and nothing that signs it. */
-function redirectAddress(url: string, authQuery: readonly string[]): string {
-  const [sent = url] = url.split("#")
-  return maskQuery(redactUrlForRunHistory(sent), (name) => CREDENTIAL_NAME.test(name) || name === "sig" || authQuery.includes(name))
+/**
+ * An address as run history keeps it: no userinfo, and `<SECRET>` for the value
+ * of every parameter authentication added or whose name says it is a
+ * credential. Nothing else is rewritten.
+ */
+export function storedAddress(url: string, authQuery: readonly string[]): string {
+  return maskQuery(redactUrlForRunHistory(url), (name) => authQuery.includes(name) || ADDRESS_ONLY_NAME.test(name) || isSentSensitiveName(name))
 }
 
 type SentBody = Pick<SentRequest, "body" | "binary" | "bodySizeBytes" | "truncated">
@@ -57,7 +63,7 @@ function sentBody({ body, headers }: OutgoingRequest, { form, secrets }: SentReq
   if (body === undefined || body === null) return {}
   if (typeof body === "string") {
     const kept = cutText(body, MAX_RESPONSE_BODY_BYTES, secrets)
-    return { body: kept, bodySizeBytes: Buffer.byteLength(body), ...(kept === body ? {} : { truncated: true }) }
+    return { body: hideNamedValues(kept), bodySizeBytes: Buffer.byteLength(body), ...(kept === body ? {} : { truncated: true }) }
   }
   const bodySizeBytes = wireSize(body, headers)
   const fields = body instanceof FormData ? body : form
@@ -83,7 +89,7 @@ function formFields(form: FormData, secrets: readonly string[]): SentBody {
       continue
     }
     const kept = cutText(value, Math.max(0, room), secrets)
-    fields.push({ name, value: kept })
+    fields.push({ name, value: hideFieldValue(name, kept) })
     if (kept !== value) return { body: fields, truncated: true }
     room -= Buffer.byteLength(value)
   }
@@ -98,8 +104,10 @@ function cutText(text: string, maxBytes: number, secrets: readonly string[]): st
 }
 
 /** `url` with the value of every query parameter `hidden` names replaced, and nothing else rewritten. */
-export function maskQuery(url: string, hidden: (name: string) => boolean): string {
-  return url.replace(/([?&])([^=&#]+)=[^&#]*/g, (all, separator: string, raw: string) => {
+function maskQuery(url: string, hidden: (name: string) => boolean): string {
+  return url.replace(/([?&])([^=&#]+)=([^&#]+)/g, (all, separator: string, raw: string, value: string) => {
+    // A placeholder nothing filled is no credential, and says what the step lacks.
+    if (/^(?:\{\{|%7B%7B).*(?:\}\}|%7D%7D)$/i.test(value)) return all
     let name = raw
     try {
       name = decodeURIComponent(raw.replace(/\+/g, " "))

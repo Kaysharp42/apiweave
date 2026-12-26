@@ -9,7 +9,9 @@ import { RunResultSchema } from "@shared/zod-schemas"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { decompressText } from "../../db/blobs"
 import { EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import { buildNodeEvidencePage } from "../../services/run_evidence"
 import { DynamicFunctions } from "../dynamic_functions"
+import { storedAddress } from "../sent_request"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { buildHtmlReport, buildJUnitReport } from "../reporters"
 import { SafeHttp } from "../safe_http"
@@ -32,7 +34,7 @@ afterEach(async () => {
 })
 
 /** Run `nodes` one after another and read back what history keeps. */
-async function runSteps(nodes: readonly WorkflowNode[], secrets: Record<string, string> = {}) {
+async function runSteps(nodes: readonly WorkflowNode[], secrets: Record<string, string> = {}, load = false) {
   const runs = new RunRepository(db.kvStore, () => DEFAULT_STORAGE_SETTINGS)
   const workflows = new WorkflowRepository(db.kvStore)
   const workspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Local", slug: "local" }).workspaceId
@@ -41,7 +43,12 @@ async function runSteps(nodes: readonly WorkflowNode[], secrets: Record<string, 
     workspaceId,
     name: "sent",
     nodes: all,
-    edges: all.slice(1).map((node, index) => ({ edgeId: `e${index}`, source: all[index]!.nodeId, target: node.nodeId })),
+    edges: all.slice(1).map((node, index) => ({
+      edgeId: `e${index}`,
+      source: all[index]!.nodeId,
+      target: node.nodeId,
+      ...(all[index]!.type === "sse" ? { sourceHandle: "complete" } : {}),
+    })),
   })
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
@@ -49,13 +56,15 @@ async function runSteps(nodes: readonly WorkflowNode[], secrets: Record<string, 
     runs, workflows, environments: new EnvironmentRepository(db.kvStore), http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
     resolveSecret: async (name) => ({ plaintext: secrets[name] ?? null, scopeType: "workspace" }),
   })
-  const runId = scheduler.enqueue({ workspaceId, workflowId: workflow.workflowId })
+  const runId = scheduler.enqueue({ workspaceId, workflowId: workflow.workflowId, ...(load ? { iteration: { groupId: "load", index: 1, count: 1, load: true as const } } : {}) })
   await scheduler.whenFinished(runId)
   const run = runs.getById(runId)!
   const sent = (nodeId: string): SentRequest & { method: string; url: string } =>
     run.results.find((result) => result.nodeId === nodeId)!.request as unknown as SentRequest & { method: string; url: string }
   const reports = buildJUnitReport({ kind: "run", run, workflow }) + buildHtmlReport({ kind: "run", run, workflow })
-  return { run, sent, reports }
+  /** What an agent is shown of that request. */
+  const evidence = (nodeId: string) => buildNodeEvidencePage(run, { nodeIds: [nodeId], sections: ["request"] }, () => false).items[0]!.request
+  return { run, sent, reports, evidence }
 }
 
 /** Everything the run wrote, large bodies unpacked. The workflow itself is not part of a run. */
@@ -210,10 +219,12 @@ describe("the request run history keeps", () => {
     const limit = 1024 * 1024
     const secret = "MARKsecretacrossthecut"
     const text = `${"é".repeat((limit - 10) / 2)}{{secrets.EDGE}}tail`
-    const { sent } = await runSteps(
+    const { sent, evidence } = await runSteps(
       [
         step("text", { method: "POST", url: `${api.base}/text`, bodyType: "raw", body: text }),
-        step("form", { method: "POST", url: `${api.base}/form`, bodyType: "form-data", formDataEntries: rows({ big: text, after: "x" }) }),
+        step("form", { method: "POST", url: `${api.base}/form`, bodyType: "form-data", formDataEntries: rows({ big: text }) }),
+        // A field that fills the limit exactly leaves no room for the next one.
+        step("full", { method: "POST", url: `${api.base}/full`, bodyType: "form-data", formDataEntries: rows({ big: "a".repeat(limit - 3), after: "x" }) }),
       ],
       { EDGE: secret },
     )
@@ -222,20 +233,22 @@ describe("the request run history keeps", () => {
     expect(whole).toBeGreaterThan(limit)
     expect(sent("text")).toMatchObject({ truncated: true, bodySizeBytes: whole })
     const kept = sent("text").body as string
+    expect(evidence("text")).toMatchObject({ storedTruncated: true })
     expect(kept.endsWith("é")).toBe(true)
     expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(limit)
     expect(sent("form")).toMatchObject({ truncated: true, body: [{ name: "big" }] })
+    expect(sent("full")).toMatchObject({ truncated: true, body: [{ name: "big" }] })
     expect(runTables()).not.toContain("MARK")
     // A long body is stored apart, compressed, like a long response.
-    expect(db.kvStore.query("SELECT field FROM run_node_blobs WHERE field = 'request.body'")).toHaveLength(2)
+    expect(db.kvStore.query("SELECT field FROM run_node_blobs WHERE field = 'request.body'")).toHaveLength(3)
   })
 
   it("keeps a file's name and size, never its contents", async () => {
     const api = await serve()
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-sent-"))
     const file = path.join(dir, "invoice.pdf")
-    fs.writeFileSync(file, "MARKfilecontents")
-    const form = { method: "POST", bodyType: "form-data", formDataEntries: [{ key: "note", value: "hello" }, { key: "upload", type: "file", value: file }] }
+    fs.writeFileSync(file, "MARKfilecontents".padEnd(4321, "."))
+    const form = { method: "POST", bodyType: "form-data", headers: rows({ "X-Pin": "{{secrets.PIN}}" }), formDataEntries: [{ key: "note", value: "hello" }, { key: "upload", type: "file", value: file }] }
     const { sent } = await runSteps(
       [
         step("form", { ...form, url: `${api.base}/form` }),
@@ -243,7 +256,8 @@ describe("the request run history keeps", () => {
         step("signed", { ...form, url: `${api.base}/signed`, auth: { type: "awsSigV4", awsSigV4: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "{{secrets.AWS}}", region: "eu-west-1", service: "s3" } } }),
         step("binary", { method: "POST", url: `${api.base}/binary`, bodyType: "binary", fileUploads: [{ type: "path", value: file, mimeType: "application/pdf" }] }),
       ],
-      { AWS: AWS_SECRET },
+      // A secret that reads as the file's size: the size is no secret and stays a number.
+      { AWS: AWS_SECRET, PIN: "4321" },
     )
     fs.rmSync(dir, { recursive: true, force: true })
 
@@ -251,12 +265,12 @@ describe("the request run history keeps", () => {
     for (const [index, nodeId] of ["form", "signed"].entries()) {
       const kept = sent(nodeId)
       expect({ ...kept, headers: lower(kept.headers) }, nodeId).toMatchObject({
-        body: [{ name: "note", value: "hello" }, { name: "upload", fileName: "invoice.pdf", sizeBytes: 16 }],
+        body: [{ name: "note", value: "hello" }, { name: "upload", fileName: "invoice.pdf", sizeBytes: 4321 }],
         bodySizeBytes: api.received[index]!.body.length,
         headers: { "content-type": api.received[index]!.headers["content-type"] },
       })
     }
-    expect(sent("binary")).toMatchObject({ binary: true, bodySizeBytes: 16 })
+    expect(sent("binary")).toMatchObject({ binary: true, bodySizeBytes: 4321 })
     expect(lower(sent("binary").headers)["content-type"]).toBe("application/pdf")
     expect(sent("binary").body).toBeUndefined()
     expect(runTables()).not.toContain("MARK")
@@ -278,6 +292,125 @@ describe("the request run history keeps", () => {
     // Credentials did not cross to the other origin, so none are listed.
     expect(lower(sent("temporary").headers)["authorization"]).toBeUndefined()
     expect(JSON.stringify(run.results.map((result) => result.request))).not.toContain("MARK")
+  })
+
+  it("hides a typed credential in a body by its name, however the body is built", async () => {
+    const api = await serve()
+    const body = (nodeId: string, config: Record<string, unknown>) => step(nodeId, { method: "post", url: `${api.base}/${nodeId}`, ...config })
+    const { sent, evidence } = await runSteps([
+      body("json", { bodyType: "json", body: '{"user":"ada","password":"MARKjson"}' }),
+      body("urlencoded", { bodyType: "x-www-form-urlencoded", urlEncodedEntries: rows({ user: "ada", password: "MARK&=form" }) }),
+      body("form", { bodyType: "form-data", formDataEntries: rows({ passwd: "MARKfield", token: "{{env.UNSET}}", profile: '{"apiKey":"MARKnested"}' }) }),
+      body("xml", { bodyType: "raw", body: "<login><user>ada</user><passphrase>MARKxml</passphrase></login>" }),
+    ])
+
+    expect(api.received.every((request) => request.body.toString().includes("MARK"))).toBe(true)
+    expect(sent("json").body).toBe('{"user":"ada","password":"<SECRET>"}')
+    expect(sent("urlencoded").body).toBe("user=ada&password=<SECRET>")
+    expect(sent("form").body).toEqual([{ name: "passwd", value: "<SECRET>" }, { name: "token", value: "{{env.UNSET}}" }, { name: "profile", value: '{"apiKey":"<SECRET>"}' }])
+    expect(sent("xml").body).toBe("<login><user>ada</user><passphrase><SECRET></passphrase></login>")
+    expect(evidence("json")!.preview).toContain("<SECRET>")
+    expect(JSON.stringify(["json", "urlencoded", "form", "xml"].map(evidence))).not.toContain("MARK")
+    // A method written in small letters is the same request, not a redirect.
+    expect(sent("json")).not.toHaveProperty("redirectedTo")
+    expect(runTables()).not.toContain("MARK")
+  })
+
+  it("hides what authentication adds to the address of a stream, a socket and a redirect", async () => {
+    const api = await serve((request, response) => {
+      if (request.url.startsWith("/events")) response.writeHead(200, { "content-type": "text/event-stream" }).write("data: one\n\n")
+      else if (request.url.startsWith("/moved")) response.writeHead(307, { Location: "/there?k=MARKquery" }).end()
+      else if (request.url.startsWith("/there")) ok(request, response)
+      else response.writeHead(401).end()
+    })
+    const auth = { type: "apiKey", apiKey: { key: "k", value: "MARKquery", addTo: "query" } }
+    const { sent } = await runSteps([
+      { nodeId: "sse", type: "sse", position: { x: 0, y: 0 }, config: { url: `${api.base}/events?ticket=MARKticket`, auth, maxEvents: 1, timeout: 2 } },
+      step("moved", { url: `${api.base}/moved`, auth }),
+      { nodeId: "socket", type: "websocket", position: { x: 0, y: 0 }, config: { url: `${api.base.replace("http", "ws")}/socket`, auth, timeout: 2 } },
+    ])
+
+    expect(sent("sse").url).toBe(`${api.base}/events?ticket=<SECRET>&k=<SECRET>`)
+    expect(sent("socket").url).toBe(`${api.base.replace("http", "ws")}/socket?k=<SECRET>`)
+    expect(sent("moved")).toMatchObject({ url: `${api.base}/moved?k=<SECRET>`, redirectedTo: { url: `${api.base}/there?k=<SECRET>` } })
+    expect(JSON.stringify([sent("sse"), sent("socket"), sent("moved")])).not.toContain("MARK")
+  })
+
+  it.each([
+    ["names that sign somebody in", "/cb?code=a&Ticket=b&SAMLResponse=c&key=d&sig=e&state=f", "/cb?code=<SECRET>&Ticket=<SECRET>&SAMLResponse=<SECRET>&key=<SECRET>&sig=<SECRET>&state=f"],
+    ["an encoded name", "/?pass%77ord=a&client%5Fsecret=b&page=2", "/?pass%77ord=<SECRET>&client%5Fsecret=<SECRET>&page=2"],
+    ["userinfo", "https://ada:hunter2@api.test/x", "https://api.test/x"],
+    ["nothing to hide", "/?token=&password={{env.P}}&code=%7B%7Bc%7D%7D&keys=1", "/?token=&password={{env.P}}&code=%7B%7Bc%7D%7D&keys=1"],
+  ])("keeps an address with %s", (_case, url, kept) => {
+    expect(storedAddress(url, [])).toBe(kept)
+  })
+
+  it("says that a request no connection was made for was not sent", async () => {
+    const api = await serve((request, response) => {
+      if (request.url === "/answered") ok(request, response)
+    })
+    const closed = await startServer(ok)
+    await closed.close()
+    const send = (nodeId: string, url: string, config: Record<string, unknown> = {}) => step(nodeId, { method: "POST", url, bodyType: "raw", body: "payload", timeout: 0.5, ...config })
+    const { sent, evidence } = await runSteps([
+      send("answered", `${api.base}/answered`),
+      send("timeout", `${api.base}/timeout`),
+      send("refused", `${closed.base}/refused`),
+      send("unknown-host", "http://nowhere.invalid/"),
+      send("userinfo", api.base.replace("//", "//ada:pw@")),
+      send("blocked-port", "http://127.0.0.1:25/"),
+    ])
+
+    for (const nodeId of ["answered", "timeout"]) expect(sent(nodeId), nodeId).not.toHaveProperty("notSent")
+    for (const nodeId of ["refused", "unknown-host"]) expect(sent(nodeId), nodeId).toMatchObject({ notSent: true, body: "payload" })
+    expect(evidence("refused")).toMatchObject({ notSent: true })
+    expect(evidence("answered")).not.toHaveProperty("notSent")
+    // `fetch` refuses these before it has a request to send: nothing is claimed about one.
+    for (const nodeId of ["userinfo", "blocked-port"]) {
+      expect(sent(nodeId), nodeId).not.toHaveProperty("headers")
+      expect(sent(nodeId), nodeId).not.toHaveProperty("body")
+    }
+  })
+
+  it("keeps the request whose redirect was refused, without the credentials it named", async () => {
+    const api = await serve((_request, response) => {
+      response.writeHead(307, { Location: "http://ada:MARKpassword@elsewhere.invalid/" }).end()
+    })
+    const { run, sent } = await runSteps([step("moved", { method: "POST", url: `${api.base}/moved`, bodyType: "raw", body: "payload" })])
+
+    expect(run.results[0]!.status).toBe("failed")
+    expect(sent("moved")).toMatchObject({ body: "payload" })
+    expect(sent("moved")).not.toHaveProperty("redirectedTo")
+    expect(JSON.stringify(sent("moved"))).not.toContain("MARK")
+  })
+
+  it("keeps the refused request when no new OAuth token can be had for a second try", async () => {
+    let tokens = 0
+    const api = await serve((request, response) => {
+      if (request.url !== "/token") response.writeHead(401).end()
+      else if (tokens++ === 0) response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ access_token: "MARKtoken", expires_in: 600 }))
+      else response.writeHead(400).end()
+    })
+    const auth = { type: "oauth2", oauth2: { grantType: "client_credentials", tokenUrl: `${api.base}/token`, clientId: "cli", clientSecret: "{{secrets.CLIENT}}" } }
+    const { sent } = await runSteps([step("api", { method: "POST", url: `${api.base}/api`, bodyType: "raw", body: "payload", auth })], { CLIENT: "cli-secret" })
+
+    expect(api.received.map((request) => request.url)).toEqual(["/token", "/api", "/token"])
+    expect(sent("api")).toMatchObject({ body: "payload" })
+    expect(lower(sent("api").headers)["authorization"]).toBe("<SECRET>")
+  })
+
+  it("keeps no single request of a load run", async () => {
+    const api = await serve()
+    const { sent } = await runSteps([step("post", { method: "POST", url: `${api.base}/?code=MARK`, bodyType: "raw", body: "payload", expectedStatus: 500 })], {}, true)
+    expect(sent("post")).toEqual({ method: "POST", url: `${api.base}/?code=<SECRET>` })
+  })
+
+  it("has nothing a later step of the workflow can read", async () => {
+    const api = await serve()
+    const { run } = await runSteps([
+      step("first", { url: `${api.base}/first`, extractors: { got: "sent.headers", auth: "authQuery" } }),
+    ])
+    expect(JSON.stringify(run.results[0])).not.toMatch(/"(?:got|auth)":/)
   })
 
   it("still reads a run recorded before the request was kept", () => {

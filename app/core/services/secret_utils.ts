@@ -128,11 +128,20 @@ function containsIndirectionRef(value: string): boolean {
  * ------------------------------------------------------------------------- */
 
 /**
+ * The words that make a name a credential's: the one list. A payload leaving
+ * the app is matched at the end of a key name, a sent request anywhere in it.
+ */
+const SENSITIVE_WORDS = "token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential|session|signature"
+
+/**
  * Key names whose values are withheld from a payload leaving the app. Matched
  * against a camelCase-normalized key, so `apiKeys`, `userTokens` and
  * `masterKek` are caught the same way their snake_case spellings are.
  */
-const SYNC_SENSITIVE_NAME_RE = /(?:^|[_-])(token|password|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential)s?$/
+const SYNC_SENSITIVE_NAME_RE = new RegExp(`(?:^|[_-])(${SENSITIVE_WORDS})s?$`)
+
+/** What a header, field or parameter of a sent request is also hidden for. */
+const SENT_SENSITIVE_NAME_RE = new RegExp(`${SENSITIVE_WORDS}|(?:access|auth)[_-]?key|authorization|authentication|cookie|jwt`, "i")
 
 /**
  * Exact names that carry credentials without matching the pattern above:
@@ -151,6 +160,15 @@ const SYNC_SENSITIVE_EXACT: ReadonlySet<string> = new Set([
 export function isSyncSensitiveKey(key: string): boolean {
   const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").trim().toLowerCase()
   return isSecretKey(key) || SYNC_SENSITIVE_NAME_RE.test(normalized) || SYNC_SENSITIVE_EXACT.has(normalized)
+}
+
+/**
+ * True if run history, a bundle and an agent must not see the value under this
+ * name of a sent request. Wider than the export rule: a request is only read,
+ * never run again, so hiding too much costs less than hiding too little.
+ */
+export function isSentSensitiveName(name: string): boolean {
+  return isSyncSensitiveKey(name) || SENT_SENSITIVE_NAME_RE.test(name)
 }
 
 /**
@@ -764,7 +782,8 @@ const URL_USERINFO_RE = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
  * were applied. A value a server puts in an address — a sign-in code, a signed
  * link, a session id — is therefore stored as it was; the run's own
  * `{{secrets.*}}` values are masked wherever they appear. The tutorial and
- * the MCP guide say so where testers and agents read run history.
+ * the MCP guide say so where testers and agents read run history. The address of
+ * a sent request hides credential parameters too: `storedAddress`.
  */
 export function redactUrlForRunHistory(value: string): string {
   return value.replace(URL_USERINFO_RE, "$1")

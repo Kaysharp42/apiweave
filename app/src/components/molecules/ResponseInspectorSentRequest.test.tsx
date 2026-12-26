@@ -49,4 +49,40 @@ describe("ResponseInspector sent request", () => {
       screen.queryByRole("tab", { name: "Request" }),
     ).not.toBeInTheDocument();
   });
+
+  test("says where a redirect went, that a body was cut and that bytes are not shown", () => {
+    render(
+      <ResponseInspector
+        response={{ status: 0, headers: {}, body: null, responseTime: 0 }}
+        request={{
+          method: "POST",
+          url: "https://api.test/items",
+          headers: {},
+          binary: true,
+          truncated: true,
+          notSent: true,
+          redirectedTo: { method: "GET", url: "https://api.test/moved" },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Request not sent")).toBeInTheDocument();
+    expect(screen.getByText(/the server received nothing/)).toBeInTheDocument();
+    expect(screen.getByText("GET https://api.test/moved")).toBeInTheDocument();
+    expect(screen.getByText("Body truncated to first 1 MB")).toBeInTheDocument();
+    expect(screen.getByText(/Its\s+contents are not kept/)).toBeInTheDocument();
+  });
+
+  test("counts a request without a body as 0 B", async () => {
+    const user = userEvent.setup();
+    render(
+      <ResponseInspector
+        response={{ status: 200, headers: {}, body: {}, responseTime: 1 }}
+        request={{ method: "GET", url: "https://api.test/", headers: {} }}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Timing" }));
+    expect(screen.getByText("0 B")).toBeInTheDocument();
+  });
 });

@@ -57,7 +57,7 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
-  /** Called before each hop is sent with the request that goes out. It carries real credentials. */
+  /** Called for each hop the client accepts, with the request that goes out. It carries real credentials. */
   readonly onSend?: (request: OutgoingRequest) => void
 }
 
@@ -65,9 +65,11 @@ export type SafeFetchOptions = {
 export type OutgoingRequest = {
   readonly url: string
   readonly method: string
-  /** Replaced by the headers the client dispatches, once it does. Names may be in any case. */
-  headers: Readonly<Record<string, string>>
+  /** Names may be in any case. */
+  readonly headers: Readonly<Record<string, string>>
   readonly body: RequestInit["body"]
+  /** Set once there is a connection and the request is being written to it. */
+  started: boolean
 }
 
 export class SafeHttp {
@@ -400,9 +402,9 @@ function withJarCookies(init: RequestInit, jar: CookieJar | undefined, url: stri
 }
 
 /**
- * Report one hop to `onSend`, and return `dispatcher` wrapped to complete the
- * report: `fetch` adds its default headers only on the way out. The wrapper
- * shares the dispatcher's connection pools.
+ * `dispatcher` wrapped to report one hop to `onSend`. Only there is the request
+ * final: `fetch` has added its default headers, and a request it refuses never
+ * arrives. The wrapper shares the dispatcher's connection pools.
  */
 function watched(
   dispatcher: Dispatcher | undefined,
@@ -410,16 +412,21 @@ function watched(
   url: string,
   onSend: (request: OutgoingRequest) => void,
 ): Dispatcher {
-  const request: OutgoingRequest = {
-    url,
-    method: (init.method ?? "GET").toUpperCase(),
-    headers: Object.fromEntries(new Headers(init.headers)),
-    body: init.body,
-  }
-  onSend(request)
   return (dispatcher ?? getGlobalDispatcher()).compose((dispatch) => (options, handler) => {
-    // `fetch` passes its headers as a name to value record.
-    request.headers = { ...(options.headers as Record<string, string>) }
+    const request: OutgoingRequest = {
+      url,
+      method: (init.method ?? "GET").toUpperCase(),
+      // `fetch` passes its headers as a name to value record.
+      headers: { ...(options.headers as Record<string, string>) },
+      body: init.body,
+      started: false,
+    }
+    onSend(request)
+    const start = handler.onRequestStart?.bind(handler)
+    handler.onRequestStart = (controller, context) => {
+      request.started = true
+      start?.(controller, context)
+    }
     return dispatch(options, handler)
   })
 }

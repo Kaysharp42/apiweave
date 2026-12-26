@@ -632,6 +632,7 @@ export class RunScheduler {
         mask: masker,
         maskValue,
         maskedValues: () => [...maskedValues],
+        ...(run.iteration?.load === true ? { recordRequests: false } : {}),
         ...(browserSession !== undefined ? { browserSession } : {}),
         ...(browserResolution.kind === "refused" ? { browserRefusal: browserResolution.message } : {}),
         ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),

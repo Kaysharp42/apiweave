@@ -5,7 +5,7 @@ import { FormData as UndiciFormData, Response as UndiciResponse, type RequestIni
 import { DynamicFunctions } from "./dynamic_functions"
 import { CookieJar } from "tough-cookie"
 import { SafeHttp, SafeUrlError, describeNetworkError, type OutgoingRequest } from "./safe_http"
-import { maskQuery, sentRequest } from "./sent_request"
+import { sentRequest, storedAddress } from "./sent_request"
 import { OAuthError, oauthAccessToken, type OAuthTokenCache } from "./oauth"
 import { AuthError } from "./auth_error"
 import { signAwsSigV4 } from "./aws_sigv4"
@@ -250,6 +250,8 @@ export interface ExecutorDeps {
    * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
+  /** False on a load run, which keeps no single request: building the record would only slow it. */
+  readonly recordRequests?: boolean
   /**
    * Secrets the caller holds that the run may never look up, such as one typed
    * into a workflow. Painted over in screenshots and kept out of footage, like
@@ -471,6 +473,13 @@ export interface ExecuteOptions {
 /** How every refusal to read a rerun's seeded value starts; the scheduler passes it through to history. */
 export const RERUN_REFUSED = "Not rerun:"
 
+/**
+ * What only run history reads off a node result. Symbols, so that no variable
+ * path or placeholder of the workflow can reach them.
+ */
+const SENT = Symbol("sent")
+const AUTH_QUERY = Symbol("authQuery")
+
 export interface NodeResult {
   readonly status: string
   readonly statusCode?: number
@@ -508,9 +517,9 @@ export interface NodeResult {
   /** http-request: the cookies the request carried (names and source, never values). */
   readonly sentCookies?: readonly SentCookie[]
   /** http-request: the last request that went out, its credentials already hidden. */
-  readonly sent?: SentRequest
+  readonly [SENT]?: SentRequest
   /** Query parameters authentication added: run history keeps their names only. */
-  readonly credentialQuery?: readonly string[]
+  readonly [AUTH_QUERY]?: readonly string[]
   readonly assertionEvaluations?: readonly AssertionEvaluation[]
   readonly extractorOutcomes?: readonly ExtractorOutcome[]
   /** Every request a retrying http-request node sent; the rest of the result is the last one's. */
@@ -1628,7 +1637,13 @@ export class WorkflowExecutor {
 
   // -------------------- HTTP request --------------------
 
-  private async executeHttpRequest(node: WorkflowNode, cancelSignal?: AbortSignal, forceRefreshToken = false): Promise<NodeResult> {
+  private async executeHttpRequest(
+    node: WorkflowNode,
+    cancelSignal?: AbortSignal,
+    /** Set on the second try of an OAuth request: what the first one sent. */
+    refused?: { readonly sent: OutgoingRequest | undefined },
+  ): Promise<NodeResult> {
+    const forceRefreshToken = refused !== undefined
     const config = node.config ?? {}
     const bodyType = config["bodyType"] as string | undefined
     // JSON-RPC over HTTP is always a POST, whatever method the node was left on.
@@ -1655,7 +1670,7 @@ export class WorkflowExecutor {
     const authQuery: Record<string, string> = {}
     const withExtractorOutcomes = (result: NodeResult): NodeResult => {
       const hidden = Object.keys(authQuery)
-      const named = hidden.length > 0 ? { ...result, credentialQuery: hidden } : result
+      const named = hidden.length > 0 ? { ...result, [AUTH_QUERY]: hidden } : result
       return extractors ? { ...named, extractorOutcomes: this.extractVariables(node.nodeId, extractors, named) } : named
     }
 
@@ -1760,10 +1775,8 @@ export class WorkflowExecutor {
     const sentCookies = new SentCookieLog()
     // The last hop of the last request: a redirect or a Digest answer replaces it.
     let outgoing: OutgoingRequest | undefined
-    const sentFields = (): Pick<NodeResult, "sent"> => outgoing === undefined ? {} : {
-      sent: sentRequest(outgoing, {
-        url, method, form, authHeaders, authQuery, secrets: this.maskedValues(),
-      }),
+    const record = (request: OutgoingRequest | undefined): Pick<NodeResult, typeof SENT> => request === undefined ? {} : {
+      [SENT]: sentRequest(request, { url, method, form, authHeaders, authQuery, secrets: this.maskedValues() }),
     }
     const startTime = Date.now()
 
@@ -1786,7 +1799,7 @@ export class WorkflowExecutor {
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
         onCookiesSent: sentCookies.record,
-        onSend: (request: OutgoingRequest) => { outgoing = request },
+        ...(this.deps.recordRequests === false ? {} : { onSend: (request: OutgoingRequest) => { outgoing = request } }),
         ...(useCookieJar ? { cookieJar: this.cookieJar } : {}),
       }
       let response = await this.deps.http.safeFetch(url, fetchInit, fetchOptions)
@@ -1803,7 +1816,9 @@ export class WorkflowExecutor {
       // early): fetch a fresh one and send the request once more.
       if (response.status === 401 && auth?.type === "oauth2" && !forceRefreshToken) {
         await response.body?.cancel()
-        return this.executeHttpRequest(node, cancelSignal, true)
+        const again = await this.executeHttpRequest(node, cancelSignal, { sent: outgoing })
+        // Without a new token nothing more went out: the request the API refused is the one to show.
+        return again[SENT] === undefined ? { ...again, ...record(outgoing) } : again
       }
       const { bytes, truncated } = await this.deps.http.readBodyCapped(response, MAX_RESPONSE_BODY_BYTES)
       const statusCode = response.status
@@ -1888,7 +1903,7 @@ export class WorkflowExecutor {
         },
         ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
         ...sentCookies.field(),
-        ...sentFields(),
+        ...record(outgoing),
       }
 
       return withScripts(result)
@@ -1903,13 +1918,13 @@ export class WorkflowExecutor {
           ...(expectedStatus !== undefined ? { expectedStatus } : {}),
           ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
           ...sentCookies.field(),
-          ...sentFields(),
+          ...record(outgoing),
         })
       }
       return withScripts({
         status: "error",
         ...sentCookies.field(),
-        ...sentFields(),
+        ...record(outgoing),
         // Sent but unanswered (refused, reset, timed out): a retry may get through.
         networkError: true,
         error: cancelSignal?.aborted
@@ -2351,7 +2366,7 @@ export class WorkflowExecutor {
       }
     } catch (authError) {
       if (!(authError instanceof AuthError)) throw authError
-      throw new StreamHandshakeError(authError.message, { method: "GET", url, credentialQuery: Object.keys(authQuery) })
+      throw new StreamHandshakeError(authError.message, { method: "GET", url, [AUTH_QUERY]: Object.keys(authQuery) })
     }
     const eventType = config["eventType"] as string | undefined
     return {
@@ -2362,7 +2377,7 @@ export class WorkflowExecutor {
         maskedValues: this.maskedValues(),
         ...(eventType === undefined ? {} : { eventType }),
       }),
-      request: { method: "GET", url, credentialQuery: Object.keys(authQuery) },
+      request: { method: "GET", url, [AUTH_QUERY]: Object.keys(authQuery) },
       maxMessages: (config["maxEvents"] as number | undefined) ?? 1,
       finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
       extractors: config["extractors"] as Record<string, string> | undefined,
@@ -2400,7 +2415,7 @@ export class WorkflowExecutor {
       this.deps.http.validateWebSocketUrl(url)
     } catch (error) {
       if (error instanceof AuthError || error instanceof SafeUrlError) {
-        throw new StreamHandshakeError(error.message, { method: "GET", url, credentialQuery: Object.keys(authQuery) })
+        throw new StreamHandshakeError(error.message, { method: "GET", url, [AUTH_QUERY]: Object.keys(authQuery) })
       }
       throw error
     }
@@ -2415,7 +2430,7 @@ export class WorkflowExecutor {
       adapter: new WebsocketAdapter({
         url, headers, signal, timeoutMs: timeout * 1000, dispatcher, subprotocols, messages: outbound,
       }),
-      request: { method: "GET", url, credentialQuery: Object.keys(authQuery) },
+      request: { method: "GET", url, [AUTH_QUERY]: Object.keys(authQuery) },
       maxMessages: (config["maxMessages"] as number | undefined) ?? 1,
       finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
       extractors: config["extractors"] as Record<string, string> | undefined,
@@ -4278,11 +4293,10 @@ function toJsonValue(value: unknown): JsonValue {
 /** RunResult.request: only the fields that are actually present on the node result. */
 function buildRunResultRequest(result: NodeResult): JsonValue {
   const url = result["url"]
-  const hidden = result.credentialQuery ?? []
   return toJsonValue({
     ...(typeof result["method"] === "string" ? { method: result["method"] } : {}),
-    ...(typeof url === "string" ? { url: maskQuery(url, (name) => hidden.includes(name)) } : {}),
-    ...result.sent,
+    ...(typeof url === "string" ? { url: storedAddress(url, result[AUTH_QUERY] ?? []) } : {}),
+    ...result[SENT],
   })
 }
 

@@ -296,20 +296,24 @@ The response body is kept up to 1 MiB. A larger body is cut there, the output pa
 
 A run keeps what an HTTP request really sent, and the **Request** tab of the step's result shows it: the method and address, the headers and the body, after placeholders, auth, signing, cookies and the pre-request script, with the headers the HTTP client adds itself. `Host`, `Connection` and what a proxy adds for itself are not listed.
 
-- A request that got no answer, refused or timed out, shows what it sent or tried to send.
+- A request that got no answer, refused or timed out, shows what it sent. When no connection was made at all, the tab says **Request not sent**. A request the HTTP client refuses before trying, such as one to a blocked port, shows its method and address only.
 - After a redirect, the headers and body are those of the last request, and the tab says where it led. For a retried request they are the last attempt's.
 - A text body is kept as it was sent, up to 1 MiB, and marked when it is cut. A form keeps its fields, and for a file its name, type and size. Any other binary body keeps its size only. File contents are never stored.
+- A load run keeps no single request, so its first failures show the method and address only.
 
 **Hidden as `<SECRET>`:**
 
 - Every secret the run knows, wherever it appears, also when the request encodes it (JSON escapes, URL encoding, base64), and every token the run fetched or signed.
-- Whatever their value: `Authorization`, `Proxy-Authorization` and `Cookie`; a header whose name contains `token`, `secret`, `password`, `passwd`, `api-key`, `session` or `signature`; and every header or query parameter the **Auth** tab adds.
+- `Authorization`, `Cookie` and every header or query parameter the **Auth** tab adds, whatever their value.
+- **By name**, the value of a header, a query parameter or a body field whose name contains `token`, `secret`, `password`, `passwd`, `pwd`, `passphrase`, `api key`, `private key`, `access key`, `auth key`, `credential`, `session`, `signature`, `authorization`, `authentication`, `cookie` or `jwt`, as well as the names an export withholds. In an address also `code`, `ticket`, `SAMLResponse`, `key` and `sig`, and a user name and password before the host.
 
-**Still visible:** a credential you typed as plain text into an ordinary field cannot be told from any other value. A `"password"` written into a JSON body, a key in a header with another name, or a token typed into the address is stored as it is, and so is any personal data in a body. A secret shorter than four characters is not masked either. Keep credentials in [secrets](../environments-and-secrets.md) or the **Auth** tab.
+Hiding by name works in JSON, form-encoded, multipart, XML and GraphQL bodies, also JSON inside a form field. Only the value is replaced; the rest of the body stays as it was sent. An empty value, `null`, `true`, `false` and a `{{…}}` placeholder that nothing filled stay visible. A name such as `max_tokens` or `session_timeout` contains one of these words and is hidden too. To see such a value, look at the step, or at its row in your [data file](../data-driven-runs.md).
 
-The request stays in run history and goes into a [run bundle](../../reference/run-bundle.md) unless you pass `--bundle-evidence none`. HTML and JUnit reports and run videos do not contain it. A connected agent can read the method, the address and a preview of the body, with fields named like credentials withheld, but never the request headers.
+**Still visible:** a credential under any other name cannot be told from any other value, and neither can personal data. That includes the rows of a data file: a value from `{{data.…}}` is stored with the request that sent it unless its name hides it. A secret shorter than four characters is not masked either. Keep credentials in [secrets](../environments-and-secrets.md) or the **Auth** tab.
 
-GraphQL, JSON-RPC and SOAP are HTTP requests and are kept the same way. gRPC, WebSocket and SSE steps keep their method and address only (gRPC also the target and RPC). The request for an OAuth token is not kept.
+The request stays in run history and goes into a [run bundle](../../reference/run-bundle.md) unless you pass `--bundle-evidence none`. HTML and JUnit reports and run videos do not contain it. A connected agent can read the method, the address and a preview of the body, but never the request headers.
+
+GraphQL, JSON-RPC and SOAP are HTTP requests and are kept the same way. gRPC, WebSocket and SSE steps keep their method and address only (gRPC also the target and RPC). The same names are hidden in a WebSocket or SSE address. The request for an OAuth token is not kept.
 
 ## Troubleshooting
 

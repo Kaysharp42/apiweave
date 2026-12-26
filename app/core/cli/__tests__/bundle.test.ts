@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import type { RunBundleReport } from "@shared/run-bundle/format"
+import { RunBundleEvidenceSchema, RunBundleFilmSchema, type RunBundleReport } from "@shared/run-bundle/format"
 import { queryNamesOf } from "../bundle_runs"
 import { openBundle, type OpenedBundle } from "./bundle_reader"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
@@ -315,7 +315,7 @@ describe("the evidence of a bundle", () => {
   })
 
   it("holds the headers and body that were sent, which the report files do not", async () => {
-    const body = `{"note":"SENTBODY","token":"{{secrets.API_TOKEN}}","fill":"${"b".repeat(20_000)}"}`
+    const body = `{"note":"SENTBODY","token":"{{secrets.API_TOKEN}}","password":"TYPEDPASSWORD","fill":"${"b".repeat(20_000)}"}`
     const file = projectWith({ method: "POST", bodyType: "raw", headers: [{ key: "X-Trace", value: "SENTHEADER" }], body, url: "{{env.baseUrl}}/down", expectedStatus: 500 })
     await run([file, "-r", "junit,html", ...withUrl()])
     const { evidence, blobs, films, report, runs, text } = open()
@@ -324,9 +324,30 @@ describe("the evidence of a bundle", () => {
     expect(step.request).not.toHaveProperty("body")
     expect(blobs.get(step.requestBody!.blob)!.toString("utf8")).toContain(`{"note":"SENTBODY","token":"<SECRET>"`)
     expect(text).not.toContain(TOKEN)
+    // Typed into the step, and hidden by its name, in the workflow and in what was sent.
+    expect(text).not.toContain("TYPEDPASSWORD")
+    // A reader takes a file a newer writer added fields to.
+    const later = { ...step, later: 1, request: { ...(step.request as object), later: 1 } }
+    expect(RunBundleEvidenceSchema.parse({ step: later })["step"]).not.toHaveProperty("later")
+    expect(RunBundleFilmSchema.parse({ ...films[0]!, later: 1 })).toEqual(films[0])
     // What is made to be passed on: the report files and the films.
     const passedOn = [JSON.stringify([films, report, runs]), ...["apiweave-report.xml", "apiweave-report.html"].map((name) => fs.readFileSync(path.join(dir, name), "utf8"))]
     for (const part of passedOn) expect(part).not.toMatch(/SENTHEADER|SENTBODY/)
+  })
+
+  it("says when a sent body is too long to be all there", async () => {
+    await run([projectWith({ method: "POST", bodyType: "raw", body: "b".repeat(1_100_000), url: "{{env.baseUrl}}/down" }), ...withUrl()])
+    const { evidence, runs } = open()
+    expect(evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!.requestBody).toMatchObject({ truncated: true, size: 1024 * 1024 })
+  })
+
+  it("keeps a file's size a number, also when a secret reads like it", async () => {
+    const upload = path.join(dir, "upload.txt")
+    fs.writeFileSync(upload, "x".repeat(4321))
+    const file = projectWith({ method: "POST", bodyType: "form-data", url: "{{env.baseUrl}}/down", headers: [{ key: "X-Pin", value: "{{secrets.PIN}}" }], formDataEntries: [{ key: "upload", type: "file", value: upload, active: true }] })
+    await run([file, ...withUrl()], { APIWEAVE_SECRET_PIN: "4321" })
+    const { evidence, runs } = open()
+    expect(evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!.request).toMatchObject({ body: [{ name: "upload", sizeBytes: 4321 }] })
   })
 
   it("is only that of failed runs, and of what they called, when asked for", async () => {

@@ -267,9 +267,9 @@ describe("RunScheduler", () => {
         nodeId: "http_1",
         status: "failed",
         error: "Request configuration invalid",
-        // Run history keeps the URL as sent: an environment variable is not a
-        // secret, and only the run's own secret values are masked.
-        request: { url: "ftp://169.254.169.254/auth?token=opaque-credential" },
+        // Run history keeps the URL as sent, except the value of a parameter named
+        // like a credential, whether or not it is a secret.
+        request: { url: "ftp://169.254.169.254/auth?token=<SECRET>" },
       })
     })
 

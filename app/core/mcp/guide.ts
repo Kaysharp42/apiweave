@@ -981,7 +981,9 @@ Workflow node's child run ids, and a browser step's URL, title, expected and
 actual values and masked ARIA snapshot; \`screenshot: true\` also returns that
 step's JPEG, with password fields and every masked value painted over. Its
 \`request\` section is the method, the address and a preview of the body that was
-sent; request headers never cross this bridge.
+sent, with values named like credentials hidden; request headers never cross
+this bridge. \`storedTruncated\` says the stored body was cut, and \`notSent\`
+that no connection was made.
 \`workflows_debugContext\` returns the same kind of bounded evidence around a
 failure: truncated error previews with explicit byte accounting, and a failed
 browser step's URL, title, expected and actual values and the opening of its
@@ -1001,10 +1003,11 @@ masked before storage, so a value the run resolved from a secret reads
 \`<SECRET>\`. Everything else about runs stays metadata-only; to see other
 payloads, open the run in the desktop app.
 
-Addresses: run history keeps an address as the run visited or sent it, losing
-only embedded userinfo — a value the run resolved from a secret reads
-\`<SECRET>\`, but one a server put in an address (a sign-in code, a signed link)
-is stored as it was. Over this bridge, secret-named query parameters are
+Addresses: run history keeps a page address as the run visited it, losing only
+embedded userinfo — a value the run resolved from a secret reads \`<SECRET>\`,
+but one a server put in an address (a sign-in code, a signed link) is stored as
+it was. The address of an HTTP, SSE or WebSocket request also reads \`<SECRET>\`
+for a parameter named like a credential. Over this bridge, secret-named query parameters are
 withheld in every address field: any field named \`url\`, a browser
 \`expect-url\` step's \`expected\` and \`actual\`, and an \`extract\` step's
 \`actual\` when it is a URL. In those fields the value of a query parameter

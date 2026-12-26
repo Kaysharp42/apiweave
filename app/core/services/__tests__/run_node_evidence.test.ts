@@ -125,23 +125,6 @@ async function expectParity(workspaceId: string, runId: string, selection: Evide
 }
 
 describe("RunService.getNodeEvidence", () => {
-  it("withholds a credential by its name from a body kept as sent", () => {
-    const sent = [
-      '{"user":"ada","password":"MARKjson"}',
-      "grant_type=password&client_secret=MARKencoded",
-      [{ name: "api_key", value: "MARKfield" }, { name: "note", value: "kept" }],
-    ]
-    const results: RunResult[] = sent.map((body, index) => ({ nodeId: `n${index}`, status: "failed", duration: 1, request: { method: "POST", url: "https://x.test/", body } }))
-    const workspaceId = createWorkspace()
-    const workflowId = workflows.create({ workspaceId, name: "sent" }).workflowId
-    const { runId } = runs.create({ workspaceId, workflowId })
-    runs.update(runId, { status: "failed", results })
-
-    const page = JSON.stringify(buildNodeEvidencePage(runs.getById(runId)!, { nodeIds: ["n0", "n1", "n2"] }, () => false))
-    expect(page).not.toContain("MARK")
-    for (const kept of ["ada", "grant_type=password", "kept"]) expect(page).toContain(kept)
-  })
-
   it("returns a page byte-identical to the full-read path for a single node", async () => {
     const { workspaceId, runId } = seedEvidenceRun()
     await expectParity(workspaceId, runId, { nodeIds: ["a"] })
