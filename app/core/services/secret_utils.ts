@@ -10,6 +10,7 @@
 
 import type { JsonValue } from "@shared/types/JsonValue"
 import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { findMarkedPlaces, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
 /** Placeholder written in place of a redacted secret value. */
@@ -722,9 +723,26 @@ export function sanitizeExportValue(data: JsonValue): JsonValue {
  * flattens every body to `<SECRET>`, this mode keeps the entry with a redacted
  * value and redacts bodies leaf-by-leaf. See {@link sanitizeKeyValueArray} and
  * {@link sanitizeBodyForAgentRead}.
+ *
+ * On top of that, what a user typed is read by the same rules as the AI prompt
+ * of the JSON editor: by name in every kind of body, script and browser step.
  */
 export function sanitizeAgentReadValue(data: JsonValue): JsonValue {
-  return sanitizeValue(data, "agent-read")
+  return hideTypedContent(sanitizeValue(data, "agent-read"))
+}
+
+/** The fields of a response that hold what a user typed into a workflow, a preset or an environment. */
+const TYPED_CONTENT_FIELDS: ReadonlySet<string> = new Set(["config", "variables", "label", "description", "swaggerDocUrl"])
+
+function hideTypedContent(data: JsonValue): JsonValue {
+  if (Array.isArray(data)) return data.map(hideTypedContent)
+  if (!isRecord(data)) return data
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [
+    key,
+    TYPED_CONTENT_FIELDS.has(key)
+      ? hideWorkflowCredentials(value, SECRET_PLACEHOLDER, key) as JsonValue
+      : hideTypedContent(value),
+  ]))
 }
 
 /**
@@ -811,18 +829,7 @@ function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
  * caller can name them instead of failing with "invalid input".
  */
 export function findRedactedPlaceholders(data: JsonValue, basePath = ""): string[] {
-  if (typeof data === "string") {
-    return data.includes(SECRET_PLACEHOLDER) ? [basePath === "" ? "(root)" : basePath] : []
-  }
-  if (Array.isArray(data)) {
-    return data.flatMap((item, index) => findRedactedPlaceholders(item, `${basePath}[${index}]`))
-  }
-  if (isRecord(data)) {
-    return Object.entries(data).flatMap(([key, value]) =>
-      findRedactedPlaceholders(value, basePath === "" ? key : `${basePath}.${key}`),
-    )
-  }
-  return []
+  return findMarkedPlaces(data, SECRET_PLACEHOLDER, basePath)
 }
 
 /** A secret reference recorded in an export bundle (name + which scope owns it). */

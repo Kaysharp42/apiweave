@@ -949,8 +949,19 @@ an entry with its value replaced:
 \`\`\`
 
 The entry is still there, so you can tell "stored, value withheld" from "never
-saved". Request bodies are redacted leaf by leaf: a plain JSON body comes back
-as written, and only the fields that name or look like credentials are replaced.
+saved". In a body or a message (JSON, form-encoded, multipart, XML and SOAP,
+GraphQL, YAML or \`name: value\` lines, gRPC, WebSocket) only the values under a
+credential's name, or in the shape of a known key, are replaced. So are the
+value a browser step types into a password or key field, the content of an
+uploaded file stored in a node, and in a script a quoted value right after such
+a name. The same holds in presets, environment variables, project exports, merge
+conflicts and node search, which cannot match a withheld value.
+
+It goes by names and a few shapes, so it cannot know every credential. One under
+another name, in a list of JSON-RPC params, in a binary message, in the path of
+an address, in free prose or passed to a script function is shown. Keep
+credentials in secrets.
+
 Cookie values are always withheld. Addresses keep their shape; what they lose
 over this bridge is listed under Run reads below, and is the same for every
 address field.
