@@ -54,8 +54,8 @@ const UploadSchema = z.object({
   partsReceived: z.array(z.number().int()),
   pipelineRun: z.object({ url: z.string().max(2000).optional() }).nullish(),
   rejection: z.object({ code: z.string(), detail: z.string().optional() }).nullish(),
-  // A fact the line may add, not a part of the answer: a value that is not a whole number is left out, not refused.
-  planLeftOut: z.number().int().nonnegative().optional().catch(undefined),
+  // A fact the line may add, not a part of the answer: a value that is not a whole number above 0 is left out, not refused.
+  planLeftOut: z.number().int().positive().optional().catch(undefined),
 })
 
 type Upload = z.infer<typeof UploadSchema>
@@ -328,10 +328,9 @@ function outcome(upload: Upload, wasThere: boolean): string {
 
 /** The workflows of the plan that the server did not store, which only an imported bundle says. */
 function leftOutLine({ state, planLeftOut }: Upload): string[] {
-  const left = state === "imported" ? (planLeftOut ?? 0) : 0
-  if (left === 0) return []
-  if (left === 1) return ["1 planned workflow was not stored: this token does not cover its project."]
-  return [`${left} planned workflows were not stored: this token does not cover their project.`]
+  if (state !== "imported" || planLeftOut === undefined) return []
+  if (planLeftOut === 1) return ["1 planned workflow was not stored: this token does not cover its project."]
+  return [`${planLeftOut} planned workflows were not stored: this token does not cover their project.`]
 }
 
 function refusedAtImport(rejection: Upload["rejection"]): UploadEnd {

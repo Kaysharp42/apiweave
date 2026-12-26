@@ -299,8 +299,13 @@ describe("apiweave upload", () => {
     expect(await upload([real])).toEqual({ code: 0, out: `apiweave: ${real}: uploaded. Result: https://results.example.com/runs/1\napiweave: ${real}: ${line}\n` })
   })
 
+  it("says the same line for a bundle that was already uploaded", async () => {
+    server.planLeftOut = 3
+    await upload([real])
+    expect(await upload([real])).toEqual({ code: 0, out: `apiweave: ${real}: already uploaded. Result: https://results.example.com/runs/1\napiweave: ${real}: 3 planned workflows were not stored: this token does not cover their project.\n` })
+  })
+
   it.each<[string, unknown]>([
-    ["absent", undefined],
     ["null", null],
     ["0", 0],
     ["2.5", 2.5],
