@@ -34,7 +34,7 @@ describe("executedStep", () => {
         },
       ],
     } as unknown as RunResult
-    const run = { results: [], nodeStatuses: {} } as unknown as Pick<Run, "results" | "nodeStatuses">
+    const run = { runId: "run", results: [], nodeStatuses: {} } as unknown as Pick<Run, "runId" | "results" | "nodeStatuses">
 
     const [check] = executedStep(run, result, node).checks
 

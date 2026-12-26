@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import type { SegmentedOption } from "../../types";
 import type { FilmTransportProps } from "../../types/FilmTransportProps";
@@ -18,11 +18,10 @@ function clock(ms: number): string {
 }
 
 /** Play, step, time and speed. Play takes the focus as it appears. */
-export function FilmTransport({ player, totalMs, onPrevious, onNext }: FilmTransportProps) {
-  const playRef = useRef<HTMLSpanElement | null>(null);
+export function FilmTransport({ player, totalMs, onPrevious, onNext, playRef }: FilmTransportProps) {
   useEffect(() => {
     playRef.current?.querySelector("button")?.focus();
-  }, []);
+  }, [playRef]);
 
   return (
     <>

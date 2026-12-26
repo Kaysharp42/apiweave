@@ -7,9 +7,11 @@ import { useFilmPlayer } from "../../hooks/useFilmPlayer";
 import { useFilmSteps } from "../../hooks/useFilmSteps";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { FilmScene } from "../../types/FilmScene";
+import type { FilmSourceLink } from "../../types/FilmSourceLink";
 import type { RunFilmPlayerProps } from "../../types/RunFilmPlayerProps";
 import { FILM_STYLE, loadFilmFonts } from "../../utils/filmStyle";
 import { pictureStep } from "../../utils/filmScene";
+import { sourceLink } from "../../utils/filmSourceLink";
 import { buildFilmTimeline, isGroupable } from "../../utils/filmTimeline";
 import { Button } from "../atoms/Button";
 import { Toggle } from "../atoms/Toggle";
@@ -45,9 +47,14 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
   const timeline = useMemo(() => buildFilmTimeline(film, everyStep), [film, everyStep]);
   const player = useFilmPlayer(timeline.totalMs);
   const { timeMs, seek } = player;
-  const { scene, sceneIndex, previous, next, keepStep, handleKeyDown } = useFilmSteps(timeline, player);
+  const { scene, sceneIndex, previous, next, keepStep, showStep, playRef, handleKeyDown } = useFilmSteps(timeline, player);
   const label = sceneLabel(film, scene);
   const step = film.steps[sceneStep(film, scene)];
+  const link = sourceLink(film, step, timeline, everyStep);
+  const follow = (target: FilmSourceLink) => {
+    setEveryStep(target.everyStep);
+    showStep(target.step);
+  };
 
   const pictured = useMemo(() => {
     const near = timeline.scenes.slice(Math.max(0, sceneIndex - 1));
@@ -68,7 +75,7 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
       <FilmCanvas picture={picture} timeMs={timeMs} label={label} />
       <FilmScrubber film={film} timeline={timeline} timeMs={timeMs} label={label} onSeek={seek} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <FilmTransport player={player} totalMs={timeline.totalMs} onPrevious={previous} onNext={next} />
+        <FilmTransport player={player} totalMs={timeline.totalMs} onPrevious={previous} onNext={next} playRef={playRef} />
         {isGroupable(film) && (
           <Toggle
             label="Every step"
@@ -93,9 +100,18 @@ export function RunFilmPlayer({ film, leftOut = NOTHING, workspaceId, onShowStep
         </div>
       </div>
       {saving.error !== null && <Notice tone="error">{saving.error}</Notice>}
-      <p className="text-xs text-text-secondary">
-        Watch the video before you share it: page screenshots, paths and checked values can show private data.
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs">
+        <p className="text-text-secondary">Watch the video before you share it: page screenshots, paths and checked values can show private data.</p>
+        {link !== null && (
+          <button
+            type="button"
+            onClick={() => follow(link)}
+            className="ml-auto cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+          >
+            Go to the step it read: {link.name}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

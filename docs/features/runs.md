@@ -179,6 +179,8 @@ The step's real duration is written in its caption; the time it stays on screen 
 
 Press **Space** to pause, **←** and **→** to move by step, or drag the slider, where red marks are failed steps. **Show on canvas** closes the video and opens the run with the current step in view.
 
+When a check failed on what an earlier step got back, a link under the video, **Go to the step it read**, names that step. It pauses the video on that step, with its answer on screen. It works inside a called workflow too. There is no link when the check read a variable, when several requests lead to the check, or when the request before it did not run.
+
 **Save video** makes a file of the video at normal speed: a 1920×1080 MP4 without sound, or WebM on a computer that cannot make MP4. The file is named after the workflow and the day it ran, such as `checkout-2026-12-24.mp4`. A video looks the same in every theme, and has `APIWeave` in its corner. **Cancel saving** or closing the player stops it. Watch the video before you share it: page screenshots, paths and checked values can show private data.
 
 The video is drawn from the stored run each time, so any run in history can be watched. Only the moving pictures of browser steps take extra space. They are kept for each workflow's last run and last passing run, up to 50 MB a run, and you can turn them off in [Settings › Storage](app-tour.md#storage-settings). Older runs show screenshots. Load runs, for-each calls and runs from `apiweave run` have no moving pictures. It uses the version of the workflow that ran. When that version is no longer kept, the video cannot list the steps that did not run or some expected values.
