@@ -412,7 +412,8 @@ const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "con
  * GET, and so does 301/302 for a POST; 307/308 resend the method and body.
  * Credentials the user attached (Authorization, Cookie, Proxy-Authorization
  * and what `bound` calls one) are for the origin they named and are dropped
- * when the redirect leaves it. Dropped from the init the chain carries, so a
+ * when the redirect leaves it. What only `bound` calls one stays on the usual
+ * upgrade of its host to HTTPS. Dropped from the init the chain carries, so a
  * redirect back does not get them again.
  */
 function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string, bound: OriginBound | undefined): RequestInit {
@@ -426,8 +427,9 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
   }
   const { origin } = new URL(nextUrl)
   if (new URL(currentUrl).origin !== origin) {
+    const upgrade = isHttpsUpgrade(currentUrl, nextUrl)
     for (const [name, value] of [...headers]) {
-      if (!CREDENTIAL_HEADERS.includes(name) && bound?.isCredential(name, value) !== true) continue
+      if (!CREDENTIAL_HEADERS.includes(name) && (upgrade || bound?.isCredential(name, value) !== true)) continue
       headers.delete(name)
       bound?.onWithheld(name, origin)
     }
@@ -436,13 +438,25 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
 }
 
 /**
+ * The same host name going from HTTP on port 80 to HTTPS on port 443: not
+ * another party, as Python's `requests` has it too.
+ */
+export function isHttpsUpgrade(from: string, to: string): boolean {
+  const before = new URL(from)
+  const after = new URL(to)
+  // A scheme's default port reads as "".
+  return before.protocol === "http:" && after.protocol === "https:" && before.hostname === after.hostname && before.port === "" && after.port === ""
+}
+
+/**
  * The address to request next. A server that redirects elsewhere often copies
  * the query along, an API key in it too: such a parameter is taken out when the
- * origin changes, and the rest stays as the server wrote it.
+ * origin changes (the HTTPS upgrade aside), and the rest stays as the server
+ * wrote it.
  */
 function redirectUrl(currentUrl: string, nextUrl: string, bound: OriginBound | undefined): string {
   const next = new URL(nextUrl)
-  if (bound === undefined || new URL(currentUrl).origin === next.origin) return nextUrl
+  if (bound === undefined || new URL(currentUrl).origin === next.origin || isHttpsUpgrade(currentUrl, nextUrl)) return nextUrl
   const pairs = next.search.slice(1).split("&")
   const kept = pairs.filter((pair) => {
     const [name, value] = [...new URLSearchParams(pair)][0] ?? []

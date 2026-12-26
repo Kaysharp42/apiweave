@@ -15,11 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 
-- **Change a key if a tested system could have redirected a request to a host you do not trust.** When an HTTP or SSE step followed a redirect to another origin (another scheme, host or port), `Authorization` and `Cookie` were removed, but an API key or a JWT in a header of its own went along, and so did any other header that held a secret. An API key or secret in the query went along when the server copied the query into the new address. They now stay with the origin they were written for, and the step's result names what was not sent. Every release since 0.6.0 is affected; releases before 0.12.0 sent `Authorization` and `Cookie` along too.
+- **Change a key if a tested system could have redirected a request to a host you do not trust.** When an HTTP or SSE step followed a redirect to another origin (another scheme, host or port), `Authorization` and `Cookie` were removed, but an API key or a JWT in a header of its own went along, and so did any other header that held a secret. An API key or secret in the query went along when the server copied the query into the new address. They now stay with the origin they were written for, and the step's result names what was not sent. The usual upgrade of one host from `http://` to `https://`, on the default ports, is the exception: there they go along as before, and `Authorization` and `Cookie` are still removed. Every release since 0.6.0 is affected; releases before 0.12.0 sent `Authorization` and `Cookie` along too.
 
 ### Changed
 
-- **A test that redirects to another origin may need a change.** If it relied on an API key or a secret arriving there, for example after a redirect from `http://` to `https://` or to a `www.` host name, the second server now refuses the request. Send the request to that address directly.
+- **A test that redirects to another origin may need a change.** If it relied on an API key or a secret arriving there, for example after a redirect to a `www.` host name or to another port, the second server now refuses the request. Send the request to that address directly.
 
 ## [1.7.0] — 2026-12-24
 
