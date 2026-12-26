@@ -126,6 +126,9 @@ function checkedName(record: Fields, key: string): string | undefined {
 /** A browser step says in its locator or description that it types or reads a password. */
 function typedName(record: Fields, key: string): string | undefined {
   if ((key !== "value" && key !== "text") || !isFields(record["locator"])) return undefined
+  // Several words in a checked text are a message of the page, such as "Password is required".
+  const checked = key === "text" ? record[key] : undefined
+  if (typeof checked === "string" && /\S\s+\S/.test(checked)) return undefined
   return textsIn([record["locator"], record["description"]]).find(isSentSensitiveName)
 }
 
@@ -173,7 +176,11 @@ export function hideWorkflowCredentials(value: unknown, mark: string, key?: stri
  * a reader of a hidden copy sends back would replace the credential it stands for.
  */
 export function findMarkedPlaces(data: unknown, mark: string, path = ""): string[] {
-  if (typeof data === "string") return data.includes(mark) ? [path === "" ? "(root)" : path] : []
+  if (typeof data === "string") {
+    // An address read back holds the mark percent-encoded.
+    const marked = data.includes(mark) || data.toUpperCase().includes(encodeURIComponent(mark))
+    return marked ? [path === "" ? "(root)" : path] : []
+  }
   if (Array.isArray(data)) return data.flatMap((item, index) => findMarkedPlaces(item, mark, `${path}[${index}]`))
   if (!isFields(data)) return []
   return Object.entries(data).flatMap(([key, value]) => findMarkedPlaces(value, mark, path === "" ? key : `${path}.${key}`))

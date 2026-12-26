@@ -10,6 +10,17 @@ import {
 } from "../secret_utils"
 import { isSyncSensitiveKey } from "@shared/credentials/credentials"
 
+describe("what an agent read marks and an export leaves out", () => {
+  it("marks a removed auth value, and keeps a login of references only", () => {
+    const data = {
+      url: "https://{{variables.u}}:{{secrets.P}}@x.test/a",
+      auth: { type: "digest", digest: { username: "u", password: "literal" } },
+    }
+    expect(sanitizeAgentReadValue(data)).toMatchObject({ url: data.url, auth: { digest: { password: "<SECRET>" } } })
+    expect(sanitizeExportValue(data)).toMatchObject({ url: "https://x.test/a", auth: { digest: { password: "" } } })
+  })
+})
+
 describe("sanitizeExportValue", () => {
   it("redacts auth sub-config leaves by structural path, not key-name heuristic", () => {
     const config = {

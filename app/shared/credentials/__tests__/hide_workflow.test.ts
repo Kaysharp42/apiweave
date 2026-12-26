@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { hideWorkflowCredentials } from "../hide_workflow"
+import { findMarkedPlaces, hideWorkflowCredentials } from "../hide_workflow"
 
 const X = "Zq7hunter2Wx"
 const json = JSON.stringify
@@ -9,7 +9,7 @@ const config = (node: Record<string, unknown>): string => hidden({ nodes: [{ con
 describe("hideWorkflowCredentials", () => {
   it.each([
     "pass", "user_pass", "userPass", "db_pass", "passcode", "pin", "totp", "otp", "pw", "creds", "auth",
-    "AccountKey", "signingKey", "encryptionKey",
+    "AccountKey", "signingKey", "encryptionKey", "primaryKey", "primary_key", "secondaryKey",
   ])("hides a value named %s", (name) => {
     expect(config({ body: json({ [name]: X }) })).not.toContain(X)
     expect(config({ url: `https://x.test/?${name}=${X}` })).not.toContain(X)
@@ -72,6 +72,11 @@ describe("hideWorkflowCredentials", () => {
     ["a PEM key", { body: json({ cert: `-----BEGIN PRIVATE KEY-----\nMIIE${X}\n-----END PRIVATE KEY-----` }) }],
     ...["ghp_", "xoxb-", "sk-proj-"].map((shape): [string, { body: string }] => [`a ${shape} key`, { body: json({ note: `${shape}${X}` }) }]),
     ["an AWS access key id", { body: json({ note: "AKIAIOSFODNN7EXAMPLE" }) }],
+    ["a query row that only an address names", { queryParams: [{ key: "code", value: X }] }],
+    ["an element named SECRET with children", { body: `<SECRET><v>${X}</v></SECRET>` }],
+    ["an element named SECRET with CDATA", { body: `<SECRET><![CDATA[${X}]]></SECRET>` }],
+    ["a login after a reference with spaces, in a text", { body: json({ note: `go to https://{{ env.U }}:${X}@x.test now` }) }],
+    ["a GraphQL default in quotes under a type named as a credential", { graphql: { query: `query ($password: Password = "${X}") { a }` } }],
   ])("hides %s, leaving nothing of it behind", (_, node) => {
     const out = config(node)
     expect(out).not.toContain(X)
@@ -94,8 +99,49 @@ describe("hideWorkflowCredentials", () => {
     ["a count under a token path", { assertions: [{ path: "response.body.otp", operator: "count", expectedValue: 3 }] }],
     ["the types in a matchesSchema assertion", { assertions: [{ path: "response.body.token", operator: "matchesSchema", expectedValue: { type: "string", minLength: 10 } }] }],
     ["an expression in a script", { scripts: { postResponse: "const token = aw.response.json().token" } }],
+    ...["Basic", "Token", "ApiKey", "api-key", "Digest", "JWT", "SSO", "OAuth", "Key"].map((word): [string, Record<string, unknown>] =>
+      [`the scheme word ${word} beside a reference`, { headers: [{ key: "Authorization", value: `${word} {{env.T}}` }] }]),
+    ["a header under a name that only an address hides", { headers: [{ key: "code", value: "abc" }] }],
+    ["a title in a name field", { name: "Auth: log in" }],
+    ["proto files by their file names", { protoFiles: { "auth_token.proto": "message A { int32 id = 1; }" } }],
+    ["a login with no password", { url: "https://{{env.U}}:@x.test/" }],
+    ["a count in an address", { url: "https://x.test/?max_tokens=100" }],
+    ["an expression in a script at the start of its line", { scripts: { preRequest: "token=getToken()" } }],
+    ["a GraphQL variable's type on its own line", { body: "query A(\n$password: String!\n) { x }" }],
+    ["GraphQL types named as credentials, with defaults", { graphql: { query: "query ($auth: Auth = none, $n: [Token] = []) { me(auth: $auth) { id } }" } }],
+    ["such a type in a JSON body", { body: json({ query: "query ($auth: Auth = none) { id }" }) }],
+    ["a count of a list of tokens", { assertions: [{ path: "response.body.tokens.length", operator: "gt", expectedValue: 0 }] }],
+    ["a message of the page at a password field", { action: "expect-text", locator: { kind: "css", value: ".password-error" }, text: "Password is required" }],
   ])("keeps %s as it is", (_, node) => {
     expect(config(node)).toBe(json({ nodes: [{ config: node }] }))
+  })
+
+  // One pass writes the mark and the next one reads it, within one call too: it must not take it for text.
+  describe.each(["<SECRET>", "<REDACTED>"])("with the mark %s", (mark) => {
+    const key = `ghp_${X}`
+    it.each<[string, Record<string, unknown>]>([
+      ["an address", { url: `https://x.test/a?token=abc&page=${key}&sort=KEPT` }],
+      ["a JSON body", { body: json({ password: "abc", note: key, after: "KEPT" }) }],
+      ["a form", { body: `password=abc&note=${key}&after=KEPT` }],
+      ["an encoded form field", { body: `data=%3Ca%3E&note=%3C${mark.slice(1, -1)}%3E&after=KEPT` }],
+      ["XML", { body: `<a><password>abc</password><note>${key}</note><after>KEPT</after></a>` }],
+      ["a script", { scripts: { preRequest: `const url = "https://x.test/?token=abc"\nconst note = "${key}"\nconst after = "KEPT"` } }],
+      ["YAML", { body: `password: abc\nnote: ${key}\nafter: KEPT\n` }],
+      ["an element named as the mark is", { body: `<SECRET>abc</SECRET><after>KEPT</after>` }],
+    ])("changes nothing in %s that is masked, and keeps what follows", (_, node) => {
+      const once = hideWorkflowCredentials(node, mark)
+      expect(hideWorkflowCredentials(once, mark)).toStrictEqual(once)
+      expect(json(once)).toContain("KEPT")
+      expect(json(once)).not.toContain("abc")
+    })
+  })
+
+  it("keeps what follows a quoted value on a line of a text that is no form", () => {
+    expect(config({ body: '# note\ntoken="abc" retries=3' })).toContain("retries=3")
+  })
+
+  it("finds a mark that is written percent-encoded, in any case", () => {
+    expect(findMarkedPlaces({ a: ["x?y=%3cSecret%3e"] }, "<SECRET>")).toEqual(["a[0]"])
   })
 
   it("hides a cookie that is more than a reference", () => {
