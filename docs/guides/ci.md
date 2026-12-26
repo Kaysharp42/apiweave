@@ -266,9 +266,18 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
 
-Recording costs time where a page keeps changing. Measured on GitHub's `ubuntu-latest` runner with Chrome, it added 1 to 3% to the time of the tests on a still page, and 12 to 14% on a page with 400 elements that never stop moving, on 4 cores and on 2. A very busy page on one or two cores can lose much more.
+Recording costs time where a page keeps changing. It was measured on GitHub's `ubuntu-latest` runner with Chrome, using all 4 of its CPUs and only 2 of them. **Tests** is the time the workflows take. **Whole command** also counts writing the bundle, which is what a CI job waits for.
 
-Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and 3.5 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, and the bundle is a second copy of them, so leave free space for twice their size. When the disk is full, the CLI gives up the footage rather than the bundle, and says so.
+| Page | CPUs | Tests | Whole command |
+|---|---|---|---|
+| Not moving | 4 | 1 to 3% more | 2 to 3% more |
+| Not moving | 2 | 4 to 6% more | 5 to 7% more |
+| 400 moving elements | 4 | 6 to 9% more | 12 to 15% more |
+| 400 moving elements | 2 | 23 to 30% more | 29 to 35% more |
+
+The lower number is without any secret given to the CLI, the higher one with a secret: the CLI then also reads each page for it. GitHub's machines are not all alike, so your numbers can differ a lot from these.
+
+Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and about 4 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, and the bundle is a second copy of them, so leave free space for twice their size. When the disk is full, the CLI gives up the footage rather than the bundle, and says so.
 
 ### Which browser
 
