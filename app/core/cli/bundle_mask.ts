@@ -3,6 +3,7 @@ import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import { field } from "../runner/reporters"
+import { SECRET_PLACEHOLDER } from "../services/secret_utils"
 
 /** Replaces every secret the CLI was given in every text of a value. */
 export type Mask = <T>(value: T) => T
@@ -56,7 +57,7 @@ export function maskResult(result: RunResult, mask: Mask): RunResult {
     ...result,
     // Masked under its name, which tells the masker that a number in `request.body` is a size.
     request: mask({ request: result.request }).request,
-    response: mask(result.response),
+    response: hideSetCookies(mask(result.response)),
     error: mask(result.error),
     attempts: result.attempts?.map((attempt) => ({ ...attempt, ...optional("error", mask(attempt.error)) })),
     secretRefs: mask(result.secretRefs),
@@ -68,6 +69,42 @@ export function maskResult(result: RunResult, mask: Mask): RunResult {
     subWorkflow: subWorkflow && { ...subWorkflow, outputVariableNames: mask(subWorkflow.outputVariableNames), ...optional("workflowName", mask(subWorkflow.workflowName)) },
     browser: browser && maskPage(browser, mask),
   }
+}
+
+/**
+ * A response with the value of every cookie it sets hidden, in its headers and
+ * in gRPC trailers. A bundle is passed on; names and attributes say enough.
+ */
+function hideSetCookies(response: RunResult["response"]): RunResult["response"] {
+  const hidden = (["headers", "trailers"] as const).flatMap((part) => {
+    const headers = field(response, part)
+    if (typeof headers !== "object" || headers === null) return []
+    return [[part, Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, name.toLowerCase() === "set-cookie" ? hideCookieLines(value) : value]))] as const]
+  })
+  return hidden.length === 0 ? response : { ...(response as Record<string, JsonValue>), ...Object.fromEntries(hidden) }
+}
+
+/** An HTTP result keeps one cookie on each line (`toHeaderRecord`). */
+function hideCookieLines(value: unknown): string {
+  return typeof value === "string" ? value.split("\n").map(hideCookieValue).join("\n") : SECRET_PLACEHOLDER
+}
+
+/**
+ * `name=value; attributes` without the value. All of a line that does not read
+ * as one cookie is hidden: gRPC joins metadata with commas, and a comma that is
+ * not the one of an `Expires` date may start a second cookie.
+ */
+function hideCookieValue(line: string): string {
+  if (line === "") return line
+  const end = line.indexOf(";")
+  const attributes = end < 0 ? "" : line.slice(end)
+  const [, name, value = ""] = /^([^=;,\s"]+=)(.*)$/.exec(end < 0 ? line : line.slice(0, end)) ?? []
+  // A quote that does not close before the first `;` leaves a part of the value among the attributes.
+  const unreadable = name === undefined || (value.startsWith(`"`) && !/^".*"$/.test(value)) ||
+    attributes.replace(/;\s*expires\s*=\s*[a-z]+,/gi, "").includes(",")
+  if (unreadable) return SECRET_PLACEHOLDER
+  // An empty value deletes the cookie: there is nothing to hide, and a reader needs to see it.
+  return value === "" || value === `""` ? line : `${name}${SECRET_PLACEHOLDER}${attributes}`
 }
 
 type Page = NonNullable<RunResult["browser"]>

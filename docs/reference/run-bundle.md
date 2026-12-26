@@ -185,6 +185,8 @@ The fields of a workflow in a workspace repository. Credentials are withheld as 
 
 Text is masked like in the reports: names of workspaces, projects, workflows, steps, environments, CI jobs and machines, error messages, hosts, paths, answers, pages, and everything a workflow file says. Ids, hashes, times and fixed words are not, and neither are the repository, branch and pipeline key: they are compared with those of other bundles. A login in an address is removed.
 
+Cookies a response sets keep their name and attributes, and every value reads `<SECRET>`, also when the run did not know it was secret: `session=<SECRET>; Path=/; HttpOnly`. This covers `set-cookie` in headers and trailers. An empty value, as when a cookie is deleted, stays empty. A line that does not read as one cookie, such as two gRPC metadata values joined with a comma, reads `<SECRET>` as a whole. A cookie repeated in another header or in a body is not recognised. Run history, reports and checks are not changed.
+
 What masking cannot do:
 
 - A secret of fewer than 4 characters stays. `masking.unmaskedShortSecrets` counts them.
