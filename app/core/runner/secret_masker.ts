@@ -3,6 +3,24 @@ import { SECRET_PLACEHOLDER } from "../services/secret_utils"
 /** Values shorter than this are not masked: they would rewrite unrelated status codes, ids and words. */
 export const MIN_MASKED_SECRET_LENGTH = 4
 
+/** Characters that take no room, so they are not part of what is read. */
+export const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu
+
+/** Lower case, as long as the text it came from, so a place in one is the same place in the other. */
+export function foldCase(text: string): string {
+  return text.replace(/\u0130/g, "i").toLowerCase().replace(/\u03c2/g, "\u03c3")
+}
+
+/**
+ * Whether a secret is unlikely to be met by chance in another case or with
+ * other spacing: 12 or more characters, or 6 or more that are not all letters.
+ * `admin`, `Test`, `1234` and `password` are not.
+ */
+export function isDistinctiveSecret(value: string): boolean {
+  const packed = value.replace(INVISIBLE, "").replace(/\s+/g, "")
+  return packed.length >= 12 || (packed.length >= 6 && /[^\p{L}\p{M}]/u.test(packed))
+}
+
 /** A base64 run shorter than this could be an ordinary word, so a short secret is not looked for in base64. */
 const MIN_BASE64_LENGTH = 12
 
@@ -86,7 +104,8 @@ export type SecretMasker = {
 /**
  * Mask every secret as written, decoded (percent/`+`, backslash, HTML entity,
  * YAML quote, mixed and nested to depth 3), in base64, as a `Basic` credential,
- * with LF line endings or whitespace collapsed. Overlapping hits merge.
+ * with LF line endings or whitespace collapsed. A distinctive secret is also
+ * found in any case. Overlapping hits merge.
  */
 export function createSecretMasker(values: Iterable<string>): SecretMasker {
   const recent = new Map<string, string>()
@@ -96,6 +115,7 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
   const secretSet = new Set<string>()
   const forms: string[] = []
   const formSet = new Set<string>()
+  const folded = new Set<string>()
   const formCodes = new Set<number>()
   const numbers = new Set<number>()
   let hasSpace = false
@@ -114,6 +134,13 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     }
   }
 
+  const addAnyCase = (text: string): void => {
+    if (!isDistinctiveSecret(text)) return
+    folded.add(foldCase(text))
+    // A decoded byte of either case can be part of a match.
+    for (const form of [foldCase(text), text.toUpperCase()]) for (let i = 0; i < form.length; i++) formCodes.add(form.charCodeAt(i))
+  }
+
   // A decoded byte matters when a form needs it, or when it can start a later escape.
   const relevant = (code: number): boolean => formCodes.has(code) || SYNTAX.has(code)
   const filter: DecodeFilter = { relevant, codes: formCodes, nonAscii: () => hasHigh }
@@ -129,6 +156,7 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
       secrets.push(text)
       if (text.includes(" ")) hasSpace = true
       addForm(text)
+      addAnyCase(text)
       for (const form of base64Forms(text)) addForm(form)
       if (/^-?\d+(\.\d+)?$/.test(text) && String(Number(text)).length >= MIN_MASKED_SECRET_LENGTH) numbers.add(Number(text))
     }
@@ -143,7 +171,9 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     })
     const spans = placeholderSpans(text)
     const intervals: Array<[number, number]> = []
-    for (const view of buildViews(text, hasSpace, filter)) addMatches(view, forms, spans, intervals)
+    const views = buildViews(text, hasSpace, filter)
+    for (const view of views) addMatches(view, forms, spans, intervals)
+    addAnyCaseMatches(views, folded, spans, intervals)
     if (intervals.length === 0) return text
     intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1])
     let masked = ""
@@ -191,13 +221,22 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     if (typeof value === "number") return data && numbers.has(value) ? SECRET_PLACEHOLDER : value
     if (Array.isArray(value)) return value.map((entry) => mask(entry, data))
     if (value === null || typeof value !== "object") return value
+    const names = new Set<string>()
     return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [maskString(key), mask(entry, data || DATA_KEYS.has(key))]),
+      Object.entries(value).map(([key, entry]) => [freeName(maskString(key), names), mask(entry, data || DATA_KEYS.has(key))]),
     )
   }
   const masker = (<T>(value: T, data = false): T => mask(value, data) as T) as SecretMasker
   masker.add = addValue
   return masker
+}
+
+/** Keys that differ only in a secret mask to one name: number the later ones, so no value is lost. */
+function freeName(name: string, taken: Set<string>): string {
+  let free = name
+  for (let n = 2; taken.has(free); n++) free = `${name} ${n}`
+  taken.add(free)
+  return free
 }
 
 function textsOf(value: string): string[] {
@@ -285,6 +324,12 @@ function addMatches(view: View, forms: readonly string[], spans: readonly Span[]
   const present = charTest(view.text)
   const candidates = forms.filter((form) => formPossible(form, view.text, present))
   for (const form of candidates) addFormMatches(view, form, spans, intervals)
+}
+
+/** The same, for the values that are found in any case. */
+function addAnyCaseMatches(views: readonly View[], folded: ReadonlySet<string>, spans: readonly Span[], intervals: Array<[number, number]>): void {
+  if (folded.size === 0) return
+  for (const view of views) addMatches({ ...view, text: foldCase(view.text) }, [...folded], spans, intervals)
 }
 
 /** Map an offset in a decoded view back through each parent map to the original text. */
@@ -463,10 +508,13 @@ export function withoutCutSecret(text: string, values: Iterable<string>): string
   const trimmed = stripIncompleteEscape(text)
   const tailStart = Math.max(0, trimmed.length - Math.max(64, maxLength * 32))
   const views = buildViews(trimmed.slice(tailStart), forms.some((form) => form.includes(" ")), {}, true)
-  let cut = suffixCut(views, forms, tailStart, trimmed.length)
+  const anyCase = secrets.filter(isDistinctiveSecret).map(foldCase)
+  const foldedViews = views.map((view) => ({ ...view, text: foldCase(view.text) }))
+  let cut = suffixCut(foldedViews, anyCase, tailStart, suffixCut(views, forms, tailStart, trimmed.length))
   if (cut > 0 && cut < trimmed.length) {
     const intervals: Array<[number, number]> = []
     for (const view of views) addMatches(view, forms, [], intervals)
+    for (const view of foldedViews) addMatches(view, anyCase, [], intervals)
     cut = backOffInsideSecrets(cut, tailStart, intervals)
   }
   return trimmed.slice(0, cut)

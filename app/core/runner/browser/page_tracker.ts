@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises"
-import type { BrowserContext, Page } from "playwright-core"
+import type { BrowserContext, Frame, Page } from "playwright-core"
 
 /** A tab or window as Playwright's server half holds it, from the moment the browser creates it. */
 interface ServerWindow {
@@ -162,6 +162,6 @@ export class PageTracker {
  * so `playwright-core` stays pinned to an exact version and `page_tracker.test.ts`
  * reads it from real browsers.
  */
-export function serverHalf<T>(object: Page | BrowserContext): T {
+export function serverHalf<T>(object: Page | BrowserContext | Frame): T {
   return (object as unknown as { readonly _connection: { toImpl(object: unknown): T } })._connection.toImpl(object)
 }
