@@ -9,7 +9,7 @@ const INLINE_MAX_BYTES = 16 * 1024
 /** The hash of each picture the bundle holds, by the id its run knows it by. */
 export type Pictures = Map<string, string>
 
-export type LoadPicture = (artifactId: string) => { readonly mime: string; readonly body: Buffer } | undefined
+export type LoadPicture = (artifactId: string) => { readonly mime: string; readonly body: Buffer; readonly file: string } | undefined
 
 /**
  * `evidence/<runId>.json`: what each step sent, got and saw. `results` are
@@ -49,7 +49,7 @@ function pageOf(browser: RunResult["browser"], files: BundleFiles, pictures: Pic
   const picture = (id: string | undefined): string | undefined => {
     const stored = id === undefined ? undefined : load(id)
     if (id === undefined || stored === undefined) return undefined
-    const hash = files.addBlob(stored.body, stored.mime)
+    const hash = files.addBlob(stored.body, stored.mime, stored.file)
     pictures.set(id, hash)
     return hash
   }
@@ -60,8 +60,6 @@ function pageOf(browser: RunResult["browser"], files: BundleFiles, pictures: Pic
       ariaSnapshot: long === undefined ? ariaSnapshot : undefined,
       screenshotArtifactId: picture(screenshotArtifactId),
       footageArtifactId: picture(footageArtifactId),
-      // Why there is none is said once, in `runs/`.
-      footageSkipped: undefined,
     },
     ariaSnapshot: long,
   }

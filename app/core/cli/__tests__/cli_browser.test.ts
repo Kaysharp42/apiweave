@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import type { TLSSocket } from "node:tls"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from "vitest"
 import { ArtifactFiles } from "../artifact_files"
+import { BundleFiles } from "../bundle_files"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
@@ -41,6 +42,12 @@ function page(request: http.IncomingMessage, response: http.ServerResponse): voi
 <label for="pw">Password</label><input id="pw" type="password">
 <button onclick="location.href='/home'">Sign in</button>
 <button onclick="document.querySelector('p').textContent='Ask your admin'">Help</button><p></p>`)
+  } else if (request.url === "/started") {
+    // Start data in a script, as many apps put into their pages.
+    response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Started</title><body>
+<script>const user = "qa@example.com"</script><style>/* qa@example.com */</style><p>Hello</p>
+<button onclick="document.querySelector('p').textContent='Again'">Again</button>
+<button onclick="document.querySelector('script').style.display='block'">Source</button>`)
   } else {
     response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Home</title><h1>${heading}</h1>`)
   }
@@ -468,6 +475,74 @@ describe("apiweave run --bundle with browser steps", () => {
     const result = await run([...webRun(channel), "--secret", "OTHER=qa@example.com", "--secret", "WORD=page"])
     expect(result.code).toBe(EXIT_PASSED)
     expect(openBundle(target()).runs[0]!.steps.find((step) => step.nodeId === "b2")!.footage).toBe("secret_on_page")
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("reads the text of a script only when the page shows it", async (context) => {
+    if (channel === undefined) return context.skip()
+    const click = (name: string): object => ({ action: "click", locator: { kind: "role", role: "button", name } })
+    const steps = [{ action: "navigate", url: "{{env.BASE_URL}}/started" }, click("Again"), click("Source")]
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      ...steps.map((config, index) => ({ nodeId: `s${index + 1}`, type: "browser", label: `s${index + 1}`, position: { x: 0, y: 0 }, config })),
+      { nodeId: "end", type: "end", position: { x: 0, y: 0 } },
+    ]
+    const edges = nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId }))
+    fs.writeFileSync(path.join(dir, "started.json"), JSON.stringify({ workflow: { workflowId: "wf_started", name: "Started", nodes, edges, variables: {}, tags: [] } }))
+
+    const result = await run(["run", "started.json", "--browser", channel, "--var", `BASE_URL=${baseUrl}`, "--secret", "OTHER=qa@example.com", "--bundle", target()])
+
+    expect(result.code, result.stdout + result.stderr).toBe(EXIT_PASSED)
+    expect(openBundle(target()).runs[0]!.steps.map((step) => step.footage).slice(1)).toEqual(["kept", "secret_on_page"])
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("paints a secret the workflow never looks up over in screenshots", async (context) => {
+    if (channel === undefined) return context.skip()
+    // Painted over, the field looks the same whatever was typed into it.
+    const typed = async (email: string): Promise<Buffer> => {
+      await run([...webRun(channel!), "--var", `TEST_EMAIL=${email}`, "--secret", `OTHER=${email}`])
+      const { films, blobs } = openBundle(target())
+      return blobs.get(films[0]!.steps.find((step) => step.id.endsWith(":b2"))!.screenshotId!)!
+    }
+    expect(await typed("qa@example.com")).toEqual(await typed("zz@other.test"))
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  /** Every write into the run's folder that `full` picks fails as on a full disk. */
+  function fillDisk(context: TestContext, full: (body: Buffer) => boolean): void {
+    const write = fs.writeFileSync
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation((file, body, options) => {
+      if (String(file).includes("apiweave-run-") && full(body as Buffer)) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" })
+      write(file, body, options)
+    })
+    context.onTestFinished(() => spy.mockRestore())
+  }
+  const isScreenshot = (body: Buffer): boolean => body[0] === 0xff
+
+  it.for(["footage is stored", "a screenshot is stored", "the bundle is packed"] as const)("gives up the footage, not the bundle, when the disk is full as %s", async (when, context) => {
+    if (channel === undefined) return context.skip()
+    if (when === "footage is stored") fillDisk(context, (body) => !isScreenshot(body))
+    if (when === "a screenshot is stored") {
+      // Once, and only when there is footage to give up.
+      let footage = false
+      let failed = false
+      fillDisk(context, (body) => {
+        if (!isScreenshot(body)) footage = true
+        else if (footage && !failed) return (failed = true)
+        return false
+      })
+    }
+    if (when === "the bundle is packed") {
+      const pack = vi.spyOn(BundleFiles.prototype, "write").mockRejectedValueOnce(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }))
+      context.onTestFinished(() => pack.mockRestore())
+    }
+
+    const result = await run(webRun(channel))
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(result.stderr).toBe("apiweave: the disk is full, so the run bundle holds no footage\n")
+    const { runs, manifest } = openBundle(target())
+    expect(runs[0]!.steps.map((step) => step.screenshot)).toEqual(Array(5).fill("kept"))
+    expect(runs[0]!.steps.find((step) => step.nodeId === "b2")!.footage).toBe("not_possible")
+    expect(manifest.files.map((file) => file.mediaType)).not.toContain("application/x-apiweave-footage")
   }, BROWSER_TEST_TIMEOUT_MS)
 
   it("keeps the footage of a run within 50 MB, and says which steps got none for it", async (context) => {

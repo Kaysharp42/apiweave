@@ -25,12 +25,6 @@ export const BrowserStepResultSchema = z
     screenshotArtifactId: z.string().min(1).optional(),
     /** The step's moving pictures in run artifacts (`footage_file.ts`), kept for a workflow's last run and last passing run. */
     footageArtifactId: z.string().min(1).optional(),
-    /**
-     * Why a step of a recorded run has none: `secret_on_page`, `nothing_moved`
-     * or `limit`. A string, because the run's masker rewrites it too when a
-     * secret is part of the word.
-     */
-    footageSkipped: z.string().optional(),
     /** Why evidence is missing or incomplete. */
     evidenceNote: z.string().optional(),
   })

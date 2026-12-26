@@ -40,7 +40,7 @@ import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from ".
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
-import { ArtifactFiles } from "./artifact_files"
+import { ArtifactFiles, isDiskFull } from "./artifact_files"
 import { maskingFacts, writeBundle, type BundleFacts } from "./bundle"
 import { checkBundleTarget } from "./bundle_files"
 import { maskRun, maskWorkflow } from "./bundle_mask"
@@ -575,6 +575,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
       // A picture cannot be masked afterwards, so every secret counts, also one no workflow reads.
       ...(bundlesPictures ? { keepFootage: () => true, hiddenOnPages: [...secrets.values()] } : {}),
+      ...(evidenceFiles === undefined ? {} : { onFootageSkipped: (...skip) => evidenceFiles.skip(...skip) }),
       browser: () => browserLaunch,
       ...(io.stop === undefined ? {} : { stop: io.stop }),
       resolveSecret: async (name) => {
@@ -597,7 +598,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ranWith: [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
     })
     const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean): Promise<number> => {
-      if (context !== undefined) await saveBundle(options, io, mask, input, plan, {
+      if (context !== undefined) await saveBundle(options, io, mask, input, plan, evidenceFiles, {
         ...context,
         bundleId,
         evidence: options.bundleEvidence,
@@ -679,6 +680,7 @@ function bundleRecords(workspaceId: string, contract: ContractMode | undefined, 
   return {
     contract,
     picture: (id) => pictures?.get(id),
+    footageSkipped: (runId, nodeId) => pictures?.whySkipped(runId, nodeId),
     runIds: () => runs.listRunSummaries(workspaceId, {}, undefined, 1_000_000_000).items.map((run) => run.runId).reverse(),
     run: (runId) => {
       if (last?.runId === runId) return last
@@ -698,9 +700,17 @@ function bundleRecords(workspaceId: string, contract: ContractMode | undefined, 
 }
 
 /** The tests have run by now: a bundle that cannot be written does not change how they ended. */
-async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], facts: BundleFacts, records: BundleRecords): Promise<void> {
+async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], pictures: ArtifactFiles | undefined, facts: BundleFacts, records: BundleRecords): Promise<void> {
+  const write = (): Promise<void> => writeBundle(options.bundle!, input, plan, facts, records, mask)
   try {
-    await writeBundle(options.bundle!, input, plan, facts, records, mask)
+    try {
+      await write()
+    } catch (error) {
+      // Better a bundle without footage than none.
+      if (!isDiskFull(error) || pictures?.dropFootage() !== true) throw error
+      await write()
+    }
+    if (pictures?.droppedFootage === true) io.stderr.write("apiweave: the disk is full, so the run bundle holds no footage\n")
     if (options.reporters.has("cli")) io.stdout.write(`Run bundle: ${options.bundle}\n`)
   } catch (error) {
     io.stderr.write(mask(`apiweave: the run bundle could not be written: ${errorMessage(error)}\n`))

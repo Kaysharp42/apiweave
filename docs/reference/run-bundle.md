@@ -125,7 +125,7 @@ A step. What does not apply to it is absent:
 | `openapi` | The operation it was imported from |
 | `calls` | The runs it started |
 | `screenshot` | Of a browser step: `kept`, or why the bundle has none. `not_asked` (by `--bundle-evidence`), `limit` (over 1 MB) or `not_possible` |
-| `footage` | The same for its [moving pictures](#footage): `kept`, `not_asked`, `secret_on_page`, `nothing_moved`, `limit` (the run already has 50 MB) or `not_possible` |
+| `footage` | The same for its [moving pictures](#footage): `kept`, `not_asked`, `secret_on_page`, `nothing_moved` (fewer than two pictures), `limit` (this step's would take the run over 50 MB) or `not_possible` |
 
 ## `films/<id>.json`
 
@@ -166,11 +166,11 @@ The moving pictures of one browser step, which the Watch dialog plays. Its `medi
 | `start` | `x` and `y` of the pointer before the step, or null |
 | `points` | Where the step clicked or typed: `atMs`, `x`, `y`, and the `box` of the element when known |
 
-Places and sizes are shares of the page's width and height. A step has at most 60 pictures, about 12 a second. A run has at most 50 MB of footage, those of the workflows it calls included; a data row is a run of its own.
+Places and sizes are shares of the page's width and height. A step has at most 60 pictures, about 12 a second, and the last one can be the step's screenshot. A run has at most 50 MB of footage, those of the workflows it calls included; a data row is a run of its own.
 
 Footage is recorded with `--bundle`, unless `--bundle-evidence` is `none`. With `failed`, every run is recorded, because nobody knows yet which will fail, and only the footage of the runs that level keeps goes in. Load runs are not recorded. Neither are the steps of a workflow that is called for each item: they say `not_possible`.
 
-A step also says `not_possible` when the browser cannot be recorded, or when its page could not be checked for secrets, such as the browser's own error page.
+A step also says `not_possible` when the browser cannot be recorded, when its page could not be checked for secrets, such as the browser's own error page or a page that is gone, or when the disk was full. On a full disk the CLI gives up the footage of every step, keeps the rest of the bundle and says so on stderr.
 
 ## `load/<loadRunId>.json`
 

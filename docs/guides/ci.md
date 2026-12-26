@@ -268,7 +268,7 @@ With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) o
 
 Recording costs time where a page keeps changing. Measured on GitHub's `ubuntu-latest` runner with Chrome, it added 1 to 3% to the time of the tests on a still page, and 12 to 14% on a page with 400 elements that never stop moving, on 4 cores and on 2. A very busy page on one or two cores can lose much more.
 
-Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and 3.5 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, which then needs free space for them twice.
+Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and 3.5 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, and the bundle is a second copy of them, so leave free space for twice their size. When the disk is full, the CLI gives up the footage rather than the bundle, and says so.
 
 ### Which browser
 

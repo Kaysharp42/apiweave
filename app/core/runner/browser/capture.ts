@@ -454,6 +454,8 @@ function readShownText(mark: string | null): string[] {
   }
   const walk = (root: ParentNode): void => {
     for (const element of Array.from(root.querySelectorAll("*"))) {
+      // Not text on the page, unless a style shows it. Reading it would cost time, and footage for nothing.
+      if (element.matches("script, style, noscript") && !element.checkVisibility()) continue
       const text = shownText(element)
       if (text.trim() !== "") {
         if (mark !== null) element.setAttribute(mark, String(texts.length))
