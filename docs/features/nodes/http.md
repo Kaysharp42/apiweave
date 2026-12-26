@@ -202,7 +202,7 @@ The **Settings** tab holds the request's transport and failure behaviour.
 | Setting | What it does |
 | --- | --- |
 | **Timeout** | Request timeout in seconds, 1 to 300 (default 30). It is the request's only deadline: a timed-out node fails with "Request timed out after Ns" |
-| **Follow redirects** | Whether redirect responses are followed (on by default, at most 5 hops). A 303, or a 301/302 answering a POST, is followed with a bodiless GET; a 307/308 resends the method and body; `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when the redirect leaves the original origin; a redirect from HTTPS to HTTP is refused |
+| **Follow redirects** | Whether redirect responses are followed (on by default, at most 5 hops). A 303, or a 301/302 answering a POST, is followed with a bodiless GET; a 307/308 resends the method and body; when the redirect leaves the origin (another scheme, host or port), `Authorization`, `Cookie`, `Proxy-Authorization`, what the **Auth** tab added and any header that holds a secret are not sent on, nor is such a parameter when the server copies the query into the new address, and the step's result names them; a plain header you typed is sent on, and so is the body of a 307 or 308, secrets in it included; a redirect from HTTPS to HTTP is refused |
 | **SSL verify** | Whether the TLS certificate is verified (on by default) |
 | **Use cookie jar** | On by default: the request sends the cookies earlier responses in this run set, and keeps the ones its own response sets. Off sends only the node's own cookie rows and stores nothing |
 | **Continue on failure** | Whether a failed request lets the run continue down the outgoing edge |

@@ -11,6 +11,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.1]
+
+### Security
+
+- **Change a key if a tested system could have redirected a request to a host you do not trust.** When an HTTP or SSE step followed a redirect to another origin (another scheme, host or port), `Authorization` and `Cookie` were removed, but an API key or a JWT in a header of its own went along, and so did any other header that held a secret. An API key or secret in the query went along when the server copied the query into the new address. They now stay with the origin they were written for, and the step's result names what was not sent. Every release since 0.6.0 is affected; releases before 0.12.0 sent `Authorization` and `Cookie` along too.
+
+### Changed
+
+- **A test that redirects to another origin may need a change.** If it relied on an API key or a secret arriving there, for example after a redirect from `http://` to `https://` or to a `www.` host name, the second server now refuses the request. Send the request to that address directly.
+
 ## [1.7.0] — 2026-12-24
 
 > **Upgrade note: the first start upgrades the database and deletes older screenshots and backups.** Earlier versions cannot open the upgraded database. Screenshots of passed steps older than the newest 10 runs of each workflow are deleted, and older database backups are deleted once the backup for this upgrade is complete.

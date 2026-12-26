@@ -57,6 +57,15 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
+  /** What a redirect that leaves the origin must not take along, beside Authorization, Cookie and Proxy-Authorization. */
+  readonly originBound?: OriginBound
+}
+
+export type OriginBound = {
+  /** Whether this header, or this query parameter of the address redirected to, is a credential. */
+  readonly isCredential: (name: string, value: string) => boolean
+  /** Told each header or parameter left behind: its name, never its value, and the origin it did not reach. */
+  readonly onWithheld: (name: string, origin: string) => void
 }
 
 export class SafeHttp {
@@ -224,8 +233,8 @@ export class SafeHttp {
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
       if (hopResult.done) return hopResult.response
       await response.body?.cancel()
-      requestInit = redirectInit(requestInit, response.status, currentUrl, hopResult.nextUrl)
-      currentUrl = hopResult.nextUrl
+      requestInit = redirectInit(requestInit, response.status, currentUrl, hopResult.nextUrl, opts.originBound)
+      currentUrl = redirectUrl(currentUrl, hopResult.nextUrl, opts.originBound)
     }
     throw new SafeUrlError(`Too many redirects (>${this.maxRedirectHops}) — last URL: ${currentUrl}`)
   }
@@ -401,10 +410,12 @@ const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "con
  * The request to send to `nextUrl` after a `status` redirect, per the fetch
  * spec's HTTP-redirect fetch: 303 turns anything but GET/HEAD into a bodiless
  * GET, and so does 301/302 for a POST; 307/308 resend the method and body.
- * Credentials the user attached (Authorization, Cookie, Proxy-Authorization)
- * are for the origin they named and are dropped when the redirect leaves it.
+ * Credentials the user attached (Authorization, Cookie, Proxy-Authorization
+ * and what `bound` calls one) are for the origin they named and are dropped
+ * when the redirect leaves it. Dropped from the init the chain carries, so a
+ * redirect back does not get them again.
  */
-function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string): RequestInit {
+function redirectInit(init: RequestInit, status: number, currentUrl: string, nextUrl: string, bound: OriginBound | undefined): RequestInit {
   const method = (init.method ?? "GET").toUpperCase()
   const headers = new Headers(init.headers)
   const next: RequestInit = { ...init, headers }
@@ -413,10 +424,35 @@ function redirectInit(init: RequestInit, status: number, currentUrl: string, nex
     delete next.body
     for (const name of BODY_HEADERS) headers.delete(name)
   }
-  if (new URL(currentUrl).origin !== new URL(nextUrl).origin) {
-    for (const name of CREDENTIAL_HEADERS) headers.delete(name)
+  const { origin } = new URL(nextUrl)
+  if (new URL(currentUrl).origin !== origin) {
+    for (const [name, value] of [...headers]) {
+      if (!CREDENTIAL_HEADERS.includes(name) && bound?.isCredential(name, value) !== true) continue
+      headers.delete(name)
+      bound?.onWithheld(name, origin)
+    }
   }
   return next
+}
+
+/**
+ * The address to request next. A server that redirects elsewhere often copies
+ * the query along, an API key in it too: such a parameter is taken out when the
+ * origin changes, and the rest stays as the server wrote it.
+ */
+function redirectUrl(currentUrl: string, nextUrl: string, bound: OriginBound | undefined): string {
+  const next = new URL(nextUrl)
+  if (bound === undefined || new URL(currentUrl).origin === next.origin) return nextUrl
+  const pairs = next.search.slice(1).split("&")
+  const kept = pairs.filter((pair) => {
+    const [name, value] = [...new URLSearchParams(pair)][0] ?? []
+    if (name === undefined || !bound.isCredential(name, value!)) return true
+    bound.onWithheld(name, next.origin)
+    return false
+  })
+  if (kept.length === pairs.length) return nextUrl
+  next.search = kept.join("&")
+  return next.toString()
 }
 
 /**

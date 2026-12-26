@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { SafeHttp, SafeUrlError, MAX_REDIRECT_HOPS, describeNetworkError } from "../safe_http"
-import type { RequestInit, Response } from "undici"
+import { Headers, Response, type RequestInit } from "undici"
 
 const http = new SafeHttp()
 
@@ -41,6 +41,25 @@ describe("SafeHttp.isSafeUrl / validateUrl (pure)", () => {
   it("validateUrl throws SafeUrlError for a non-http(s) URL, returns void for allowed", () => {
     expect(() => http.validateUrl("file:///etc/passwd")).toThrow(SafeUrlError)
     expect(() => http.validateUrl("http://example.com")).not.toThrow()
+  })
+})
+
+describe("SafeHttp redirect to another scheme", () => {
+  it("counts HTTP to HTTPS on the same host as another origin", async () => {
+    const sent: Array<string | null> = []
+    const fetchImpl = async (url: unknown, init?: RequestInit) => {
+      sent.push(new Headers(init?.headers).get("x-api-key"))
+      const first = String(url).startsWith("http:")
+      return new Response(null, first ? { status: 307, headers: { location: "https://example.test/a" } } : { status: 200 })
+    }
+    const withheld: string[] = []
+
+    await new SafeHttp({ fetchImpl: fetchImpl as never }).safeFetch("http://example.test/a", { headers: { "X-Api-Key": "k" } }, {
+      originBound: { isCredential: (name) => name === "x-api-key", onWithheld: (name, origin) => withheld.push(`${name} ${origin}`) },
+    })
+
+    expect(sent).toEqual(["k", null])
+    expect(withheld).toEqual(["x-api-key https://example.test"])
   })
 })
 

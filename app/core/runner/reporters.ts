@@ -390,7 +390,11 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
 function passedWarnings(result: RunResult | undefined): string[] {
   const contract = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule)
   const called = subWorkflowWarning(result?.subWorkflow ?? {})
-  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
+  return [...redirectLines(result), ...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
+}
+
+function redirectLines(result: RunResult | undefined): string[] {
+  return result?.redirectWarning === undefined ? [] : [result.redirectWarning]
 }
 
 /** A passed browser step's evidence note, shown without any other browser line. */
@@ -475,7 +479,8 @@ function details(result: RunResult | undefined, outcome: Outcome): string[] {
   if (result === undefined) return []
   return [
     ...requestLines(result),
-    ...(outcome === "failed" ? browserLines(result) : []),
+    // A passed step shows it as a warning.
+    ...(outcome === "failed" ? [...redirectLines(result), ...browserLines(result)] : []),
     ...(result.assertions ?? []).filter((rule) => outcome !== "failed" || rule.outcome === "fail").flatMap((rule) => describeRule(rule)),
     ...(result.scripts ?? []).flatMap((script) => scriptLines(script, result.error ?? "", outcome)),
   ]
