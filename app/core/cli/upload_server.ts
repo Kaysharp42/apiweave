@@ -1,9 +1,9 @@
-import fs from "node:fs"
+import { ReadableStream } from "node:stream/web"
 import { setTimeout as sleep } from "node:timers/promises"
-import type { RequestInit, Response } from "undici"
+import type { Dispatcher, RequestInit, Response } from "undici"
 import { z } from "zod"
 import { version } from "../../package.json"
-import { describeNetworkError, type SafeHttp } from "../runner/safe_http"
+import { SafeHttp, describeNetworkError } from "../runner/safe_http"
 
 /** The upload is done with: 0 nothing to fix, 2 the server or the file says no, 4 it did not get there. */
 export class UploadEnd extends Error {
@@ -23,7 +23,6 @@ export interface UploadTiming {
   readonly importMs: number
   readonly pollMs: number
   readonly requestMs: number
-  /** For one part, and for completing, which makes the server read the whole bundle. */
   readonly partMs: number
 }
 
@@ -39,7 +38,7 @@ export const UPLOAD_TIMING: UploadTiming = {
 }
 
 const MAX_ANSWER_BYTES = 1024 * 1024
-const CERTIFICATE_ERROR = /certificate|_CERT|CERT_|SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)/i
+const CERTIFICATE_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)/
 
 /** A problem document (RFC 9457), of which every part may be missing: a proxy answers too. */
 const ProblemSchema = z.object({
@@ -58,11 +57,10 @@ export interface Answer {
 }
 
 export interface RequestContent {
-  readonly json?: unknown
-  /** Bytes `start` to `end` of a file, read again for every try. */
-  readonly part?: { readonly file: string; readonly start: number; readonly end: number; readonly sha256: Buffer }
+  /** Built anew for every try: it says when it was sent. */
+  readonly json?: () => unknown
+  readonly part?: { readonly bytes: Buffer; readonly sha256: string }
   readonly signal: AbortSignal
-  readonly timeoutMs?: number
 }
 
 export const problemOf = (answer: Answer): z.infer<typeof ProblemSchema> => ProblemSchema.safeParse(answer.body).data ?? {}
@@ -74,16 +72,13 @@ export function refusal(answer: Answer): UploadEnd {
   }
   const { code, title, detail, requestId } = problemOf(answer)
   const why = `${detail ?? title ?? "no reason given"}${requestId === undefined ? "" : ` [request ${requestId}]`}`
+  // A read-only server takes nothing, and that must not fail the job.
+  if (code === "server_read_only") {
+    return new UploadEnd(0, `not sent, the server takes no uploads at the moment (${code}): ${why.replace(/\.$/, "")}. Keep the file to upload it later`)
+  }
   if (answer.status === 401) return new UploadEnd(2, `refused: the server does not accept the token in APIWEAVE_TOKEN: ${why}`)
   if (answer.status === 404 && code === undefined) return new UploadEnd(2, "refused: there is no upload API at this address. Check --server")
-  return rejection(code ?? `HTTP ${answer.status}`, why)
-}
-
-/** A reason the server gave. A read-only server takes nothing, and that must not fail the job. */
-export function rejection(code: string, why: string): UploadEnd {
-  return code === "server_read_only"
-    ? new UploadEnd(0, `not sent, the server takes no uploads at the moment (${code}): ${why.replace(/\.$/, "")}. Keep the file to upload it later`)
-    : new UploadEnd(2, `refused (${code}): ${why}`)
+  return new UploadEnd(2, `refused (${code ?? `HTTP ${answer.status}`}): ${why}`)
 }
 
 export interface UploadServer {
@@ -102,8 +97,13 @@ interface Failure {
 interface Connection {
   readonly base: string
   readonly token: string
-  readonly http: SafeHttp
+  readonly dispatcher: Dispatcher
   readonly timing: UploadTiming
+}
+
+/** The pause after try number `tries`: doubling to a limit, spread so that the jobs of one pipeline do not come back together, and on top of what the server asks. */
+export function pauseBefore(tries: number, askedMs: number, { pauseMs, maxPauseMs }: Pick<UploadTiming, "pauseMs" | "maxPauseMs">, random = Math.random()): number {
+  return askedMs + Math.min(pauseMs * 2 ** (tries - 1), maxPauseMs) * (0.5 + random / 2)
 }
 
 /**
@@ -113,19 +113,19 @@ interface Connection {
  */
 export function createUploadServer(connection: Connection, notice: (message: string) => void): UploadServer {
   const { timing } = connection
+  const http = new SafeHttp()
   // 0 once the server has been given up on: what is left gets one try each.
   let retryForMs = timing.retryForMs
   return {
     timing,
     async request(method, route, content) {
       let failingSince: number | undefined
-      for (let pause = timing.pauseMs; ; pause = Math.min(pause * 2, timing.maxPauseMs)) {
+      for (let tries = 1; ; tries += 1) {
         content.signal.throwIfAborted()
-        const tried = await attempt(connection, method, route, content)
+        const tried = await attempt(http, connection, method, route, content)
         if ("status" in tried) return tried
         failingSince ??= Date.now()
-        // Spread out, so that the jobs of one pipeline do not come back at the same moment.
-        const wait = Math.max(tried.waitMs, pause * (0.5 + Math.random() / 2))
+        const wait = pauseBefore(tries, tried.waitMs, timing)
         if (Date.now() + wait - failingSince > retryForMs) {
           retryForMs = 0
           throw new UploadEnd(4, `not sent, gave up trying: ${tried.reason}`)
@@ -138,45 +138,50 @@ export function createUploadServer(connection: Connection, notice: (message: str
 }
 
 /** One try: the answer, or why it is worth another. */
-async function attempt({ base, token, http, timing }: Connection, method: Method, route: string, content: RequestContent): Promise<Answer | Failure> {
+async function attempt(http: SafeHttp, connection: Connection, method: Method, route: string, content: RequestContent): Promise<Answer | Failure> {
+  const { base, timing } = connection
+  // Outside the try: an error here is ours, and another try would meet it again.
+  const init = initOf(method, connection, content)
   try {
-    const response = await http.safeFetch(`${base}${route}`, initOf(method, token, content), { followRedirects: false, timeoutMs: content.timeoutMs ?? timing.requestMs })
-    const answer = await readAnswer(http, response)
-    if (answer.status !== 408 && answer.status !== 429 && answer.status < 500) return answer
-    return { reason: serverFailure(answer), waitMs: retryAfterMs(response) }
+    const response = await http.safeFetch(`${base}${route}`, init, { followRedirects: false, timeoutMs: content.part ? timing.partMs : timing.requestMs })
+    const { answer, truncated } = await readAnswer(http, response)
+    // Whatever such an answer holds, the next one may be better.
+    if (answer.status === 408 || answer.status === 429 || answer.status >= 500) return { reason: serverFailure(answer), waitMs: retryAfterMs(response) }
+    if (truncated) throw new UploadEnd(2, "refused: the server's answer is larger than 1 MB. Check --server")
+    return answer
   } catch (error) {
     if (content.signal.aborted || error instanceof UploadEnd) throw error
     return { reason: networkFailure(error, base), waitMs: 0 }
   }
 }
 
-function initOf(method: Method, token: string, { json, part, signal }: RequestContent): RequestInit {
+function initOf(method: Method, { token, dispatcher }: Connection, { json, part, signal }: RequestContent): RequestInit {
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, "user-agent": `apiweave-cli/${version}`, accept: "application/json" }
-  const init: RequestInit = { method, headers, signal }
+  const init: RequestInit = { method, headers, signal, dispatcher }
   if (json !== undefined) {
     headers["content-type"] = "application/json"
-    init.body = JSON.stringify(json)
+    init.body = JSON.stringify(json())
   }
   if (part !== undefined) {
     headers["content-type"] = "application/octet-stream"
-    headers["content-length"] = String(part.end - part.start + 1)
-    headers["content-digest"] = `sha-256=:${part.sha256.toString("base64")}:`
-    init.body = fs.createReadStream(part.file, { start: part.start, end: part.end })
+    headers["content-digest"] = `sha-256=:${part.sha256}:`
+    headers["content-length"] = String(part.bytes.length)
+    // As a stream, because fetch copies a buffer it is given.
+    init.body = ReadableStream.from([part.bytes])
     init.duplex = "half"
   }
   return init
 }
 
-async function readAnswer(http: SafeHttp, response: Response): Promise<Answer> {
+async function readAnswer(http: SafeHttp, response: Response): Promise<{ readonly answer: Answer; readonly truncated: boolean }> {
   const { text, truncated } = await http.readTextCapped(response, MAX_ANSWER_BYTES)
-  if (truncated) throw new UploadEnd(2, "refused: the server's answer is larger than 1 MB. Check --server")
   let body: unknown
   try {
-    body = text === "" ? undefined : JSON.parse(text)
+    body = JSON.parse(text)
   } catch {
     body = undefined
   }
-  return { status: response.status, ok: response.status >= 200 && response.status < 300, body, location: response.headers.get("location") }
+  return { answer: { status: response.status, ok: response.status >= 200 && response.status < 300, body, location: response.headers.get("location") }, truncated }
 }
 
 function serverFailure(answer: Answer): string {
@@ -187,9 +192,19 @@ function serverFailure(answer: Answer): string {
 /** Throws for a certificate the CLI does not trust: another try meets the same one. */
 function networkFailure(error: unknown, base: string): string {
   const reason = describeNetworkError(error, base) ?? `the server did not answer (${error instanceof Error ? error.message : String(error)})`
-  if (CERTIFICATE_ERROR.test(reason)) throw new UploadEnd(4, `not sent: ${reason}. For a private certificate authority use --ca-cert <file>`)
+  if (CERTIFICATE_CODE.test(errorCode(error))) throw new UploadEnd(4, `not sent: ${reason}. For a private certificate authority use --ca-cert <file>`)
   return reason
 }
+
+/** The code of the system or TLS error underneath, which `fetch` puts in `cause`. */
+function errorCode(error: unknown): string {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const { code } = current as { code?: unknown }
+    if (typeof code === "string") return code
+  }
+  return ""
+}
+
 /** `Retry-After`, in seconds or as a date. */
 function retryAfterMs(response: Response): number {
   const value = response.headers.get("retry-after")

@@ -1,15 +1,17 @@
+import { createHash } from "node:crypto"
+import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { parseArgs } from "node:util"
+import { Agent, type Dispatcher } from "undici"
 import { z } from "zod"
-import { loadCaCertificates } from "../runner/network"
-import { SafeHttp } from "../runner/safe_http"
+import { NetworkDispatchers, loadCaCertificates } from "../runner/network"
 import { createSecretMasker } from "../runner/secret_masker"
 import { isSameJob } from "./ci_context"
 import type { CliIo } from "./cli"
 import { readProxy } from "./proxy"
-import { digestFile, readManifest, type UploadManifest } from "./upload_file"
-import { UPLOAD_TIMING, UploadEnd, createUploadServer, problemOf, refusal, rejection, type Answer, type UploadServer, type UploadTiming } from "./upload_server"
+import { digestFile, readManifest, readPart, stampOf, type UploadManifest } from "./upload_file"
+import { UPLOAD_TIMING, UploadEnd, createUploadServer, problemOf, refusal, type Answer, type UploadServer, type UploadTiming } from "./upload_server"
 
 /**
  * `apiweave upload <bundle>...`: sends run bundles to a server that receives
@@ -41,19 +43,18 @@ const PARTS_AT_ONCE = 4
 const MAX_PARTS = 10_000
 const MAX_LINE = 1000
 
+/** What every answer about an upload holds. An answer that does not is not one, whatever its status. */
 const UploadSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
-  /** A word the CLI does not know means "not finished yet". */
-  state: z.string().optional(),
-  partSize: z.number().int().positive().optional(),
-  partCount: z.number().int().positive().max(MAX_PARTS).optional(),
-  partsReceived: z.array(z.number().int()).optional(),
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  state: z.enum(["receiving", "importing", "imported", "rejected", "expired"]),
+  partSize: z.number().int().positive(),
+  partCount: z.number().int().positive().max(MAX_PARTS),
+  partsReceived: z.array(z.number().int()),
   pipelineRun: z.object({ url: z.string().max(2000).optional() }).nullish(),
   rejection: z.object({ code: z.string(), detail: z.string().optional() }).nullish(),
 })
 
 type Upload = z.infer<typeof UploadSchema>
-
 interface UploadSetup {
   readonly files: readonly string[]
   readonly server: URL
@@ -67,7 +68,7 @@ interface Sending {
   readonly server: UploadServer
   readonly file: string
   readonly manifest: UploadManifest
-  readonly size: number
+  readonly stamp: Awaited<ReturnType<typeof stampOf>>
   readonly sha256: string
   readonly signal: AbortSignal
 }
@@ -79,7 +80,7 @@ export async function runUpload(argv: readonly string[], io: CliIo, timing: Uplo
     stream.write(`apiweave: ${mask(logLine(message)).slice(0, MAX_LINE)}\n`)
   }
   let setup: UploadSetup | "help"
-  let http: SafeHttp
+  let dispatcher: Dispatcher
   try {
     const token = io.env["APIWEAVE_TOKEN"]?.trim() ?? ""
     if (token !== "") mask = createSecretMasker([token])
@@ -88,7 +89,7 @@ export async function runUpload(argv: readonly string[], io: CliIo, timing: Uplo
       io.stdout.write(UPLOAD_USAGE)
       return 0
     }
-    http = httpFor(setup, io)
+    dispatcher = dispatcherOf(setup, io)
   } catch (error) {
     say(io.stderr, `upload: ${errorMessage(error)}`)
     return 2
@@ -98,7 +99,8 @@ export async function runUpload(argv: readonly string[], io: CliIo, timing: Uplo
   const signal = io.stop === undefined ? limit : AbortSignal.any([io.stop, limit])
   let current = ""
   let noticed = ""
-  const server = createUploadServer({ base: `${setup.server.href.replace(/\/+$/, "")}/api/v1`, token: setup.token, http, timing }, (message) => {
+  const base = `${setup.server.origin}${setup.server.pathname.replace(/\/+$/, "")}/api/v1`
+  const server = createUploadServer({ base, token: setup.token, dispatcher, timing }, (message) => {
     if (noticed === current) return
     noticed = current
     say(io.stderr, `${current}: ${message}`)
@@ -116,15 +118,13 @@ export async function runUpload(argv: readonly string[], io: CliIo, timing: Uplo
       }
     }
   } finally {
-    await http.close()
+    // Not close(), which waits for connections that are still being opened: nothing is left to wait for.
+    await dispatcher.destroy()
   }
   return worst
 }
 
 function readSetup(argv: readonly string[], token: string, io: CliIo): UploadSetup | "help" {
-  if (argv.some((argument) => argument === "-k" || argument.split("=")[0] === "--insecure")) {
-    throw new Error("--insecure is for test runs: the token is only sent to a verified server. For a private certificate authority use --ca-cert <file>")
-  }
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,
@@ -170,15 +170,18 @@ function isSafeAddress(url: URL): boolean {
 
 const isThisMachine = (host: string): boolean => host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host)
 
-function httpFor({ server, caCerts }: UploadSetup, io: CliIo): SafeHttp {
-  // A proxy would get a plain http request, token and all.
+/**
+ * Our own connections, never undici's global ones: with NODE_USE_ENV_PROXY
+ * those send a plain http request, token and all, to the proxy.
+ */
+function dispatcherOf({ server, caCerts }: UploadSetup, io: CliIo): Dispatcher {
   const proxy = server.protocol === "http:" ? {} : readProxy(undefined, io.env)
-  return new SafeHttp({ network: { ...proxy, ca: loadCaCertificates(caCerts) } })
+  return new NetworkDispatchers({ ...proxy, ca: loadCaCertificates(caCerts) }).dispatcherFor(server.href, true) ?? new Agent()
 }
 
-/** One line of a CI log out of text nobody here wrote: no line break, no terminal code, no Azure or GitHub `##` command. */
+/** One line of a CI log out of text nobody here wrote: no line break, no terminal code, no `##` command of a CI system. */
 function logLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/##(?=\[|vso\[)/gi, "# #")
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/#(?=#)/g, "# ")
 }
 
 function endOf(error: unknown, signal: AbortSignal, stop: AbortSignal | undefined, timing: UploadTiming): UploadEnd {
@@ -197,17 +200,17 @@ async function send(server: UploadServer, file: string, untrusted: boolean, env:
   const wasThere = upload.state === "imported"
   for (let round = 0; upload.state === "receiving"; round += 1) {
     if (round === 3) throw new UploadEnd(4, "not sent: the server keeps asking for parts that were sent")
-    // False: the server no longer has this upload as it was. Ask again what there is.
-    upload = (await sendParts(sending, upload)) ? await complete(sending, upload) : await create()
+    // Where the server no longer has the upload as it was, ask again what there is.
+    upload = ((await sendParts(sending, upload)) ? await complete(sending, upload) : undefined) ?? (await create())
   }
   return outcome(await waitForImport(sending, upload), wasThere)
 }
 
 async function openBundle(server: UploadServer, file: string, signal: AbortSignal): Promise<Sending> {
   try {
+    const stamp = await stampOf(file)
     const manifest = await readManifest(file)
-    const { sha256, size } = await digestFile(file, signal)
-    return { server, file, manifest, size, sha256: sha256.toString("hex"), signal }
+    return { server, file, manifest, stamp, sha256: await digestFile(file, signal), signal }
   } catch (error) {
     signal.throwIfAborted()
     const why = error instanceof z.ZodError ? "its manifest is not a run bundle's" : errorMessage(error)
@@ -215,42 +218,45 @@ async function openBundle(server: UploadServer, file: string, signal: AbortSigna
   }
 }
 
-/** The answer's upload, over what is already known of it: not every answer repeats everything. */
-function uploadOf(answer: Answer, known: Upload = {}): Upload {
+const fileChanged = (): UploadEnd => new UploadEnd(2, "not sent: the file changed or went away while it was being sent")
+
+/** The server was told the size and hash of the file as it was. */
+async function assertUnchanged({ file, stamp }: Sending): Promise<void> {
+  const now = await fs.promises.stat(file).catch(() => undefined)
+  if (now?.size !== stamp.size || now.mtimeMs !== stamp.mtimeMs) throw fileChanged()
+}
+
+function uploadOf(answer: Answer): Upload {
   if (!answer.ok) throw refusal(answer)
   const parsed = UploadSchema.safeParse(answer.body)
   if (!parsed.success) throw new UploadEnd(2, "refused: the server's answer is not an upload. Check --server")
-  return { ...known, ...parsed.data }
+  return parsed.data
 }
 
-async function createUpload({ server, manifest, size, sha256, signal }: Sending, untrusted: boolean, env: CliIo["env"]): Promise<Upload> {
+/** The answer for an upload that takes nothing more, which creating it again repairs. */
+const isGone = (answer: Answer): boolean => answer.status === 404 || problemOf(answer).code === "upload_closed"
+
+async function createUpload({ server, manifest, stamp, sha256, signal }: Sending, untrusted: boolean, env: CliIo["env"]): Promise<Upload> {
   const { bundleId, version: formatVersion, pipeline, context } = manifest
-  const answer = await server.request("POST", "/uploads", {
-    signal,
-    json: {
-      bundleId,
-      formatVersion,
-      size,
-      sha256,
-      sentAt: new Date().toISOString(),
-      sameJob: isSameJob(env, context.ci),
-      ...(untrusted ? { trust: "untrusted" } : {}),
-      pipeline,
-      context,
-    },
+  const json = (): unknown => ({
+    bundleId,
+    formatVersion,
+    size: stamp.size,
+    sha256,
+    sentAt: new Date().toISOString(),
+    sameJob: isSameJob(env, context.ci),
+    ...(untrusted ? { trust: "untrusted" } : {}),
+    pipeline,
+    context,
   })
-  const upload = uploadOf(answer)
-  // A repeat of an imported bundle may come back with its pipeline run and no state.
-  return upload.state === undefined && upload.pipelineRun ? { ...upload, state: "imported" } : upload
+  return uploadOf(await server.request("POST", "/uploads", { signal, json }))
 }
 
 /** Sends what the server does not have, a few at a time. False when the server no longer takes parts for this upload. */
-async function sendParts(sending: Sending, upload: Upload): Promise<boolean> {
-  const { id, partSize, partCount } = upload
-  if (id === undefined || partSize === undefined || partCount !== Math.ceil(sending.size / partSize)) {
-    throw new UploadEnd(2, "refused: the server's parts do not fit the file")
-  }
-  const received = new Set(upload.partsReceived)
+async function sendParts(sending: Sending, { id, partSize, partCount, partsReceived }: Upload): Promise<boolean> {
+  const { size } = sending.stamp
+  if (partCount !== Math.ceil(size / partSize)) throw new UploadEnd(2, "refused: the server's parts do not fit the file")
+  const received = new Set(partsReceived)
   const missing = Array.from({ length: partCount }, (_, index) => index + 1).filter((number) => !received.has(number))
   const halt = new AbortController()
   const signal = AbortSignal.any([sending.signal, halt.signal])
@@ -259,7 +265,10 @@ async function sendParts(sending: Sending, upload: Upload): Promise<boolean> {
   const worker = async (): Promise<void> => {
     for (let number = missing.shift(); number !== undefined && isTaken && !signal.aborted; number = missing.shift()) {
       const start = (number - 1) * partSize
-      if (!(await sendPart(sending, `/uploads/${id}/parts/${number}`, start, Math.min(start + partSize, sending.size) - 1, signal))) isTaken = false
+      const bytes = await readPart(sending.file, start, Math.min(partSize, size - start)).catch(() => {
+        throw fileChanged()
+      })
+      if (!(await sendPart(sending.server, `/uploads/${id}/parts/${number}`, bytes, signal))) isTaken = false
     }
   }
   await Promise.all(Array.from({ length: PARTS_AT_ONCE }, () => worker().catch((error: unknown) => {
@@ -268,44 +277,38 @@ async function sendParts(sending: Sending, upload: Upload): Promise<boolean> {
   })))
   if (failure !== undefined) throw failure
   sending.signal.throwIfAborted()
+  // Parts read before and after a change do not make the file the server was told about.
+  await assertUnchanged(sending)
   return isTaken
 }
 
-async function sendPart({ server, file }: Sending, route: string, start: number, end: number, signal: AbortSignal): Promise<boolean> {
-  for (let attempt = 1; ; attempt += 1) {
-    const { sha256, size } = await digestFile(file, signal, { start, end })
-    if (size !== end - start + 1) throw new UploadEnd(2, "not sent: the file changed while it was being sent")
-    const answer = await server.request("PUT", route, { signal, part: { file, start, end, sha256 }, timeoutMs: server.timing.partMs })
+async function sendPart(server: UploadServer, route: string, bytes: Buffer, signal: AbortSignal): Promise<boolean> {
+  const part = { bytes, sha256: createHash("sha256").update(bytes).digest("base64") }
+  for (let resent = 0; ; resent += 1) {
+    const answer = await server.request("PUT", route, { signal, part })
     if (answer.ok) return true
-    if (answer.status === 404 || answer.status === 409) return false
-    // Damaged on the way: this part, once more.
-    if (attempt === 3 || problemOf(answer).code !== "digest_mismatch") throw refusal(answer)
+    if (isGone(answer)) return false
+    // Damaged on the way: this part, again.
+    if (resent === 3 || problemOf(answer).code !== "digest_mismatch") throw refusal(answer)
   }
 }
 
-async function complete({ server, signal }: Sending, upload: Upload): Promise<Upload> {
-  const route = `/uploads/${upload.id}`
-  const answer = await server.request("POST", `${route}/complete`, { signal, timeoutMs: server.timing.partMs })
-  // The answer to an earlier try was lost, or another job sent the same bundle: see what there is.
-  if (answer.status === 409) {
-    const now = await server.request("GET", route, { signal })
-    const found = now.ok ? uploadOf(now, upload) : undefined
-    // Still waiting with every part there: the refusal says why.
-    if (found !== undefined && (found.state !== "receiving" || found.partsReceived?.length !== found.partCount)) return found
-  }
-  return { ...uploadOf(answer, upload), ...(answer.status === 202 ? { state: "importing" } : {}) }
+/** Completes the upload. Undefined when the server no longer has it as it was. */
+async function complete({ server, signal }: Sending, { id }: Upload): Promise<Upload | undefined> {
+  let answer = await server.request("POST", `/uploads/${id}/complete`, { signal })
+  // It names the parts it has, and the others are sent next.
+  if (problemOf(answer).code === "parts_missing") answer = await server.request("GET", `/uploads/${id}`, { signal })
+  return isGone(answer) ? undefined : uploadOf(answer)
 }
-
-const FINAL_STATES: ReadonlySet<string | undefined> = new Set(["imported", "rejected", "expired"])
 
 /** The bundle is on the server now, so nothing that goes wrong here makes it unsent. */
 async function waitForImport({ server, signal }: Sending, upload: Upload): Promise<Upload> {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(server.timing.importMs)])
   let now = upload
   try {
-    for (let pause = server.timing.pollMs; !FINAL_STATES.has(now.state) && now.id !== undefined; pause = Math.min(pause * 2, 5000)) {
-      await sleep(pause, undefined, { signal: limit })
-      now = uploadOf(await server.request("GET", `/uploads/${now.id}`, { signal: limit }), now)
+    while (now.state === "importing") {
+      await sleep(server.timing.pollMs, undefined, { signal: limit })
+      now = uploadOf(await server.request("GET", `/uploads/${now.id}`, { signal: limit }))
     }
   } catch {
     // The line that follows says that the result is not known.
@@ -313,19 +316,18 @@ async function waitForImport({ server, signal }: Sending, upload: Upload): Promi
   return now
 }
 
-function outcome({ state, pipelineRun, rejection: refused }: Upload, wasThere: boolean): string {
-  const link = linkOf(pipelineRun?.url)
+function outcome(upload: Upload, wasThere: boolean): string {
+  if (upload.state === "rejected") throw refusedAtImport(upload.rejection)
+  if (upload.state === "expired") throw new UploadEnd(4, "not sent: the server let the upload expire. Send it again")
+  const link = linkOf(upload.pipelineRun?.url)
   const result = link === undefined ? "" : ` Result: ${link}`
-  if (state === "imported") return `${wasThere ? "already uploaded" : "uploaded"}.${result}`
-  if (state === "rejected") throw refusedAtImport(refused)
-  if (state === "expired") throw new UploadEnd(4, "not sent: the server let the upload expire. Send it again")
-  return `sent, but the server has not said yet whether it takes it.${result}`
+  if (upload.state !== "imported") return `sent, but the server has not said yet whether it takes it.${result}`
+  return `${wasThere ? "already uploaded" : "uploaded"}.${result}`
 }
 
-function refusedAtImport(refused: Upload["rejection"]): UploadEnd {
-  return rejection(refused?.code ?? "rejected", refused?.detail ?? "no reason given")
+function refusedAtImport(rejection: Upload["rejection"]): UploadEnd {
+  return new UploadEnd(2, `refused (${rejection?.code ?? "rejected"}): ${rejection?.detail ?? "no reason given"}`)
 }
-
 /** The server's address of the result, if it is one that may be shown as a link. */
 function linkOf(address: string | undefined): string | undefined {
   if (address === undefined || !URL.canParse(address)) return undefined

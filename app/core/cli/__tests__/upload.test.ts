@@ -1,17 +1,19 @@
+import { execFileSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import https from "node:https"
-import type { AddressInfo } from "node:net"
+import net, { type AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { gunzipSync } from "node:zlib"
+import { setTimeout as sleep } from "node:timers/promises"
+import { gunzipSync, gzipSync } from "node:zlib"
+import { ProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { BundleFiles } from "../bundle_files"
 import { runCli } from "../cli"
 import { runUpload } from "../upload"
-import { UPLOAD_TIMING, type UploadTiming } from "../upload_server"
-
+import { UPLOAD_TIMING, pauseBefore, type UploadTiming } from "../upload_server"
 const TOKEN = "awe_ci_s3cr3t-upload-token"
 const TLS = path.join(__dirname, "..", "..", "runner", "__tests__", "__fixtures__", "tls")
 const REPOSITORY = path.join(__dirname, "..", "__fixtures__", "workspace-repo")
@@ -20,8 +22,8 @@ const FAST: UploadTiming = { ...UPLOAD_TIMING, retryForMs: 1500, pauseMs: 5, max
 
 const sha256 = (body: Buffer): string => createHash("sha256").update(body).digest("hex")
 
-/** `drop` closes the connection without an answer. */
-type Fault = "drop" | { readonly status: number; readonly body?: unknown; readonly headers?: Record<string, string> } | undefined
+/** `drop` closes the connection without an answer, `hang` never gives one. */
+type Fault = "drop" | "hang" | { readonly status: number; readonly body?: unknown; readonly headers?: Record<string, string> } | undefined
 
 interface Seen {
   readonly method: string
@@ -37,7 +39,12 @@ interface Stored {
   readonly create: { readonly size: number; readonly sha256: string; readonly bundleId: string }
   readonly partSize: number
   readonly parts: Map<number, Buffer>
-  state: "receiving" | "importing" | "imported" | "rejected"
+  state: "receiving" | "importing" | "imported" | "rejected" | "expired"
+}
+
+function misbehave(fault: Exclude<Fault, undefined>, response: http.ServerResponse, send: Send): void {
+  if (fault === "drop") response.socket!.destroy()
+  else if (fault !== "hang") send(fault.status, fault.body, fault.headers)
 }
 
 /** The upload endpoints, as strict as a real server about what is sent. */
@@ -47,7 +54,9 @@ class FakeServer {
   public fault: (request: Seen) => Fault = () => undefined
   /** How many parts a new upload is cut into. */
   public partCount = 5
-  public imports: "imported" | "importing" | { readonly code: string; readonly detail: string } = "imported"
+  /** Parts are not answered until this many are on their way. */
+  public together = 0
+  public imports: "imported" | "importing" | "expired" | { readonly code: string; readonly detail: string } = "imported"
   public resultUrl = "https://results.example.com/runs/1"
   public mostAtOnce = 0
   private inFlight = 0
@@ -59,9 +68,11 @@ class FakeServer {
     this.uploads.clear()
     this.fault = () => undefined
     this.partCount = 5
+    this.together = 0
     this.imports = "imported"
     this.resultUrl = "https://results.example.com/runs/1"
     this.mostAtOnce = 0
+    this.inFlight = 0
   }
 
   public async start(tls = false): Promise<void> {
@@ -78,8 +89,13 @@ class FakeServer {
     await new Promise((resolve) => this.server!.close(resolve))
   }
 
-  public routes(method: string): string[] {
-    return this.seen.filter((request) => request.method === method).map((request) => request.route)
+  public routes(method: string, ending = ""): string[] {
+    return this.seen.filter((request) => request.method === method && request.route.endsWith(ending)).map((request) => request.route)
+  }
+
+  /** What was asked for at each create. */
+  public creates(): Record<string, unknown>[] {
+    return this.seen.filter((request) => request.method === "POST" && request.route === "/api/v1/uploads").map((request) => JSON.parse(request.body.toString("utf8")) as Record<string, unknown>)
   }
 
   private async handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
@@ -89,7 +105,7 @@ class FakeServer {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk as Buffer)
     if (isPart) {
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      if (this.together > 0) await this.gather()
       this.inFlight -= 1
     }
     const seen: Seen = { method: request.method!, route, body: Buffer.concat(chunks), headers: request.headers }
@@ -99,10 +115,16 @@ class FakeServer {
     }
     if (!route.startsWith("/api/v1/")) return send(200, { status: "ok" })
     const fault = this.fault(seen)
-    if (fault === "drop") return void response.socket!.destroy()
-    if (fault !== undefined) return send(fault.status, fault.body, fault.headers)
+    if (fault !== undefined) return misbehave(fault, response, send)
     if (seen.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { code: "unauthorized" })
     this.answer(seen, send)
+  }
+
+  private async gather(): Promise<void> {
+    for (let waited = 0; this.inFlight < this.together && waited < 4000; waited += 10) await sleep(10)
+    this.together = 0
+    // Time for one too many to arrive.
+    await sleep(50)
   }
 
   private answer(seen: Seen, send: Send): void {
@@ -110,50 +132,58 @@ class FakeServer {
     if (id === undefined) return this.create(seen, send)
     const upload = [...this.uploads.values()].find((one) => one.id === id)!
     if (what === undefined) return this.state(upload, send)
-    if (upload.state !== "receiving") return send(409, { code: "not_receiving" })
-    if (what === "parts") return this.part(upload, Number(number), seen, send)
-    this.complete(upload, send)
+    if (what === "complete") return this.complete(upload, send)
+    if (upload.state !== "receiving") return send(409, { code: "upload_closed" })
+    this.part(upload, Number(number), seen, send)
+  }
+
+  private document(upload: Stored): Record<string, unknown> {
+    const { id, state, partSize } = upload
+    const run = state === "receiving" ? {} : { pipelineRun: { url: this.resultUrl } }
+    return { id, state, partSize, partCount: Math.ceil(upload.create.size / partSize), partsReceived: [...upload.parts.keys()], ...run }
   }
 
   private part(upload: Stored, number: number, { body, headers }: Seen, send: Send): void {
     const expected = Math.min(upload.partSize, upload.create.size - (number - 1) * upload.partSize)
     const digest = `sha-256=:${createHash("sha256").update(body).digest("base64")}:`
-    if (body.length !== expected || headers["content-length"] !== String(expected) || headers["content-digest"] !== digest) return send(400, { code: "digest_mismatch" })
+    if (headers["content-digest"] !== digest) return send(400, { code: "digest_mismatch" })
+    if (body.length !== expected || headers["content-length"] !== String(expected)) return send(400, { code: "part_size_wrong" })
     upload.parts.set(number, body)
     send(204)
   }
 
   private complete(upload: Stored, send: Send): void {
-    if (sha256(this.joined(upload)) !== upload.create.sha256) return send(400, { code: "bundle_damaged", detail: "The hash does not match." })
+    if (upload.state === "imported" || upload.state === "rejected") return send(200, this.document(upload))
+    if (upload.parts.size < Math.ceil(upload.create.size / upload.partSize)) return send(409, { code: "parts_missing" })
     upload.state = "importing"
-    send(202, { state: "importing", pipelineRun: { url: this.resultUrl } })
+    send(202, this.document(upload))
   }
 
   private state(upload: Stored, send: Send): void {
-    if (this.imports === "importing") return send(200, { state: "importing" })
-    if (this.imports === "imported") {
-      upload.state = "imported"
-      return send(200, { state: "imported" })
+    if (upload.state === "receiving") return send(200, this.document(upload))
+    const { imports } = this
+    if (typeof imports !== "string") {
+      upload.state = "rejected"
+      return send(200, { ...this.document(upload), rejection: imports })
     }
-    upload.state = "rejected"
-    send(200, { state: "rejected", rejection: this.imports })
+    upload.state = sha256(this.joined(upload)) === upload.create.sha256 ? imports : "rejected"
+    send(200, this.document(upload))
   }
+
   private create(seen: Seen, send: Send): void {
     const create = JSON.parse(seen.body.toString("utf8")) as Stored["create"]
     let upload = this.uploads.get(create.bundleId)
     if (upload !== undefined && upload.create.sha256 !== create.sha256) return send(409, { code: "bundle_id_reused" })
-    if (upload?.state === "imported") return send(200, { id: upload.id, state: "imported", pipelineRun: { url: this.resultUrl } })
     const status = upload === undefined ? 201 : 200
     upload ??= { id: `up_${this.uploads.size + 1}`, create, partSize: Math.ceil(create.size / this.partCount), parts: new Map(), state: "receiving" }
     this.uploads.set(create.bundleId, upload)
-    send(status, { id: upload.id, state: upload.state, partSize: upload.partSize, partCount: Math.ceil(create.size / upload.partSize), partsReceived: [...upload.parts.keys()] })
+    send(status, this.document(upload))
   }
 
   public joined(upload: Stored): Buffer {
     return Buffer.concat([...upload.parts].sort(([left], [right]) => left - right).map(([, part]) => part))
   }
 }
-
 const server = new FakeServer()
 const tlsServer = new FakeServer()
 let shared: string
@@ -188,6 +218,24 @@ async function upload(args: readonly string[], env: Record<string, string | unde
   return { code, out }
 }
 
+/** A proxy that records what it gets and answers nothing. */
+async function silentProxy(got: (data: string, socket: net.Socket) => void): Promise<{ url: string; close: () => void }> {
+  const sockets = new Set<net.Socket>()
+  const proxy = net.createServer((socket) => {
+    sockets.add(socket)
+    socket.on("error", () => undefined)
+    socket.on("data", (data) => got(data.toString("latin1"), socket))
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve))
+  return {
+    url: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      proxy.close()
+    },
+  }
+}
+
 beforeAll(async () => {
   await server.start()
   await tlsServer.start(true)
@@ -201,7 +249,6 @@ beforeAll(async () => {
     stderr: quiet,
   })
 })
-
 afterAll(async () => {
   await server.stop()
   await tlsServer.stop()
@@ -214,9 +261,12 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(shared, "test-"))
 })
 
+const DOCUMENT = { id: "up_1", state: "receiving", partSize: 1_000_000, partCount: 1, partsReceived: [] }
+
 describe("apiweave upload", () => {
   it("sends a run's bundle in parts, four at a time, and says where the result is", async () => {
     server.partCount = 9
+    server.together = 4
     const first = await upload([real], GITHUB)
     expect(first).toEqual({ code: 0, out: `apiweave: ${real}: uploaded. Result: https://results.example.com/runs/1\n` })
 
@@ -234,11 +284,11 @@ describe("apiweave upload", () => {
     server.seen.length = 0
     expect((await upload([real])).out).toContain("already uploaded. Result: https://")
     expect(server.routes("PUT")).toEqual([])
-    expect(JSON.parse(server.seen[0]!.body.toString("utf8"))).toMatchObject({ sameJob: null })
+    expect(server.creates()[0]).toMatchObject({ sameJob: null })
     // Another copy of the same matrix job: the same job id on another machine, with another clock.
     server.seen.length = 0
     await upload([real], { ...GITHUB, RUNNER_NAME: "runner-2" })
-    expect(JSON.parse(server.seen[0]!.body.toString("utf8"))).toMatchObject({ sameJob: false })
+    expect(server.creates()[0]).toMatchObject({ sameJob: false })
   })
 
   it("goes on where a broken upload stopped, and marks it untrusted when asked", async () => {
@@ -252,53 +302,105 @@ describe("apiweave upload", () => {
     server.seen.length = 0
     expect((await upload([bundle, "--untrusted"])).code).toBe(0)
     expect(server.routes("PUT")).toEqual(["/api/v1/uploads/up_1/parts/3"])
-    expect(JSON.parse(server.seen[0]!.body.toString("utf8"))).toMatchObject({ trust: "untrusted" })
+    expect(server.creates()[0]).toMatchObject({ trust: "untrusted" })
   })
 
-  it("sends a part again that arrived damaged", async () => {
-    let damaged = 1
-    server.fault = ({ route }) => (route.endsWith("/parts/2") && damaged-- > 0 ? { status: 400, body: { code: "digest_mismatch" } } : undefined)
-    expect((await upload([await makeBundle("damaged")])).code).toBe(0)
-    expect(server.routes("PUT").filter((route) => route.endsWith("/parts/2"))).toHaveLength(2)
+  it.each<[string, string, number, string | undefined, number, number, string, number, number?]>([
+    ["a part that arrived damaged once", "/parts/2", 400, "digest_mismatch", 1, 0, ": uploaded.", 1, 2],
+    ["a part that always arrives damaged", "/parts/2", 400, "digest_mismatch", 99, 2, "refused (digest_mismatch)", 1, 4],
+    ["a part of the wrong size", "/parts/2", 400, "part_size_wrong", 99, 2, "refused (part_size_wrong)", 1, 1],
+    ["a part of an upload that is gone", "/parts/2", 404, undefined, 1, 0, ": uploaded.", 2],
+    ["a part of a closed upload", "/parts/2", 409, "upload_closed", 1, 0, ": uploaded.", 2],
+    ["parts that are never taken", "/parts/2", 404, undefined, 99, 4, "keeps asking for parts", 4],
+    ["a part refused for another reason", "/parts/2", 409, "context_mismatch", 99, 2, "refused (context_mismatch)", 1, 1],
+    ["completing an upload that is gone", "/complete", 404, undefined, 1, 0, ": uploaded.", 2],
+    ["completing a closed upload", "/complete", 409, "upload_closed", 1, 0, ": uploaded.", 2],
+    ["completing refused for another reason", "/complete", 409, "context_mismatch", 99, 2, "refused (context_mismatch)", 1],
+  ])("handles %s", async (_, ending, status, code, times, exit, message, creates, sends) => {
+    let left = times
+    server.fault = ({ route }) => (route.endsWith(ending) && left-- > 0 ? { status, body: code === undefined ? undefined : { code } } : undefined)
+    const result = await upload([await makeBundle("handled")])
+    expect(result).toMatchObject({ code: exit, out: expect.stringContaining(message) as string })
+    expect(server.creates()).toHaveLength(creates)
+    if (sends !== undefined) expect(server.routes("PUT", ending)).toHaveLength(sends)
+  })
+
+  it("asks which parts are missing when completing says so, and sends them", async () => {
+    let lost = 1
+    server.fault = ({ route }) => {
+      if (route.endsWith("/complete") && lost-- > 0) server.uploads.get("gap")!.parts.delete(3)
+      return undefined
+    }
+    expect((await upload([await makeBundle("gap")])).code).toBe(0)
+    expect(server.routes("PUT", "/parts/3")).toHaveLength(2)
     expect(server.routes("PUT")).toHaveLength(6)
   })
 
-  it("asks again when the server no longer has the upload", async () => {
-    let gone = 1
-    server.fault = ({ method }) => (method === "PUT" && gone-- > 0 ? { status: 404 } : undefined)
-    expect((await upload([await makeBundle("expired")])).code).toBe(0)
-    expect(server.routes("POST").filter((route) => route === "/api/v1/uploads")).toHaveLength(2)
-  })
-
-  it("finds out what happened when the answer to completing was lost", async () => {
+  it.each(["importing", "imported"] as const)("finds out what happened when the answer to completing was lost, the upload %s by then", async (state) => {
     let lost = 1
     server.fault = ({ route }) => {
       if (!route.endsWith("/complete") || lost-- <= 0) return undefined
-      server.uploads.get("lost")!.state = "importing"
+      server.uploads.get("lost")!.state = state
       return "drop"
     }
     const result = await upload([await makeBundle("lost")])
     expect(result).toMatchObject({ code: 0, out: expect.stringContaining(": uploaded.") as string })
+    expect(server.routes("POST", "/complete")).toHaveLength(2)
   })
 
-  it("says why completing was refused", async () => {
-    server.fault = ({ method, route }) => {
-      if (method === "GET") return { status: 200, body: { state: "receiving", partCount: 5, partsReceived: [1, 2, 3, 4, 5] } }
-      return route.endsWith("/complete") ? { status: 409, body: { code: "context_mismatch", detail: "Two digests." } } : undefined
-    }
-    const result = await upload([await makeBundle("conflict")])
-    expect(result).toMatchObject({ code: 2, out: expect.stringContaining("refused (context_mismatch): Two digests.") as string })
+  it.each<[string, unknown, string]>([
+    ["a page that says ok", { status: "ok" }, "not an upload"],
+    ["an empty document", {}, "not an upload"],
+    ["no state", { ...DOCUMENT, state: undefined }, "not an upload"],
+    ["a state nobody knows", { ...DOCUMENT, state: "queued" }, "not an upload"],
+    ["an import without an id", { ...DOCUMENT, state: "importing", id: undefined }, "not an upload"],
+    ["an id that is a path", { ...DOCUMENT, id: "../x" }, "not an upload"],
+    ["more parts than allowed", { ...DOCUMENT, partCount: 10_001 }, "not an upload"],
+    ["only a pipeline run", { pipelineRun: { url: "https://results.example.com/runs/1" } }, "not an upload"],
+    ["parts that do not fit the file", { ...DOCUMENT, partCount: 3 }, "parts do not fit the file"],
+  ])("sends nothing and fails when creating answers %s", async (_, body, message) => {
+    server.fault = () => ({ status: 200, body })
+    const result = await upload([await makeBundle("answer")])
+    expect(result).toMatchObject({ code: 2, out: expect.stringContaining(message) as string })
+    expect(server.seen).toHaveLength(1)
   })
 
-  it("waits out a server that is down, as long as Retry-After says", async () => {
-    let down = 0
-    server.fault = () => (++down === 1 ? "drop" : down === 2 ? { status: 503, body: { code: "maintenance" }, headers: { "retry-after": "1" } } : down === 3 ? { status: 429 } : undefined)
-    const started = Date.now()
-    const result = await upload([await makeBundle("down")], {}, { retryForMs: 3000 })
+  it.each<[string, Fault]>([
+    ["a dropped connection", "drop"],
+    ["no answer in time", "hang"],
+    ["408", { status: 408 }],
+    ["429", { status: 429 }],
+    ["502 with a long page", { status: 502, body: "x".repeat(2_000_000) }],
+  ])("tries again after %s, saying when each try was sent", async (_, fault) => {
+    let failures = 1
+    server.fault = () => (failures-- > 0 ? fault : undefined)
+    const result = await upload([await makeBundle("again")], {}, { requestMs: 1000, retryForMs: 60_000 })
     expect(result.code).toBe(0)
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
-    // One note for each bundle, not one for each try.
     expect(result.out.match(/trying again/g)).toHaveLength(1)
+    const [first, second] = server.creates()
+    expect(second!["sentAt"]).not.toBe(first!["sentAt"])
+  })
+
+  it.each([
+    ["seconds", "3600"],
+    ["a date", new Date(Date.now() + 3_600_000).toUTCString()],
+  ])("waits as long as Retry-After says in %s, and gives up at once when that is too long", async (_, after) => {
+    server.fault = () => ({ status: 503, headers: { "retry-after": after } })
+    const result = await upload([await makeBundle("later")], {}, { retryForMs: 10_000 })
+    expect(result).toMatchObject({ code: 4, out: expect.stringContaining("gave up trying") as string })
+    expect(server.seen).toHaveLength(1)
+  })
+
+  it.each([
+    [1, 0, 0, 500],
+    [2, 0, 0, 1000],
+    [3, 0, 1, 4000],
+    [10, 0, 1, 30_000],
+    [1, 5000, 0, 5500],
+    [6, 5000, 1, 35_000],
+  ])("pauses after try %i, asked to wait %i ms, with chance %i, for %i ms", (tries, asked, chance, pause) => {
+    expect(pauseBefore(tries, asked, UPLOAD_TIMING, chance)).toBe(pause)
+    expect(new Set(Array.from({ length: 20 }, () => pauseBefore(tries, asked, UPLOAD_TIMING))).size).toBeGreaterThan(1)
   })
 
   it("gives up on a server that stays down, and then tries the next bundle only once", async () => {
@@ -307,9 +409,11 @@ describe("apiweave upload", () => {
     const result = await upload(bundles, {}, { retryForMs: 200 })
     expect(result.code).toBe(4)
     expect(result.out).toContain("not sent, gave up trying: the server answered 503 (storage_full): No space left.")
-    const ids = server.seen.map((request) => (JSON.parse(request.body.toString("utf8")) as { bundleId: string }).bundleId)
+    const ids = server.creates().map((create) => create["bundleId"])
     expect(ids.filter((id) => id === "first").length).toBeGreaterThan(3)
     expect(ids.filter((id) => id === "second")).toHaveLength(1)
+    // One note for a bundle, not one for each try.
+    expect(result.out.match(/trying again/g)).toHaveLength(1)
   })
 
   it.each([
@@ -319,6 +423,7 @@ describe("apiweave upload", () => {
     [400, "bundle_version_unsupported", 2, "refused (bundle_version_unsupported)"],
     [403, "permission_missing", 2, "refused (permission_missing)"],
     [401, "unauthorized", 2, "does not accept the token in APIWEAVE_TOKEN"],
+    [404, undefined, 2, "there is no upload API at this address"],
   ])("does not repeat a request refused with %i %s, and exits %i", async (status, code, exit, message) => {
     server.fault = () => ({ status, body: { code, detail: "Why.", requestId: "req_1" } })
     const result = await upload([await makeBundle("refused")])
@@ -326,14 +431,16 @@ describe("apiweave upload", () => {
     expect(server.seen).toHaveLength(1)
   })
 
-  it.each([
-    ["project_not_allowed", 2],
-    ["server_read_only", 0],
-  ])("reports a bundle refused at import for %s with exit %i", async (code, exit) => {
-    server.imports = { code, detail: "Project Accounts is not covered." }
-    const result = await upload([await makeBundle("rejected")])
-    expect(result.code).toBe(exit)
-    expect(result.out).toContain(`(${code}): Project Accounts is not covered.`)
+  it.each<[string, FakeServer["imports"] | "unanswered", number, string]>([
+    ["refused at import", { code: "project_not_allowed", detail: "Project Accounts is not covered." }, 2, "refused (project_not_allowed): Project Accounts is not covered."],
+    ["expired", "expired", 4, "let the upload expire"],
+    ["still being read", "importing", 0, "sent, but the server has not said yet whether it takes it. Result: https://"],
+    ["not answered about", "unanswered", 0, "sent, but the server has not said yet whether it takes it."],
+  ])("reports a sent bundle that is %s", async (_, imports, exit, message) => {
+    if (imports === "unanswered") server.fault = ({ method }) => (method === "GET" ? { status: 401 } : undefined)
+    else server.imports = imports
+    const result = await upload([await makeBundle("imported")])
+    expect(result).toMatchObject({ code: exit, out: expect.stringContaining(message) as string })
   })
 
   it("tries every bundle, and the worst one decides", async () => {
@@ -357,24 +464,102 @@ describe("apiweave upload", () => {
     expect(all.out).toContain(`${good}: already uploaded`)
   })
 
-  it("ends with 0 and says so when the server is still importing", async () => {
-    server.imports = "importing"
-    const result = await upload([await makeBundle("slow")])
-    expect(result).toMatchObject({ code: 0, out: expect.stringContaining("sent, but the server has not said yet whether it takes it. Result: https://") as string })
+  it.each<[string, number, (file: string) => void]>([
+    ["goes away while its only part is tried again", 1, (file) => fs.rmSync(file)],
+    ["gets shorter while its only part is tried again", 1, (file) => fs.truncateSync(file, 100)],
+    ["is written again while its only part is tried again", 1, (file) => {
+      fs.writeFileSync(file, fs.readFileSync(file))
+      fs.utimesSync(file, 0, 0)
+    }],
+    ["gets shorter and keeps its time", 1, (file) => {
+      fs.truncateSync(file, 100)
+      fs.utimesSync(file, 1000, 1000)
+    }],
+    ["goes away between two parts", 9, (file) => fs.rmSync(file)],
+  ])("fails a bundle whose file %s, and sends the next one", async (_, partCount, change) => {
+    server.partCount = partCount
+    const bundle = await makeBundle("changing")
+    const next = await makeBundle("next")
+    fs.utimesSync(bundle, 1000, 1000)
+    let changed = false
+    server.fault = ({ method }) => {
+      if (method !== "PUT" || changed) return undefined
+      changed = true
+      change(bundle)
+      return { status: 503 }
+    }
+    const result = await upload([bundle, next])
+    expect(result.code).toBe(2)
+    expect(result.out).toContain(`${bundle}: not sent: the file changed or went away while it was being sent`)
+    expect(result.out).toContain(`${next}: uploaded.`)
+    expect(server.routes("POST", "up_1/complete")).toEqual([])
   })
 
-  it("stops at once on Ctrl+C", async () => {
-    server.fault = () => ({ status: 503, headers: { "retry-after": "60" } })
+  it("refuses a folder or a pipe without reading it", async () => {
+    const isWindows = process.platform === "win32"
+    const pipe = isWindows ? `\\\\.\\pipe\\apiweave-upload-${process.pid}` : path.join(dir, "pipe")
+    const writer = net.createServer()
+    if (isWindows) await new Promise<void>((resolve) => writer.listen(pipe, resolve))
+    else execFileSync("mkfifo", [pipe])
+    const result = await upload([dir, pipe])
+    writer.close()
+    expect(result.code).toBe(2)
+    expect(result.out.match(/cannot read it as a run bundle: it is not a regular file/g)).toHaveLength(2)
+  })
+
+  it("does not unpack a manifest larger than the limit", async () => {
+    const header = Buffer.alloc(512)
+    header.write("manifest.json", 0)
+    header.write((65 * 1024 * 1024).toString(8), 124)
+    fs.writeFileSync(path.join(dir, "vast.awb"), gzipSync(header))
+    expect((await upload(["vast.awb"])).out).toContain("its manifest.json is larger than 64 MB")
+  })
+
+  it("ends at the total time limit, also when it can be stopped", async () => {
+    server.fault = () => ({ status: 503 })
+    const result = await upload([await makeBundle("limit")], {}, { retryForMs: 60_000, totalMs: 300 }, new AbortController().signal)
+    expect(result).toMatchObject({ code: 4, out: expect.stringContaining("the upload took longer than") as string })
+  })
+
+  it("stops at once on Ctrl+C while it waits", async () => {
     const stop = new AbortController()
-    setTimeout(() => stop.abort(), 200)
+    server.fault = () => {
+      stop.abort()
+      return { status: 503, headers: { "retry-after": "60" } }
+    }
     const result = await upload([await makeBundle("stopped")], {}, { retryForMs: 120_000 }, stop.signal)
     expect(result).toMatchObject({ code: 4, out: expect.stringContaining("not sent: stopped") as string })
   })
 
-  it("ends at the total time limit", async () => {
-    server.fault = () => ({ status: 503 })
-    const result = await upload([await makeBundle("limit")], {}, { retryForMs: 60_000, totalMs: 300 })
-    expect(result).toMatchObject({ code: 4, out: expect.stringContaining("the upload took longer than") as string })
+  it("reaches an https server through the proxy, and ends when stopped although the proxy never answers", async () => {
+    const stop = new AbortController()
+    let asked = ""
+    const proxy = await silentProxy((data) => {
+      asked += data
+      stop.abort()
+    })
+    const result = await upload([await makeBundle("silent")], { APIWEAVE_SERVER_URL: "https://apiweave.invalid", HTTPS_PROXY: proxy.url }, {}, stop.signal)
+    proxy.close()
+    expect(result).toMatchObject({ code: 4, out: expect.stringContaining("not sent: stopped") as string })
+    expect(asked).toContain("CONNECT apiweave.invalid:443")
+  })
+
+  it("never gives a plain http request to a proxy, also when Node's own connections use one", async () => {
+    let got = ""
+    const proxy = await silentProxy((data, socket) => {
+      got += data
+      socket.destroy()
+    })
+    const previous = getGlobalDispatcher()
+    // What NODE_USE_ENV_PROXY=1 does.
+    setGlobalDispatcher(new ProxyAgent(proxy.url))
+    try {
+      expect((await upload([await makeBundle("direct")], { HTTP_PROXY: proxy.url, HTTPS_PROXY: proxy.url })).code).toBe(0)
+      expect(got).toBe("")
+    } finally {
+      setGlobalDispatcher(previous)
+      proxy.close()
+    }
   })
 
   it("does not take the token to another address", async () => {
@@ -384,9 +569,14 @@ describe("apiweave upload", () => {
     expect([server.seen.length, tlsServer.seen.length]).toEqual([1, 0])
   })
 
-  it("sends a plain http request to this machine directly, not to a proxy", async () => {
-    const result = await upload([await makeBundle("proxy")], { HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9" })
-    expect(result.code).toBe(0)
+  it.each([
+    ["/", "/api/v1/uploads"],
+    ["?", "/api/v1/uploads"],
+    ["#", "/api/v1/uploads"],
+    ["/behind/a/proxy/", "/behind/a/proxy/api/v1/uploads"],
+  ])("builds its requests from an address that ends in %s", async (ending, route) => {
+    await upload([await makeBundle("address")], { APIWEAVE_SERVER_URL: `${server.url}${ending}` })
+    expect(server.seen[0]!.route).toBe(route)
   })
 
   it("trusts a private certificate authority only with --ca-cert", async () => {
@@ -398,15 +588,29 @@ describe("apiweave upload", () => {
     expect((await upload([bundle, "--ca-cert", path.join(TLS, "ca.pem")], env)).code).toBe(0)
   })
 
+  it("tries a host that has 'certificate' in its name again like any other", async () => {
+    // A port that was free a moment ago: nothing listens on it.
+    const unused = net.createServer()
+    await new Promise<void>((resolve) => unused.listen(0, "127.0.0.1", resolve))
+    const { port } = unused.address() as AddressInfo
+    await new Promise((resolve) => unused.close(resolve))
+    const result = await upload([await makeBundle("name")], { APIWEAVE_SERVER_URL: `https://certificates.localhost:${port}` }, { retryForMs: 50 })
+    expect(result).toMatchObject({ code: 4, out: expect.stringContaining("gave up trying") as string })
+  })
+
   it.each<[string, string[], Record<string, string | undefined>, string]>([
     ["http to another machine", [], { APIWEAVE_SERVER_URL: "http://apiweave.example.com" }, "must be https://"],
+    ["http to a name that starts like this machine", [], { APIWEAVE_SERVER_URL: "http://localhost.example.com" }, "must be https://"],
+    ["http to a name that starts like a local address", [], { APIWEAVE_SERVER_URL: "http://127.0.0.1.example.com" }, "must be https://"],
     ["a password in the address", ["--server", `https://user:${TOKEN}@apiweave.example.com`], {}, "must be https://"],
+    ["a query in the address", ["--server", "https://apiweave.example.com/?a=1"], {}, "must be https://"],
+    ["a fragment in the address", ["--server", "https://apiweave.example.com/#a"], {}, "must be https://"],
     ["no server", [], { APIWEAVE_SERVER_URL: undefined }, "no server"],
     ["no token", [], { APIWEAVE_TOKEN: undefined }, "no token"],
     ["a token no header can carry", [], { APIWEAVE_TOKEN: `${TOKEN}\nsecond` }, "holds a space, a line break"],
     ["--token", [`--token=${TOKEN}`], {}, "Unknown option '--token'"],
-    ["--insecure", ["--insecure"], {}, "--insecure is for test runs"],
-    ["-k", ["-k"], {}, "--insecure is for test runs"],
+    ["--insecure", ["--insecure"], {}, "Unknown option '--insecure'"],
+    ["-k", ["-k"], {}, "Unknown option '-k'"],
     ["certificate checks turned off", [], { NODE_TLS_REJECT_UNAUTHORIZED: "0" }, "turns certificate checks off"],
   ])("refuses %s before anything is sent", async (_, args, env, message) => {
     const result = await upload([await makeBundle("usage"), ...args], env)
@@ -415,16 +619,19 @@ describe("apiweave upload", () => {
   })
 
   it("prints what the server says as plain text: no new line, CI command or token", async () => {
-    const hostile = `a\n::set-output name=x::y\r\u001b[31m##vso[task.setvariable variable=x]1\u2028##[error]\u202e token ${TOKEN}`
-    server.fault = () => ({ status: 409, body: { code: hostile, detail: hostile, requestId: hostile } })
+    const hostile = `a\n::set-output name=x::y\r\u001b[31m##vso[task.setvariable variable=x]1\u2028##[error]\u202e ##teamcity[buildStatus] ### token ${TOKEN}`
+    server.fault = () => ({ status: 409, body: { code: hostile, detail: hostile.repeat(20), requestId: hostile } })
     const refused = await upload([await makeBundle("hostile")])
     expect(refused.out.split("\n")).toHaveLength(2)
-    expect(refused.out).not.toMatch(/##vso\[|##\[/)
+    expect(refused.out).not.toContain("##")
     expect(refused.out).toContain("<SECRET>")
+    expect(refused.out.length).toBeLessThan(1100)
 
     server.fault = () => undefined
-    server.resultUrl = "javascript:alert(1)"
-    expect((await upload([await makeBundle("link")])).out).toMatch(/: uploaded\.\n$/)
+    for (const [name, link] of [["script", "javascript:alert(1)"], ["plain", "http://results.example.com/runs/1"]] as const) {
+      server.resultUrl = link
+      expect((await upload([await makeBundle(name)])).out).toMatch(/: uploaded\.\n$/)
+    }
   })
 
   it("does not read an answer without end", async () => {

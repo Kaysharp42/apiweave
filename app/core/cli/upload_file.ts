@@ -25,11 +25,24 @@ const ManifestSchema = z.object({
 
 export type UploadManifest = z.infer<typeof ManifestSchema>
 
+/** Size and time of the file at `file`, by which a later change shows. Throws for a pipe or a device: reading one may never end. */
+export async function stampOf(file: string): Promise<{ readonly size: number; readonly mtimeMs: number }> {
+  // Without blocking: opening a FIFO nobody writes to would not return. Windows has no such flag, and needs none.
+  const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
+  try {
+    // Asked of the open file: by its name, Windows calls a named pipe a file.
+    const stat = await handle.stat()
+    if (!stat.isFile()) throw new Error("it is not a regular file")
+    return { size: stat.size, mtimeMs: stat.mtimeMs }
+  } finally {
+    await handle.close()
+  }
+}
+
 /** The manifest of the bundle at `file`: its first entry, so nothing after it is unpacked. */
 export async function readManifest(file: string): Promise<UploadManifest> {
   return ManifestSchema.parse(JSON.parse((await firstEntry(file, "manifest.json")).toString("utf8")))
 }
-
 async function firstEntry(file: string, name: string): Promise<Buffer> {
   const source = fs.createReadStream(file)
   const unzipped = createGunzip()
@@ -59,17 +72,30 @@ async function firstEntry(file: string, name: string): Promise<Buffer> {
 function entrySize(header: Buffer, name: string): number {
   const field = (from: number, length: number): string => header.toString("latin1", from, from + length).replace(/\0.*$/s, "")
   const size = Number.parseInt(field(124, 12), 8)
-  if (field(0, 100) !== name || !(size <= MAX_MANIFEST_BYTES)) throw new Error(`it does not start with ${name}`)
+  if (field(0, 100) !== name || Number.isNaN(size)) throw new Error(`it does not start with ${name}`)
+  if (size > MAX_MANIFEST_BYTES) throw new Error(`its ${name} is larger than 64 MB`)
   return size
 }
 
-/** SHA-256 and length of a file, or of the bytes `start` to `end` of it, read as a stream. */
-export async function digestFile(file: string, signal: AbortSignal, range: { readonly start?: number; readonly end?: number } = {}): Promise<{ readonly sha256: Buffer; readonly size: number }> {
+/** SHA-256 of a file, read as a stream. */
+export async function digestFile(file: string, signal: AbortSignal): Promise<string> {
   const hash = createHash("sha256")
-  let size = 0
-  for await (const chunk of fs.createReadStream(file, { ...range, signal }) as AsyncIterable<Buffer>) {
-    hash.update(chunk)
-    size += chunk.length
+  for await (const chunk of fs.createReadStream(file, { signal }) as AsyncIterable<Buffer>) hash.update(chunk)
+  return hash.digest("hex")
+}
+
+/** `length` bytes of a file from `start`. The file is closed again before they are sent, however long that takes. */
+export async function readPart(file: string, start: number, length: number): Promise<Buffer> {
+  const handle = await fs.promises.open(file)
+  try {
+    const bytes = Buffer.alloc(length)
+    for (let read = 0; read < length; ) {
+      const { bytesRead } = await handle.read(bytes, read, length - read, start + read)
+      if (bytesRead === 0) throw new Error("the file ends too early")
+      read += bytesRead
+    }
+    return bytes
+  } finally {
+    await handle.close()
   }
-  return { sha256: hash.digest(), size }
 }
