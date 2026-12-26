@@ -936,8 +936,12 @@ environment. All still fail at run time if wrong.
 
 const REDACTION = `# What MCP reads withhold
 
-Every read crossing this bridge is redacted. The rule: **an agent may see the
-shape of anything, and the value of nothing that could be a credential.**
+Every read crossing this bridge is redacted. An agent sees the shape of
+everything, and \`<SECRET>\` where a value is recognisably a credential: by its
+name, by its place (authentication, a cookie, what a browser types into a
+password field) or by a known form, such as a JSON Web Token or a private key.
+**A secret typed under a harmless name can still be read. Secrets belong in the
+secret store, as \`{{secrets.NAME}}\`.**
 
 ## Workflow and preset reads
 
@@ -957,14 +961,13 @@ uploaded file stored in a node, and in a script a quoted value right after such
 a name. The same holds in presets, environment variables, project exports, merge
 conflicts and node search, which cannot match a withheld value.
 
-It goes by names and a few shapes, so it cannot know every credential. One under
-another name, in a list of JSON-RPC params, in a binary message, in the path of
-an address, in free prose or passed to a script function is shown. Keep
-credentials in secrets.
+It cannot know every credential. One under another name, in a list of
+JSON-RPC params, in a binary message, in the path of an address, in free prose,
+in a workflow's name or tags, in the text of a script error or passed to a script
+function is shown.
 
 Cookie values are always withheld. Addresses keep their shape; what they lose
-over this bridge is listed under Run reads below, and is the same for every
-address field.
+over this bridge is listed under Run reads below.
 
 \`{{secrets.NAME}}\` references survive verbatim everywhere — a reference is not a
 secret, and seeing it is how you know which credential a request uses.
@@ -974,6 +977,7 @@ secret, and seeing it is how you know which credential a request uses.
 \`<SECRET>\` is what a read substituted for a value; it is not a value. Writing it
 back replaces a working credential with a literal that gets sent upstream on the
 next run, so \`workflows_create\`, \`workflows_patch\` and the preset tools reject it and name the offending paths.
+An address can hold it percent-encoded, as \`%3CSECRET%3E\`: that is refused too.
 
 When editing something you read: send the real value, send a
 \`{{secrets.NAME}}\` reference, or omit the field. With \`workflows_patch\` you can
@@ -1018,9 +1022,10 @@ withheld in every address field: any field named \`url\`, a browser
 \`expect-url\` step's \`expected\` and \`actual\`, and an \`extract\` step's
 \`actual\` when it is a URL. In those fields the value of a query parameter
 whose name suggests a credential (\`access_token\`, \`password\`, \`api_key\`) or
-whose value looks like one reads \`<SECRET>\` (form-encoded, \`%3CSECRET%3E\`),
-the fragment is dropped, and so is a path segment that looks like a
-credential; other parameters and the path are kept, so \`?page=2\` still reads.
+whose value looks like one reads \`<SECRET>\` (form-encoded, \`%3CSECRET%3E\`).
+A login, a fragment and a path segment that looks like a credential read the same
+way in a field named \`url\`, and are dropped from the others; other parameters
+and the path are kept, so \`?page=2\` still reads.
 A run variable that holds an address (\`runs_get\` with \`variables: true\`) is
 not an address field: it reads as stored unless its name suggests a
 credential. To see an address whole, open the run in the desktop app.
