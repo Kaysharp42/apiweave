@@ -23,7 +23,15 @@ const stderr = guard(process.stderr)
 
 // Node writes an uncaught error past the streams, as it is. `inspect` keeps what Node shows: causes and inner errors too.
 process.on("uncaughtException", (error) => {
-  const said = inspect(error, { depth: Infinity, breakLength: Infinity, maxStringLength: Infinity })
+  let said: string
+  try {
+    // Strings whole: the masker cannot find a secret that was cut.
+    said = inspect(error, { breakLength: Infinity, maxStringLength: Infinity })
+  } catch {
+    // Its own `inspect` threw, and what escapes this handler Node prints raw.
+    const { name, message } = error as Error
+    said = `an error that cannot be shown: ${name}: ${message}`
+  }
   process.stderr.write(`apiweave: ${said}\n`, () => process.exit(EXIT_FAILED))
 })
 

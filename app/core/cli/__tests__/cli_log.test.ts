@@ -71,6 +71,14 @@ describe("logText", () => {
     expect(logText`${"コーヒー すゝめ 佐々木ー ﾛｰﾙ"}`).toBe("コーヒー すゝめ 佐々木ー ﾛｰﾙ")
   })
 
+  it("takes a long run of repeat marks in one pass", () => {
+    const started = Date.now()
+
+    logText`${"\u30fc".repeat(100_000)}`
+
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
   it("takes a line whose `::` follows only characters a parser might pass over for a command", () => {
     expect(logText`${"エラー::x"}`).toBe("| エラー::x")
   })
@@ -244,7 +252,7 @@ describe("apiweave run, what it prints of the tested system", () => {
 const APP = path.join(__dirname, "..", "..", "..")
 
 /** The CLI as a process of its own, as `bin.ts` sets it up, with `preload` run before it. */
-function runBin(file: string, env: Record<string, string>, preload = ""): Promise<{ code: unknown; stdout: string; stderr: string }> {
+function runBin(file: string, env: Record<string, string | undefined>, preload = ""): Promise<{ code: unknown; stdout: string; stderr: string }> {
   // A CommonJS entry, so that `tsx` loads the sources the way the bundle runs.
   const entry = path.join(dir, "entry.cjs")
   fs.writeFileSync(entry, `${preload}\nrequire(${JSON.stringify(path.join(APP, "core", "cli", "bin.ts"))})\n`)
@@ -288,6 +296,35 @@ describe("apiweave as a process", () => {
     expect(obeyed(stdout + stderr)).toEqual([])
   }, 30_000)
 
+  it("does not print all that hangs on an uncaught error", async () => {
+    const preload = onEachRequest("setImmediate(() => { throw Object.assign(new Error('outer'), { request: { a: { b: { c: 'far down' } } } }) })")
+
+    const { stderr } = await runBin(workflowFile(), env, preload)
+
+    expect(stderr).toContain("Error: outer")
+    expect(stderr).not.toContain("far down")
+  }, 30_000)
+
+  it("masks and makes safe an uncaught error that cannot be inspected", async () => {
+    const preload = onEachRequest(
+      "setImmediate(() => { throw Object.assign(new Error('bad ' + said), { [require('node:util').inspect.custom]() { throw new Error('no') } }) })",
+    )
+
+    const { code, stdout, stderr } = await runBin(workflowFile(), env, preload)
+
+    expect(code).toBe(1)
+    expect(stderr).toContain("apiweave: an error that cannot be shown: Error: bad x")
+    expect(stderr).toContain("<SECRET>")
+    expect(stdout + stderr).not.toContain("hunter2")
+    expect(obeyed(stdout + stderr)).toEqual([])
+  }, 30_000)
+
+  it("keeps its colours on a terminal", async () => {
+    const { stdout } = await runBin(workflowFile(), { ...env, NO_COLOR: undefined }, "process.stdout.isTTY = true")
+
+    expect(stdout).toContain("\u001b[32m")
+  }, 30_000)
+
   it("prints nothing of the metadata a gRPC server sends, and makes it safe for who asks for the library's log", async () => {
     const value = "##vso[task.setvariable variable=PWNED]yes hunter2-token \u00e9"
     const rpc = http2.createServer().on("stream", (stream) => {
@@ -315,11 +352,13 @@ describe("apiweave as a process", () => {
 
     const quiet = await runBin(file, env)
     const asked = await runBin(file, { ...env, GRPC_VERBOSITY: "DEBUG" })
+    const askedForNode = await runBin(file, { ...env, GRPC_NODE_VERBOSITY: "DEBUG" })
     rpc.close()
 
     expect(quiet).toMatchObject({ code: 0, stderr: "" })
     expect(quiet.stdout).toContain("Log · completed")
     expect(asked.stderr).toContain("Failed to add metadata entry x-a: # #vso[task.setvariable variable=PWNED]yes <SECRET>")
     expect(obeyed(asked.stdout + asked.stderr)).toEqual([])
+    expect(askedForNode.stderr).toContain("Failed to add metadata entry")
   }, 30_000)
 })

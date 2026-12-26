@@ -35,9 +35,10 @@ const SKIPPABLE = /[^\t -~]/g
 /**
  * Japanese repeat and length marks. NLS reads one as a repeat of the sign before
  * it (`:` and a mark as `::`), so they stay only where the language puts them:
- * after kana or kanji.
+ * after kana or kanji. A run at a time: a lookbehind over marks is quadratic.
  */
-const STRAY_REPEAT = /(?<![\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fa5\uff66-\uff6f\uff71-\uff9d][\u3031\u3033\u3035\u309d\u30fc\u30fd\uff70]*)[\u3031\u3033\u3035\u309d\u30fc\u30fd\uff70]/g
+const REPEAT_RUN = /[\u3031\u3033\u3035\u309d\u30fc\u30fd\uff70]+/g
+const KANA_OR_KANJI = /[\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fa5\uff66-\uff6f\uff71-\uff9d]/
 
 /** Read anywhere in a line. */
 const HASH_COMMAND = /##(?:\[|vso\[|teamcity\[)/i
@@ -50,7 +51,9 @@ function logSafe(text: string): string {
   return text
     .split(LINE_BREAK)
     .map((line, index) => {
-      const drawn = line.replace(HIDDEN, "\uFFFD").replace(STRAY_REPEAT, "\uFFFD")
+      const drawn = line
+        .replace(HIDDEN, "\uFFFD")
+        .replace(REPEAT_RUN, (run, at: number, all: string) => (KANA_OR_KANJI.test(all.charAt(at - 1)) ? run : "\uFFFD".repeat(run.length)))
       const bare = drawn.replace(SKIPPABLE, "")
       const plain = HASH_COMMAND.test(bare) ? drawn.replace(HASH_PAIR, "# ") : drawn
       // GitHub ignores leading spaces, so indentation of ours does not protect a line.

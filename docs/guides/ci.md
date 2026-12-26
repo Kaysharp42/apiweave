@@ -39,12 +39,12 @@ apiweave run ./tests --env Staging
 ```
 
 For a repeatable pipeline, replace `latest` with the release tag you want to
-pin. Pin 1.7.0 or later for a repository in format version 3; see
+pin. Pin 1.7.1 or later for a repository in format version 3; see
 [Format version 3](git-workflows.md#format-version-3-and-older-apiweave-versions):
 
 ```bash
 curl -fsSL -o apiweave-cli.tgz \
-  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.0/apiweave-cli.tgz
+  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.1/apiweave-cli.tgz
 ```
 
 The package is named `@apiweave/cli`; it is distributed as the release tarball
