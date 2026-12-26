@@ -6,6 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { RunBundleEvidenceSchema, RunBundleFilmSchema, type RunBundleReport } from "@shared/run-bundle/format"
+import { maskResult } from "../bundle_mask"
 import { queryNamesOf } from "../bundle_runs"
 import { openBundle, type OpenedBundle } from "./bundle_reader"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
@@ -26,7 +27,9 @@ beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests += 1
     onRequest()
-    if (request.url === "/large") {
+    if (request.url === "/cookies") {
+      response.writeHead(200, { "Set-Cookie": ["session=SENTCOOKIE1; Path=/; HttpOnly", "theme=SENTCOOKIE2; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/", "old=; Max-Age=0"] }).end()
+    } else if (request.url === "/large") {
       response.writeHead(200, { "content-type": "text/plain" }).end(`${request.headers.authorization} ${"a".repeat(20_000)}`)
     } else if (request.url?.startsWith("/echo") === true) {
       response.writeHead(200, { "content-type": "text/plain", "x-echo": request.headers["x-copy"] ?? "" }).write(`echoed: ${request.url} `)
@@ -348,6 +351,34 @@ describe("the evidence of a bundle", () => {
     await run([file, ...withUrl()], { APIWEAVE_SECRET_PIN: "4321" })
     const { evidence, runs } = open()
     expect(evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!.request).toMatchObject({ body: [{ name: "upload", sizeBytes: 4321 }] })
+  })
+
+  it("names the cookies a response sets and hides their values, which history and checks still have", async () => {
+    const project = JSON.parse(fs.readFileSync(path.join(dir, projectWith({ url: "{{env.baseUrl}}/cookies" })), "utf8")) as { workflows: { nodes: NodeJson[] }[] }
+    project.workflows[0]!.nodes.find((node) => node.type === "assertion")!.config = {
+      assertions: [{ source: "cookies", path: "session", operator: "exists" }, { source: "headers", path: "set-cookie", operator: "equals", expectedValue: "nothing" }],
+    }
+    fs.writeFileSync(path.join(dir, "changed.aweproject"), JSON.stringify(project))
+    await run(["changed.aweproject", "-w", "Health check", ...withUrl()])
+    const { evidence, runs, text } = open()
+
+    expect(evidence.get(runs[0]!.runId)![runs[0]!.steps[0]!.nodeId]!.response).toMatchObject({
+      headers: { "set-cookie": "session=<SECRET>; Path=/; HttpOnly\ntheme=<SECRET>; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/\nold=; Max-Age=0" },
+    })
+    expect(text).not.toContain("SENTCOOKIE")
+  })
+
+  it.each([
+    ["a quoted value", `a="xyz"; Path=/`, "a=<SECRET>; Path=/"],
+    ["values that are already empty", `a=; Path=/\nb=""`, `a=; Path=/\nb=""`],
+    ["two cookies joined with a comma", "a=1; Path=/, b=2; Path=/", "<SECRET>"],
+    ["no name", "justavalue; Path=/", "<SECRET>"],
+    ["a quote that does not close", `a="x;y"; Path=/`, "<SECRET>"],
+  ])("hides a set-cookie with %s", (_case, line, kept) => {
+    const response = { statusCode: 200, headers: { "Set-Cookie": line, "x-other": "a=1" }, trailers: { "SET-COOKIE": line } }
+    const result = maskResult({ nodeId: "n", status: "passed", duration: 1, response }, (value) => value)
+
+    expect(result.response).toEqual({ statusCode: 200, headers: { "Set-Cookie": kept, "x-other": "a=1" }, trailers: { "SET-COOKIE": kept } })
   })
 
   it("is only that of failed runs, and of what they called, when asked for", async () => {
