@@ -1,3 +1,4 @@
+import "./node_version"
 import { inspect } from "node:util"
 import { logText } from "../runner/log_text"
 import { EXIT_FAILED, runCli } from "./cli"

@@ -12,15 +12,12 @@ Write-Host "========================================"
 Write-Host
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Write-Error "Node.js not found. Install Node.js 22.12 or newer from https://nodejs.org"
+    Write-Error "Node.js not found. Install Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer) from https://nodejs.org"
     exit 1
 }
-$nodeVersion = (node -v) -replace '^v', ''
-$nodeParts = $nodeVersion.Split('.')
-$nodeMajor = [int]$nodeParts[0]
-$nodeMinor = [int]$nodeParts[1]
-if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 12)) {
-    Write-Error "Node.js 22.12 or newer is required (found $(node -v)). Download it from https://nodejs.org"
+node -e 'const [a, b, c] = process.versions.node.split(/\./).map(Number); process.exit((a === 22 && (b > 22 || (b === 22 && c >= 2))) || (a === 24 && b >= 15) || a >= 26 ? 0 : 1)'
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer) is required (found $(node -v)). Download it from https://nodejs.org"
     exit 1
 }
 Write-Host "Node.js $(node -v) detected"
