@@ -271,6 +271,15 @@ require("node:diagnostics_channel").subscribe("undici:request:create", () => { $
 describe("apiweave as a process", () => {
   const env = { APIWEAVE_SECRET_PLAIN: "hunter2-token" }
 
+  it("refuses a Node.js on which opening the database would crash, and runs nothing", async () => {
+    const preload = "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.13.1', napi: '9' } })"
+
+    const { code, stdout, stderr } = await runBin(workflowFile(), env, preload)
+
+    expect({ code, stdout }).toEqual({ code: 2, stdout: "" })
+    expect(stderr).toBe("apiweave: found Node.js 22.13.1, but the APIWeave CLI needs Node.js 22.14 or newer (on the 23 line, 23.6 or newer).\n")
+  }, 30_000)
+
   it("masks and makes safe what Node and libraries print by themselves", async () => {
     const preload = onEachRequest("console.log(said); console.error('%s', said); process.stderr.write(Buffer.from(said)); process.stderr.write('##'); process.stderr.write('[group]y'); process.emitWarning(said)")
 

@@ -26,6 +26,7 @@ import { GitSyncStatusCard } from "./GitSyncStatusCard";
 import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { useGitSyncActions } from "../../hooks/useGitSyncActions";
 import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
+import useSidebarStore from "../../stores/SidebarStore";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import { git } from "../../utils/apiweaveClient";
 import { GIT_PROVIDERS } from "../../utils/gitAccounts";
@@ -45,6 +46,7 @@ import type {
   RemoteSectionProps,
   VersionHistoryDialogsProps,
   VersionHistoryPanelBodyProps,
+  WorkflowListItem,
 } from "../../types";
 
 interface UntrackedProps {
@@ -288,6 +290,16 @@ interface TrackedProps {
   readonly onUntrack: () => void;
 }
 
+/** "Checkout, Login, Search and 2 more": up to three names, then the count left. */
+function workflowNames(workflows: readonly WorkflowListItem[]): string {
+  const shown = workflows
+    .slice(0, 3)
+    .map((workflow) => workflow.name)
+    .join(", ");
+  const rest = workflows.length - 3;
+  return rest > 0 ? `${shown} and ${rest} more` : shown;
+}
+
 function Tracked({
   status,
   busy,
@@ -299,8 +311,21 @@ function Tracked({
 }: TrackedProps) {
   const actions = useGitSyncActions(status, apply);
   const needsAuthor = status.lastError?.code === "identity_missing";
+  const workflows = useSidebarStore((state) => state.workflows);
+  const inNoProject = workflows.filter(
+    (workflow) =>
+      workflow.workspaceId === status.workspaceId &&
+      workflow.collectionId === null,
+  );
   return (
     <div className="space-y-4">
+      {inNoProject.length > 0 && (
+        <Notice tone="info">
+          {`${inNoProject.length} workflow${inNoProject.length === 1 ? " is" : "s are"} in no project, so `}
+          <code className="font-mono">apiweave run</code>
+          {` leaves ${inNoProject.length === 1 ? "it" : "them"} out: ${workflowNames(inNoProject)}.`}
+        </Notice>
+      )}
       <Card title="Sync" flush>
         <div className="divide-y divide-border">
           <SwitchRow

@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GitAccount } from "@shared/types/GitAccount";
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem";
 import { VersionHistoryPanel } from "./VersionHistoryPanel";
+import useSidebarStore from "../../stores/SidebarStore";
 import useWorkspaceSwitcherStore from "../../stores/WorkspaceSwitcherStore";
 import {
   installGitBridge,
@@ -15,8 +17,26 @@ import {
 const local = (overrides = {}) =>
   trackedStatus({ remoteUrl: null, lastSyncedAt: null, ...overrides });
 
+function workflowItem(
+  name: string,
+  collectionId: string | null,
+): WorkflowListItem {
+  return {
+    workflowId: name.toLowerCase(),
+    workspaceId: "ws-1",
+    name,
+    description: null,
+    collectionId,
+    selectedEnvironmentId: null,
+    rev: 1,
+    nodeCount: 0,
+    callTargetIds: [],
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  useSidebarStore.setState({ workflows: [] });
 });
 
 describe("VersionHistoryPanel", () => {
@@ -41,6 +61,42 @@ describe("VersionHistoryPanel", () => {
     expect(
       screen.queryByRole("textbox", { name: /commit message/i }),
     ).toBeNull();
+  });
+
+  it("names workflows in no project only when the workspace is tracked", async () => {
+    useSidebarStore.setState({
+      workflows: [workflowItem("Checkout", null)],
+    });
+    installGitBridge(trackedStatus());
+    const tracked = render(
+      <VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />,
+    );
+
+    expect(
+      await screen.findByText(/1 workflow is in no project/),
+    ).toHaveTextContent(
+      "1 workflow is in no project, so apiweave run leaves it out: Checkout.",
+    );
+    tracked.unmount();
+
+    useSidebarStore.setState({
+      workflows: [workflowItem("Checkout", "project-1")],
+    });
+    installGitBridge(trackedStatus());
+    const allInProjects = render(
+      <VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />,
+    );
+    await screen.findByText(/abc1234/);
+    expect(screen.queryByText(/in no project/)).toBeNull();
+    allInProjects.unmount();
+
+    useSidebarStore.setState({
+      workflows: [workflowItem("Checkout", null)],
+    });
+    installGitBridge(untrackedStatus);
+    render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
+    await screen.findByRole("button", { name: /track this workspace/i });
+    expect(screen.queryByText(/in no project/)).toBeNull();
   });
 
   it("commits through the dialog in manual mode: the changes by name, then the message", async () => {
