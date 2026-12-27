@@ -88,7 +88,7 @@ describe("launchBrowser", () => {
       .mockRejectedValue(new Error("browserType.launch: Executable doesn't exist at /tmp/firefox-1555/firefox/firefox"))
 
     await expect(launchBrowser({ channel: "firefox", headless: true })).rejects.toThrow(
-      `Browser step: Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in Settings → Browser, or pass --browser to apiweave run.`,
+      `Browser step: Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in the browser settings, or with --browser.`,
     )
     expect(firefoxLaunch).toHaveBeenCalledWith({ headless: true })
     expect(chromiumLaunch).not.toHaveBeenCalled()

@@ -1,0 +1,328 @@
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import http from "node:http"
+import os from "node:os"
+import path from "node:path"
+import type { AddressInfo } from "node:net"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { FOOTAGE_MIME } from "@shared/browser/footage_file"
+import { ArtifactFiles } from "../artifact_files"
+import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, USAGE, runCli } from "../cli"
+import type { CliProgram, FinishedRun, RunStart } from "../program"
+import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
+import { FootageRecorder } from "../../runner/browser/footage"
+
+/*
+ * A program built on the CLI, invented here: it has a name of its own and
+ * `--note <file>`, one more thing `run` writes. Whoever builds on `runCli`
+ * relies on what these tests hold.
+ */
+
+const APP = path.join(__dirname, "..", "..", "..")
+const FIXTURE = path.join(__dirname, "..", "__fixtures__", "smoke.aweproject")
+const TOKEN = "s3cr3t-fixture-token"
+const HELP = "      --note <file>               Write a note about the run\n"
+
+let server: http.Server
+let baseUrl: string
+let received: number
+/** Told of each request to `/hang`, which is never answered. */
+let onHang: () => void
+let dir: string
+let starts: RunStart[]
+let runs: FinishedRun[]
+
+beforeAll(async () => {
+  server = http.createServer((request, response) => {
+    received += 1
+    if (request.url?.startsWith("/hang") === true) return onHang()
+    if (request.url === "/login") {
+      response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Sign in</title>
+<label for="email">Email</label><input id="email">
+<button onclick="document.querySelector('p').textContent='Ask your admin'">Help</button><p></p>`)
+      return
+    }
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: request.url === "/health.json" ? "ok" : "down" }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+afterAll(async () => {
+  server.closeAllConnections()
+  await new Promise((resolve) => server.close(resolve))
+})
+
+beforeEach(() => {
+  received = 0
+  onHang = () => undefined
+  starts = []
+  runs = []
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-program-"))
+})
+
+/** `looks` is called in `write`, while the run's records and pictures are still there. */
+function acme(looks: (run: FinishedRun) => void = () => undefined, pictures = false): CliProgram {
+  return {
+    name: "acme-check",
+    version: "3.2.1",
+    output: {
+      options: { note: { type: "string" } },
+      help: HELP,
+      prepare: async (start) => {
+        starts.push(start)
+        const note = start.options.values["note"]
+        if (typeof note !== "string") return undefined
+        const target = path.resolve(start.io.cwd, note)
+        if (fs.existsSync(target)) throw new Error(`--note: ${note} is there already, ${TOKEN}`)
+        return {
+          pictures,
+          write: async (run) => {
+            runs.push(run)
+            looks(run)
+            fs.writeFileSync(target, run.mask(run.input.kind))
+          },
+        }
+      },
+    },
+  }
+}
+
+async function run(argv: readonly string[], program: CliProgram, stop?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = ""
+  let stderr = ""
+  const code = await runCli(
+    argv,
+    {
+      env: { APIWEAVE_SECRET_API_TOKEN: TOKEN, APIWEAVE_SECRET_OTHER: "qa@example.com" },
+      cwd: dir,
+      stdout: { write: (text: string) => (stdout += text) },
+      stderr: { write: (text: string) => (stderr += text) },
+      ...(stop === undefined ? {} : { stop }),
+    },
+    program,
+  )
+  return { code, stdout, stderr }
+}
+
+const smoke = (url = baseUrl, ...more: string[]): string[] => ["run", FIXTURE, "--var", `baseUrl=${url}`, ...more]
+const noted = (): boolean => fs.existsSync(path.join(dir, "note.txt"))
+
+describe("a program built on the CLI", () => {
+  it("has its own name, version, help and option beside those of run", async () => {
+    const program = acme()
+
+    expect((await run(["--help"], program)).stdout).toBe(`${USAGE.replace("Usage: apiweave run", "Usage: acme-check run")}\n${HELP}`)
+    expect((await run(["--version"], program)).stdout).toBe("3.2.1\n")
+    expect(await run(["upload"], program)).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining("acme-check: unknown command 'upload'") as string })
+    expect(starts).toEqual([])
+  })
+
+  it("is asked before the tests run, and writes after them what they left, unmasked", async () => {
+    const plain = await run(smoke(baseUrl, "--env", "CI"), acme())
+    expect(plain).toMatchObject({ code: EXIT_PASSED, stderr: "" })
+    expect(runs).toEqual([])
+
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { project: { name: string } }
+    project.project.name = `Shop ${TOKEN}`
+    fs.writeFileSync(path.join(dir, "named.aweproject"), JSON.stringify(project))
+    let stored: string | undefined
+    const result = await run(
+      ["run", "named.aweproject", "--env", "CI", "--var", `baseUrl=${baseUrl}`, "-r", "html", "-n", "2", "--note", "note.txt"],
+      acme(({ input, repositories }) => {
+        const [first] = input.kind === "iterations" ? input.iterations : []
+        stored = first?.kind === "project" ? repositories.runs.getById(first.runs[0]!.runId)?.status : undefined
+      }),
+    )
+
+    expect(result).toMatchObject({ code: EXIT_PASSED, stderr: "" })
+    expect(starts[1]).toMatchObject({ usesBrowser: false, ci: undefined, workflows: [{ name: "Health check" }] })
+    const [only] = runs
+    expect(only).toMatchObject({
+      input: { kind: "iterations", title: `Shop ${TOKEN}` },
+      plan: [{ name: "Health check", enabled: true, selected: true, reason: null }],
+      passed: true,
+      rows: 2,
+      environment: { name: "CI" },
+      overriddenVariables: ["baseUrl"],
+      repository: undefined,
+      file: { type: "aweproject" },
+      pictures: undefined,
+      browsers: [],
+      secrets: [TOKEN, "qa@example.com"],
+    })
+    expect(only!.mask(only!.input)).toMatchObject({ title: "Shop <SECRET>" })
+    expect(stored).toBe("completed")
+    expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe("iterations")
+    expect(fs.readFileSync(path.join(dir, "apiweave-report.html"), "utf8")).toContain("acme-check 3.2.1")
+  })
+
+  it("is told of browser steps in a called workflow, not of those in a disabled one", async () => {
+    const at = { position: { x: 0, y: 0 } }
+    const workflow = (workflowId: string, step: object): object => ({
+      workflowId, name: workflowId, description: "", variables: {}, tags: [], selectedEnvironmentId: null,
+      nodes: [{ nodeId: "start", type: "start", ...at }, { nodeId: "step", ...at, ...step }],
+      edges: [{ edgeId: "e1", source: "start", target: "step" }],
+    })
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { project: { workflowOrder: unknown[] }; workflows: object[]; environments: unknown[] }
+    project.workflows = [
+      workflow("wf_call", { type: "workflow", config: { targetWorkflowId: "wf_web" } }),
+      workflow("wf_web", { type: "browser", config: { action: "navigate", url: "http://127.0.0.1:1/" } }),
+    ]
+    const usesBrowser = async (callEnabled: boolean): Promise<boolean> => {
+      project.project.workflowOrder = [{ workflowId: "wf_call", order: 0, enabled: callEnabled }, { workflowId: "wf_web", order: 1, enabled: false }]
+      if (!callEnabled) project.workflows.push(workflow("wf_api", { type: "delay", config: { duration: 1 } }))
+      fs.writeFileSync(path.join(dir, "web.aweproject"), JSON.stringify(project))
+      // Refused by `prepare`, so that no browser starts.
+      fs.writeFileSync(path.join(dir, "note.txt"), "")
+      expect((await run(["run", "web.aweproject", "--note", "note.txt"], acme())).code).toBe(EXIT_USAGE)
+      return starts.at(-1)!.usesBrowser
+    }
+
+    expect(await usesBrowser(true)).toBe(true)
+    expect(await usesBrowser(false)).toBe(false)
+  })
+
+  it("writes also when the run is stopped, and says what did not run", async () => {
+    const stop = new AbortController()
+    onHang = () => stop.abort()
+
+    const result = await run(smoke(`${baseUrl}/hang`, "-n", "3", "--note", "note.txt"), acme(), stop.signal)
+
+    expect(result).toMatchObject({ code: EXIT_FAILED, stderr: "acme-check: stopped early; the reports hold what ran until then\n" })
+    expect(runs).toMatchObject([{ passed: false, input: { iterations: [{ projectRun: { status: "cancelled" } }] } }])
+    expect(noted()).toBe(true)
+  })
+
+  it("writes also when the run was stopped before anything ran", async () => {
+    const result = await run(smoke(baseUrl, "--note", "note.txt"), acme(), AbortSignal.abort())
+
+    expect([result.code, received]).toEqual([EXIT_FAILED, 0])
+    expect(runs).toMatchObject([{ passed: false, input: { kind: "project", projectRun: { status: "cancelled" } } }])
+  })
+
+  it("stops everything with code 2 when prepare throws", async () => {
+    fs.writeFileSync(path.join(dir, "note.txt"), "")
+
+    const result = await run(smoke(baseUrl, "--note", "note.txt", "-r", "junit"), acme())
+
+    expect(result).toEqual({ code: EXIT_USAGE, stdout: "", stderr: "acme-check: --note: note.txt is there already, <SECRET>\n" })
+    expect(received).toBe(0)
+    expect(runs).toEqual([])
+    expect(fs.existsSync(path.join(dir, "apiweave-report.xml"))).toBe(false)
+  })
+
+  it.each([
+    ["passed", "", EXIT_PASSED],
+    ["failed", "/down", EXIT_FAILED],
+  ])("leaves the exit code of a %s run alone when write throws, and masks what it says", async (_outcome, suffix, code) => {
+    const result = await run(smoke(baseUrl + suffix, "--note", "note.txt"), acme(() => {
+      throw new Error(`no room for ${TOKEN}`)
+    }))
+
+    expect(result).toMatchObject({ code, stderr: "acme-check: the run was not written: no room for <SECRET>\n" })
+  })
+
+  it.skipIf(process.platform === "win32")("writes when its process is told to stop by a signal", async () => {
+    const entry = path.join(dir, "entry.cjs")
+    const sources = (file: string): string => JSON.stringify(path.join(APP, "core", "cli", file))
+    fs.writeFileSync(entry, `
+const fs = require("node:fs")
+const { runCli } = require(${sources("cli.ts")})
+const { runAsProcess } = require(${sources("main.ts")})
+const write = async (run) => fs.writeFileSync(${JSON.stringify(path.join(dir, "note.txt"))}, String(run.passed))
+const output = { options: {}, help: "", prepare: async () => ({ pictures: false, write }) }
+runAsProcess("acme-check", (argv, io) => runCli(argv, io, { name: "acme-check", version: "1", output }))
+`)
+    const child = spawn(process.execPath, ["--require", "tsx/cjs", entry, "run", FIXTURE, "--var", `baseUrl=${baseUrl}/hang`], {
+      cwd: APP,
+      env: { ...process.env, APIWEAVE_SECRET_API_TOKEN: TOKEN },
+    })
+    let stderr = ""
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()))
+    onHang = () => void child.kill("SIGTERM")
+
+    const code = await new Promise((resolve) => child.on("close", resolve))
+
+    expect([code, stderr]).toEqual([EXIT_FAILED, "acme-check: stopped early; the reports hold what ran until then\n"])
+    expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe("false")
+  }, 30_000)
+})
+
+describe("the pictures of a program built on the CLI", () => {
+  let channel: Awaited<ReturnType<typeof findTestBrowser>>
+
+  beforeAll(async () => {
+    channel = await findTestBrowser()
+  }, BROWSER_SEARCH_TIMEOUT_MS)
+
+  /** Opens the page, clicks, and types a secret's value that no step looks up. */
+  function webWorkflow(): string {
+    const steps = [
+      { action: "navigate", url: `${baseUrl}/login` },
+      { action: "click", locator: { kind: "role", role: "button", name: "Help" } },
+      { action: "fill", locator: { kind: "label", value: "Email" }, value: "qa@example.com" },
+    ]
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      ...steps.map((config, index) => ({ nodeId: `b${index + 1}`, type: "browser", label: `b${index + 1}`, position: { x: 0, y: 0 }, config })),
+    ]
+    const edges = nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId }))
+    fs.writeFileSync(path.join(dir, "web.json"), JSON.stringify({ workflow: { workflowId: "wf_web", name: "Web", nodes, edges, variables: {}, tags: [] } }))
+    return "web.json"
+  }
+
+  it("are screenshots and footage, without the secrets it was given", async (context) => {
+    if (channel === undefined) return context.skip()
+    const seen: Record<string, unknown> = {}
+
+    const result = await run(
+      ["run", webWorkflow(), "--browser", channel, "--note", "note.txt"],
+      acme(({ input, pictures, browsers }) => {
+        const files: ArtifactFiles = pictures!
+        const { run: ran } = input as Extract<typeof input, { kind: "run" }>
+        const [, click, fill] = ran.results.map((step) => step.browser!)
+        const mimes = (): unknown[] => [click!.screenshotArtifactId, click!.footageArtifactId].map((id) => files.get(id!)?.mime)
+        seen["browsers"] = browsers.length
+        seen["click"] = mimes()
+        seen["fill"] = [fill!.footageArtifactId, files.whySkipped(ran.runId, "b3")]
+        seen["dropped"] = [files.droppedFootage, files.dropFootage(), files.droppedFootage, ...mimes()]
+      }, true),
+    )
+
+    expect(result).toMatchObject({ code: EXIT_PASSED, stderr: "" })
+    expect(starts[0]!.usesBrowser).toBe(true)
+    expect(seen).toEqual({
+      browsers: 1,
+      click: ["image/jpeg", FOOTAGE_MIME],
+      fill: [undefined, "secret_on_page"],
+      dropped: [false, true, true, "image/jpeg", undefined],
+    })
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("record nothing when the program does not ask for them", async (context) => {
+    if (channel === undefined) return context.skip()
+    const record = vi.spyOn(FootageRecorder, "start")
+    context.onTestFinished(() => record.mockRestore())
+
+    await run(["run", webWorkflow(), "--browser", channel, "--note", "note.txt"], acme())
+
+    expect(record).not.toHaveBeenCalled()
+    expect(runs[0]!.pictures).toBeUndefined()
+  }, BROWSER_TEST_TIMEOUT_MS)
+
+  it("lose their footage before anything else on a full disk", (context) => {
+    const files = new ArtifactFiles()
+    context.onTestFinished(() => files.remove())
+    const footage = files.save({ mime: FOOTAGE_MIME, body: Buffer.from("moving") })
+    const full = vi.spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" })
+    })
+    context.onTestFinished(() => full.mockRestore())
+
+    const screenshot = files.save({ mime: "image/jpeg", body: Buffer.from("still") })
+
+    expect([files.get(footage), files.get(screenshot)?.mime, files.droppedFootage]).toEqual([undefined, "image/jpeg", true])
+    expect(() => files.save({ mime: FOOTAGE_MIME, body: Buffer.from("more") })).toThrow("the disk is full")
+  })
+})

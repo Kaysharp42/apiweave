@@ -8,11 +8,9 @@ import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { ContractMode } from "@shared/types/ContractMode"
 import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
-import type { Run } from "@shared/types/Run"
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import type { Workflow } from "@shared/types/Workflow"
-import { RunBundleEvidenceLevelSchema, fitsBundle, type RunBundleEvidenceLevel } from "@shared/run-bundle/format"
-import { WORKSPACE_FORMAT_VERSION, nameSlug } from "@shared/workspace-repo/format"
+import { nameSlug } from "@shared/workspace-repo/format"
 import { version } from "../../package.json"
 import { initDatabase } from "../db"
 import { readCheckedOutCommit } from "../git/code_folder"
@@ -40,32 +38,29 @@ import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
+import { reachableWorkflows } from "../runner/reachable_workflows"
 import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
-import { ArtifactFiles, isDiskFull } from "./artifact_files"
-import { maskingFacts, writeBundle, type BundleFacts } from "./bundle"
-import { checkBundleTarget } from "./bundle_files"
-import { maskRun, maskWorkflow } from "./bundle_mask"
-import type { BundleRecords } from "./bundle_runs"
-import { readBundleContext, readRunOrigin } from "./ci_context"
+import { ArtifactFiles } from "./artifact_files"
+import { readCi, readRunOrigin } from "./ci_context"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { planWorkflows, workflowsNotRun, type PlannedWorkflow } from "./not_run"
+import type { CliProgram, FinishedRun, PreparedOutput, RunOutput } from "./program"
 import { readProxy } from "./proxy"
-import { runUpload } from "./upload"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
 import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
 import { MAX_LOAD_ITERATIONS, buildLoadRun, startLoadRun } from "../runner/load"
 import { generateId } from "../id"
-import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../runner/secret_masker"
+import { createSecretMasker } from "../runner/secret_masker"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
 
 /**
- * The command line CI uses. `apiweave upload` is in `upload.ts`; here is
- * `apiweave run <file>`, the headless runner. Plain Node — no Electron,
- * keychain or MCP — so it runs under the `node` a CI image already has.
+ * The command line CI uses: `apiweave run <file>`, the headless runner. Plain
+ * Node — no Electron, keychain or MCP — so it runs under the `node` a CI image
+ * already has. Another program can be built on it (see `program.ts`).
  *
  * CI has no APIWeave database, so the run starts from files: a workspace
  * repository (a folder holding `.apiweave/format.json`, the tree the app's
@@ -105,8 +100,7 @@ export const SECRET_ENV_PREFIX = "APIWEAVE_SECRET_"
 
 const REPORTERS = new Set(["cli", "junit", "html"])
 
-export const USAGE = logText`Usage: apiweave run <path> [options]
-       apiweave upload <bundle>... [options]   (apiweave upload --help)
+const runUsage = (name: string): LogText => logText`Usage: ${name} run <path> [options]
 
 Runs a workspace repository (a folder holding .apiweave/format.json: every
 project, or the one picked with --project), a workflow export (.json), a
@@ -129,12 +123,6 @@ Options:
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
       --evidence-dir <dir>        Write each failed browser step's screenshot and
                                   ARIA snapshot here; the reports link them
-      --bundle <file>             Also write one file with everything the run
-                                  produced, for other tools to read
-      --bundle-evidence <level>   Requests, answers and screenshots in it: all
-                                  (default), failed (of failed runs) or none
-      --pipeline <key>            Join the bundles of one CI run under this key
-                                  (default: taken from the CI system)
       --shard <i>/<n>             Name this run part i of n in the reports; it
                                   does not choose the tests, --project does
   -d, --iteration-data <file>     Run once per row of a CSV or JSON array file;
@@ -175,6 +163,15 @@ Options:
 Secrets are read from ${SECRET_ENV_PREFIX}<NAME> environment variables too.
 `
 
+const APIWEAVE: CliProgram = { name: "apiweave", title: "APIWeave CLI", version }
+
+export const USAGE = runUsage(APIWEAVE.name)
+
+/** The output's help is the program's own text, so it is not made safe line by line. */
+function usageOf({ name, output }: CliProgram): LogText {
+  return output === undefined ? runUsage(name) : (`${runUsage(name)}\n${output.help}` as LogText)
+}
+
 /** The database lasts one invocation, and `--evidence-dir` reads every run of it at the end: nothing is trimmed. */
 const KEEP_EVERY_RUN: StorageSettings = {
   ...DEFAULT_STORAGE_SETTINGS,
@@ -185,43 +182,42 @@ const KEEP_EVERY_RUN: StorageSettings = {
 
 class UsageError extends Error {}
 
-export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
-  if (argv[0] === "upload") return runUpload(argv.slice(1), io)
+export async function runCli(argv: readonly string[], io: CliIo, program: CliProgram = APIWEAVE): Promise<number> {
   let mask = <T>(value: T): T => value
   const fail = (message: string): number => {
-    io.stderr.write(logText`apiweave: ${mask(message)}\n`)
+    io.stderr.write(logText`${program.name}: ${mask(message)}\n`)
     return EXIT_USAGE
   }
   let options: CliOptions | "help" | "version"
   try {
-    options = parseCliArgs(argv, io.cwd)
+    options = parseCliArgs(argv, io.cwd, program.output?.options)
   } catch (error) {
     const code = fail(errorMessage(error))
-    for (const text of [logText`\n`, USAGE, logText`\n`]) io.stderr.write(text)
+    for (const text of [logText`\n`, usageOf(program), logText`\n`]) io.stderr.write(text)
     return code
   }
   if (options === "help") {
-    io.stdout.write(USAGE)
+    io.stdout.write(usageOf(program))
     return EXIT_PASSED
   }
   if (options === "version") {
-    io.stdout.write(logText`${version}\n`)
+    io.stdout.write(logText`${program.version}\n`)
     return EXIT_PASSED
   }
   try {
     const secrets = collectSecrets(options, io.env)
     mask = createSecretMasker(secrets.values())
     io.onMask?.(mask)
-    const code = await execute(options, secrets, io, mask)
+    const code = await execute(options, secrets, io, mask, program)
     if (io.stop?.aborted !== true) return code
-    io.stderr.write(logText`apiweave: stopped early; the reports hold what ran until then\n`)
+    io.stderr.write(logText`${program.name}: stopped early; the reports hold what ran until then\n`)
     return EXIT_FAILED
   } catch (error) {
     return fail(errorMessage(error))
   }
 }
 
-interface CliOptions {
+export interface CliOptions {
   readonly file: string
   readonly project: string | undefined
   readonly workflow: string | undefined
@@ -235,10 +231,6 @@ interface CliOptions {
   readonly htmlPath: string
   /** Where failed browser steps' screenshots and ARIA snapshots are written; absent: nowhere. */
   readonly evidenceDir: string | undefined
-  /** Where the run bundle is written; absent: nowhere. */
-  readonly bundle: string | undefined
-  readonly bundleEvidence: RunBundleEvidenceLevel
-  readonly pipeline: string | undefined
   /** `<i>/<n>`: a label only. */
   readonly shard: string | undefined
   readonly iterationData: string | undefined
@@ -261,14 +253,18 @@ interface CliOptions {
   readonly caCerts: readonly string[]
   readonly useSystemCa: boolean
   readonly clientCerts: readonly string[]
+  /** Every option as it was given, those of a program's output too. */
+  readonly values: Readonly<Record<string, string | boolean | readonly (string | boolean)[] | undefined>>
 }
 
-function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help" | "version" {
+function parseCliArgs(argv: readonly string[], cwd: string, outputOptions: RunOutput["options"] | undefined): CliOptions | "help" | "version" {
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,
     strict: true,
     options: {
+      // First, so that none of them can take the place of one of `run`'s.
+      ...outputOptions,
       project: { type: "string" },
       workflow: { type: "string", short: "w" },
       env: { type: "string", short: "e" },
@@ -280,9 +276,6 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
       "reporter-junit-export": { type: "string" },
       "reporter-html-export": { type: "string" },
       "evidence-dir": { type: "string" },
-      bundle: { type: "string" },
-      "bundle-evidence": { type: "string" },
-      pipeline: { type: "string" },
       shard: { type: "string" },
       "iteration-data": { type: "string", short: "d" },
       "iteration-count": { type: "string", short: "n" },
@@ -343,9 +336,6 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     junitPath: path.resolve(cwd, values["reporter-junit-export"] ?? "apiweave-report.xml"),
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
     evidenceDir: resolve(values["evidence-dir"]),
-    bundle: resolve(values.bundle),
-    bundleEvidence: parseBundleEvidence(values["bundle-evidence"], values.bundle),
-    pipeline: values.pipeline,
     shard: parseShard(values.shard),
     iterationData: resolve(values["iteration-data"]),
     iterationCount,
@@ -365,6 +355,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
     caCerts: (values["ca-cert"] ?? []).map((file) => path.resolve(cwd, file)),
     useSystemCa: values["use-system-ca"] === true,
     clientCerts: values["client-cert"] ?? [],
+    values,
   }
 }
 
@@ -465,7 +456,7 @@ function collectSecrets(options: CliOptions, env: CliIo["env"]): Map<string, str
   return secrets
 }
 
-interface CliRepositories {
+export interface CliRepositories {
   readonly workspaces: WorkspaceRepository
   readonly workflows: WorkflowRepository
   readonly runs: RunRepository
@@ -485,7 +476,7 @@ interface CliImport {
   readonly notes: readonly string[]
 }
 
-async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>, io: CliIo, mask: <T>(value: T) => T): Promise<number> {
+async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>, io: CliIo, mask: <T>(value: T) => T, program: CliProgram): Promise<number> {
   // A directory is a workspace repository, read as files; anything else is one JSON file.
   const repository = isDirectory(options.file) ? await readRepository(options.file) : undefined
   const bundle = repository === undefined ? readJson(options.file) : undefined
@@ -494,10 +485,6 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   const testsFolder = repository === undefined ? path.dirname(options.file) : options.file
   const checkedOut = await readCheckedOutCommit(testsFolder)
   const origin = readRunOrigin(io.env, checkedOut, options.shard)
-  // Known before the run: outside CI it is also the pipeline's key.
-  const bundleId = generateId()
-  const context = options.bundle === undefined ? undefined : readBundleContext(io.env, origin, checkedOut, options.pipeline, bundleId)
-  if (options.bundle !== undefined) requireBundleTarget(options.bundle)
   const envFileVariables = options.envFile === undefined ? {} : readKeyValueFile(options.envFile, "--env-file")
   // A Postman environment is the collection's own environment, converted with it, not overrides.
   const postmanEnvironment = isPostmanCollection(bundle) && isPostmanEnvironment(envFileVariables) ? envFileVariables : undefined
@@ -520,9 +507,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const imported = repository === undefined
       ? await importFile(bundle, postmanEnvironment, options, workspaceId, repos)
       : importRepository(repository, options, rows !== undefined, workspaceId, repos)
-    for (const note of imported.notes) io.stderr.write(logText`apiweave: ${mask(note)}\n`)
+    for (const note of imported.notes) io.stderr.write(logText`${program.name}: ${mask(note)}\n`)
     const { targets } = imported
-    if (options.bundle !== undefined) requireBundleIds(repos.workflows.listIdentities(workspaceId))
 
     // -------- Environment --------
     // `--env` runs everything against that environment. Without it each
@@ -547,6 +533,15 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
       network,
     )
+    const output = await program.output?.prepare({
+      options,
+      io,
+      origin,
+      ci: readCi(io.env),
+      checkedOut,
+      workflows: repos.workflows.listIdentities(workspaceId),
+      usesBrowser: hasBrowserSteps(rootWorkflowIds(targets, workspaceId, repos), workspaceId, repos.workflows),
+    })
     const browsers = new Map<string, { readonly name: string; readonly version: string }>()
     const browserLaunch: BrowserLaunchSettings = {
       ...cliBrowserLaunch(options, network),
@@ -556,9 +551,9 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
-    // Only --evidence-dir and the bundle read the screenshots back, and only the bundle the footage.
-    const bundlesPictures = options.bundle !== undefined && options.bundleEvidence !== "none"
-    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir !== undefined || bundlesPictures ? new ArtifactFiles() : undefined
+    // Only --evidence-dir and an output read the screenshots back, and only an output the footage.
+    const keepsPictures = output?.pictures === true
+    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir !== undefined || keepsPictures ? new ArtifactFiles() : undefined
     artifacts = evidenceFiles
     const runScheduler = new RunScheduler({
       runs: repos.runs,
@@ -575,8 +570,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ...(options.updateSnapshots ? { updateSnapshots: true } : {}),
       ...(evidenceFiles === undefined ? {} : { saveArtifact: (artifact) => evidenceFiles.save(artifact) }),
       // A picture cannot be masked afterwards, so every secret counts, also one no workflow reads.
-      ...(options.bundle === undefined ? {} : { hiddenOnPages: [...secrets.values()] }),
-      ...(bundlesPictures ? { keepFootage: () => true } : {}),
+      ...(output === undefined ? {} : { hiddenOnPages: [...secrets.values()] }),
+      ...(keepsPictures ? { keepFootage: () => true } : {}),
       ...(evidenceFiles === undefined ? {} : { onFootageSkipped: (...skip) => evidenceFiles.skip(...skip) }),
       browser: () => browserLaunch,
       ...(io.stop === undefined ? {} : { stop: io.stop }),
@@ -597,22 +592,29 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const frameOf = (plan: readonly PlannedWorkflow[]): ReportFrame => mask({
       origin,
       notRun: workflowsNotRun(plan, repos.collections),
-      ranWith: [`APIWeave CLI ${version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
+      ranWith: [`${program.title ?? program.name} ${program.version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
     })
     const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean): Promise<number> => {
-      if (context !== undefined) await saveBundle(options, io, mask, input, plan, evidenceFiles, {
-        ...context,
-        bundleId,
-        evidence: options.bundleEvidence,
-        rows: rows?.length ?? 0,
-        source: sourceOf(repository, bundle),
-        workspace: repository && { id: workspaceId, name: repository.workspace.name, formatVersion: WORKSPACE_FORMAT_VERSION },
-        projects: repos.collections.listByWorkspace(workspaceId).items.map(({ collectionId, name }) => ({ projectId: collectionId, name })),
-        generator: { name: "@apiweave/cli", version, node: process.versions.node, os: `${process.platform}-${process.arch}`, browsers: [...browsers.values()] },
-        options: bundleOptions(options, available.find((environment) => environment.environmentId === environmentId), Object.keys(overrides)),
-        outcome: outcomeOf(passed, io.stop),
-        masking: maskingFacts(secrets.values(), MIN_MASKED_SECRET_LENGTH),
-      }, bundleRecords(workspaceId, options.contract, overridesEnvironmentId, evidenceFiles, repos, mask))
+      if (output !== undefined) {
+        await writeOutput(output, program.name, io, {
+          input,
+          plan,
+          passed,
+          options,
+          workspaceId,
+          repository,
+          file: bundle,
+          rows: rows?.length ?? 0,
+          environment: available.find((environment) => environment.environmentId === environmentId),
+          overriddenVariables: Object.keys(overrides),
+          ownEnvironmentId: overridesEnvironmentId,
+          repositories: repos,
+          pictures: evidenceFiles,
+          browsers: [...browsers.values()],
+          secrets: [...secrets.values()],
+          mask,
+        })
+      }
       return passed ? EXIT_PASSED : EXIT_FAILED
     }
     if (options.concurrency !== undefined) {
@@ -646,7 +648,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const plan = planOf(input)
     writeReports(masked, options, io, frameOf(plan), evidence)
     if (evidence !== undefined && evidence.missingScreenshots > 0) {
-      io.stderr.write(logText`apiweave: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
+      io.stderr.write(logText`${program.name}: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
     }
     return await finish(input, plan, passed)
   } finally {
@@ -657,101 +659,13 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
   }
 }
 
-/** Before anything runs: a bundle that has nowhere to go is a usage error. */
-function requireBundleTarget(target: string): void {
+/** The tests have run by now: an output that cannot be written does not change how they ended. */
+async function writeOutput(output: PreparedOutput, name: string, io: CliIo, run: FinishedRun): Promise<void> {
   try {
-    checkBundleTarget(target)
+    await output.write(run)
   } catch (error) {
-    throw new UsageError(`--bundle: cannot write ${target}: ${errorMessage(error)}`)
+    io.stderr.write(logText`${name}: the run was not written: ${run.mask(errorMessage(error))}\n`)
   }
-}
-
-/** Before anything runs: an id names a file in the bundle, so one that cannot is a usage error too. */
-function requireBundleIds(workflows: readonly { readonly workflowId: string; readonly name: string }[]): void {
-  const unfit = workflows.find(({ workflowId }) => !fitsBundle(workflowId))
-  if (unfit !== undefined) throw new UsageError(`--bundle: the id of workflow '${unfit.name}' must have at most 64 letters, digits, '-' and '_'`)
-}
-
-/** What the bundle reads back once the tests have run. The environment that only holds `--var` values is the CLI's own, so it is none. */
-function bundleRecords(workspaceId: string, contract: ContractMode | undefined, overridesEnvironmentId: string | undefined, pictures: ArtifactFiles | undefined, { runs, workflows, environments }: CliRepositories, mask: <T>(value: T) => T): BundleRecords {
-  const own = (environmentId: string | null | undefined): string | null => (environmentId === overridesEnvironmentId ? null : environmentId ?? null)
-  // Read again for every data row, and by its film.
-  const read = new Map<string, Workflow | undefined>()
-  // Only the last run: all of them may not fit in memory.
-  let last: Run | undefined
-  return {
-    contract,
-    picture: (id) => pictures?.get(id),
-    footageSkipped: (runId, nodeId) => pictures?.whySkipped(runId, nodeId),
-    runIds: () => runs.listRunSummaries(workspaceId, {}, undefined, 1_000_000_000).items.map((run) => run.runId).reverse(),
-    run: (runId) => {
-      if (last?.runId === runId) return last
-      const run = runs.getById(runId)
-      last = run && maskRun(run, mask)
-      return last
-    },
-    workflow: (workflowId) => {
-      if (!read.has(workflowId)) {
-        const workflow = workflows.getById(workflowId)
-        read.set(workflowId, workflow && maskWorkflow({ ...workflow, selectedEnvironmentId: own(workflow.selectedEnvironmentId) }, mask))
-      }
-      return read.get(workflowId)
-    },
-    environmentName: (environmentId) => mask(environments.getById(own(environmentId) ?? "")?.name ?? null),
-  }
-}
-
-/** The tests have run by now: a bundle that cannot be written does not change how they ended. */
-async function saveBundle(options: CliOptions, io: CliIo, mask: <T>(value: T) => T, input: ReportInput, plan: readonly PlannedWorkflow[], pictures: ArtifactFiles | undefined, facts: BundleFacts, records: BundleRecords): Promise<void> {
-  const write = (): Promise<void> => writeBundle(options.bundle!, input, plan, facts, records, mask)
-  try {
-    try {
-      await write()
-    } catch (error) {
-      // Better a bundle without footage than none.
-      if (!isDiskFull(error) || pictures?.dropFootage() !== true) throw error
-      await write()
-    }
-    if (pictures?.droppedFootage === true) io.stderr.write(logText`apiweave: the disk is full, so the run bundle holds no footage\n`)
-    if (options.reporters.has("cli")) io.stdout.write(logText`Run bundle: ${options.bundle!}\n`)
-  } catch (error) {
-    io.stderr.write(logText`apiweave: the run bundle could not be written: ${mask(errorMessage(error))}\n`)
-  }
-}
-
-/** The options that change what the results mean. */
-function bundleOptions(options: CliOptions, environment: Environment | undefined, overriddenVariables: string[]): BundleFacts["options"] {
-  return {
-    selection: { project: options.project ?? null, workflow: options.workflow ?? null },
-    environment: environment === undefined ? null : { id: environment.environmentId, name: environment.name },
-    contract: options.contract ?? null,
-    updateSnapshots: options.updateSnapshots,
-    insecure: options.insecure,
-    bail: options.bail,
-    overriddenVariables,
-    browser: options.browser ?? null,
-  }
-}
-
-/** A stopped run ends with 1, whatever its runs say. */
-function outcomeOf(passed: boolean, stop: AbortSignal | undefined): BundleFacts["outcome"] {
-  if (stop?.aborted === true) return { status: "cancelled", exitCode: 1 }
-  return passed ? { status: "passed", exitCode: 0 } : { status: "failed", exitCode: 1 }
-}
-
-/** What kind of file or folder the tests came from. */
-function sourceOf(repository: WorkspaceSnapshot | undefined, bundle: unknown): BundleFacts["source"] {
-  if (repository !== undefined) return "repository"
-  if (isPostmanCollection(bundle)) return "postman"
-  return isRecord(bundle) && bundle["type"] === "aweproject" ? "project-bundle" : "workflow-export"
-}
-
-function parseBundleEvidence(raw: string | undefined, bundle: string | undefined): RunBundleEvidenceLevel {
-  if (raw === undefined) return "all"
-  if (bundle === undefined) throw new UsageError("--bundle-evidence needs --bundle")
-  const level = RunBundleEvidenceLevelSchema.safeParse(raw)
-  if (!level.success) throw new UsageError(`--bundle-evidence must be one of all, failed or none, got '${raw}'`)
-  return level.data
 }
 
 /** `--shard 2/4`: part 2 of 4. */
@@ -1160,6 +1074,12 @@ function pickWorkflow(imported: readonly Workflow[], bundle: ProjectBundle, want
   if (matches.length === 1) return matches[0]!.workflowId
   const names = imported.map((workflow) => workflow.name).join(", ")
   throw new UsageError(`workflow '${wanted}' is ${matches.length === 0 ? "not in" : "ambiguous in"} the project (workflows: ${names})`)
+}
+
+/** Whether one of these workflows, or one it calls, has browser steps. */
+function hasBrowserSteps(workflowIds: readonly string[], workspaceId: string, workflows: WorkflowRepository): boolean {
+  return workflowIds.some((workflowId) =>
+    reachableWorkflows(workflows, workflowId, workflows.getById(workflowId)!, workspaceId).nodes.some((node) => node.type === "browser"))
 }
 
 function projectWorkflowIds(projectId: string, workspaceId: string, collections: CollectionRepository, workflows: WorkflowRepository): string[] {

@@ -18,7 +18,7 @@ import { EXIT_FAILED, EXIT_PASSED, runCli } from "../../../cli/cli"
 import { leaked, rawRequest, requestVia, startProxy, startSite, unusedPort, withLogin, type ProxyOptions, type Site, type SiteOptions } from "./support/proxy_fixture"
 
 const PROXY_USER = "fake-proxy-user-marker-4Qa", PROXY_PASS = "fake-proxy-pass-marker-8Zb", WRONG_PASS = "fake-wrong-pass-marker-2Mc"
-const REFUSED = "Browser step: the proxy refused its login. Check Settings → Network, or --proxy."
+const REFUSED = "Browser step: the proxy refused its login. Check the proxy settings, or --proxy."
 const SILENT_LISTENER: RecordingListener = { step: () => undefined, warning: () => undefined, ended: () => undefined }
 
 let channel: BrowserChannel | undefined
@@ -197,7 +197,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     const dead = await unusedPort()
     const { code, output } = await runWorkflow(["http://a.test/"], withLogin(`http://127.0.0.1:${dead}`, PROXY_USER, PROXY_PASS))
     expect(code).toBe(EXIT_FAILED)
-    expect(output).toContain("Browser step: the proxy could not be reached. Check Settings → Network, or --proxy.")
+    expect(output).toContain("Browser step: the proxy could not be reached. Check the proxy settings, or --proxy.")
     expect(output).not.toContain("the proxy refused its login")
     for (const marker of [PROXY_USER, PROXY_PASS, `127.0.0.1:${dead}`]) expect(output).not.toContain(marker)
   })
@@ -338,7 +338,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
         }
       })
       expect(first).toBeInstanceOf(Error)
-      expect(session.proxyFailure(first)).toBe("the proxy refused its login. Check Settings → Network, or --proxy.")
+      expect(session.proxyFailure(first)).toBe("the proxy refused its login. Check the proxy settings, or --proxy.")
       refusing = false
       const second = await session.run(async ({ page }) => {
         try {

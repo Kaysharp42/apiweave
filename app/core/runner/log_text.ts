@@ -4,7 +4,7 @@
  * Pipelines, `##teamcity[`, GitLab's section markers), and much of what is
  * printed was written by the system under test: values, console output, errors,
  * page text, names. So `CliIo` writes only `LogText`, which comes from the
- * `logText` tag or the console report, and `bin.ts` puts everything else the
+ * `logText` tag or the console report, and `main.ts` puts everything else the
  * process prints (Node's warnings, a library's log) through the same tag.
  *
  * Mask secrets first and make text safe after: a masker cannot find a secret

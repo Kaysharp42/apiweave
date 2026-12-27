@@ -90,7 +90,7 @@ describe("safeErrorClass and errorKind", () => {
       [notLoaded("page.goto: net::ERR_CONNECTION_TIMED_OUT at http://a.example/"), "timeout"],
       [notLoaded("page.goto: NS_ERROR_NET_TIMEOUT"), "timeout"],
       [notLoaded("page.goto: Timeout 30000ms exceeded.", "TimeoutError"), "timeout"],
-      ["the proxy could not be reached. Check Settings → Network, or --proxy.", "page"],
+      ["the proxy could not be reached. Check the proxy settings, or --proxy.", "page"],
       ["{{env.BASE_URL}} is not set", "could_not_start"],
       ["a placeholder could not be resolved", "could_not_start"],
       ["no supported browser was found on this machine. Install Google Chrome or Microsoft Edge.", "could_not_start"],

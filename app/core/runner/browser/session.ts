@@ -72,9 +72,9 @@ const CHANNEL_NAMES: Readonly<Record<BrowserChannel, string>> = {
 export const BROWSER_STEP_PREFIX = "Browser step:"
 
 /** What a step that failed with a network error is told when the proxy refused its configured login. */
-export const PROXY_LOGIN_REFUSED_MESSAGE = "the proxy refused its login. Check Settings → Network, or --proxy."
+export const PROXY_LOGIN_REFUSED_MESSAGE = "the proxy refused its login. Check the proxy settings, or --proxy."
 /** The same when the proxy connection itself could not be made. */
-export const PROXY_UNREACHABLE_MESSAGE = "the proxy could not be reached. Check Settings → Network, or --proxy."
+export const PROXY_UNREACHABLE_MESSAGE = "the proxy could not be reached. Check the proxy settings, or --proxy."
 
 const PROXY_REFUSAL_CODES = new Set([
   "ERR_EMPTY_RESPONSE",
@@ -154,9 +154,9 @@ const MISSING_LIBRARIES_RE = /missing dependencies|(?:^|\s)[^\s/]+: cannot open 
 /** Why an explicitly chosen browser could not be found, with its install command. */
 function missingBrowserMessage(channel: BrowserChannel): string {
   if (channel === "firefox") {
-    return `Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in Settings → Browser, or pass --browser to apiweave run.`
+    return `Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in the browser settings, or with --browser.`
   }
-  return `${CHANNEL_NAMES[channel]} was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.`
+  return `${CHANNEL_NAMES[channel]} was not found on this machine. Choose another browser in the browser settings, or with --browser.`
 }
 
 /**

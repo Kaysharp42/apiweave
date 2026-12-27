@@ -162,8 +162,8 @@ export function isSyncSensitiveKey(key: string): boolean {
 const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
 
 /**
- * True if run history, a bundle and an agent must not see the value under this
- * name of a sent request. Wider than the export rule: a request is only read,
+ * True if run history and an agent must not see the value under this name of a
+ * sent request. Wider than the export rule: a request is only read,
  * never run again, so hiding too much costs less than hiding too little.
  */
 export function isSentSensitiveName(name: string): boolean {
