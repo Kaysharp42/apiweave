@@ -32,6 +32,8 @@ import { BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
 import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
 import { reachableWorkflows } from "./reachable_workflows"
+import { filesSentBy, readRunFile, realFile } from "./run_files"
+import type { RunFilesRequest } from "../services/run_file_permissions"
 import { resolveWorkflowBrowser } from "@shared/browser/resolve_workflow_browser"
 
 const DEFAULT_CONCURRENCY_CAP = 4
@@ -51,6 +53,14 @@ function startedByOf(request: Pick<EnqueueRequest, "agent" | "projectRunId">): R
  */
 export const AGENT_RUN_DENIED_ERROR =
   "Not run: an agent started this run and it was not allowed to send secrets"
+
+/** The run error of a run the user did not let read files on this computer. Fixed text, for the same reasons. */
+export const RUN_FILES_DENIED_ERROR = "Not run: it was not allowed to read files on this computer"
+
+/** Whether the user's answer stopped a run. */
+export function isDeniedByUser(run: Pick<Run, "error">): boolean {
+  return run.error === AGENT_RUN_DENIED_ERROR || run.error === RUN_FILES_DENIED_ERROR
+}
 
 /**
  * What the user answered when an agent-started run asked to send secrets.
@@ -131,6 +141,11 @@ export interface SchedulerDeps {
    * and asks again. Absent: remembered answers hold for the app session only.
    */
   readonly agentRunApprovals?: AgentRunApprovalStore
+  /**
+   * Whether a run may read these files on this computer and send them. Asked
+   * before its first step, whoever started it. Absent: it may read none.
+   */
+  readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -591,7 +606,7 @@ export class RunScheduler {
         )
         if (!approved) {
           if (controller.signal.aborted) throw new Error("cancelled")
-          throw new AgentRunDenied()
+          throw new RunDenied(AGENT_RUN_DENIED_ERROR)
         }
         // The listed hosts are a prediction: an extractor or script can
         // rewrite a variable mid-run, a Call Workflow child has variables of
@@ -600,6 +615,11 @@ export class RunScheduler {
         // request this run and its sub-runs send must reach a listed host.
         http = http.restrictedTo(destinations)
       }
+      const readFile = await this.authorizeFiles(run, reachable.nodes, {
+        workflowName: workflow.name,
+        ...(agent !== undefined ? { agent } : {}),
+        destinations: requestDestinations(reachable.nodes, environmentVariables ?? {}, mergedVariables, data ?? {}),
+      }, controller.signal)
       // Every value this run resolved is scrubbed from whatever leaves the
       // executor — persisted results, node snapshots, progress events — for the
       // run and its Call Workflow sub-runs alike. The executor keeps the real
@@ -621,6 +641,7 @@ export class RunScheduler {
         rng: this.deps.rng,
         http,
         functions: this.deps.functions,
+        readFile,
         ...(environmentVariables ? { environmentVariables } : {}),
         ...(secretResolution.secrets ? { secrets: secretResolution.secrets } : {}),
         ...(data ? { data } : {}),
@@ -714,8 +735,8 @@ export class RunScheduler {
       if (controller.signal.aborted) {
         this.deps.runs.updateStatus(runId, "cancelled")
         this.emitFinished(runId, "cancelled")
-      } else if (error instanceof AgentRunDenied) {
-        this.deps.runs.updateStatus(runId, "failed", AGENT_RUN_DENIED_ERROR)
+      } else if (error instanceof RunDenied) {
+        this.deps.runs.updateStatus(runId, "failed", error.message)
         this.emitFinished(runId, "failed")
       } else {
         const existing = this.deps.runs.getById(runId)
@@ -871,6 +892,28 @@ export class RunScheduler {
   }
 
   /**
+   * How the run reads the files its steps send, once they are allowed. A file
+   * that is not there is not asked about: its step fails, as any missing file's.
+   */
+  private async authorizeFiles(
+    run: Run,
+    nodes: WorkflowGraph["nodes"],
+    shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
+    signal: AbortSignal,
+  ): Promise<(file: string) => Promise<Buffer>> {
+    const found = await Promise.all(filesSentBy(nodes).map((file) => realFile(file).catch(() => undefined)))
+    const files = [...new Set(found.filter((file) => file !== undefined))]
+    if (files.length > 0) {
+      const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
+      const startedTogether = project ?? run.iteration?.groupId ?? run.runId
+      const allowed = await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files }, signal)
+      if (signal.aborted) throw new Error("cancelled")
+      if (allowed !== true) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    }
+    return (file) => readRunFile(file, (real) => files.includes(real))
+  }
+
+  /**
    * The approval gate. A remembered answer — this session's or a persisted
    * "Never ask again" — skips the dialog; otherwise the user is asked, and
    * "session"/"always" also remember what they allowed: the agent, the
@@ -989,8 +1032,8 @@ export class RunScheduler {
   }
 }
 
-/** An agent-started run the user did not allow to send its secrets. */
-class AgentRunDenied extends Error {}
+/** A run the user did not allow. The message is the run's error. */
+class RunDenied extends Error {}
 
 /**
  * Where a run's requests go, for the approval prompt and the hosts the

@@ -54,6 +54,7 @@ async function runSteps(nodes: readonly WorkflowNode[], secrets: Record<string, 
   const rng = new SeededRandomProvider("0xDEADBEEF")
   scheduler = new RunScheduler({
     runs, workflows, environments: new EnvironmentRepository(db.kvStore), http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
+    allowFiles: async () => true,
     resolveSecret: async (name) => ({ plaintext: secrets[name] ?? null, scopeType: "workspace" }),
   })
   const runId = scheduler.enqueue({ workspaceId, workflowId: workflow.workflowId, ...(load ? { iteration: { groupId: "load", index: 1, count: 1, load: true as const } } : {}) })

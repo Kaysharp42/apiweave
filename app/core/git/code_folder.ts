@@ -123,7 +123,7 @@ async function gitDirOf(directory: string, folder: string): Promise<string | und
 }
 
 /** A path the folder names is never followed onto the network: opening one would sign in to a host the folder chose. */
-function isNetworkPath(target: string): boolean {
+export function isNetworkPath(target: string): boolean {
   return /^[\\/]{2}/.test(target)
 }
 
@@ -131,7 +131,7 @@ function isNetworkPath(target: string): boolean {
  * Whether opening `file` would follow a link onto the network. Each part is
  * looked at without being followed; `folder` and what is above it are not.
  */
-async function leadsToNetwork(file: string, folder: string, links = 0): Promise<boolean> {
+export async function leadsToNetwork(file: string, folder: string, links = 0): Promise<boolean> {
   const { root } = path.parse(file)
   const parts = file.slice(root.length).split(path.sep).filter(Boolean)
   let current = root

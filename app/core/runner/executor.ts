@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import fs from "node:fs/promises"
 import type { ClockProvider, RngProvider } from "./harness/providers"
 import { FormData as UndiciFormData, Response as UndiciResponse, type RequestInit as UndiciRequestInit } from "undici"
 import { DynamicFunctions } from "./dynamic_functions"
@@ -250,6 +249,8 @@ export interface ExecutorDeps {
    * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
+  /** Reads a file a step sends, or refuses. Absent: the run may read none. */
+  readonly readFile?: (file: string) => Promise<Buffer>
   /** False on a load run, which keeps no single request: building the record would only slow it. */
   readonly recordRequests?: boolean
   /**
@@ -4219,10 +4220,9 @@ export class WorkflowExecutor {
       case "base64":
         return Buffer.from(upload.value, "base64")
       case "path":
-        // ponytail: desktop single-user trust model — the path comes from the
-        // user's own saved workflow config, the same trust boundary safe_http.ts
-        // documents for outbound requests.
-        return fs.readFile(upload.value)
+        // The workflow may be somebody else's, so whether it gets the file is not decided here.
+        if (this.deps.readFile === undefined) throw new Error("this run may not read files on this computer")
+        return this.deps.readFile(upload.value)
       case "variable":
       default:
         return Buffer.from(this.substituteVariables(upload.value ?? ""), "utf-8")

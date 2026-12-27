@@ -546,6 +546,10 @@ browser, and a wildcard host entry is skipped there.
   Storage changes both. Each project keeps its newest 50 project runs. Older
   finished runs are deleted with their node results.
 
+- **An answer to always allow a file cannot be taken back one by one.** There is
+  no list of [the files a workspace may send](../features/nodes/http.md#files).
+  It ends when the file is moved.
+
 ## Web Interface
 
 - **This computer only.** There is no way to open the web interface from another

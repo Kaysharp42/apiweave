@@ -90,6 +90,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--var <key=value>` | Set one environment variable (`{{env.key}}`). Repeatable; wins over `--env-file`. |
 | `--secret <NAME=value>` | A secret value (`{{secrets.NAME}}`). Repeatable. |
 | `--secrets-file <file>` | Secret values from a JSON object or a dotenv file. |
+| `--allow-file <path>` | Let the tests read and send this file, or the files of this folder. Repeatable. See [Files the tests may read](#files-the-tests-may-read). |
 | `-r, --reporter <list>` | `cli`, `junit`, `html`, comma separated. Default `cli`. |
 | `--reporter-junit-export <path>` | Where to write JUnit XML (default `apiweave-report.xml`). Naming a path turns the JUnit report on. |
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
@@ -126,6 +127,17 @@ The console report lists each workflow, a line per step with its time, and the f
 This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
 
 [![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
+
+### Files the tests may read
+
+An HTTP step can send a file by its path: a **File** row of a form, or a **Binary** body. A relative path counts from the folder the command runs in. The tests may send:
+
+- files in the folder of the tests, and in the git checkout that holds it;
+- files you name with `--allow-file <path>`, or the files of a folder you name.
+
+Everything else is refused before anything is sent, with exit code `2`. That includes a link in the checkout that leads out of it, and the `.git` folder, where CI systems leave the token they cloned with. A home folder does not count as the tests' folder or checkout: for a file run from there, name what it may read.
+
+The rule protects the computer from tests that somebody else wrote. It does not protect what is in the checkout: do not run tests you do not trust in a job that has secrets.
 
 ### Why steps failed
 
