@@ -4,6 +4,7 @@ import path from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
 import { EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
+import { testFiles } from "../test_files"
 
 const REPOSITORY = path.join(__dirname, "..", "__fixtures__", "workspace-repo")
 
@@ -19,7 +20,7 @@ beforeEach(async () => {
   fs.cpSync(REPOSITORY, tests, { recursive: true })
   fs.mkdirSync(path.join(checkout, "fixtures"))
   fs.mkdirSync(path.join(checkout, ".git"))
-  for (const file of ["private.txt", "checkout/.git/config", "checkout/fixtures/invoice.txt"]) fs.writeFileSync(path.join(dir, file), "MARKfile")
+  for (const file of ["private.txt", "checkout/.git/HEAD", "checkout/.git/config", "checkout/fixtures/invoice.txt"]) fs.writeFileSync(path.join(dir, file), "MARKfile")
   fs.symlinkSync(path.join(dir, "private.txt"), path.join(checkout, "fixtures", "link.txt"))
   api = await startServer((_request, response) => response.writeHead(200, { "content-type": "application/json" }).end('{"status":"ok"}'))
 })
@@ -73,4 +74,32 @@ it("does not open a home folder to a workflow file that lies in it", async () =>
   expect(await send("fixtures/invoice.txt", [], file)).toMatchObject({ code: EXIT_PASSED, sent: 1 })
   vi.spyOn(os, "userInfo").mockReturnValue({ ...os.userInfo(), homedir: checkout })
   expect(await send("fixtures/invoice.txt", [], file)).toMatchObject({ code: EXIT_USAGE, sent: 0 })
+})
+
+it("never takes the whole disk for the tests' own folder, also for a user without a home", async () => {
+  vi.spyOn(os, "userInfo").mockImplementation(() => {
+    throw new Error("no such user")
+  })
+  const root = path.parse(dir).root
+  // A file that lies in the root of the file system: its folder is everything.
+  const topLevel = path.join(root, fs.readdirSync(root, { withFileTypes: true }).find((entry) => !entry.isSymbolicLink())!.name)
+  const mayRead = await testFiles(topLevel, false, [])
+  expect(mayRead(fs.realpathSync(path.join(dir, "private.txt")))).toBe(false)
+})
+
+it("takes only a repository git would take for a checkout", async () => {
+  fs.rmSync(path.join(checkout, ".git"), { recursive: true })
+  const outside = fs.realpathSync(path.join(dir, "private.txt"))
+  const mayRead = async (): Promise<boolean> => (await testFiles(tests, true, []))(outside)
+  // An empty folder somebody put there.
+  fs.mkdirSync(path.join(dir, ".git"))
+  expect(await mayRead()).toBe(false)
+  fs.writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+  expect(await mayRead()).toBe(true)
+  // A worktree or a submodule has a file that points to the repository.
+  fs.renameSync(path.join(dir, ".git"), path.join(dir, "store"))
+  fs.writeFileSync(path.join(dir, ".git"), "gitdir: store\n")
+  expect(await mayRead()).toBe(true)
+  fs.writeFileSync(path.join(dir, ".git"), "gitdir: nowhere\n")
+  expect(await mayRead()).toBe(false)
 })
