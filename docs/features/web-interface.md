@@ -55,7 +55,8 @@ These need the desktop app:
 ## Security
 
 - **This computer only.** APIWeave listens on `127.0.0.1` and `::1`, so other devices on your network cannot reach it.
-- **Signed-in browsers only.** A browser that was not opened from the desktop app gets a message and nothing else. The database keeps a hash of each sign-in, never the sign-in itself.
+- **Signed-in browsers only.** A browser that was not opened from the desktop app gets the app's own files and a message, and none of your data. The database keeps a hash of each sign-in, never the sign-in itself.
+- **The sign-in stays at this address.** The browser keeps it in the page's own storage, which other ports of `apiweave.localhost` cannot read, not in a cookie, which it would send to them. Clearing the site's data in the browser signs it out.
 - **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
 - **Secret values are never shown**, as in the desktop app.
 - **Turning it off** closes every connection and signs out every browser.
@@ -64,7 +65,7 @@ Anyone who can use your signed-in browser profile can edit and run your workflow
 
 ## Troubleshooting
 
-- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, and when you turn the interface off.
+- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, when you turn the interface off, and once with the update that moved them out of cookies.
 - **If the page says "Not connected to APIWeave"**, start the app. The page reconnects by itself.
 - **If another program can't use port 80, or `localhost` shows a message from APIWeave**, turn the interface off, start that program, then turn it on again. APIWeave moves to another port.
 - **If Safari can't find the address**, use Chrome, Edge or Firefox. Safari only resolves `.localhost` names on macOS 26 or later.

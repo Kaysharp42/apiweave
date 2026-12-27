@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import {
   WEB_EVENTS_PATH,
+  WEB_EVENTS_PROTOCOL,
   WEB_INVOKE_PATH,
 } from "@shared/constants/webInterface";
 import type { ContractResult } from "@shared/contract/errors";
@@ -17,6 +18,7 @@ import {
   runProgressChannel,
   WORKFLOW_CHANGED_CHANNEL,
 } from "../../core/ipc/channels";
+import { sessionHeaders, sessionToken } from "./webSession";
 
 type Listener = (payload: unknown) => void;
 
@@ -53,7 +55,7 @@ async function invoke(
 ): Promise<ContractResult<unknown>> {
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...sessionHeaders(), "Content-Type": "application/json" },
     body: stringifyWithBytes({ domain, action, payload }),
   }).catch(() => {
     throw new Error("APIWeave is not running. Start it, then try again.");
@@ -73,7 +75,7 @@ async function invoke(
 function connect(reconnecting: boolean): void {
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
-  const socket = new WebSocket(url);
+  const socket = new WebSocket(url, [WEB_EVENTS_PROTOCOL, sessionToken()]);
   let opened = false;
   socket.onopen = () => {
     opened = true;
