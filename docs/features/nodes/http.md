@@ -331,7 +331,7 @@ Hiding by name works in JSON, form-encoded, multipart, XML and GraphQL bodies, a
 
 **Still visible:** a credential under any other name cannot be told from any other value, and neither can personal data. That includes the rows of a data file: a value from `{{data.…}}` is stored with the request that sent it unless its name hides it. A secret shorter than four characters is not masked either. Keep credentials in [secrets](../environments-and-secrets.md) or the **Auth** tab.
 
-The request stays in run history and goes into a [run bundle](../../reference/run-bundle.md) unless you pass `--bundle-evidence none`. HTML and JUnit reports and run videos do not contain it. A connected agent can read the method, the address and a preview of the body, but never the request headers.
+The request stays in run history. HTML and JUnit reports and run videos do not contain it. A connected agent can read the method, the address and a preview of the body, but never the request headers.
 
 GraphQL, JSON-RPC and SOAP are HTTP requests and are kept the same way. gRPC, WebSocket and SSE steps keep their method and address only (gRPC also the target and RPC). The same names are hidden in a WebSocket or SSE address. The request for an OAuth token is not kept.
 

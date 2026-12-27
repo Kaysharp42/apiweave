@@ -262,7 +262,7 @@ browser, and a wildcard host entry is skipped there.
   there, or `--insecure` on the CLI to skip verification. A client certificate
   does not make the browser trust that CA. A proxy login is Basic only (like
   HTTP nodes), and a wrong login fails with `Browser step: the proxy refused
-  its login. Check Settings → Network, or --proxy.`
+  its login. Check the proxy settings, or --proxy.`
 - **A screenshot covers only part of what the page displays.** Password fields
   are painted over, in every frame, and so is every field a secret was typed into
   and every element showing a value the run masks — a secret, a typed password, an

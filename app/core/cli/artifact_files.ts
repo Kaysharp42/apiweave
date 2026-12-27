@@ -11,11 +11,11 @@ export const isDiskFull = (error: unknown): boolean => ["ENOSPC", "EDQUOT"].incl
 
 /**
  * The run's screenshots and footage as files in a private temporary folder,
- * until the reports are written. The run itself lives in an in-memory database,
+ * until everything is written. The run itself lives in an in-memory database,
  * and pictures held there would grow with every iteration.
  *
  * Footage is by far the largest of them, so on a full disk it is what goes:
- * the screenshots, the reports and the bundle are worth more.
+ * the screenshots, the reports and what else is written are worth more.
  */
 export class ArtifactFiles {
   // mkdtemp makes the folder readable by its owner only.

@@ -168,9 +168,9 @@ export interface SchedulerDeps {
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
   /** Whether browser steps' moving pictures are kept for the run's video (Settings › Storage), read as each run starts. Absent: they are not. */
   readonly keepFootage?: () => boolean
-  /** Secrets no screenshot or footage may show, whether or not a run looks them up (the CLI's, for a bundle). */
+  /** Secrets no screenshot or footage may show, whether or not a run looks them up (the CLI's, for a program built on it). */
   readonly hiddenOnPages?: ExecutorDeps["hiddenOnPages"]
-  /** Told why a recorded step has no footage (the CLI, for a bundle). */
+  /** Told why a recorded step has no footage (the CLI, for a program built on it). */
   readonly onFootageSkipped?: ExecutorDeps["onFootageSkipped"]
   /**
    * Writes a secret back into the scope it resolved from — a refreshed OAuth

@@ -316,7 +316,7 @@ async function authorizationCodeToken(config: ResolvedOAuth2, ctx: OAuthRunConte
   if (!forceRefresh && isTokenFresh(current, ctx.now)) return current
   const refreshToken = current.refreshToken
   if (!refreshToken) {
-    throw new OAuthError(`OAuth 2.0: the token in secret ${secretName} expired and has no refresh token. Use Get token again.`)
+    throw new OAuthError(`OAuth 2.0: the token in secret ${secretName} expired and has no refresh token. Use Get token again; in the CLI, pass a refresh token as that secret.`)
   }
   ctx.mask(refreshToken)
   return singleFlight(key, ctx, async (options) => {

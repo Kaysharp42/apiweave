@@ -95,9 +95,6 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--reporter-junit-export <path>` | Where to write JUnit XML (default `apiweave-report.xml`). Naming a path turns the JUnit report on. |
 | `--reporter-html-export <path>` | Where to write the HTML report (default `apiweave-report.html`). Naming a path turns the HTML report on. |
 | `--evidence-dir <dir>` | Write each browser step's screenshot and ARIA snapshot to this folder; the reports link them. See [Browser steps](#browser-steps). |
-| `--bundle <file>` | Also write one file with everything the run produced, for other tools to read: results, films, screenshots, answers, what did not run and where it ran. See [Run Bundle](../reference/run-bundle.md). |
-| `--bundle-evidence <level>` | Whose answers, screenshots and footage go into it: `all` runs (default), `failed` runs, or `none`, which also records no footage. |
-| `--pipeline <key>` | Join the bundles of one CI run under this key. Default: taken from the CI system. |
 | `--shard <i>/<n>` | Name this run part `i` of `n` in the HTML report. A label only: it does not choose the tests, `--project` does. |
 | `-d, --iteration-data <file>` | Run once per row of a CSV or JSON array file; each row's values are `{{data.<column>}}`. See [Data-driven runs](#data-driven-runs). |
 | `-n, --iteration-count <n>` | Run `n` times; with `--iteration-data`, its first `n` rows. |
@@ -160,7 +157,6 @@ Set these variables to correct a value, or on another CI system:
 | `APIWEAVE_BRANCH` | The branch. |
 | `APIWEAVE_PULL_REQUEST` | The pull request's number. |
 | `APIWEAVE_TESTS_COMMIT` | The commit of the tests, when they are in their own repository. By default it is read from the `.git` folder of the tests; the CLI does not start git. |
-| `APIWEAVE_PIPELINE_KEY` | The same as `--pipeline`. |
 | `APIWEAVE_BUILD_DIGEST` | The build under test, as `sha256:` and 64 hexadecimal digits. A tag such as `latest` exits `2`, because it can move to another build. |
 
 ## Data-driven runs
@@ -273,23 +269,6 @@ A workflow with `browser` nodes runs headless with the same one-browser-per-run 
 apiweave run api.aweproject --env Staging                       # first browser that starts
 apiweave run api.aweproject --env Staging --browser msedge --headed
 ```
-
-### Footage and busy pages
-
-With `--bundle`, the CLI records [footage](../reference/run-bundle.md#footage) of browser steps, so that a run can be watched afterwards. Give a CI machine 4 cores for browser tests of busy pages. `--bundle-evidence none` turns recording off; it also leaves answers and screenshots out of the bundle.
-
-Recording costs time where a page keeps changing. It was measured on GitHub's `ubuntu-latest` runner with Chrome, using all 4 of its CPUs and only 2 of them. **Tests** is the time the workflows take. **Whole command** also counts writing the bundle, which is what a CI job waits for.
-
-| Page | CPUs | Tests | Whole command |
-|---|---|---|---|
-| Not moving | 4 | 1 to 3% more | 2 to 3% more |
-| Not moving | 2 | 4 to 6% more | 5 to 7% more |
-| 400 moving elements | 4 | 6 to 9% more | 12 to 15% more |
-| 400 moving elements | 2 | 23 to 30% more | 29 to 35% more |
-
-The lower number is without any secret given to the CLI, the higher one with a secret: the CLI then also reads each page for it. GitHub's machines are not all alike, so your numbers can differ a lot from these.
-
-Footage makes a bundle larger: in those measurements about 0.1 MB for each run of the still page and about 4 MB for the moving one, and never more than 50 MB for a run. The pictures wait in the system's temporary folder until the bundle is written, and the bundle is a second copy of them, so leave free space for twice their size. When the disk is full, the CLI gives up the footage rather than the bundle, and says so.
 
 ### Which browser
 
@@ -458,75 +437,6 @@ apiweave run ./tests --workflow "Login" --env Staging     # one workflow, in any
 
 A literal credential the repository withheld (`<SECRET>`) cannot authenticate a request; the CLI prints a warning on stderr for each workflow that holds one, whether or not it runs, and the fix is a `{{secrets.NAME}}` reference.
 
-## Send the results to a server
-
-`apiweave upload` sends [run bundles](../reference/run-bundle.md) to a self-hosted server that receives them. The server's administrator creates the token; store it in your CI system's secrets. The CLI reads it from `APIWEAVE_TOKEN` only. There is no `--token` option, because command lines show up in logs and process lists.
-
-```bash
-apiweave run ./tests --env Staging --bundle out/results.awb
-apiweave upload out/results.awb --server https://results.example.com
-```
-
-```text
-apiweave: out/results.awb: uploaded. Result: https://results.example.com/runs/1
-```
-
-`apiweave run` exits `1` when a test fails. A failed run is one you want to see, so the upload step has to run after a failure too. On GitHub Actions, with the token in a repository secret named `APIWEAVE_TOKEN`:
-
-```yaml
-name: API tests
-on: push
-
-jobs:
-  api-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Install the APIWeave CLI
-        run: |
-          curl -fsSL -o apiweave-cli.tgz \
-            https://github.com/Kaysharp42/apiweave/releases/latest/download/apiweave-cli.tgz
-          npm install -g ./apiweave-cli.tgz
-      - name: Run API tests
-        env:
-          APIWEAVE_SECRET_API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: exec apiweave run . --env Staging --bundle out/results.awb
-      - name: Upload the results
-        if: always()
-        env:
-          APIWEAVE_TOKEN: ${{ secrets.APIWEAVE_TOKEN }}
-        run: apiweave upload out/results.awb --server https://results.example.com
-```
-
-When `run` exits `2`, nothing ran and there is no bundle, so the upload step fails too, with `cannot read it`. A pull request from a fork gets no secrets, so its upload would fail with `no token`; this example runs on `push` only.
-
-| Option | What it does |
-|---|---|
-| `--server <url>` | The server's address. Default: `APIWEAVE_SERVER_URL`. It must be `https`, except for `localhost`. |
-| `--ca-cert <file>` | Also trust this CA certificate (PEM). Repeatable. `NODE_EXTRA_CA_CERTS` works too. |
-| `--untrusted` | Ask the server to treat the results as untrusted. |
-
-Give several bundles to send them one after another. All are tried. The CLI does not expand wildcards: `out/*.awb` works in bash, but in PowerShell or `cmd` name each file.
-
-| Exit code | Meaning |
-|---|---|
-| `0` | Sent. Also when the server is read-only and takes no uploads, so that this does not fail the job. The line says so. |
-| `2` | Refused by the server, or a set-up error: no token, a wrong address, a file that is not a bundle. |
-| `4` | Not sent: the server did not answer or kept failing, its certificate is not trusted, or the job was stopped. |
-
-With several bundles, `2` wins over `4`, and `4` over `0`.
-
-- A file goes up in parts, so a large one is not loaded into memory. Sending it again is safe, and goes on where a broken upload stopped.
-- Network errors, `408`, `429` and `5xx` answers are tried again for up to 5 minutes, and not sooner than `Retry-After` says. The whole command stops after 30 minutes. Other refusals are not tried again.
-- Once the CLI has given up on the server, each later bundle gets one try, so that a server that is down does not hold the job for 30 minutes.
-- After sending, the CLI waits up to 60 seconds for the server to read the bundle. If the server is still reading then, the exit code is `0` and the line says that the result is not known yet.
-- When the server imported the bundle but did not store every workflow of the plan, because the token does not cover their project, a second line for the bundle says how many, for example `apiweave: out/results.awb: 3 planned workflows were not stored: this token does not cover their project.` The exit code stays `0`.
-- `HTTPS_PROXY` and `NO_PROXY` apply. Redirects are not followed, so the token is sent only to the address you gave. `--insecure` is refused.
-- The bundle file is never deleted or changed. The CLI cannot keep it for you: on a hosted CI machine it is gone when the job ends.
-
 ## GitHub Actions
 
 Check out the repository the workspace is connected to (or a `.aweproject` bundle), store each secret as a repository secret, and add a job. The app pushes every commit to the connected remote, so the pipeline checks out the same repository you connected in [Connect a remote](git-workflows.md#connect-a-remote) — see [Get a repository into CI](git-workflows.md#get-a-repository-into-ci) for how that repository is kept up to date:
@@ -660,7 +570,7 @@ The rule leaves out merge requests from forks: their pipelines run in the fork, 
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.66.0 install --with-deps chromium`, because a different version is not found.
 - **If a browser step fails with `Playwright Firefox was not found on this machine`**, install Playwright's Firefox at the CLI's version with `npx playwright@1.66.0 install --with-deps firefox`, or pass another `--browser`.
 - **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
-- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. A wrong proxy login shows `Browser step: the proxy refused its login. Check Settings → Network, or --proxy.`; proxy authentication is Basic only, matching HTTP nodes. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
+- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. A wrong proxy login shows `Browser step: the proxy refused its login. Check the proxy settings, or --proxy.`; proxy authentication is Basic only, matching HTTP nodes. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
 - **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
 
 ## Related

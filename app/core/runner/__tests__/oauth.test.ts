@@ -273,6 +273,6 @@ describe("OAuth 2.0 authorization code at run time", () => {
   it("fails clearly when the token expired and there is no refresh token", async () => {
     const stored = encodeStoredToken({ accessToken: "expired-token", expiresAt: now - 1000 })
     const output = await makeExecutor({ secrets: { API_TOKEN: stored } }).executeWorkflow(workflow(`${server.url}/api`, config()))
-    expect(output.results[0]?.error).toBe("OAuth 2.0: the token in secret API_TOKEN expired and has no refresh token. Use Get token again.")
+    expect(output.results[0]?.error).toBe("OAuth 2.0: the token in secret API_TOKEN expired and has no refresh token. Use Get token again; in the CLI, pass a refresh token as that secret.")
   })
 })
