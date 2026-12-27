@@ -1,3 +1,4 @@
+import "./bin_node_version"
 import { runCli } from "./cli"
 import { runAsProcess } from "./main"
 

@@ -1,7 +1,8 @@
 /**
  * How another program is built on this CLI: it calls `runCli` with its own
  * name and version, and may add one more thing that `run` writes about a run,
- * asked for with options of its own.
+ * asked for with options of its own. Its entry file first imports a module that
+ * calls `requireNodeVersion`, then calls `runAsProcess`.
  */
 
 import type { ParseArgsConfig } from "node:util"

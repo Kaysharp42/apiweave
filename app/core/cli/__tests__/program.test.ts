@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import os from "node:os"
@@ -222,6 +222,18 @@ describe("a program built on the CLI", () => {
 
     expect(result).toMatchObject({ code, stderr: "acme-check: the run was not written: no room for <SECRET>\n" })
   })
+
+  it("refuses a Node.js on which it would crash, under its own name", () => {
+    const script = `
+Object.defineProperty(process, "versions", { value: { ...process.versions, node: "22.13.1", napi: "9" } })
+require(${JSON.stringify(path.join(APP, "core", "cli", "node_version.ts"))}).requireNodeVersion("acme-check", "acme-check")
+console.log("ran")
+`
+    const { status, stdout, stderr } = spawnSync(process.execPath, ["--require", "tsx/cjs", "-e", script], { cwd: APP, encoding: "utf8" })
+
+    expect([status, stdout]).toEqual([EXIT_USAGE, ""])
+    expect(stderr).toBe("acme-check: found Node.js 22.13.1, but acme-check needs Node.js 22.14 or newer (on the 23 line, 23.6 or newer).\n")
+  }, 30_000)
 
   it.skipIf(process.platform === "win32")("writes when its process is told to stop by a signal", async () => {
     const entry = path.join(dir, "entry.cjs")

@@ -25,6 +25,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Building and testing APIWeave from source needs Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer).** The test tools do not run on older ones. The desktop app you install is not affected.
 - **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
 - **An agent changing branch now also waits for unsaved edits in open browser tabs**, not only in the desktop window.
 - **`apiweave run` uses less memory in long browser suites.** Screenshots wait in a temporary folder until `--evidence-dir` writes them, and are not kept at all without it.
@@ -33,6 +34,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The CLI says which Node.js it needs instead of crashing.** `@apiweave/cli` said it ran on Node.js 22.12 or newer, but on Node.js 22.12.0 to 22.13.1 and 23.0.0 to 23.5.0 the process died with a segmentation fault when a run opened its database (seen on Linux x64; 1.7.1 has the same fault). Runs never worked on these versions. The CLI now needs Node.js 22.14 or newer, on the 23 line 23.6 or newer: on an older one every command, `--help` among them, prints one line with the version found and exits `2`.
+- **The CLI package carries the licence notices of the packages built into it**, in a `NOTICES` file.
 - **A count of tokens is no longer withheld as a credential.** Exports, Git sync and imports wrote `<SECRET>` (or `[FILTERED]`) for a number such as `"max_tokens": 1024` in a request body, so a shared workflow for an AI service did not run. The number now stays; a text under such a name is still withheld. A file made before still says `<SECRET>`; a repository gets the number back with the next commit from a machine that has it. Update every copy that shares a repository: see [what is written to it](docs/guides/git-workflows.md#secrets).
 - **The summary of a load run counts its workflow once.** A load run that no step failed printed `Workflows 1 1 -1 1` (total, passed, failed, skipped): one workflow counted as passed and also as never run.
 - **A recorded button no longer depends on a list's count.** A button beside `1 - 10 sur 312` or `Page 2 of 14` was stored with that text, so the step failed as soon as a record was added.
