@@ -2,7 +2,7 @@ import type { AgentMcpConnections } from "@shared/types"
 import { AgentMcpConnectService } from "../core/mcp/connect/service"
 import { getLogger } from "../core/logging/logger"
 import { refuseInDevBuild } from "./dev_profile"
-import type { PrivilegedCalls } from "./privileged_calls"
+import type { PrivilegedCalls } from "../core/host/privileged_calls"
 
 const log = getLogger("mcp")
 

@@ -8,8 +8,8 @@ import type { GitSyncService } from "../../core/git/git_sync_service"
 import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../../core/ipc/channels"
 import type { InterfaceClient } from "../../core/web"
 import type { CodeLink } from "../../core/git/code_link"
-import { PrivilegedCalls } from "../privileged_calls"
-import { GitSignIns, cancelSignInWhenDocumentGoes, registerGitHandlers, type GitSignInPorts } from "../git_sync"
+import { PrivilegedCalls } from "../../core/host/privileged_calls"
+import { GitSignIns, cancelSignInWhenDocumentGoes, registerGitHandlers, type GitSignInPorts } from "../../core/host/git_sync"
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
 /**

@@ -1,6 +1,6 @@
 import type { IpcMain } from "electron"
-import { isTrustedSender } from "../core/ipc/register"
-import type { InterfaceClient } from "../core/web"
+import { isTrustedSender } from "../ipc/register"
+import type { InterfaceClient } from "../web"
 
 /**
  * The privileged operations the user's own interfaces may call: the window,

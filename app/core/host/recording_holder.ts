@@ -1,8 +1,8 @@
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResume"
-import { BROWSER_RECORDING_CHANNEL } from "../core/ipc/channels"
-import type { BrowserRecordingService } from "../core/services"
-import type { InterfaceClient } from "../core/web"
+import { BROWSER_RECORDING_CHANNEL } from "../ipc/channels"
+import type { BrowserRecordingService } from "../services"
+import type { InterfaceClient } from "../web"
 
 type RecordingCalls = Pick<BrowserRecordingService, "status" | "ack" | "discard">
 

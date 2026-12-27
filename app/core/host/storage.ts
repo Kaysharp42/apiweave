@@ -1,5 +1,5 @@
-import { STORAGE_CHANNELS } from "../core/ipc/channels"
-import type { StorageService } from "../core/services"
+import { STORAGE_CHANNELS } from "../ipc/channels"
+import type { StorageService } from "../services"
 import type { PrivilegedCalls } from "./privileged_calls"
 
 /**
