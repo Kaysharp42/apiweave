@@ -252,8 +252,8 @@ export interface ExecutorDeps {
   readonly maskedValues?: () => readonly string[]
   /** Reads a file a step sends, or refuses. Absent: the run may read none. */
   readonly readFile?: (file: string) => Promise<Buffer>
-  /** Asked before these files, as the workflow names them, go to a host; rejects when they may not. */
-  readonly beforeSendingFiles?: (files: readonly string[], host: string) => Promise<void>
+  /** Asked before these files, as the workflow names them, go to a destination; rejects when they may not. */
+  readonly beforeSendingFiles?: (files: readonly string[], destination: string) => Promise<void>
   /** False on a load run, which keeps no single request: building the record would only slow it. */
   readonly recordRequests?: boolean
   /**
@@ -1819,7 +1819,7 @@ export class WorkflowExecutor {
       const files = filesSentBy([node])
       const fetchOptions = {
         followRedirects,
-        ...(files.length > 0 ? { beforeBody: async (host: string) => this.deps.beforeSendingFiles?.(files, host) } : {}),
+        ...(files.length > 0 ? { beforeBody: async (origin: string) => this.deps.beforeSendingFiles?.(files, origin) } : {}),
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
         onCookiesSent: sentCookies.record,

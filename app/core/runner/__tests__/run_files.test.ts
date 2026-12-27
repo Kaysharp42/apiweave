@@ -87,7 +87,7 @@ describe("a run that sends files on this computer", () => {
     fs.symlinkSync(file, path.join(dir, "fixture.txt"))
     for (const [index, sent] of [file, path.relative(process.cwd(), file), path.join(dir, "fixture.txt")].entries()) {
       expect(await run(seed(sent, `ws-${index}`)), sent).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
-      expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ workflowName: "foreign", files: [file], destinations: [new URL(api.base).host] }), expect.anything())
+      expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ workflowName: "foreign", files: [file], destinations: [new URL(api.base).origin] }), expect.anything())
     }
     expect(api.received).toEqual([])
 
@@ -145,7 +145,7 @@ describe("a run that sends files on this computer", () => {
   }
   const workspace = (): string => new WorkspaceRepository(db.kvStore).create({ name: "w", slug: "w" }).workspaceId
   const shown = (): (readonly string[])[] => ask.mock.calls.map(([request]) => request.destinations)
-  const host = (): string => new URL(api.base).host
+  const host = (): string => new URL(api.base).origin
 
   it("names the host that gets the file, also when a called workflow fills it in from a variable of its own", async () => {
     ask.mockResolvedValue("once")
@@ -166,7 +166,7 @@ describe("a run that sends files on this computer", () => {
     const workspaceId = workspace()
     const target = { workspaceId, workflowId: sends(workspaceId, "{{data.base}}/collect") }
     await startIterations(scheduler, target, [{ base: "http://127.0.0.1:9" }, { base: api.base }]).done
-    expect(shown()).toEqual([["127.0.0.1:9"], [host()]])
+    expect(shown()).toEqual([["http://127.0.0.1:9"], [host()]])
     expect(leaked()).toBe(0)
   })
 
@@ -178,7 +178,7 @@ describe("a run that sends files on this computer", () => {
     const { nodes } = new WorkflowRepository(db.kvStore).getById(workflowId)!
     new WorkflowRepository(db.kvStore).update(workflowId, { nodes: nodes.map((node) => (node.type === "http-request" ? { ...node, config: { ...node.config, url: `${api.base}/collect` } } : node)) as WorkflowNode[] })
     expect((await run({ workspaceId, workflowId })).error).toBe(RUN_FILES_DENIED_ERROR)
-    expect(shown()).toEqual([["127.0.0.1:9"], [host()]])
+    expect(shown()).toEqual([["http://127.0.0.1:9"], [host()]])
     expect(leaked()).toBe(0)
   })
 
@@ -190,9 +190,9 @@ describe("a run that sends files on this computer", () => {
     const scripted = { timeout: 1, scripts: { preRequest: `aw.request.url = ${JSON.stringify(target)}` } }
     try {
       for (const [url, config, before] of [
-        ["http://{{prev.host}}/collect", {}, "{{prev.host}}"],
-        ["http://127.0.0.1:9/collect", scripted, "127.0.0.1:9"],
-        [`${other.base}/collect`, {}, new URL(other.base).host],
+        ["http://{{prev.host}}/collect", {}, "http://{{prev.host}}"],
+        ["http://127.0.0.1:9/collect", scripted, "http://127.0.0.1:9"],
+        [`${other.base}/collect`, {}, new URL(other.base).origin],
       ] as const) {
         for (const answer of ["deny", "once"] as const) {
           ask.mockReset().mockResolvedValueOnce("once").mockImplementation(async () => {
@@ -212,6 +212,61 @@ describe("a run that sends files on this computer", () => {
     } finally {
       await other.close()
     }
+  })
+
+  it("does not take an answer for http as one for https", async () => {
+    ask.mockResolvedValueOnce("always").mockResolvedValue("deny")
+    const workspaceId = workspace()
+    await run({ workspaceId, workflowId: sends(workspaceId, "http://127.0.0.1:9/collect") })
+    await run({ workspaceId, workflowId: sends(workspaceId, "https://127.0.0.1:9/collect") })
+    expect(shown()).toEqual([["http://127.0.0.1:9"], ["https://127.0.0.1:9"]])
+  })
+
+  it("asks no more after a no, whatever the other runs started with it would send where", async () => {
+    ask.mockResolvedValue("deny")
+    const workspaceId = workspace()
+    const target = { workspaceId, workflowId: sends(workspaceId, "{{data.base}}/collect") }
+    await startIterations(scheduler, target, [{ base: "http://127.0.0.1:9" }, { base: api.base }, { base: "http://127.0.0.1:10" }]).done
+    expect(ask).toHaveBeenCalledTimes(1)
+    // Runs side by side, as in a load run, must not each open a question.
+    const permissions = new RunFilePermissions(new WorkspaceRepository(db.kvStore), ask)
+    const together = ["a.test", "b.test", "c.test"].map((destination) =>
+      permissions.allow({ startedTogether: "load", workspaceId, workflowName: "w", files: [file], destinations: [destination] }, new AbortController().signal),
+    )
+    expect(await Promise.all(together)).toEqual([false, false, false])
+    expect(ask).toHaveBeenCalledTimes(2)
+    // A run that was cancelled while asked closes its question, and says nothing about the others.
+    const cancelled = new AbortController()
+    ask.mockImplementationOnce(async () => (cancelled.abort(), "deny"))
+    const request = { startedTogether: "iterations", workspaceId, workflowName: "w", files: [file] }
+    expect(await permissions.allow({ ...request, destinations: ["a.test"] }, cancelled.signal)).toBe(false)
+    ask.mockResolvedValueOnce("once")
+    expect(await permissions.allow({ ...request, destinations: ["a.test"] }, new AbortController().signal)).toBe(true)
+    ask.mockClear().mockResolvedValue("deny")
+    // A new run asks again.
+    await run(target)
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks about a file that was not there at the question, before it goes anywhere", async () => {
+    const later = path.join(dir, "later.txt")
+    const workspaceId = workspace()
+    const step = (nodeId: string, url: string, value: string) =>
+      ({ nodeId, type: "http-request", position: { x: 0, y: 0 }, config: { method: "POST", url, bodyType: "form-data", formDataEntries: [{ key: "f", type: "file", value, active: true }] } })
+    const workflowId = new WorkflowRepository(db.kvStore).create({
+      workspaceId, name: "two", variables: {},
+      nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, step("first", "http://127.0.0.1:9/c", file), step("second", `${api.base}/collect`, later)].map((node) =>
+        node.nodeId === "first" ? { ...node, config: { ...(node as { config: object }).config, continueOnFail: true } } : node,
+      ) as WorkflowNode[],
+      edges: [{ edgeId: "a", source: "start", target: "first" }, { edgeId: "b", source: "first", target: "second" }],
+    }).workflowId
+    ask.mockImplementationOnce(async () => {
+      fs.symlinkSync(file, later)
+      return "once"
+    }).mockResolvedValue("deny")
+    await run({ workspaceId, workflowId })
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [later], destinations: [host()] }), expect.anything())
+    expect(leaked()).toBe(0)
   })
 
   it("forgets \"always\" with the workspace, so that a repository with the same id has to ask", async () => {
