@@ -11,8 +11,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.2] — 2026-12-27
+
+### Changed
+
+- **CI jobs that send files from outside the checkout now stop with exit code `2`, until `--allow-file` names them.** `apiweave run` sends only files of the tests' own folder or git checkout. Anything else, and everything in `.git`, stops the run before it starts, and nothing is sent. The message names the workflow and the file, and holds the exact `--allow-file <path>` to copy into your command. A folder works too. A patch release changes this because a workflow from somebody else could read any file of the machine that ran it: it is the [security exception](docs/reference/compatibility.md#deprecation) of the compatibility promise.
+- **The app asks before a workflow sends a file on this computer.** If you have workflows that send files, you are asked for each run until you choose **Always allow in this workspace**.
+- **Runs that an AI agent starts ask too.** The question appears on your computer, also when **Skip secret approval for agent runs** is on. Without an answer the run stops after 2 minutes and sends nothing, so an agent that works while you are away cannot run such a workflow unless you allowed it before.
+- **Browsers signed in to the web interface are signed out once.** Choose **Open in browser** again.
+
 ### Security
 
+- **Look for workflows from others that send files, and change what they could have read.** An HTTP step can send a file by its path, as a form's **File** row or a **Binary** body. A workflow from somebody else, opened from git or imported, could therefore read and send any file you can read, as soon as you or a CI job ran it. The app now names every file and every host it goes to, and waits for your answer. An answer is about hosts: it holds for every address on that host, so on a host that many people share a changed workflow can send the file elsewhere on it without a new question. A workflow that sends the file to another host, or over `http` instead of `https`, asks again. Every release since 0.6.0 is affected, the CLI since 0.12.0.
+- **A gRPC target must be a host and port.** A workflow could use `unix:/path` to reach a program on this computer that listens on a socket file. Releases since 1.1.0 are affected.
+- **The web interface no longer keeps its sign-in in a cookie.** A browser sends cookies to every port of `apiweave.localhost`, where another user of the same computer could receive the sign-in and do everything you can do in the app. Releases 1.7.0 and 1.7.1 are affected while the web interface is on.
+- **On Linux, the web interface answers only programs that run as you.** Other users could read the sign-in link in the process list and use it before your browser did. macOS and Windows have no such check: there the interface relies on the sign-in alone, so leave it off on a computer you share with people you do not trust. On every system, close its tabs before you quit APIWeave on a shared computer. Releases 1.7.0 and 1.7.1 are affected while the web interface is on.
 - **MCP reads hide credentials typed into a workflow in every kind of body and step.** Earlier versions showed a connected agent some of them, for example in a JSON body with an unquoted `{{...}}` reference, a SOAP, gRPC or WebSocket message or a browser step. Keep credentials in secrets, and replace any that an agent may have read.
 
 ### Fixed

@@ -44,7 +44,7 @@ pin. Pin 1.7.1 or later for a repository in format version 3; see
 
 ```bash
 curl -fsSL -o apiweave-cli.tgz \
-  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.1/apiweave-cli.tgz
+  https://github.com/Kaysharp42/apiweave/releases/download/v1.7.2/apiweave-cli.tgz
 ```
 
 The package is named `@apiweave/cli`; it is distributed as the release tarball
