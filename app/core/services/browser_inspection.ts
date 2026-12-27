@@ -2,7 +2,7 @@ import type { BrowserInspection } from "@shared/types/BrowserInspection"
 import type { Run } from "@shared/types/Run"
 import type { RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { InspectedPage } from "../runner/browser/inspect"
-import { AGENT_RUN_DENIED_ERROR } from "../runner/scheduler"
+import { isDeniedByUser } from "../runner/scheduler"
 import type { AriaScope } from "@shared/types/AriaScope"
 import { scopeAriaSnapshot } from "./aria_scope"
 import { previewText, type EvidenceBounds } from "./run_evidence"
@@ -47,7 +47,7 @@ export function inspectionResult(
       note: "The run has not finished yet, possibly because it is waiting for the user's approval. Call browser_inspect with this runId to keep waiting; it starts no new run.",
     }
   }
-  const deniedByUser = run.error === AGENT_RUN_DENIED_ERROR
+  const deniedByUser = isDeniedByUser(run)
   const snapshot = page?.ariaSnapshot !== undefined ? cut(page.ariaSnapshot, request) : undefined
   const notes = [
     missingPageNote(run.status, page, request, deniedByUser),
@@ -84,7 +84,7 @@ function missingPageNote(
   // A refusal outranks every other reason for a missing page: the agent must
   // tell the user and stop, not inspect again and re-ask them.
   if (deniedByUser) {
-    return "The user did not allow this run to send secrets. Tell them, and do not call browser_inspect again for this workflow until they agree."
+    return "The user did not allow this run to send secrets or to read files on this computer. Tell them, and do not call browser_inspect again for this workflow until they agree."
   }
   if (page === undefined) return status === "cancelled" ? "The run was cancelled before the page was read." : "The run stopped before the page could be read."
   if (page === null) {

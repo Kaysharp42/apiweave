@@ -162,6 +162,18 @@ The **Body** tab's **Body type** picker offers **None**, **JSON**, **Raw**, **Fo
 | **JSON-RPC** | A JSON-RPC 2.0 method, params and optional notification |
 | **SOAP** | A SOAP 1.1 or 1.2 envelope with an optional action |
 
+### Files
+
+A **Form-data** row of type **File**, and a **Binary** body of type **Local file path**, hold the path of a file on this computer. The file is read when the workflow runs.
+
+A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names the file the path really leads to, and where the workflow sends its requests. It also asks when an agent started the run.
+
+- **Don't run** stops the run before it sends anything. So does no answer within 2 minutes.
+- **Allow once** answers for this run, and for all rows of a data-driven or load run and all workflows of a project run.
+- **Always allow in this workspace** is remembered on this computer, never in the repository or an export. It also covers later changes to the workflows, including where they send the file. An agent's runs have an answer of their own.
+
+A file embedded as base64 is part of the workflow, so there is no question. In CI there is nobody to ask: see [files the tests may read](../../guides/ci.md#files-the-tests-may-read).
+
 ### GraphQL
 
 Choose **GraphQL** as the body type to write a **Query**, its **Variables** and, optionally, an **Operation name**, in separate editors. The request is sent the way [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/) describes:
