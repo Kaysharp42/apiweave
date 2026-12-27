@@ -175,6 +175,19 @@ describe("readBundleContext", () => {
       .toEqual(["jenkins:ci.example.com/jenkins:jenkins-shop-3", 1, "other", "shop", "agent-2"])
   })
 
+  it("Azure: a job's name comes with its stage, except the implicit stage and a blank one", () => {
+    const azure = {
+      TF_BUILD: "True", BUILD_REPOSITORY_URI: "https://shopflow@dev.azure.com/shopflow/web/_git/shop", BUILD_BUILDID: "77", BUILD_REASON: "IndividualCI",
+      SYSTEM_JOBDISPLAYNAME: "E2E",
+    }
+    const jobNameWith = (stage: string | undefined): unknown => bundled(stage === undefined ? azure : { ...azure, SYSTEM_STAGENAME: stage }).context.ci?.jobName
+    expect(jobNameWith("Web")).toBe("Web / E2E")
+    expect(jobNameWith("__default")).toBe("E2E")
+    expect(jobNameWith(undefined)).toBe("E2E")
+    expect(jobNameWith("")).toBe("E2E")
+    expect(bundled({ ...azure, SYSTEM_JOBDISPLAYNAME: "", SYSTEM_STAGENAME: "Web" }).context.ci?.jobName).toBeNull()
+  })
+
   it("Jenkins: names the merge once the pipeline says which commit is the branch's own", () => {
     const jenkins = { JENKINS_URL: "https://ci.example.com/", GIT_URL: "https://github.com/shopflow/shop", GIT_COMMIT: MERGE, CHANGE_ID: "4", CHANGE_BRANCH: "fix-payment", CHANGE_TARGET: "main" }
     expect(bundled(jenkins).context.code).toMatchObject({ commit: null, mergeCommit: null })

@@ -56,7 +56,7 @@ The name of the bundle is up to you. It appears only once it is complete.
 | `tests` | The same for the tests, when they have their own repository; otherwise equal to `code` |
 | `pullRequest` | `number`, `targetBranch`, `headCommit` and `fork`, or null |
 | `trigger` | `push`, `pull-request`, `schedule`, `manual`, `runner` or `other` |
-| `ci` | `system`, `runId`, `jobId`, `jobName`, `url` and `runner`, or null outside CI |
+| `ci` | `system`, `runId`, `jobId`, `jobName`, `url` and `runner`, or null outside CI. On Azure Pipelines `jobName` is `<stage> / <job>`, or the job alone in the implicit stage |
 
 What nobody stated is null. The CLI reads it from the CI system's variables, and [your own variables](../guides/ci.md#which-commit-a-report-belongs-to) win over them.
 
