@@ -78,6 +78,10 @@ import {
 import { replayToNode } from "../core/services/browser_replay"
 import { machineBrowserSettings } from "../core/services/machine_browser_settings"
 import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
+import type { AgentRunApprovalDecision, AgentRunApprovalRequest, SchedulerDeps } from "../core/runner/scheduler"
+import type { AppHandlerDeps } from "../core/ipc/handlers/app"
+import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { detectInstalledBrowsers } from "../core/runner/browser/detect"
 import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
@@ -137,7 +141,7 @@ import {
   agentRunApprovalText,
 } from "./agent_run_approval"
 import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run_files_question"
-import { RunFilePermissions, type RunFilesDecision } from "../core/services/run_file_permissions"
+import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
   createQuitCoordinator,
@@ -681,6 +685,10 @@ if (!hasSingleInstanceLock) {
     const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
     preparingDatabase = false
     database = startup.database
+    const userData = app.getPath("userData")
+    const logsDir = app.getPath("logs")
+    const version = app.getVersion()
+    const openExternal = (url: string): Promise<void> => shell.openExternal(url)
     // One-shot in-place rewrite: any workflow row persisted before the
     // strict canonical-node schema landed is rewritten so its http-request
     // KV fields (headers/cookies/queryParams/pathVariables) become
@@ -689,6 +697,95 @@ if (!hasSingleInstanceLock) {
     // hundreds of) workflow rows.
     const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
     reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
+
+    const openSecretsKey = (secrets: SecretRepository): Uint8Array | null =>
+      openKeyfileAtStartup(path.join(userData, "keyfile.json"), secrets)?.masterKek ?? null
+    // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
+    const askRunFiles = async (request: RunFilesRequest, signal: AbortSignal): Promise<RunFilesDecision> => {
+      let decision: RunFilesDecision = "always"
+      for (const question of runFilesQuestions(request)) {
+        if (decision === "deny") break
+        const options: Electron.MessageBoxOptions = {
+          type: "warning",
+          ...question,
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          // Closed as cancelled, a no, on timeout or when the run is cancelled.
+          signal: AbortSignal.any([signal, AbortSignal.timeout(RUN_FILES_TIMEOUT_MS)]),
+        }
+        // On its own when the window is in the tray: a browser may have started the run.
+        const win = mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null
+        if (win !== null && !win.isFocused()) win.flashFrame(true)
+        const { response } = win === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(win, options)
+        if (win !== null && !win.isDestroyed()) win.flashFrame(false)
+        const answer = runFilesDecision(response)
+        if (answer !== "always") decision = answer
+      }
+      return decision
+    }
+    const allowFiles = (workspaces: WorkspaceRepository): NonNullable<SchedulerDeps["allowFiles"]> => {
+      const runFiles = new RunFilePermissions(workspaces, askRunFiles)
+      return (request, signal) => runFiles.allow(request, signal)
+    }
+    const approveAgentRun = async (request: AgentRunApprovalRequest, signal: AbortSignal): Promise<AgentRunApprovalDecision> => {
+      if (readAutoApproveAgentRuns()) {
+        mcpLog.info(`agent run ${request.runId}: secrets auto-approved by the MCP setting`)
+        return signal.aborted ? "deny" : "once"
+      }
+      const win = mainWindow
+      if (win === null || win.isDestroyed()) return "deny"
+      if (!win.isFocused()) win.flashFrame(true)
+      const { message, detail } = agentRunApprovalText(request)
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning",
+        title: "Allow an agent to use your secrets?",
+        message,
+        detail,
+        buttons: [...AGENT_RUN_APPROVAL_BUTTONS],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        // Closed as cancelled — a deny — on timeout or when the run is cancelled.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(AGENT_RUN_APPROVAL_TIMEOUT_MS)]),
+      })
+      if (!win.isDestroyed()) win.flashFrame(false)
+      const decision = agentRunApprovalDecision(response)
+      mcpLog.info(
+        `agent run ${request.runId}: secrets ${decision === "deny" ? "denied" : `allowed (${decision})`} by the user`,
+      )
+      return decision
+    }
+    // An agent retrying a refused run in a loop raises the window once per
+    // workflow per cooldown, not on every attempt.
+    const runInputsNotice = new RunInputsNoticeThrottle()
+    const agentRunRefused = (refusal: RunInputsRefusal, agent: string): void => {
+      mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
+      if (!runInputsNotice.admit(refusal)) return
+      if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
+      publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+    }
+    // About describes this process; none of it is configurable from there.
+    const appHandlers: AppHandlerDeps = {
+      info: {
+        version,
+        electron: versionOrUnknown(process.versions.electron),
+        chromium: versionOrUnknown(process.versions.chrome),
+        node: process.versions.node,
+        platform: process.platform,
+        arch: process.arch,
+        osVersion: os.release(),
+        dataFolder: userData,
+      } satisfies AppInfo,
+      revealDataFolder: () => {
+        void shell.openPath(userData)
+      },
+    }
+    const machine = (): WorkflowBrowserSettings => machineBrowserSettings(
+      app.getPreferredSystemLanguages(),
+      app.getLocale(),
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    )
 
     // Repositories — the only DB touchpoint. Every write to a workspace's
     // content is also reported to git sync, which commits it in auto mode.
@@ -710,7 +807,7 @@ if (!hasSingleInstanceLock) {
       retention: new RunRetentionRepository(database.kvStore),
       database: database.database,
       databasePath,
-      logsDirectory: app.getPath("logs"),
+      logsDirectory: logsDir,
       setLogRetention: setLogRetentionDays,
       readDatabaseUsage: () => readStorageUsage(databasePath),
       // The domain every run list already reloads on.
@@ -761,16 +858,15 @@ if (!hasSingleInstanceLock) {
     // sealed-box private seed. Seeded once on first run; read thereafter, and
     // sealed by the OS keychain where there is one. Lose it and every stored
     // secret is orphaned (intentional — never auto-regenerate).
-    const keyfilePath = path.join(app.getPath("userData"), "keyfile.json")
-    const keyfile = openKeyfileAtStartup(keyfilePath, secretStore)
-    if (keyfile === null) {
+    const masterKek = openSecretsKey(secretStore)
+    if (masterKek === null) {
       bootstrapLog.info("keyfile missing with stored secrets; user chose to quit")
       database.close()
       database = null
       app.exit(1)
       return
     }
-    const secretService = new SecretService(secretStore, scopeResolver, environments, keyfile.masterKek)
+    const secretService = new SecretService(secretStore, scopeResolver, environments, masterKek)
 
     // Runner: in-process scheduler drives the executor.
     const clock = new WallClockProvider()
@@ -779,7 +875,7 @@ if (!hasSingleInstanceLock) {
     // Settings > Network (proxy, trusted CAs, client certificates). A saved
     // setting that no longer loads (a certificate file moved) leaves the
     // defaults in place; the Network page shows the problem.
-    const networkSettings = new NetworkSettingsService(appSettings, keyfile.masterKek)
+    const networkSettings = new NetworkSettingsService(appSettings, masterKek)
     // What requests use now, kept for the browser: a page goes through the same
     // proxy and presents the same client certificates.
     let networkConfig: NetworkConfig = {}
@@ -794,7 +890,7 @@ if (!hasSingleInstanceLock) {
     // Settings > Canvas > Default layout: read by every write that arranges without naming one.
     const canvasSettings = new CanvasSettingsService(appSettings)
     const defaultLayout = () => canvasSettings.get().defaultLayout
-    const browsersDir = path.join(app.getPath("userData"), "browsers")
+    const browsersDir = path.join(userData, "browsers")
     /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
     const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
       const { channel } = browserSettings.get()
@@ -856,30 +952,6 @@ if (!hasSingleInstanceLock) {
         } satisfies RunFinishedEvent)
       }
     })
-    // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
-    const runFiles = new RunFilePermissions(workspaces, async (request, signal) => {
-      let decision: RunFilesDecision = "always"
-      for (const question of runFilesQuestions(request)) {
-        if (decision === "deny") break
-        const options: Electron.MessageBoxOptions = {
-          type: "warning",
-          ...question,
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-          // Closed as cancelled, a no, on timeout or when the run is cancelled.
-          signal: AbortSignal.any([signal, AbortSignal.timeout(RUN_FILES_TIMEOUT_MS)]),
-        }
-        // On its own when the window is in the tray: a browser may have started the run.
-        const win = mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null
-        if (win !== null && !win.isFocused()) win.flashFrame(true)
-        const { response } = win === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(win, options)
-        if (win !== null && !win.isDestroyed()) win.flashFrame(false)
-        const answer = runFilesDecision(response)
-        if (answer !== "always") decision = answer
-      }
-      return decision
-    })
     scheduler = new RunScheduler({
       runs,
       workflows,
@@ -905,36 +977,9 @@ if (!hasSingleInstanceLock) {
         await secretService.storePlaintext(scope.workspaceId, { ...scope, name, value, label: "OAuth 2.0 token" })
       },
       emitProgress: (runId, event) => runEvents.publish(runId, event),
-      allowFiles: (request, signal) => runFiles.allow(request, signal),
+      allowFiles: allowFiles(workspaces),
       agentRunApprovals,
-      approveAgentRun: async (request, signal) => {
-        if (readAutoApproveAgentRuns()) {
-          mcpLog.info(`agent run ${request.runId}: secrets auto-approved by the MCP setting`)
-          return signal.aborted ? "deny" : "once"
-        }
-        const win = mainWindow
-        if (win === null || win.isDestroyed()) return "deny"
-        if (!win.isFocused()) win.flashFrame(true)
-        const { message, detail } = agentRunApprovalText(request)
-        const { response } = await dialog.showMessageBox(win, {
-          type: "warning",
-          title: "Allow an agent to use your secrets?",
-          message,
-          detail,
-          buttons: [...AGENT_RUN_APPROVAL_BUTTONS],
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-          // Closed as cancelled — a deny — on timeout or when the run is cancelled.
-          signal: AbortSignal.any([signal, AbortSignal.timeout(AGENT_RUN_APPROVAL_TIMEOUT_MS)]),
-        })
-        if (!win.isDestroyed()) win.flashFrame(false)
-        const decision = agentRunApprovalDecision(response)
-        mcpLog.info(
-          `agent run ${request.runId}: secrets ${decision === "deny" ? "denied" : `allowed (${decision})`} by the user`,
-        )
-        return decision
-      },
+      approveAgentRun,
     })
 
     const interrupted = scheduler.reconcileOnStartup()
@@ -972,41 +1017,19 @@ if (!hasSingleInstanceLock) {
       // Opened here only to see whether the value is blank; it never leaves main.
       secretState: async (name, chain) => secretStateOf(await secretService.resolvePlaintext(name, chain)),
     })
-    // An agent retrying a refused run in a loop raises the window once per
-    // workflow per cooldown, not on every attempt.
-    const runInputsNotice = new RunInputsNoticeThrottle()
     const runInputGate: RunInputGate = {
       check: (workspaceId, workflowId, selectedEnvironmentId) => runInputs.check(workspaceId, workflowId, selectedEnvironmentId),
       refused: (refusal, agent) => {
-        if (agent === undefined) return
-        mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
-        if (!runInputsNotice.admit(refusal)) return
-        if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
-        publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+        if (agent !== undefined) agentRunRefused(refusal, agent)
       },
     }
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
     const onboarding = new OnboardingService(appSettings)
-    onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
+    onboarding.start({ installedVersion: version, isNewProfile })
     const projectRunService = new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate)
     const deps: HandlerDeps = {
       onboarding,
-      // About describes this process; none of it is configurable from there.
-      app: {
-        info: {
-          version: app.getVersion(),
-          electron: versionOrUnknown(process.versions.electron),
-          chromium: versionOrUnknown(process.versions.chrome),
-          node: process.versions.node,
-          platform: process.platform,
-          arch: process.arch,
-          osVersion: os.release(),
-          dataFolder: app.getPath("userData"),
-        } satisfies AppInfo,
-        revealDataFolder: () => {
-          void shell.openPath(app.getPath("userData"))
-        },
-      },
+      app: appHandlers,
       branches: {
         // Started further down, after the window.
         git: () => gitSync,
@@ -1301,7 +1324,7 @@ if (!hasSingleInstanceLock) {
       http,
       secrets: secretService,
       environments,
-      openExternal: (url) => shell.openExternal(url),
+      openExternal,
     })
     calls.handleFrom(
       OAUTH_CHANNELS.authorize,
@@ -1376,11 +1399,7 @@ if (!hasSingleInstanceLock) {
         resolvePlaintext: (name, chain) => secretService.resolvePlaintext(name, chain),
       },
       launch: browserLaunch,
-      machine: () => machineBrowserSettings(
-        app.getPreferredSystemLanguages(),
-        app.getLocale(),
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ),
+      machine,
       publish: (event) => recordingHolder.publish(event),
       now: () => Date.now(),
       // Re-pick and re-record replay the workflow as an ordinary run, in a
@@ -1407,7 +1426,7 @@ if (!hasSingleInstanceLock) {
     // Version history. Off the router like network:* — see registerGitHandlers.
     const hostCli = new HostCliService()
     const sync = createGitSync(
-      app.getPath("userData"),
+      userData,
       {
         workspaces,
         collections,
