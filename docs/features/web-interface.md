@@ -58,6 +58,7 @@ A few things differ, because the page is in a browser:
 
 - **This computer only.** APIWeave listens on `127.0.0.1` and `::1`, so other devices on your network cannot reach it.
 - **Your user only, on Linux.** Other users of the computer can read the sign-in link in the process list while the browser starts, so APIWeave answers only programs that run as you (or as root). It asks the system who is at the other end of each connection.
+- **No such check on macOS and Windows.** There APIWeave does not look at which user is connecting. What protects you is the sign-in: another user of the computer who gets hold of the link in its one minute, before your browser uses it, is signed in. If you share the computer with people you do not trust, leave the web interface off.
 - **Signed-in browsers only.** A browser that was not opened from the desktop app gets the app's own files and a message, and none of your data. The database keeps a hash of each sign-in, never the sign-in itself.
 - **The sign-in stays at this address.** The browser keeps it in the page's own storage, which other ports of `apiweave.localhost` cannot read, not in a cookie, which it would send to them. Clearing the site's data in the browser signs it out.
 - **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
