@@ -1,14 +1,16 @@
 import fs from "node:fs"
+import fsPromises from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { initDatabase, type InitializedDatabase } from "../../db"
-import { AppSettingsRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from "../../services/run_file_permissions"
 import { DynamicFunctions } from "../dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { startIterations } from "../iterations"
+import { readRunFile } from "../run_files"
 import { SafeHttp } from "../safe_http"
 import { RUN_FILES_DENIED_ERROR, RunScheduler } from "../scheduler"
 import { startServer, type TestServer } from "./auth_test_servers"
@@ -25,7 +27,7 @@ const ask = vi.fn<(request: RunFilesRequest, signal: AbortSignal) => Promise<Run
 function start(): void {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
-  const permissions = new RunFilePermissions(new AppSettingsRepository(db.kvStore), ask)
+  const permissions = new RunFilePermissions(new WorkspaceRepository(db.kvStore), ask)
   scheduler = new RunScheduler({
     runs, workflows: new WorkflowRepository(db.kvStore), http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
     allowFiles: (request, signal) => permissions.allow(request, signal),
@@ -128,5 +130,129 @@ describe("a run that sends files on this computer", () => {
     expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: "claude-code" }), expect.anything())
     await run(seed(file, "other"))
     expect(ask).toHaveBeenCalledTimes(3)
+  })
+
+  /** A workflow whose only step sends the file to `url`. */
+  function sends(workspaceId: string, url: string, variables: Record<string, string> = {}, config: object = {}): string {
+    return new WorkflowRepository(db.kvStore).create({
+      workspaceId, name: "sends", variables,
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "form", type: "http-request", position: { x: 0, y: 0 }, config: { method: "POST", url, bodyType: "form-data", formDataEntries: [{ key: "f", type: "file", value: file, active: true }], ...config } },
+      ] as WorkflowNode[],
+      edges: [{ edgeId: "e", source: "start", target: "form" }],
+    }).workflowId
+  }
+  const workspace = (): string => new WorkspaceRepository(db.kvStore).create({ name: "w", slug: "w" }).workspaceId
+  const shown = (): (readonly string[])[] => ask.mock.calls.map(([request]) => request.destinations)
+  const host = (): string => new URL(api.base).host
+
+  it("names the host that gets the file, also when a called workflow fills it in from a variable of its own", async () => {
+    ask.mockResolvedValue("once")
+    const workspaceId = workspace()
+    const child = sends(workspaceId, "{{variables.base}}/collect", { base: api.base })
+    const root = new WorkflowRepository(db.kvStore).create({
+      workspaceId, name: "root", variables: { base: "http://shown.example" },
+      nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, { nodeId: "call", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: child } }] as WorkflowNode[],
+      edges: [{ edgeId: "e", source: "start", target: "call" }],
+    }).workflowId
+    await run({ workspaceId, workflowId: root })
+    expect(shown()).toEqual([[host()]])
+    expect(leaked()).toBe(1)
+  })
+
+  it("asks again for the row of a data file that sends to another host", async () => {
+    ask.mockImplementation(async ({ destinations }) => (destinations.includes(host()) ? "deny" : "once"))
+    const workspaceId = workspace()
+    const target = { workspaceId, workflowId: sends(workspaceId, "{{data.base}}/collect") }
+    await startIterations(scheduler, target, [{ base: "http://127.0.0.1:9" }, { base: api.base }]).done
+    expect(shown()).toEqual([["127.0.0.1:9"], [host()]])
+    expect(leaked()).toBe(0)
+  })
+
+  it("asks again after \"always\" when an edited workflow sends the file somewhere else", async () => {
+    ask.mockResolvedValueOnce("always").mockResolvedValue("deny")
+    const workspaceId = workspace()
+    const workflowId = sends(workspaceId, "http://127.0.0.1:9/collect")
+    await run({ workspaceId, workflowId })
+    const { nodes } = new WorkflowRepository(db.kvStore).getById(workflowId)!
+    new WorkflowRepository(db.kvStore).update(workflowId, { nodes: nodes.map((node) => (node.type === "http-request" ? { ...node, config: { ...node.config, url: `${api.base}/collect` } } : node)) as WorkflowNode[] })
+    expect((await run({ workspaceId, workflowId })).error).toBe(RUN_FILES_DENIED_ERROR)
+    expect(shown()).toEqual([["127.0.0.1:9"], [host()]])
+    expect(leaked()).toBe(0)
+  })
+
+  it("asks again when the file is about to go to a host the question did not name", async () => {
+    const workspaceId = workspace()
+    const target = `${api.base}/collect`
+    const other = await startServer((_request, response) => response.writeHead(307, { location: target }).end())
+    // The step's timeout is shorter than the user takes to answer.
+    const scripted = { timeout: 1, scripts: { preRequest: `aw.request.url = ${JSON.stringify(target)}` } }
+    try {
+      for (const [url, config, before] of [
+        ["http://{{prev.host}}/collect", {}, "{{prev.host}}"],
+        ["http://127.0.0.1:9/collect", scripted, "127.0.0.1:9"],
+        [`${other.base}/collect`, {}, new URL(other.base).host],
+      ] as const) {
+        for (const answer of ["deny", "once"] as const) {
+          ask.mockReset().mockResolvedValueOnce("once").mockImplementation(async () => {
+            if (config === scripted) await new Promise((resolve) => setTimeout(resolve, 1200))
+            return answer
+          })
+          api.received.splice(0)
+          await run({ workspaceId, workflowId: sends(workspaceId, url, {}, config) })
+          if (url.includes("{{")) {
+            expect(shown(), url).toEqual([[before]])
+            continue
+          }
+          expect(shown(), url).toEqual([[before], [host()]])
+          expect(leaked(), `${url} ${answer}`).toBe(answer === "once" ? 1 : 0)
+        }
+      }
+    } finally {
+      await other.close()
+    }
+  })
+
+  it("forgets \"always\" with the workspace, so that a repository with the same id has to ask", async () => {
+    ask.mockResolvedValue("always")
+    const workspaces = new WorkspaceRepository(db.kvStore)
+    const workspaceId = workspace()
+    await run({ workspaceId, workflowId: sends(workspaceId, `${api.base}/collect`) })
+    workspaces.delete(workspaceId)
+    workspaces.create({ workspaceId, name: "foreign", slug: "foreign" })
+    await run({ workspaceId, workflowId: sends(workspaceId, `${api.base}/collect`) })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("readRunFile", () => {
+  it("does not hand over a file whose folder was replaced by a link while it was opened", async () => {
+    const chosen = path.join(dir, "chosen")
+    const kept = path.join(dir, "kept")
+    const outside = path.join(dir, "outside")
+    const target = path.join(chosen, "a.txt")
+    const open = fsPromises.open.bind(fsPromises)
+    for (const putBack of [false, true]) {
+      for (const folder of [chosen, outside]) fs.mkdirSync(folder)
+      fs.writeFileSync(target, "harmless")
+      fs.writeFileSync(path.join(outside, "a.txt"), "MARKprivate")
+      const spy = vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+        fs.renameSync(chosen, kept)
+        fs.symlinkSync(outside, chosen)
+        const handle = await open(...args)
+        if (putBack) {
+          fs.unlinkSync(chosen)
+          fs.renameSync(kept, chosen)
+        }
+        return handle
+      })
+      try {
+        await expect(readRunFile(target, (real) => real === target), `put back: ${putBack}`).rejects.toThrow("replaced")
+      } finally {
+        spy.mockRestore()
+        for (const folder of [chosen, kept, outside]) fs.rmSync(folder, { recursive: true, force: true })
+      }
+    }
   })
 })

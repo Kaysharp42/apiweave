@@ -142,8 +142,9 @@ export interface SchedulerDeps {
    */
   readonly agentRunApprovals?: AgentRunApprovalStore
   /**
-   * Whether a run may read these files on this computer and send them. Asked
-   * before its first step, whoever started it. Absent: it may read none.
+   * Whether a run may read these files on this computer and send them to these
+   * hosts. Asked before its first step, whoever started it, and again before a
+   * file goes to a host that was not in the question. Absent: it may read none.
    */
   readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
@@ -605,10 +606,19 @@ export class RunScheduler {
         // request this run and its sub-runs send must reach a listed host.
         http = http.restrictedTo(destinations)
       }
-      const readFile = await this.authorizeFiles(run, reachable.nodes, {
+      // A called workflow's addresses are filled in from its own variables.
+      const destinations = [...reachable.workflows].flatMap(([id, { nodes, variables = {} }]) =>
+        requestDestinations(
+          nodes.filter((node) => filesSentBy([node]).length > 0).map((node) => ({ ...node, config: { url: node.config?.["url"] } })),
+          environmentVariables ?? {},
+          id === workflow.workflowId ? mergedVariables : variables,
+          data,
+        ),
+      )
+      const files = await this.authorizeFiles(run, reachable.nodes, {
         workflowName: workflow.name,
         ...(agent !== undefined ? { agent } : {}),
-        destinations: requestDestinations(reachable.nodes, environmentVariables ?? {}, mergedVariables, data ?? {}),
+        destinations: [...new Set(destinations)],
       }, controller.signal)
       // Every value this run resolved is scrubbed from whatever leaves the
       // executor — persisted results, node snapshots, progress events — for the
@@ -631,7 +641,7 @@ export class RunScheduler {
         rng: this.deps.rng,
         http,
         functions: this.deps.functions,
-        readFile,
+        ...files,
         ...(environmentVariables ? { environmentVariables } : {}),
         ...(secretResolution.secrets ? { secrets: secretResolution.secrets } : {}),
         ...(data ? { data } : {}),
@@ -879,25 +889,44 @@ export class RunScheduler {
   }
 
   /**
-   * How the run reads the files its steps send, once they are allowed. A file
-   * that is not there is not asked about: its step fails, as any missing file's.
+   * How the run reads and sends the files its steps name, once they are
+   * allowed. A file that is not there is not asked about: its step fails, as
+   * any missing file's. A script, an extractor or a redirect can still change
+   * where a file goes, so each sending is held to what was in the question.
    */
   private async authorizeFiles(
     run: Run,
     nodes: WorkflowGraph["nodes"],
     shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
     signal: AbortSignal,
-  ): Promise<(file: string) => Promise<Buffer>> {
-    const found = await Promise.all(filesSentBy(nodes).map((file) => realFile(file).catch(() => undefined)))
-    const files = [...new Set(found.filter((file) => file !== undefined))]
-    if (files.length > 0) {
-      const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
-      const startedTogether = project ?? run.iteration?.groupId ?? run.runId
-      const allowed = await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files }, signal)
-      if (signal.aborted) throw new Error("cancelled")
-      if (allowed !== true) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+  ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {
+    const real = new Map<string, string>()
+    for (const file of filesSentBy(nodes)) {
+      const found = await realFile(file).catch(() => undefined)
+      if (found !== undefined) real.set(file, found)
     }
-    return (file) => readRunFile(file, (real) => files.includes(real))
+    const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
+    const startedTogether = project ?? run.iteration?.groupId ?? run.runId
+    const allowed = new Set<string>()
+    let denied = false
+    const authorize = async (files: readonly string[], destinations: readonly string[]): Promise<boolean> => {
+      const sendings = files.flatMap((file) => destinations.map((destination) => JSON.stringify([file, destination])))
+      if (sendings.every((sending) => allowed.has(sending))) return true
+      // One no is enough: a workflow that goes on after a failed step must not ask again and again.
+      denied ||= (await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files, destinations }, signal)) !== true
+      if (signal.aborted) throw new Error("cancelled")
+      if (!denied) for (const sending of sendings) allowed.add(sending)
+      return !denied
+    }
+    const files = [...new Set(real.values())]
+    if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    return {
+      readFile: (file) => readRunFile(file, (found) => files.includes(found)),
+      beforeSendingFiles: async (named, host) => {
+        const files = named.flatMap((file) => real.get(file) ?? [])
+        if (!(await authorize(files, [host]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${host}`)
+      },
+    }
   }
 
   /**

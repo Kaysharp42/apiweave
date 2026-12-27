@@ -57,6 +57,8 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
+  /** Asked before each hop that carries the body, with the host it goes to; rejects to keep the body from it. */
+  readonly beforeBody?: (host: string) => Promise<void>
   /** What a redirect that leaves the origin must not take along, beside Authorization, Cookie and Proxy-Authorization. */
   readonly originBound?: OriginBound
 }
@@ -225,6 +227,11 @@ export class SafeHttp {
     for (let hop = 0; hop <= maxHops; hop++) {
       const host = new URL(currentUrl).host
       this.assertHostAllowed(host)
+      if (opts.beforeBody && requestInit.body != null) {
+        await opts.beforeBody(host)
+        // The user may have been asked, and the time to answer is not the request's.
+        requestInit = { ...requestInit, signal: composeAbortSignal(opts.timeoutMs ?? this.timeoutMs, init.signal) }
+      }
       const jar = opts.cookieJar
       // Per hop: a redirect to another host may need another client certificate, or bypass the proxy.
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)

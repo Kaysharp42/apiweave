@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import type { ClockProvider, RngProvider } from "./harness/providers"
 import { FormData as UndiciFormData, Response as UndiciResponse, type RequestInit as UndiciRequestInit } from "undici"
 import { DynamicFunctions } from "./dynamic_functions"
+import { filesSentBy } from "./run_files"
 import { CookieJar } from "tough-cookie"
 import { SafeHttp, SafeUrlError, describeNetworkError } from "./safe_http"
 import { OAuthError, oauthAccessToken, type OAuthTokenCache } from "./oauth"
@@ -249,6 +250,8 @@ export interface ExecutorDeps {
   readonly maskedValues?: () => readonly string[]
   /** Reads a file a step sends, or refuses. Absent: the run may read none. */
   readonly readFile?: (file: string) => Promise<Buffer>
+  /** Asked before these files, as the workflow names them, go to a host; rejects when they may not. */
+  readonly beforeSendingFiles?: (files: readonly string[], host: string) => Promise<void>
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
   readonly saveSecret?: (name: string, value: string) => Promise<void>
   /** Workspace-scoped workflow lookup for `type: "workflow"` nodes. Undefined disables the node type entirely. */
@@ -1760,8 +1763,10 @@ export class WorkflowExecutor {
         fetchInit.body = fetchBody
       }
 
+      const files = filesSentBy([node])
       const fetchOptions = {
         followRedirects,
+        ...(files.length > 0 ? { beforeBody: async (host: string) => this.deps.beforeSendingFiles?.(files, host) } : {}),
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
         onCookiesSent: sentCookies.record,
