@@ -68,6 +68,8 @@ function send(
         port: port(),
         path,
         method: options.method ?? "GET",
+        // The user is asked for once per connection.
+        agent: false,
         headers: { Host: `${WEB_INTERFACE_HOST}:${port()}`, ...options.headers },
       },
       (res) => {
@@ -158,6 +160,22 @@ describe("WebHost access", () => {
     host = createHost([stopped])
     await host.start()
     expect(await session({ Authorization: `Bearer ${token}` })).toBe(401)
+  })
+
+  // On Linux another user can read the sign-in link in the browser's arguments. Here the app is the one that runs as somebody else.
+  it.runIf(process.platform === "linux")("answers no other user of this computer, whatever they know", async () => {
+    const signedIn = await signIn()
+    const link = signInPath()
+    const user = vi.spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1)
+    try {
+      expect(await send(link)).toMatchObject({ status: 403 })
+      expect(await session(signedIn)).toBe(403)
+      await expect(openEvents({ ...signedIn, Origin: origin() })).rejects.toThrow("403")
+    } finally {
+      user.mockRestore()
+    }
+    // The link was not used up.
+    expect(storedToken(await send(link))).toBeDefined()
   })
 
   it("refuses another site even when the browser is signed in", async () => {

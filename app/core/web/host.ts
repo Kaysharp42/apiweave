@@ -16,6 +16,7 @@ import { invokeRequestSchema } from "../ipc/register"
 import type { IpcRouter } from "../ipc/router"
 import type { InterfaceClient } from "./interface_client"
 import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
+import { isOwnUser } from "./peer_user"
 import { WebSessionStore, type WebStateStorage } from "./session_store"
 import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE, signedInPage } from "./signed_out_page"
 
@@ -72,6 +73,8 @@ export class WebHost {
   private readonly sessions: WebSessionStore
   private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
   private readonly tabs = new Map<WebSocket, InterfaceClient>()
+  /** Asked once, when the connection opens. */
+  private readonly ownUser = new WeakMap<Duplex, Promise<boolean>>()
   private listener: LoopbackListener | null = null
   private previousPort: number | null = null
 
@@ -143,7 +146,10 @@ export class WebHost {
         else sendJson(res, 500, { message: "Something went wrong in APIWeave" })
       })
     })
-    server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head))
+    server.on("connection", (socket) => this.ownUser.set(socket, isOwnUser(socket)))
+    server.on("upgrade", (req, socket, head) => {
+      this.upgrade(req, socket, head).catch(() => socket.destroy())
+    })
     return server
   }
 
@@ -162,6 +168,10 @@ export class WebHost {
           "or turn it off in APIWeave under Settings > Web interface to free the port.",
       )
       return
+    }
+
+    if ((await this.ownUser.get(req.socket)) !== true) {
+      throw new HttpError(403, "APIWeave answers only programs of the user it runs as")
     }
 
     const url = requestUrl(req)
@@ -212,9 +222,10 @@ export class WebHost {
     res.end(Buffer.from(await file.arrayBuffer()))
   }
 
-  private upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+  private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     socket.on("error", () => socket.destroy())
     const allowed =
+      (await this.ownUser.get(socket)) === true &&
       this.isOwnHost(req) &&
       this.isOwnOrigin(req) &&
       this.sessions.isSignedIn(socketToken(req)) &&
