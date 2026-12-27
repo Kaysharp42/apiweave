@@ -2,9 +2,9 @@ import { FormData } from "undici"
 import type { SentFormField } from "@shared/types/SentFormField"
 import type { SentRequest } from "@shared/types/SentRequest"
 import { MAX_RESPONSE_BODY_BYTES } from "../db/constants"
-import { hideFieldValue, hideNamedValues } from "../services/hide_named_values"
-import { isTokenCount } from "@shared/credentials/credentials"
-import { SECRET_PLACEHOLDER, isSentSensitiveName, redactUrlForRunHistory } from "../services/secret_utils"
+import { ADDRESS_ONLY_NAME, isSentSensitiveName, isTokenCount } from "@shared/credentials/credentials"
+import { hideNamedValues, isHarmlessValue } from "@shared/credentials/hide_named_values"
+import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../services/secret_utils"
 import type { OutgoingRequest } from "./safe_http"
 import { withoutCutSecret } from "./secret_masker"
 
@@ -14,8 +14,7 @@ import { withoutCutSecret } from "./secret_masker"
  * every secret value wherever else it appears.
  */
 
-/** Query parameters that sign somebody in or sign an address, under names too plain to hide anywhere else. */
-const ADDRESS_ONLY_NAME = /^(?:code|ticket|samlresponse|key|sig)$/i
+const HIDING = { mark: SECRET_PLACEHOLDER }
 
 interface SentRequestContext {
   /** The address the step asked for: a request that went elsewhere was redirected. */
@@ -69,7 +68,7 @@ function sentBody({ body, headers }: OutgoingRequest, { form, secrets }: SentReq
   if (body === undefined || body === null) return {}
   if (typeof body === "string") {
     const kept = cutText(body, MAX_RESPONSE_BODY_BYTES, secrets)
-    return { body: hideNamedValues(kept), bodySizeBytes: Buffer.byteLength(body), ...(kept === body ? {} : { truncated: true }) }
+    return { body: hideNamedValues(kept, HIDING), bodySizeBytes: Buffer.byteLength(body), ...(kept === body ? {} : { truncated: true }) }
   }
   const bodySizeBytes = wireSize(body, headers)
   const fields = body instanceof FormData ? body : form
@@ -81,6 +80,12 @@ function wireSize(body: unknown, headers: OutgoingRequest["headers"]): Pick<Sent
   const length = Object.entries(headers).find(([name]) => name.toLowerCase() === "content-length")?.[1]
   const size = length === undefined ? (body as Partial<Buffer>).byteLength : Number(length)
   return size === undefined ? {} : { bodySizeBytes: size }
+}
+
+/** The value of one form field: hidden whole under a credential's name, else read as a text of its own. */
+function hideFieldValue(name: string, value: string): string {
+  if (!isSentSensitiveName(name) || isTokenCount(name, value)) return hideNamedValues(value, HIDING)
+  return isHarmlessValue(value, HIDING) ? value : SECRET_PLACEHOLDER
 }
 
 /** Every field, in order. Together, names and values take no more than a response body may. */
