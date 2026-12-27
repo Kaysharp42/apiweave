@@ -214,6 +214,7 @@ function backslashesFrom(text: string, at: number): number {
   return count
 }
 
+// fallow-ignore-next-line complexity -- one branch for each spelling of an assignment; hide_workflow.test.ts covers them.
 function assignment(text: string, end: number, inCode: boolean | undefined): Assignment | undefined {
   const escapes = backslashesFrom(text, end)
   const mark = text[end + escapes]
@@ -229,6 +230,7 @@ function assignment(text: string, end: number, inCode: boolean | undefined): Ass
   return { quote, separator, at: skip(text, at + 1, separator === "=" ? INLINE_SPACE : SPACE) }
 }
 
+// fallow-ignore-next-line complexity -- one branch for each form of a value, tried in order; hide_workflow.test.ts covers them.
 function assignedValue(text: string, end: number, raw: string, hiding: Hiding, decode: boolean): Found | undefined {
   const found = assignment(text, end, hiding.quotedOnly)
   if (found === undefined) return undefined

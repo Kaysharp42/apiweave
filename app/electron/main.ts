@@ -856,6 +856,7 @@ if (!hasSingleInstanceLock) {
         } satisfies RunFinishedEvent)
       }
     })
+    // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
     const runFiles = new RunFilePermissions(workspaces, async (request, signal) => {
       let decision: RunFilesDecision = "always"
       for (const question of runFilesQuestions(request)) {

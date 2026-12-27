@@ -153,6 +153,7 @@ export class WebHost {
     return server
   }
 
+  // fallow-ignore-next-line complexity -- the route table of the web interface behind its checks of the host and the user; host.test.ts covers it over HTTP.
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     res.setHeader("X-Content-Type-Options", "nosniff")
     res.setHeader("Referrer-Policy", "same-origin")

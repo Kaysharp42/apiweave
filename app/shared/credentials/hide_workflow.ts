@@ -127,6 +127,7 @@ function isHiddenString(value: string, { name, borrowed }: Place): boolean {
 }
 
 /** The name that says what `record[key]` is, where that is not the key itself. */
+// fallow-ignore-next-line complexity -- one branch for each kind of row that names its value elsewhere; hide_workflow.test.ts covers them.
 function borrowedName(record: Fields, key: string, { name }: Place): string | undefined {
   if (SCHEMA_VALUE_KEYS.has(key)) return name
   // An uploaded file's content cannot be judged by reading it.
@@ -141,6 +142,7 @@ function borrowedName(record: Fields, key: string, { name }: Place): string | un
 }
 
 /** An assertion or a condition compares the value its path names. */
+// fallow-ignore-next-line complexity -- guards over untyped fields of an assertion; hide_workflow.test.ts covers them.
 function checkedName(record: Fields, key: string): string | undefined {
   const operator = record["operator"]
   if (typeof operator !== "string" || operator === "type" || operator === "count") return undefined
@@ -164,6 +166,7 @@ function textsIn(value: unknown): string[] {
   return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsIn) : []
 }
 
+// fallow-ignore-next-line complexity -- every branch is one fact about the place of a value; hide_workflow.test.ts covers them.
 function placeOf(record: Fields, key: string, place: Place): Place {
   // A schema says what a value looks like; it is not the value.
   const data = DATA_FIELDS.has(key) && record["operator"] !== "matchesSchema"

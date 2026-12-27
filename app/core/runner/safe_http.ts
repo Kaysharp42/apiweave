@@ -226,6 +226,7 @@ export class SafeHttp {
    * becomes a bodiless GET, credentials never cross to another origin, and an
    * HTTPS request is never downgraded to HTTP.
    */
+  // fallow-ignore-next-line complexity -- one pass over the redirect hops, in the order the checks must run; CRAP is a coverage estimate.
   public async safeFetch(url: string, init: RequestInit = {}, opts: SafeFetchOptions = {}): Promise<Response> {
     this.validateUrl(url)
     // Compose our timeout with the caller's signal so node-level timeouts and
