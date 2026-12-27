@@ -1,3 +1,5 @@
+import { WEB_SESSION_STORAGE_KEY } from "@shared/constants/webInterface"
+
 export const SIGNED_OUT_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -13,14 +15,34 @@ export const SIGNED_OUT_PAGE = `<!DOCTYPE html>
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif; }
       main { max-width: 26rem; padding: 1.5rem; }
       h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-      p { margin: 0; }
+      p { margin: 0 0 0.75rem; }
     </style>
   </head>
   <body>
     <main>
       <h1>This browser is not signed in</h1>
       <p>In the APIWeave desktop app, go to <strong>Settings › Web interface</strong> and click <strong>Open in browser</strong>.</p>
+      <p>A sign-in ends after 30 days, when the address changes, and with some updates. <a href="/">Try again</a></p>
     </main>
   </body>
 </html>
 `
+
+/** Keeps the new session where only this address can read it, then opens the app. The token is base64url. */
+export function signedInPage(token: string, nonce: string): { readonly csp: string; readonly html: string } {
+  return {
+    csp: `default-src 'none'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    html: `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>APIWeave</title>
+    <script nonce="${nonce}">
+      localStorage.setItem("${WEB_SESSION_STORAGE_KEY}", "${token}");
+      location.replace("/");
+    </script>
+  </head>
+</html>
+`,
+  }
+}

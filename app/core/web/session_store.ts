@@ -6,7 +6,8 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 const stateSchema = z.object({
   port: z.number().int().positive(),
-  sessions: z.array(z.object({ hash: z.string(), expiresAt: z.number() })),
+  // Up to 1.7.1 the field was `sessions` and the browser kept a cookie, which other programs may have been sent. Those do not count.
+  signedIn: z.array(z.object({ hash: z.string(), expiresAt: z.number() })).default([]),
 })
 type State = z.infer<typeof stateSchema>
 
@@ -40,17 +41,17 @@ export class WebSessionStore {
   }
 
   /**
-   * Records the port in use. Cookies ignore the port, so once it moves, the
-   * program now on the old one may be sent them: every session ends.
+   * Records the port in use. Once it moves, a program on the old one can read
+   * what browsers stored for that address: every session ends.
    */
   setPort(port: number): void {
     if (this.state?.port === port) return
-    this.save({ port, sessions: [] })
+    this.save({ port, signedIn: [] })
   }
 
   signOutAll(): void {
     this.codes.clear()
-    if (this.state !== null) this.save({ ...this.state, sessions: [] })
+    if (this.state !== null) this.save({ ...this.state, signedIn: [] })
   }
 
   /** A single-use code for the link the desktop app opens. */
@@ -66,10 +67,10 @@ export class WebSessionStore {
     this.codes.delete(code)
     if (this.state === null || expiresAt === undefined || expiresAt <= this.now()) return null
     const token = newToken()
-    const live = this.state.sessions.filter((session) => session.expiresAt > this.now())
+    const live = this.state.signedIn.filter((session) => session.expiresAt > this.now())
     this.save({
       ...this.state,
-      sessions: [...live, { hash: hashOf(token), expiresAt: this.now() + SESSION_TTL_MS }],
+      signedIn: [...live, { hash: hashOf(token), expiresAt: this.now() + SESSION_TTL_MS }],
     })
     return token
   }
@@ -77,7 +78,7 @@ export class WebSessionStore {
   isSignedIn(token: string | undefined): boolean {
     if (token === undefined || this.state === null) return false
     const hash = hashOf(token)
-    return this.state.sessions.some((session) => session.hash === hash && session.expiresAt > this.now())
+    return this.state.signedIn.some((session) => session.hash === hash && session.expiresAt > this.now())
   }
 
   private save(state: State): void {

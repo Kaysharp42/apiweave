@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { z } from "zod"
-import { WEB_EVENTS_PATH, WEB_INTERFACE_HOST, WEB_INVOKE_PATH } from "@shared/constants/webInterface"
+import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INTERFACE_HOST, WEB_INVOKE_PATH, WEB_SESSION_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
 import { WebHost, type WebHostOptions } from "../host"
@@ -82,10 +83,15 @@ function send(
 
 const signInPath = (): string => host.signInUrl().slice(origin().length)
 
-async function signIn(): Promise<string> {
-  const reply = await send(signInPath())
-  return reply.headers["set-cookie"]?.[0]?.split(";")[0] ?? ""
+/** The token the sign-in page stores in the browser, if it is one. */
+const storedToken = (page: Reply): string | undefined =>
+  new RegExp(`localStorage\\.setItem\\("${WEB_SESSION_STORAGE_KEY}", "([\\w-]+)"\\)`).exec(page.body)?.[1]
+
+async function signIn(): Promise<{ readonly Authorization: string }> {
+  return { Authorization: `Bearer ${storedToken(await send(signInPath())) ?? ""}` }
 }
+
+const session = async (headers: Record<string, string>): Promise<number> => (await send(WEB_SESSION_PATH, { headers })).status
 
 const invoke = (headers: Record<string, string>): Promise<Reply> =>
   send(WEB_INVOKE_PATH, {
@@ -94,8 +100,9 @@ const invoke = (headers: Record<string, string>): Promise<Reply> =>
     body: stringifyWithBytes({ domain: "secrets", action: "set", payload: { sealed: new Uint8Array([0, 128, 255]) } }),
   })
 
-function openEvents(headers: Record<string, string>): Promise<WebSocket> {
-  const socket = new WebSocket(`ws://127.0.0.1:${port()}${WEB_EVENTS_PATH}`, {
+/** As the page does: a browser cannot set a socket's headers, so the token is a subprotocol. */
+function openEvents({ Authorization, ...headers }: Record<string, string>): Promise<WebSocket> {
+  const socket = new WebSocket(`ws://127.0.0.1:${port()}${WEB_EVENTS_PATH}`, [WEB_EVENTS_PROTOCOL, Authorization?.split(" ")[1] ?? "none"], {
     headers: { Host: `${WEB_INTERFACE_HOST}:${port()}`, ...headers },
   })
   return new Promise((resolve, reject) => {
@@ -117,41 +124,56 @@ beforeEach(async () => {
 afterEach(() => host.stop({ signOut: false }))
 
 describe("WebHost access", () => {
-  it("serves nothing but the sign-in message to a browser that is not signed in", async () => {
-    const page = await send("/")
-    expect(page.status).toBe(401)
-    expect(page.body).toContain("Open in browser")
+  it("tells a browser that is not signed in how to, and gives it nothing of the user's", async () => {
+    expect(await session({})).toBe(401)
+    expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("Open in browser")
     expect((await invoke({ Origin: origin() })).status).toBe(401)
     await expect(openEvents({ Origin: origin() })).rejects.toThrow("403")
     expect(received).toEqual([])
   })
 
-  it("signs a browser in once per link, with a cookie scripts and other sites cannot use", async () => {
+  it("signs a browser in once per link", async () => {
     const path = signInPath()
-    const first = await send(path)
-    expect(first.status).toBe(303)
-    expect(first.headers["set-cookie"]?.[0]).toMatch(/; HttpOnly; SameSite=Lax/)
-    expect((await send(path)).status).toBe(401)
+    expect(await session({ Authorization: `Bearer ${storedToken(await send(path))}` })).toBe(204)
+    expect(storedToken(await send(path))).toBeUndefined()
 
     const expired = signInPath()
     now += 60_000
-    expect((await send(expired)).status).toBe(401)
+    expect(storedToken(await send(expired))).toBeUndefined()
+  })
+
+  // A browser sends a cookie to every port of this name, and another user of the computer may listen on one.
+  it("keeps the sign-in out of cookies, and takes none that an earlier version set", async () => {
+    const page = await send(signInPath())
+    expect(page.headers["set-cookie"]).toBeUndefined()
+    const cookie = `apiweave_session=${storedToken(page)}`
+    expect(await session({ Cookie: cookie })).toBe(401)
+    expect((await invoke({ Cookie: cookie, Origin: origin() })).status).toBe(401)
+    await expect(openEvents({ Cookie: cookie, Origin: origin() })).rejects.toThrow("403")
+
+    const token = "from-1.7.1"
+    const stopped = port()
+    await host.stop({ signOut: false })
+    saved = JSON.stringify({ port: stopped, sessions: [{ hash: createHash("sha256").update(token).digest("hex"), expiresAt: now + 1000 }] })
+    host = createHost([stopped])
+    await host.start()
+    expect(await session({ Authorization: `Bearer ${token}` })).toBe(401)
   })
 
   it("refuses another site even when the browser is signed in", async () => {
-    const cookie = await signIn()
+    const signedIn = await signIn()
     // DNS rebinding: the attacker's own name, pointed at this computer.
-    expect((await send("/", { headers: { Cookie: cookie, Host: `evil.test:${port()}` } })).status).toBe(421)
+    expect((await send("/", { headers: { ...signedIn, Host: `evil.test:${port()}` } })).status).toBe(421)
     for (const other of ["http://evil.test", `http://localhost:${port()}`, `http://${WEB_INTERFACE_HOST}:1`]) {
-      expect((await invoke({ Cookie: cookie, Origin: other })).status).toBe(403)
-      await expect(openEvents({ Cookie: cookie, Origin: other })).rejects.toThrow("403")
+      expect((await invoke({ ...signedIn, Origin: other })).status).toBe(403)
+      await expect(openEvents({ ...signedIn, Origin: other })).rejects.toThrow("403")
     }
-    expect((await invoke({ Cookie: cookie })).status).toBe(403)
+    expect((await invoke({ ...signedIn })).status).toBe(403)
     expect(received).toEqual([])
   })
 
   it("stores no token a browser could sign in with", async () => {
-    const token = (await signIn()).split("=")[1] ?? ""
+    const token = (await signIn()).Authorization.slice("Bearer ".length)
     expect(token).not.toBe("")
     expect(saved).not.toContain(token)
   })
@@ -159,7 +181,7 @@ describe("WebHost access", () => {
 
 describe("WebHost for a signed-in browser", () => {
   it("serves the app, dispatches calls with their bytes intact, and streams events", async () => {
-    const headers = { Cookie: await signIn(), Origin: origin() }
+    const headers = { ...(await signIn()), Origin: origin() }
     expect((await send("/", { headers })).body).toBe("file /")
 
     const reply = await invoke(headers)
@@ -182,7 +204,7 @@ describe("WebHost for a signed-in browser", () => {
       if (channel === "git:refused") throw new Error("Sign in first.")
       return args
     })
-    const socket = await openEvents({ Cookie: await signIn(), Origin: origin() })
+    const socket = await openEvents({ ...(await signIn()), Origin: origin() })
     const ask = (message: unknown): Promise<unknown> => {
       const answer = new Promise((resolve) => socket.once("message", (data) => resolve(JSON.parse(String(data)))))
       socket.send(JSON.stringify(message))
@@ -202,7 +224,7 @@ describe("WebHost for a signed-in browser", () => {
   })
 
   it("keeps the details of an unexpected error out of the reply", async () => {
-    const headers = { Cookie: await signIn(), Origin: origin() }
+    const headers = { ...(await signIn()), Origin: origin() }
     const body = stringifyWithBytes({ domain: "workflows", action: "list", payload: undefined })
     const reply = await send(WEB_INVOKE_PATH, { method: "POST", headers, body })
     expect(reply.status).toBe(500)
@@ -210,7 +232,7 @@ describe("WebHost for a signed-in browser", () => {
   })
 
   it("stays signed in across a restart, until the session expires or the interface is turned off", async () => {
-    const headers = { Cookie: await signIn() }
+    const headers = await signIn()
     const samePort = [port()]
     const restart = async (signOut: boolean): Promise<void> => {
       await host.stop({ signOut })
@@ -219,17 +241,17 @@ describe("WebHost for a signed-in browser", () => {
     }
 
     await restart(false)
-    expect((await send("/", { headers })).status).toBe(200)
+    expect(await session(headers)).toBe(204)
     now += 30 * 24 * 60 * 60 * 1000
-    expect((await send("/", { headers })).status).toBe(401)
+    expect(await session(headers)).toBe(401)
 
-    const again = { Cookie: await signIn() }
+    const again = await signIn()
     await restart(true)
-    expect((await send("/", { headers: again })).status).toBe(401)
+    expect(await session(again)).toBe(401)
   })
 
   it("moves off a port another program answers on, and signs every browser out", async () => {
-    const headers = { Cookie: await signIn() }
+    const headers = await signIn()
     const before = origin()
     const taken = port()
     await host.stop({ signOut: false })
@@ -243,7 +265,7 @@ describe("WebHost for a signed-in browser", () => {
       await host.start()
       expect(port()).not.toBe(taken)
       expect(host.previousUrl()).toBe(before)
-      expect((await send("/", { headers })).status).toBe(401)
+      expect(await session(headers)).toBe(401)
     } finally {
       await new Promise((resolve) => other.close(resolve))
     }
