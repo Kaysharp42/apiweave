@@ -135,7 +135,7 @@ An HTTP step can send a file by its path: a **File** row of a form, or a **Binar
 - files in the folder of the tests, and in the git checkout that holds it;
 - files you name with `--allow-file <path>`, or the files of a folder you name.
 
-Everything else is refused before anything is sent, with exit code `2`. That includes a link in the checkout that leads out of it, and the `.git` folder, where CI systems leave the token they cloned with. A home folder does not count as the tests' folder or checkout: for a file run from there, name what it may read.
+Everything else is refused before anything is sent, with exit code `2`. The message names the workflow and the file, and ends with the `--allow-file` options to copy into your command. Refused are also a link in the checkout that leads out of it, and the `.git` folder, where CI systems leave the token they cloned with. A home folder does not count as the tests' folder or checkout: for a file run from there, name what it may read.
 
 The rule protects the computer from tests that somebody else wrote. It does not protect what is in the checkout: do not run tests you do not trust in a job that has secrets.
 

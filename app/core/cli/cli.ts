@@ -1019,20 +1019,30 @@ async function fileRule(options: CliOptions, isRepository: boolean): Promise<(re
 
 /** Refuses a run that would send a file the tests may not read. One that is not there fails its step, as before. */
 async function checkFiles(targets: readonly CliTarget[], mayRead: (real: string) => boolean, workspaceId: string, repos: CliRepositories): Promise<void> {
-  const refused = new Set<string>()
+  const refused = new Map<string, string>()
   for (const workflowId of new Set(rootWorkflowIds(targets, workspaceId, repos))) {
     const workflow = repos.workflows.getByIdInWorkspace(workflowId, workspaceId)
     if (workflow === undefined) continue
-    for (const file of filesSentBy(reachableWorkflows(repos.workflows, workflowId, workflow, workspaceId).nodes)) {
-      const real = await realFile(file).catch(() => undefined)
-      if (real !== undefined && !mayRead(real)) refused.add(file)
+    for (const { name, nodes } of reachableWorkflows(repos.workflows, workflowId, workflow, workspaceId).workflows.values()) {
+      for (const file of filesSentBy(nodes)) {
+        const real = await realFile(file).catch(() => undefined)
+        if (real === undefined || mayRead(real)) continue
+        // Where the path leads, not what the workflow wrote: the option is meant to be copied into a shell.
+        const option = `--allow-file ${shellQuoted(path.isAbsolute(file) ? real : path.relative(process.cwd(), real))}`
+        refused.set(`  workflow ${JSON.stringify(name)} sends ${JSON.stringify(file)}`, option)
+      }
     }
   }
   if (refused.size === 0) return
   throw new UsageError(
-    `Run not started: the tests would read and send files that are not among their own: ${[...refused].join(", ")}. Nothing was sent. ` +
-      "If you trust these tests, name each file, or its folder, with --allow-file <path>.",
+    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in .git:\n${[...refused.keys()].join("\n")}\n` +
+      `If you trust these tests with them, add:\n  ${[...new Set(refused.values())].join(" ")}`,
   )
+}
+
+function shellQuoted(text: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(text)) return text
+  return process.platform === "win32" ? `"${text}"` : `'${text.replaceAll("'", String.raw`'\''`)}'`
 }
 
 /** The workflows a run starts: the targets themselves, and the enabled members of a project target in its order. */

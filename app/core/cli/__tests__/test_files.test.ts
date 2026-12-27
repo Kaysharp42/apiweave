@@ -57,7 +57,10 @@ it("sends the files of the tests' own checkout, and none that lies or leads outs
   for (const file of [path.join(dir, "private.txt"), "../private.txt", "fixtures/link.txt", ".git/config"]) {
     const refused = await send(file)
     expect(refused, file).toMatchObject({ code: EXIT_USAGE, sent: 0 })
-    expect(refused.stderr).toContain("--allow-file")
+    expect(refused.stderr).toContain(`workflow "Standalone ping" sends`)
+    // The option as printed is the one that lets the file through.
+    const [, printed = ""] = /--allow-file (\S+)$/m.exec(refused.stderr) ?? []
+    expect(await send(file, ["--allow-file", path.resolve(printed)]), printed).toMatchObject({ code: EXIT_PASSED, sent: 1 })
   }
   for (const allowed of ["../private.txt", ".."]) {
     expect(await send("../private.txt", ["--allow-file", allowed]), allowed).toMatchObject({ code: EXIT_PASSED, sent: 1 })
