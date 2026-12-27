@@ -10,3 +10,19 @@ export const WEB_INVOKE_PATH = "/api/invoke"
 
 /** The WebSocket carrying `{ channel, payload }`, the events the window gets over IPC. */
 export const WEB_EVENTS_PATH = "/api/events"
+
+/** Answers 204 to a signed-in browser and 401 to any other. */
+export const WEB_SESSION_PATH = "/api/session"
+
+/** The page for a browser that is not signed in. */
+export const WEB_SIGNED_OUT_PATH = "/signed-out"
+
+/**
+ * Where a browser keeps its sign-in: `localStorage`, which belongs to one port.
+ * A cookie would go to every program that listens on another port of this
+ * name, and on a shared computer that can be another user's.
+ */
+export const WEB_SESSION_STORAGE_KEY = "apiweave.session"
+
+/** The event socket's subprotocol. The sign-in follows it in the list: a page cannot set a socket's headers. */
+export const WEB_EVENTS_PROTOCOL = "apiweave"

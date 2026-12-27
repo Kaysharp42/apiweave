@@ -6,7 +6,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import { BROWSER_STEP_PREFIX } from "../runner/browser/session"
-import { AGENT_RUN_DENIED_ERROR } from "../runner/scheduler"
+import { isDeniedByUser } from "../runner/scheduler"
 import { RUN_VARIABLES_BUDGET_BYTES, truncateUtf8Marked } from "../services/read_budgets"
 
 /**
@@ -164,7 +164,7 @@ function projectRunHistoryRow(run: Run): Record<string, JsonValue> {
     // The one run-level outcome named outright: errors stay out of this
     // projection, but an agent whose run was refused must be able to tell
     // that from a run that failed on its own.
-    deniedByUser: run.error === AGENT_RUN_DENIED_ERROR,
+    deniedByUser: isDeniedByUser(run),
     failedNodes,
     failedNodeCount: failedNodes.length,
     nodeCount: run.results.length,

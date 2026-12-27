@@ -546,6 +546,18 @@ browser, and a wildcard host entry is skipped there.
   Storage changes both. Each project keeps its newest 50 project runs. Older
   finished runs are deleted with their node results.
 
+- **An answer to always allow a file cannot be taken back one by one.** There is
+  no list of [the files a workspace may send](../features/nodes/http.md#files).
+  It ends when the file is moved, when the workflow sends it to another host, and
+  when the workspace is deleted.
+- **Allowing a file for a host allows every address on that host.** A changed
+  workflow can send the file elsewhere on the same host without a new question.
+- **An agent names itself.** One agent that uses another's name gets that
+  agent's answer about files.
+- **`apiweave run` takes any git checkout above the tests as theirs**, also one
+  that another user made in a shared folder such as `/tmp`. Keep tests you run
+  from a shared folder in a checkout of their own.
+
 ## Web Interface
 
 - **This computer only.** There is no way to open the web interface from another
@@ -560,6 +572,10 @@ browser, and a wildcard host entry is skipped there.
   the workflow in another one, or in the desktop app, to pick up its steps.
 - **Safari needs macOS 26 or later**, the first version that resolves
   `.localhost` names.
+- **An open tab trusts whatever answers on the port.** When APIWeave is not
+  running and another program takes its port, a tab that is still open sends that
+  program its sign-in. Close the tabs before you quit APIWeave on a computer
+  that you share.
 
 ## MCP and Agents
 

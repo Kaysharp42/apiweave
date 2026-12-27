@@ -209,6 +209,25 @@ describe("a program built on the CLI", () => {
     expect(starts[0]!.usesBrowser).toBe(false)
   })
 
+  it("is held to the tests' own files as run is, and passes --allow-file on", async () => {
+    const outside = path.join(fs.realpathSync(dir), "private.txt")
+    fs.writeFileSync(outside, "private")
+    fs.mkdirSync(path.join(dir, "tests"))
+    const at = { position: { x: 0, y: 0 } }
+    const config = { method: "POST", url: `${baseUrl}/health.json`, bodyType: "form-data", formDataEntries: [{ key: "f", type: "file", value: outside, active: true }] }
+    const nodes = [{ nodeId: "start", type: "start", ...at }, { nodeId: "send", type: "http-request", ...at, config }]
+    const workflow = { workflowId: "wf_send", name: "Send", nodes, edges: [{ edgeId: "e", source: "start", target: "send" }], variables: {}, tags: [] }
+    fs.writeFileSync(path.join(dir, "tests", "send.json"), JSON.stringify({ workflow }))
+    const send = ["run", "tests/send.json", "--note", "note.txt"]
+
+    const refused = await run(send, acme())
+
+    expect(refused).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining("acme-check: Run not started, and nothing was sent.") as string })
+    expect([received, starts.length, noted()]).toEqual([0, 0, false])
+    expect(await run([...send, "--allow-file", "private.txt"], acme())).toMatchObject({ code: EXIT_PASSED, stderr: "" })
+    expect([received, noted()]).toEqual([1, true])
+  })
+
   it.each([
     ["where", "w", "-w"],
     ["env", undefined, "--env"],

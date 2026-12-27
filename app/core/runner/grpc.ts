@@ -51,6 +51,8 @@ export interface GrpcUnaryResponse {
 const MAX_METADATA_ENTRIES = 100
 
 export function createClient(connection: GrpcConnection): grpc.Client {
+  // grpc-js also takes `unix:/path`, a socket of a program on this computer. The target is host:port.
+  if (/^unix:/i.test(connection.target)) throw new GrpcSchemaError("The gRPC target must be a host and port, not a socket file")
   const options: grpc.ChannelOptions = {
     // Retries would send a non-idempotent call twice behind the test's back.
     "grpc.enable_retries": 0,

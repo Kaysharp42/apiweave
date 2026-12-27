@@ -269,7 +269,7 @@ describe("RunService.inspectBrowser", () => {
     })
     // The refusal's note outranks the generic "run stopped" one.
     expect(inspection.note).toBe(
-      "The user did not allow this run to send secrets. Tell them, and do not call browser_inspect again for this workflow until they agree.",
+      "The user did not allow this run to send secrets or to read files on this computer. Tell them, and do not call browser_inspect again for this workflow until they agree.",
     )
   })
 

@@ -59,6 +59,8 @@ export type SafeFetchOptions = {
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
   /** Called for each hop the client accepts, with the request that goes out. It carries real credentials. */
   readonly onSend?: (request: OutgoingRequest) => void
+  /** Asked before each hop that carries the body, with the origin it goes to; rejects to keep the body from it. */
+  readonly beforeBody?: (origin: string) => Promise<void>
   /** What a redirect that leaves the origin must not take along, beside Authorization, Cookie and Proxy-Authorization. */
   readonly originBound?: OriginBound
 }
@@ -224,6 +226,7 @@ export class SafeHttp {
    * becomes a bodiless GET, credentials never cross to another origin, and an
    * HTTPS request is never downgraded to HTTP.
    */
+  // fallow-ignore-next-line complexity -- one pass over the redirect hops, in the order the checks must run; CRAP is a coverage estimate.
   public async safeFetch(url: string, init: RequestInit = {}, opts: SafeFetchOptions = {}): Promise<Response> {
     this.validateUrl(url)
     // Compose our timeout with the caller's signal so node-level timeouts and
@@ -238,6 +241,11 @@ export class SafeHttp {
     for (let hop = 0; hop <= maxHops; hop++) {
       const host = new URL(currentUrl).host
       this.assertHostAllowed(host)
+      if (opts.beforeBody && requestInit.body != null) {
+        await opts.beforeBody(new URL(currentUrl).origin)
+        // The user may have been asked, and the time to answer is not the request's.
+        requestInit = { ...requestInit, signal: composeAbortSignal(opts.timeoutMs ?? this.timeoutMs, init.signal) }
+      }
       const jar = opts.cookieJar
       // Per hop: a redirect to another host may need another client certificate, or bypass the proxy.
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)

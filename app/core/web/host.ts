@@ -1,22 +1,30 @@
+import { randomBytes } from "node:crypto"
 import http from "node:http"
 import type { Duplex } from "node:stream"
 import { WebSocket, WebSocketServer } from "ws"
 import { z } from "zod"
-import { WEB_EVENTS_PATH, WEB_INTERFACE_HOST, WEB_INVOKE_PATH } from "@shared/constants/webInterface"
+import {
+  WEB_EVENTS_PATH,
+  WEB_EVENTS_PROTOCOL,
+  WEB_INTERFACE_HOST,
+  WEB_INVOKE_PATH,
+  WEB_SESSION_PATH,
+  WEB_SIGNED_OUT_PATH,
+} from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { invokeRequestSchema } from "../ipc/register"
 import type { IpcRouter } from "../ipc/router"
 import type { InterfaceClient } from "./interface_client"
 import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
-import { SESSION_TTL_MS, WebSessionStore, type WebStateStorage } from "./session_store"
-import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE } from "./signed_out_page"
+import { isOwnUser } from "./peer_user"
+import { WebSessionStore, type WebStateStorage } from "./session_store"
+import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE, signedInPage } from "./signed_out_page"
 
 const HTTP_PORT = 80
 /** Where the interface lives when port 80 is taken or off limits. */
 const BACKUP_PORT = 47280
 
 const SIGN_IN_PATH = "/sign-in"
-const SESSION_COOKIE = "apiweave_session"
 const MAX_BODY_BYTES = 100 * 1024 * 1024
 /** A tab this far behind has stopped reading; it reconnects when it wakes. */
 const MAX_UNSENT_EVENT_BYTES = 16 * 1024 * 1024
@@ -65,6 +73,8 @@ export class WebHost {
   private readonly sessions: WebSessionStore
   private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
   private readonly tabs = new Map<WebSocket, InterfaceClient>()
+  /** Asked once, when the connection opens. */
+  private readonly ownUser = new WeakMap<Duplex, Promise<boolean>>()
   private listener: LoopbackListener | null = null
   private previousPort: number | null = null
 
@@ -136,10 +146,14 @@ export class WebHost {
         else sendJson(res, 500, { message: "Something went wrong in APIWeave" })
       })
     })
-    server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head))
+    server.on("connection", (socket) => this.ownUser.set(socket, isOwnUser(socket)))
+    server.on("upgrade", (req, socket, head) => {
+      this.upgrade(req, socket, head).catch(() => socket.destroy())
+    })
     return server
   }
 
+  // fallow-ignore-next-line complexity -- the route table of the web interface behind its checks of the host and the user; host.test.ts covers it over HTTP.
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     res.setHeader("X-Content-Type-Options", "nosniff")
     res.setHeader("Referrer-Policy", "same-origin")
@@ -157,31 +171,35 @@ export class WebHost {
       return
     }
 
-    const url = requestUrl(req)
-    if (url.pathname === SIGN_IN_PATH) return this.signIn(req, res, url)
-    if (!this.isSignedIn(req)) {
-      if (url.pathname === WEB_INVOKE_PATH) throw new HttpError(401, "This browser is signed out")
-      return sendSignedOut(res)
+    if ((await this.ownUser.get(req.socket)) !== true) {
+      throw new HttpError(403, "APIWeave answers only programs of the user it runs as")
     }
-    if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
+
+    const url = requestUrl(req)
+    if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
+    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, SIGNED_OUT_PAGE)
+    if (url.pathname === WEB_SESSION_PATH || url.pathname === WEB_INVOKE_PATH) {
+      if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
+      if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
+      res.writeHead(204)
+      res.end()
+      return
+    }
+    // The app's own files, the same in every copy of APIWeave. They hold nothing of the user's.
     if (req.method !== "GET") throw new HttpError(405, "Method not allowed")
     return this.sendFile(res, url.pathname)
   }
 
-  private signIn(req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
+  private signIn(res: http.ServerResponse, url: URL): void {
     const token = this.sessions.redeem(url.searchParams.get("code") ?? "")
-    if (token !== null) {
-      // Lax still withholds the cookie from other sites' requests, and lets a
-      // link to this address open signed in. Every write checks Origin too.
-      res.setHeader(
-        "Set-Cookie",
-        `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}`,
-      )
-    } else if (!this.isSignedIn(req)) {
-      return sendSignedOut(res)
+    if (token === null) {
+      // The app sends on a browser that is not signed in already.
+      res.writeHead(303, { Location: "/" })
+      res.end()
+      return
     }
-    res.writeHead(303, { Location: "/" })
-    res.end()
+    const { csp, html } = signedInPage(token, randomBytes(16).toString("base64"))
+    sendPage(res, 200, csp, html)
   }
 
   private async invoke(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -205,12 +223,13 @@ export class WebHost {
     res.end(Buffer.from(await file.arrayBuffer()))
   }
 
-  private upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+  private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     socket.on("error", () => socket.destroy())
     const allowed =
+      (await this.ownUser.get(socket)) === true &&
       this.isOwnHost(req) &&
       this.isOwnOrigin(req) &&
-      this.isSignedIn(req) &&
+      this.sessions.isSignedIn(socketToken(req)) &&
       requestUrl(req).pathname === WEB_EVENTS_PATH
     if (!allowed) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
@@ -218,11 +237,11 @@ export class WebHost {
     }
     this.sockets.handleUpgrade(req, socket, head, (client) => {
       client.on("error", () => client.terminate())
-      this.connect(client, req)
+      this.connect(client, socketToken(req))
     })
   }
 
-  private connect(socket: WebSocket, req: http.IncomingMessage): void {
+  private connect(socket: WebSocket, token: string | undefined): void {
     const tab: InterfaceClient = {
       kind: "tab",
       isOpen: () => socket.readyState === WebSocket.OPEN,
@@ -237,7 +256,7 @@ export class WebHost {
       }
       const { id, channel, args } = request.data
       // A session can end while its tab stays connected.
-      const answer = this.isSignedIn(req)
+      const answer = this.sessions.isSignedIn(token)
         ? this.options.calls.call(tab, channel, args)
         : Promise.reject(new Error("This browser is signed out"))
       answer.then(
@@ -260,12 +279,6 @@ export class WebHost {
 
   private isOwnOrigin(req: http.IncomingMessage): boolean {
     return req.headers.origin !== undefined && req.headers.origin === this.url()
-  }
-
-  private isSignedIn(req: http.IncomingMessage): boolean {
-    const prefix = `${SESSION_COOKIE}=`
-    const cookie = req.headers.cookie?.split("; ").find((entry) => entry.startsWith(prefix))
-    return this.sessions.isSignedIn(cookie?.slice(prefix.length))
   }
 }
 
@@ -314,7 +327,17 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(stringifyWithBytes(body))
 }
 
-function sendSignedOut(res: http.ServerResponse): void {
-  res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SIGNED_OUT_CSP })
-  res.end(SIGNED_OUT_PAGE)
+function sendPage(res: http.ServerResponse, status: number, csp: string, html: string): void {
+  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp })
+  res.end(html)
+}
+
+function bearerToken(req: http.IncomingMessage): string | undefined {
+  const [scheme, token] = req.headers.authorization?.split(" ") ?? []
+  return scheme === "Bearer" ? token : undefined
+}
+
+function socketToken(req: http.IncomingMessage): string | undefined {
+  const [protocol, token] = req.headers["sec-websocket-protocol"]?.split(/, ?/) ?? []
+  return protocol === WEB_EVENTS_PROTOCOL ? token : undefined
 }

@@ -136,6 +136,8 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "./agent_run_approval"
+import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run_files_question"
+import { RunFilePermissions, type RunFilesDecision } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
   createQuitCoordinator,
@@ -854,6 +856,30 @@ if (!hasSingleInstanceLock) {
         } satisfies RunFinishedEvent)
       }
     })
+    // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
+    const runFiles = new RunFilePermissions(workspaces, async (request, signal) => {
+      let decision: RunFilesDecision = "always"
+      for (const question of runFilesQuestions(request)) {
+        if (decision === "deny") break
+        const options: Electron.MessageBoxOptions = {
+          type: "warning",
+          ...question,
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          // Closed as cancelled, a no, on timeout or when the run is cancelled.
+          signal: AbortSignal.any([signal, AbortSignal.timeout(RUN_FILES_TIMEOUT_MS)]),
+        }
+        // On its own when the window is in the tray: a browser may have started the run.
+        const win = mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null
+        if (win !== null && !win.isFocused()) win.flashFrame(true)
+        const { response } = win === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(win, options)
+        if (win !== null && !win.isDestroyed()) win.flashFrame(false)
+        const answer = runFilesDecision(response)
+        if (answer !== "always") decision = answer
+      }
+      return decision
+    })
     scheduler = new RunScheduler({
       runs,
       workflows,
@@ -879,6 +905,7 @@ if (!hasSingleInstanceLock) {
         await secretService.storePlaintext(scope.workspaceId, { ...scope, name, value, label: "OAuth 2.0 token" })
       },
       emitProgress: (runId, event) => runEvents.publish(runId, event),
+      allowFiles: (request, signal) => runFiles.allow(request, signal),
       agentRunApprovals,
       approveAgentRun: async (request, signal) => {
         if (readAutoApproveAgentRuns()) {

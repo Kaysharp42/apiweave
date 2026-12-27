@@ -33,12 +33,13 @@ import { readWorkspaceTree } from "../git/workspace_tree"
 import { convertPostmanCollection, isPostmanCollection } from "../services/postman_import"
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
 import { DynamicFunctions } from "../runner/dynamic_functions"
+import { reachableWorkflows } from "../runner/reachable_workflows"
+import { filesSentBy, realFile } from "../runner/run_files"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
-import { reachableWorkflows } from "../runner/reachable_workflows"
 import { downstreamOf } from "../runner/resume"
 import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
 import { ArtifactFiles } from "./artifact_files"
@@ -47,6 +48,7 @@ import { writeEvidence, type WrittenEvidence } from "./evidence"
 import { planWorkflows, workflowsNotRun, type PlannedWorkflow } from "./not_run"
 import type { CliProgram, FinishedRun, PreparedOutput, RunOutput } from "./program"
 import { readProxy } from "./proxy"
+import { testFiles } from "./test_files"
 import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
@@ -119,6 +121,10 @@ Options:
       --var <key=value>           Set an environment variable (repeatable)
       --secret <NAME=value>       Secret value (repeatable)
       --secrets-file <file>       Secret values, JSON object or dotenv
+      --allow-file <path>         Let the tests read and send this file, or the
+                                  files of this folder (repeatable). They may
+                                  always read what is in their own folder or git
+                                  checkout, except .git
   -r, --reporter <list>           cli, junit, html; comma separated (default cli)
       --reporter-junit-export <path>  JUnit XML file (default apiweave-report.xml)
       --reporter-html-export <path>   HTML file (default apiweave-report.html)
@@ -228,6 +234,7 @@ export interface CliOptions {
   readonly vars: readonly string[]
   readonly secrets: readonly string[]
   readonly secretsFile: string | undefined
+  readonly allowedFiles: readonly string[]
   readonly reporters: ReadonlySet<string>
   readonly junitPath: string
   readonly htmlPath: string
@@ -268,6 +275,7 @@ const RUN_OPTIONS = {
   var: { type: "string", multiple: true },
   secret: { type: "string", multiple: true },
   "secrets-file": { type: "string" },
+  "allow-file": { type: "string", multiple: true },
   reporter: { type: "string", short: "r" },
   "reporter-junit-export": { type: "string" },
   "reporter-html-export": { type: "string" },
@@ -345,6 +353,7 @@ function parseCliArgs(argv: readonly string[], cwd: string, outputOptions: RunOu
     vars: values.var ?? [],
     secrets: values.secret ?? [],
     secretsFile: resolve(values["secrets-file"]),
+    allowedFiles: (values["allow-file"] ?? []).map((file) => path.resolve(cwd, file)),
     reporters,
     junitPath: path.resolve(cwd, values["reporter-junit-export"] ?? "apiweave-report.xml"),
     htmlPath: path.resolve(cwd, values["reporter-html-export"] ?? "apiweave-report.html"),
@@ -538,6 +547,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
 
     // -------- Inputs: refuse to start a run that would send a placeholder --------
     await checkBeforeRun(targets, options.env === undefined, where, workspaceId, environmentId, secrets, repos)
+    const mayRead = await fileRule(options, repository !== undefined)
+    await checkFiles(targets, mayRead, workspaceId, repos)
     if (options.bail) stopProjectsAtFirstFailure(targets, repos.collections)
 
     // -------- Run --------
@@ -582,6 +593,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       functions: new DynamicFunctions(clock, rng),
       clock,
       rng,
+      allowFiles: async ({ files }) => files.every(mayRead),
       // One OAuth 2.0 token cache per invocation: iterations reuse a client-credentials token.
       oauthTokens: new Map(),
       ...(options.contract !== undefined ? { contract: options.contract } : {}),
@@ -944,6 +956,42 @@ async function checkBeforeRun(
   throw new UsageError(fix.length === 0 ? summary : `${summary} ${fix.join(" ")}`)
 }
 
+async function fileRule(options: CliOptions, isRepository: boolean): Promise<(real: string) => boolean> {
+  try {
+    return await testFiles(options.file, isRepository, options.allowedFiles)
+  } catch (error) {
+    throw new UsageError(`--allow-file: ${errorMessage(error)}`)
+  }
+}
+
+/** Refuses a run that would send a file the tests may not read. One that is not there fails its step, as before. */
+async function checkFiles(targets: readonly CliTarget[], mayRead: (real: string) => boolean, workspaceId: string, repos: CliRepositories): Promise<void> {
+  const refused = new Map<string, string>()
+  for (const workflowId of new Set(rootWorkflowIds(targets, workspaceId, repos))) {
+    const workflow = repos.workflows.getByIdInWorkspace(workflowId, workspaceId)
+    if (workflow === undefined) continue
+    for (const { name, nodes } of reachableWorkflows(repos.workflows, workflowId, workflow, workspaceId).workflows.values()) {
+      for (const file of filesSentBy(nodes)) {
+        const real = await realFile(file).catch(() => undefined)
+        if (real === undefined || mayRead(real)) continue
+        // Where the path leads, not what the workflow wrote: the option is meant to be copied into a shell.
+        const option = `--allow-file ${shellQuoted(path.isAbsolute(file) ? real : path.relative(process.cwd(), real))}`
+        refused.set(`  workflow ${JSON.stringify(name)} sends ${JSON.stringify(file)}`, option)
+      }
+    }
+  }
+  if (refused.size === 0) return
+  throw new UsageError(
+    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in .git:\n${[...refused.keys()].join("\n")}\n` +
+      `If you trust these tests with them, add:\n  ${[...new Set(refused.values())].join(" ")}`,
+  )
+}
+
+function shellQuoted(text: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(text)) return text
+  return process.platform === "win32" ? `"${text}"` : `'${text.replaceAll("'", String.raw`'\''`)}'`
+}
+
 /** The workflows a run starts: the targets themselves, and the enabled members of a project target in its order. */
 function rootWorkflowIds(targets: readonly CliTarget[], workspaceId: string, { workflows, collections }: CliRepositories): string[] {
   return targets.flatMap((target) =>
@@ -1123,8 +1171,7 @@ function runsBrowserSteps(roots: readonly string[], workspaceId: string, workflo
     const start = workflow?.nodes.find((node) => node.type === "start")
     if (workflow === undefined || start === undefined) continue
     const steps = downstreamOf(workflow.edges, [start.nodeId])
-    for (const node of workflow.nodes) {
-      if (!steps.has(node.nodeId)) continue
+    for (const node of workflow.nodes.filter((candidate) => steps.has(candidate.nodeId))) {
       if (node.type === "browser") return true
       if (node.type === "workflow" && node.config?.targetWorkflowId != null) reachable.add(node.config.targetWorkflowId)
     }

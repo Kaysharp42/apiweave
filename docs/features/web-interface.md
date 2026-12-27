@@ -57,7 +57,11 @@ A few things differ, because the page is in a browser:
 ## Security
 
 - **This computer only.** APIWeave listens on `127.0.0.1` and `::1`, so other devices on your network cannot reach it.
-- **Signed-in browsers only.** A browser that was not opened from the desktop app gets a message and nothing else. The database keeps a hash of each sign-in, never the sign-in itself.
+- **Your user only, on Linux.** Other users of the computer can read the sign-in link in the process list while the browser starts, so APIWeave answers only programs that run as you (or as root). It asks the system who is at the other end of each connection.
+- **No such check on macOS and Windows.** There APIWeave does not look at which user is connecting. What protects you is the sign-in: another user of the computer who gets hold of the link in its one minute, before your browser uses it, is signed in. If you share the computer with people you do not trust, leave the web interface off.
+- **Close its tabs before you quit APIWeave on a shared computer.** A tab that is still open keeps trying to reach the port. If another program has taken the port meanwhile, the tab sends it the sign-in, which may still be good when APIWeave starts again.
+- **Signed-in browsers only.** A browser that was not opened from the desktop app gets the app's own files and a message, and none of your data. The database keeps a hash of each sign-in, never the sign-in itself.
+- **The sign-in stays at this address.** The browser keeps it in the page's own storage, which other ports of `apiweave.localhost` cannot read, not in a cookie, which it would send to them. Clearing the site's data in the browser signs it out.
 - **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
 - **Secret values are never shown**, as in the desktop app.
 - **Agents cannot use it.** Connecting an agent over MCP gives it no access to git accounts, terminals or settings.
@@ -67,7 +71,8 @@ Anyone who can use your signed-in browser profile can do everything you can in t
 
 ## Troubleshooting
 
-- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, and when you turn the interface off.
+- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, when you turn the interface off, and once with the update that moved them out of cookies.
+- **If the browser says "APIWeave answers only programs of the user it runs as"**, the browser runs as another user, or this Linux system hides `/proc/net/tcp`. Start the browser as the user who runs APIWeave.
 - **If the page says "Not connected to APIWeave"**, start the app. The page reconnects by itself.
 - **If another program can't use port 80, or `localhost` shows a message from APIWeave**, turn the interface off, start that program, then turn it on again. APIWeave moves to another port.
 - **If Safari can't find the address**, use Chrome, Edge or Firefox. Safari only resolves `.localhost` names on macOS 26 or later.

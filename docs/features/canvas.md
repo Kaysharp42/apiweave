@@ -280,6 +280,16 @@ To rerun only part of a workflow after fixing a step, use **Run from here** on a
 
 The editor is the precise path for a change the canvas cannot express, such as editing a response schema or a condition that a picker builds. The canvas reloads from the applied document, so the graph on screen is the graph that was saved.
 
+The editor's **AI prompt** view copies instructions for an AI tool. In a workflow that goes with them, credentials read `<REDACTED>`:
+
+- Values under a credential's name, such as `password`, `token`, `apiKey`, `pin` or `Authorization`: in headers, auth settings, query and form rows, variables, assertions and bodies (JSON, form, multipart, XML, YAML, plain `name: value` lines and GraphQL text), and typed by a browser step into such a field.
+- The login and the credential parameters of an address, every cookie value, the content of an uploaded file stored in the node, and keys and tokens recognised by their shape, such as a JWT or a PEM private key.
+- In a script or a `.proto` file, only a quoted value right after such a name.
+
+A `{{...}}` reference stays readable when it stands alone or beside a word such as `Bearer`.
+
+It recognises names and a few shapes, not every credential. A value under another name, in a list of JSON-RPC params, in a binary WebSocket message, in the path of an address or passed to a script function stays, so read the prompt before you paste it. **Apply** refuses text that still holds `<REDACTED>` and names the places: put the value back there, best as a `{{secrets.NAME}}` reference.
+
 ## Version History
 
 Undo covers the edits on the canvas since it opened. **Version history**, the clock-with-arrow button on the toolbar, goes further back and covers changes that did not come from the canvas: a bad auto-save, an agent's edit over MCP, an import into the workflow.

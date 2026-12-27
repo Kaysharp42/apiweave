@@ -17,6 +17,7 @@ import {
 } from "../../core/ipc/channels";
 import { attachWebOutput, reattachWebOutput } from "./webAgentOutput";
 import { call, connect, emit, NOT_RUNNING, subscribe } from "./webConnection";
+import { sessionHeaders } from "./webSession";
 
 /** The lists every page refetches after an agent's write, and so after a gap in events. */
 const REFETCHED_DOMAINS = [
@@ -39,7 +40,7 @@ async function invoke(
 ): Promise<ContractResult<unknown>> {
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...sessionHeaders(), "Content-Type": "application/json" },
     body: stringifyWithBytes({ domain, action, payload }),
   }).catch(() => {
     throw new Error(NOT_RUNNING);

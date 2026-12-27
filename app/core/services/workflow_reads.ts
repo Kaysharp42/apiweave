@@ -8,6 +8,8 @@ import type { WorkflowNodesView } from "@shared/types/WorkflowNodesView"
 import type { WorkflowOutlineView } from "@shared/types/WorkflowOutlineView"
 import type { WorkflowSummaryFilters, WorkflowSummaryCursor } from "../repositories/WorkflowRepository"
 import { WORKFLOW_OUTLINE_DEFAULT_LIMIT } from "./read_budgets"
+import { hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
+import { SECRET_PLACEHOLDER } from "./secret_utils"
 import { nodeEndpoint, nodeReferences, urlPathTemplate } from "./node_facts"
 import { ConflictError, ValidationError } from "../ipc/errors"
 import { assertCursorSnapshot, cursorScope, openCursor, openKeysetCursor, sealCursor } from "../ipc/opaque_cursor"
@@ -331,7 +333,10 @@ function matchNode(
   needle: string | undefined,
   ref: string | undefined,
 ): { matchedOn: string[]; references?: NodeReferenceUse[] } | undefined {
-  const matchedOn = needle === undefined ? [] : matchNodeFields(node, needle)
+  // Matched against what a read shows, so that a query cannot find out a hidden value.
+  const matchedOn = needle === undefined
+    ? []
+    : matchNodeFields(hideWorkflowCredentials(node, SECRET_PLACEHOLDER) as WorkflowNode, needle)
   if (needle !== undefined && matchedOn.length === 0) return undefined
   if (ref === undefined) return { matchedOn: matchedOn.length === 0 ? ["type"] : matchedOn }
   const references = nodeReferences(node)
