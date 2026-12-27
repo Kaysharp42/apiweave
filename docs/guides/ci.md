@@ -132,7 +132,7 @@ This recording is from `apiweave run` in a terminal, not the desktop app: the te
 
 An HTTP step can send a file by its path: a **File** row of a form, or a **Binary** body. A relative path counts from the folder the command runs in. The tests may send:
 
-- files in the folder of the tests, and in the git checkout that holds it;
+- files in the folder of the tests, and in the git checkout that holds it (a folder with a `.git` that git itself would take for a repository);
 - files you name with `--allow-file <path>`, or the files of a folder you name.
 
 Everything else is refused before anything is sent, with exit code `2`. The message names the workflow and the file, and ends with the `--allow-file` options to copy into your command. Refused are also a link in the checkout that leads out of it, and the `.git` folder, where CI systems leave the token they cloned with. A home folder does not count as the tests' folder or checkout: for a file run from there, name what it may read.

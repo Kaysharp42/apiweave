@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -20,10 +20,12 @@ export async function testFiles(target: string, isFolder: boolean, allowed: read
   const own = [checkoutOf(folder), folder].filter((root) => root !== undefined && (home === undefined || !isInside(root, home)))
   // The folder that was named is the caller's choice, wherever it is.
   if (isFolder) own.push(folder)
+  // The root of the file system is nobody's folder of tests.
+  const roots = own.filter((root) => root !== undefined && root !== path.dirname(root)) as string[]
   const named = await Promise.all(allowed.map((file) => fs.realpath(file)))
   return (file) =>
     named.some((root) => isInside(root, file)) ||
-    own.some((root) => isInside(root!, file) && !path.relative(root!, file).split(path.sep).some((part) => part.toLowerCase() === ".git"))
+    roots.some((root) => isInside(root, file) && !path.relative(root, file).split(path.sep).some((part) => part.toLowerCase() === ".git"))
 }
 
 /** From the user database: CI jobs often point HOME at the checkout. */
@@ -37,7 +39,20 @@ async function homeFolder(): Promise<string | undefined> {
 }
 
 function checkoutOf(folder: string): string | undefined {
-  if (existsSync(path.join(folder, ".git"))) return folder
+  if (isRepository(path.join(folder, ".git"))) return folder
   const parent = path.dirname(folder)
   return parent === folder ? undefined : checkoutOf(parent)
+}
+
+/** What git takes for one: a repository with a HEAD, or a file that points to one. An empty folder somebody put there is neither. */
+function isRepository(git: string): boolean {
+  if (existsSync(path.join(git, "HEAD"))) return true
+  try {
+    // A named pipe would never finish being read.
+    if (!statSync(git).isFile()) return false
+    const [, store] = /^gitdir: (.+)/.exec(readFileSync(git, "utf8")) ?? []
+    return store !== undefined && existsSync(path.resolve(path.dirname(git), store.trim(), "HEAD"))
+  } catch {
+    return false
+  }
 }
