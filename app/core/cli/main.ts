@@ -58,6 +58,8 @@ export function runAsProcess(name: string, command: (argv: readonly string[], io
     process.stderr.write(`${name}: ${said}\n`, () => process.exit(EXIT_FAILED))
   })
 
+  // A command that never settles, with nothing left to keep Node alive, must not look like a passed run.
+  process.exitCode = EXIT_FAILED
   // exitCode rather than exit(), so stdout is flushed when it is a pipe.
   void command(process.argv.slice(2), { env: process.env, cwd: process.cwd(), stdout, stderr, stop: stop.signal, onMask: (next) => (mask = next) }).then((code) => {
     process.exitCode = code

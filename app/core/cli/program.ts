@@ -25,7 +25,7 @@ export interface CliProgram {
 
 /** One more thing `run` can write. */
 export interface RunOutput {
-  /** Its own command line options. One named like an option of `run` is ignored. */
+  /** `runCli` rejects a name or short option already used by `run` before parsing the command line. */
   readonly options: NonNullable<ParseArgsConfig["options"]>
   /** Their lines, added to the help as they are. */
   readonly help: string
@@ -41,16 +41,19 @@ export interface PreparedOutput {
   /** Whether screenshots and footage of browser steps are kept for it. */
   readonly pictures: boolean
   /**
-   * Called after the reports, also when the run was stopped. What it throws is
-   * printed masked and does not change the exit code of the tests.
-   *
-   * NOTHING IN `run` IS MASKED, only what the run masked when it stored a step.
-   * Secrets may stand in names, workflows, results, variables and file
-   * contents: mask whatever leaves this process.
+   * Called after the reports, also when the run was stopped or a report could
+   * not be written. What it throws is printed masked and does not change the
+   * exit code.
    */
   write(run: FinishedRun): Promise<void>
 }
 
+/**
+ * Nothing here is masked: `options`, `io.env`, `ci` and workflow names can
+ * contain secrets. Mask anything that leaves the process. `FinishedRun.mask`
+ * knows only secrets of 4 characters or more supplied to the run. It does not
+ * detect logins in `--proxy` or `ci.repository`.
+ */
 export interface RunStart {
   readonly options: CliOptions
   readonly io: CliIo
@@ -61,17 +64,22 @@ export interface RunStart {
   readonly checkedOut: string | undefined
   /** Every workflow of the source. */
   readonly workflows: readonly { readonly workflowId: string; readonly name: string }[]
-  /** Whether a workflow that will run, or one it calls, has browser steps. */
+  /** Whether a browser step is reachable from Start, including through workflow calls. */
   readonly usesBrowser: boolean
 }
 
+/**
+ * Unmasked except where a step was masked on storage. Names, workflows,
+ * results, variables and files can contain secrets. Mask anything that leaves
+ * the process. `mask` knows only secrets of 4 characters or more supplied to
+ * the run. It does not detect logins in `--proxy` or `ci.repository`.
+ */
 export interface FinishedRun {
   readonly input: ReportInput
   /** Every workflow of the source, also those that did not run. */
   readonly plan: readonly PlannedWorkflow[]
-  /** Whether every run passed. A stopped run ends with 1 whatever this says. */
+  /** Whether every run passed. A stop or a report error can still give a nonzero exit code. */
   readonly passed: boolean
-  readonly options: CliOptions
   readonly workspaceId: string
   /** The repository the tests came from; undefined when they came from a file. */
   readonly repository: WorkspaceSnapshot | undefined
@@ -91,6 +99,6 @@ export interface FinishedRun {
   /** The browsers that started. */
   readonly browsers: readonly { readonly name: string; readonly version: string }[]
   readonly secrets: readonly string[]
-  /** Replaces those secrets in every text of a value. */
+  /** Replaces the known secrets of 4 characters or more in every text of a value. */
   readonly mask: <T>(value: T) => T
 }

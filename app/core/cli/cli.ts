@@ -39,6 +39,7 @@ import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from ".
 import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { reachableWorkflows } from "../runner/reachable_workflows"
+import { downstreamOf } from "../runner/resume"
 import { buildConsoleReport, buildReport, type ReportFrame, type ReportInput, type SingleReportInput } from "../runner/reporters"
 import { ArtifactFiles } from "./artifact_files"
 import { readCi, readRunOrigin } from "./ci_context"
@@ -50,7 +51,7 @@ import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
 import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
-import { MAX_LOAD_ITERATIONS, buildLoadRun, startLoadRun } from "../runner/load"
+import { MAX_LOAD_ITERATIONS, assertLoadable, buildLoadRun, startLoadRun } from "../runner/load"
 import { generateId } from "../id"
 import { createSecretMasker } from "../runner/secret_masker"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
@@ -77,7 +78,7 @@ import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
  * or the console report (see ../runner/log_text.ts).
  *
  * Exit codes: 0 every run passed, 1 a test failed, 2 usage or configuration
- * error (nothing ran).
+ * error (nothing ran), or a report could not be written.
  */
 
 export interface CliIo {
@@ -188,6 +189,7 @@ export async function runCli(argv: readonly string[], io: CliIo, program: CliPro
     io.stderr.write(logText`${program.name}: ${mask(message)}\n`)
     return EXIT_USAGE
   }
+  if (program.output !== undefined) assertOwnOptions(program.name, program.output.options)
   let options: CliOptions | "help" | "version"
   try {
     options = parseCliArgs(argv, io.cwd, program.output?.options)
@@ -257,47 +259,58 @@ export interface CliOptions {
   readonly values: Readonly<Record<string, string | boolean | readonly (string | boolean)[] | undefined>>
 }
 
+/** The options of `run` itself. */
+const RUN_OPTIONS = {
+  project: { type: "string" },
+  workflow: { type: "string", short: "w" },
+  env: { type: "string", short: "e" },
+  "env-file": { type: "string" },
+  var: { type: "string", multiple: true },
+  secret: { type: "string", multiple: true },
+  "secrets-file": { type: "string" },
+  reporter: { type: "string", short: "r" },
+  "reporter-junit-export": { type: "string" },
+  "reporter-html-export": { type: "string" },
+  "evidence-dir": { type: "string" },
+  shard: { type: "string" },
+  "iteration-data": { type: "string", short: "d" },
+  "iteration-count": { type: "string", short: "n" },
+  concurrency: { type: "string", short: "c" },
+  duration: { type: "string" },
+  "ramp-up": { type: "string" },
+  threshold: { type: "string", multiple: true },
+  bail: { type: "boolean" },
+  "timeout-request": { type: "string" },
+  contract: { type: "string" },
+  snapshots: { type: "string" },
+  "update-snapshots": { type: "boolean" },
+  browser: { type: "string" },
+  headed: { type: "boolean" },
+  insecure: { type: "boolean", short: "k" },
+  proxy: { type: "string" },
+  "ca-cert": { type: "string", multiple: true },
+  "use-system-ca": { type: "boolean" },
+  "client-cert": { type: "string", multiple: true },
+  version: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const
+
+/** A conflict is a programming error, even when the user never supplies the option. */
+function assertOwnOptions(program: string, options: RunOutput["options"]): void {
+  for (const [name, { short }] of Object.entries(options)) {
+    if (Object.hasOwn(RUN_OPTIONS, name)) throw new Error(`${program}: run already uses --${name}`)
+    if (short !== undefined && Object.values(RUN_OPTIONS).some((option) => "short" in option && option.short === short)) {
+      throw new Error(`${program}: run already uses -${short}; choose another short option for --${name}`)
+    }
+  }
+}
+
 function parseCliArgs(argv: readonly string[], cwd: string, outputOptions: RunOutput["options"] | undefined): CliOptions | "help" | "version" {
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,
     strict: true,
-    options: {
-      // First, so that none of them can take the place of one of `run`'s.
-      ...outputOptions,
-      project: { type: "string" },
-      workflow: { type: "string", short: "w" },
-      env: { type: "string", short: "e" },
-      "env-file": { type: "string" },
-      var: { type: "string", multiple: true },
-      secret: { type: "string", multiple: true },
-      "secrets-file": { type: "string" },
-      reporter: { type: "string", short: "r" },
-      "reporter-junit-export": { type: "string" },
-      "reporter-html-export": { type: "string" },
-      "evidence-dir": { type: "string" },
-      shard: { type: "string" },
-      "iteration-data": { type: "string", short: "d" },
-      "iteration-count": { type: "string", short: "n" },
-      concurrency: { type: "string", short: "c" },
-      duration: { type: "string" },
-      "ramp-up": { type: "string" },
-      threshold: { type: "string", multiple: true },
-      bail: { type: "boolean" },
-      "timeout-request": { type: "string" },
-      contract: { type: "string" },
-      snapshots: { type: "string" },
-      "update-snapshots": { type: "boolean" },
-      browser: { type: "string" },
-      headed: { type: "boolean" },
-      insecure: { type: "boolean", short: "k" },
-      proxy: { type: "string" },
-      "ca-cert": { type: "string", multiple: true },
-      "use-system-ca": { type: "boolean" },
-      "client-cert": { type: "string", multiple: true },
-      version: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
-    },
+    options: { ...outputOptions, ...RUN_OPTIONS },
   })
   if (values.help === true) return "help"
   if (values.version === true) return "version"
@@ -533,6 +546,18 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
       network,
     )
+    const browsers = new Map<string, { readonly name: string; readonly version: string }>()
+    const browserLaunch: BrowserLaunchSettings = {
+      ...cliBrowserLaunch(options, network),
+      ownSignals: io.stop !== undefined,
+      onLaunch: ({ name, version }) => browsers.set(`${name} ${version}`, { name, version }),
+    }
+    if (options.evidenceDir !== undefined) artifacts = new ArtifactFiles()
+    // Check load mode after network settings, as in a run without an output.
+    const load = options.concurrency === undefined ? undefined : planLoad(options, imported)
+    if (load !== undefined && program.output !== undefined) {
+      assertLoadable(load.rows, load, () => hasBrowserSteps(load.workflowId, workspaceId, repos.workflows))
+    }
     const output = await program.output?.prepare({
       options,
       io,
@@ -540,21 +565,15 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       ci: readCi(io.env),
       checkedOut,
       workflows: repos.workflows.listIdentities(workspaceId),
-      usesBrowser: hasBrowserSteps(rootWorkflowIds(targets, workspaceId, repos), workspaceId, repos.workflows),
+      usesBrowser: load === undefined && runsBrowserSteps(rootWorkflowIds(targets, workspaceId, repos), workspaceId, repos.workflows),
     })
-    const browsers = new Map<string, { readonly name: string; readonly version: string }>()
-    const browserLaunch: BrowserLaunchSettings = {
-      ...cliBrowserLaunch(options, network),
-      ownSignals: io.stop !== undefined,
-      onLaunch: ({ name, version }) => browsers.set(`${name} ${version}`, { name, version }),
-    }
     const clock = new WallClockProvider()
     const rng = new CryptoRandomProvider()
     const snapshots = new FileSnapshotStore(options.snapshotsPath)
     // Only --evidence-dir and an output read the screenshots back, and only an output the footage.
     const keepsPictures = output?.pictures === true
-    const evidenceFiles: ArtifactFiles | undefined = options.evidenceDir !== undefined || keepsPictures ? new ArtifactFiles() : undefined
-    artifacts = evidenceFiles
+    if (keepsPictures) artifacts ??= new ArtifactFiles()
+    const evidenceFiles = artifacts
     const runScheduler = new RunScheduler({
       runs: repos.runs,
       workflows: repos.workflows,
@@ -594,63 +613,63 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       notRun: workflowsNotRun(plan, repos.collections),
       ranWith: [`${program.title ?? program.name} ${program.version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
     })
-    const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean): Promise<number> => {
-      if (output !== undefined) {
-        await writeOutput(output, program.name, io, {
-          input,
-          plan,
-          passed,
-          options,
-          workspaceId,
-          repository,
-          file: bundle,
-          rows: rows?.length ?? 0,
-          environment: available.find((environment) => environment.environmentId === environmentId),
-          overriddenVariables: Object.keys(overrides),
-          ownEnvironmentId: overridesEnvironmentId,
-          repositories: repos,
-          pictures: evidenceFiles,
-          browsers: [...browsers.values()],
-          secrets: [...secrets.values()],
-          mask,
-        })
+    /** Writes the reports, then the output: a report that cannot be written does not cost the output. */
+    const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean, report: () => void): Promise<number> => {
+      try {
+        report()
+      } finally {
+        if (output !== undefined) {
+          await writeOutput(output, program.name, io, {
+            input,
+            plan,
+            passed,
+            workspaceId,
+            repository,
+            file: bundle,
+            rows: rows?.length ?? 0,
+            environment: available.find((environment) => environment.environmentId === environmentId),
+            overriddenVariables: Object.keys(overrides),
+            ownEnvironmentId: overridesEnvironmentId,
+            repositories: repos,
+            pictures: evidenceFiles,
+            browsers: [...browsers.values()],
+            secrets: [...secrets.values()],
+            mask,
+          })
+        }
       }
       return passed ? EXIT_PASSED : EXIT_FAILED
     }
-    if (options.concurrency !== undefined) {
-      const target = targets[0]!
-      if (imported.title !== undefined || targets.length !== 1 || target.kind !== "workflow") {
-        throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
-      }
-      const input = await runLoad(runScheduler, options, target.workflowId, workspaceId, environmentId, repos, dataRows(options))
+    if (load !== undefined) {
+      const input = await runLoad(runScheduler, options, load, workspaceId, environmentId, repos)
       const plan = planOf(input)
-      writeReports(mask(input), options, io, frameOf(plan))
-      return await finish(input, plan, input.loadRun.status === "completed")
+      return await finish(input, plan, input.loadRun.status === "completed", () => writeReports(mask(input), options, io, frameOf(plan)))
     }
     const { input, passed } = imported.title === undefined
       ? await runIterations((data) => runTarget(targets[0]!, data), rows, options.bail)
       : await runProjects(imported.title, targets, runTarget, options.bail)
 
     // -------- Report --------
-    // Mask the report's input, not its output: node labels and names can hold
-    // a secret the run never masked, and the formats escape `<SECRET>` only if
-    // it is there before they are built.
-    const masked = mask(input)
-    const evidence =
-      options.evidenceDir === undefined || evidenceFiles === undefined
-        ? undefined
-        : writeEvidence(options.evidenceDir, masked, {
-            artifact: (id) => evidenceFiles.get(id),
-            // Masked like the report input: a called workflow's name and labels reach the reports as step names.
-            loadRun: (runId) => mask(repos.runs.getById(runId)),
-            loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
-          })
     const plan = planOf(input)
-    writeReports(masked, options, io, frameOf(plan), evidence)
-    if (evidence !== undefined && evidence.missingScreenshots > 0) {
-      io.stderr.write(logText`${program.name}: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
-    }
-    return await finish(input, plan, passed)
+    return await finish(input, plan, passed, () => {
+      // Mask the report's input, not its output: node labels and names can hold
+      // a secret the run never masked, and the formats escape `<SECRET>` only if
+      // it is there before they are built.
+      const masked = mask(input)
+      const evidence =
+        options.evidenceDir === undefined || evidenceFiles === undefined
+          ? undefined
+          : writeEvidence(options.evidenceDir, masked, {
+              artifact: (id) => evidenceFiles.get(id),
+              // Masked like the report input: a called workflow's name and labels reach the reports as step names.
+              loadRun: (runId) => mask(repos.runs.getById(runId)),
+              loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
+            })
+      writeReports(masked, options, io, frameOf(plan), evidence)
+      if (evidence !== undefined && evidence.missingScreenshots > 0) {
+        io.stderr.write(logText`${program.name}: browser steps without a screenshot in --evidence-dir: ${evidence.missingScreenshots}\n`)
+      }
+    })
   } finally {
     await scheduler?.shutdown(0)
     await http?.close()
@@ -681,19 +700,34 @@ function dataRows(options: CliOptions): IterationRow[] {
   return readIterationRows({ ...options, iterationCount: undefined }) ?? [{}]
 }
 
+interface LoadPlan {
+  readonly workflowId: string
+  readonly rows: readonly IterationRow[]
+  readonly iterations: number
+  readonly concurrency: number
+}
+
+/** The workflow a load run repeats, and how often; throws for what cannot run as one. */
+function planLoad(options: CliOptions, { title, targets }: CliImport): LoadPlan {
+  const target = targets[0]!
+  if (title !== undefined || targets.length !== 1 || target.kind !== "workflow") {
+    throw new UsageError("load mode runs one workflow: pick it with --workflow <name|id>")
+  }
+  const rows = dataRows(options)
+  const iterations = options.iterationCount ?? (options.iterationData === undefined ? undefined : rows.length) ?? (options.durationMs === undefined ? undefined : MAX_LOAD_ITERATIONS)
+  if (iterations === undefined) throw new UsageError("load mode needs --iteration-count, --iteration-data or --duration to know how long to run")
+  return { workflowId: target.workflowId, rows, iterations, concurrency: options.concurrency! }
+}
+
 /** One load run of the workflow, as a report input. The thresholds decide the status. */
 async function runLoad(
   scheduler: RunScheduler,
   options: CliOptions,
-  workflowId: string,
+  { workflowId, rows, iterations, concurrency }: LoadPlan,
   workspaceId: string,
   environmentId: string | undefined,
   { workflows }: CliRepositories,
-  rows: readonly IterationRow[],
 ): Promise<Extract<ReportInput, { kind: "load" }>> {
-  const concurrency = options.concurrency!
-  const iterations = options.iterationCount ?? (options.iterationData === undefined ? undefined : rows.length) ?? (options.durationMs === undefined ? undefined : MAX_LOAD_ITERATIONS)
-  if (iterations === undefined) throw new UsageError("load mode needs --iteration-count, --iteration-data or --duration to know how long to run")
   const workflow = workflows.getById(workflowId)!
   const nodeInfo = new Map(workflow.nodes.map((node) => [node.nodeId, { label: node.label || node.nodeId, type: node.type }]))
   const startedAt = new Date().toISOString()
@@ -1076,10 +1110,26 @@ function pickWorkflow(imported: readonly Workflow[], bundle: ProjectBundle, want
   throw new UsageError(`workflow '${wanted}' is ${matches.length === 0 ? "not in" : "ambiguous in"} the project (workflows: ${names})`)
 }
 
-/** Whether one of these workflows, or one it calls, has browser steps. */
-function hasBrowserSteps(workflowIds: readonly string[], workspaceId: string, workflows: WorkflowRepository): boolean {
-  return workflowIds.some((workflowId) =>
-    reachableWorkflows(workflows, workflowId, workflows.getById(workflowId)!, workspaceId).nodes.some((node) => node.type === "browser"))
+/** Whether the workflow, or one it calls, has browser steps, connected or not: what a load run is refused for. */
+function hasBrowserSteps(workflowId: string, workspaceId: string, workflows: WorkflowRepository): boolean {
+  return reachableWorkflows(workflows, workflowId, workflows.getById(workflowId)!, workspaceId).nodes.some((node) => node.type === "browser")
+}
+
+/** Only follow calls reachable from Start. The set visits each workflow once, even in a cycle. */
+function runsBrowserSteps(roots: readonly string[], workspaceId: string, workflows: WorkflowRepository): boolean {
+  const reachable = new Set(roots)
+  for (const id of reachable) {
+    const workflow = workflows.getByIdInWorkspace(id, workspaceId)
+    const start = workflow?.nodes.find((node) => node.type === "start")
+    if (workflow === undefined || start === undefined) continue
+    const steps = downstreamOf(workflow.edges, [start.nodeId])
+    for (const node of workflow.nodes) {
+      if (!steps.has(node.nodeId)) continue
+      if (node.type === "browser") return true
+      if (node.type === "workflow" && node.config?.targetWorkflowId != null) reachable.add(node.config.targetWorkflowId)
+    }
+  }
+  return false
 }
 
 function projectWorkflowIds(projectId: string, workspaceId: string, collections: CollectionRepository, workflows: WorkflowRepository): string[] {
@@ -1143,5 +1193,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  try {
+    return String(error instanceof Error ? error.message : error)
+  } catch {
+    return "an error that cannot be shown"
+  }
 }

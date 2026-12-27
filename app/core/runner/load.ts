@@ -77,6 +77,21 @@ export interface LoadNodeInfo {
   readonly type: string
 }
 
+/** Throws for what cannot run as a load run. */
+export function assertLoadable(rows: readonly IterationRow[], { iterations, concurrency }: LoadRunOptions, hasBrowserSteps: () => boolean): void {
+  if (rows.length === 0) throw new ValidationError("A load run needs at least one iteration.")
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new ValidationError("A load run needs a concurrency of at least 1.")
+  }
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > MAX_LOAD_ITERATIONS) {
+    throw new ValidationError(`A load run needs between 1 and ${MAX_LOAD_ITERATIONS} iterations.`)
+  }
+  // Each iteration would start a real browser: a load run would measure the machine, not the service.
+  if (hasBrowserSteps()) {
+    throw new ValidationError("A load run cannot run a workflow with browser steps.")
+  }
+}
+
 export function startLoadRun(
   scheduler: LoadScheduler,
   request: Omit<EnqueueRequest, "data" | "iteration">,
@@ -85,17 +100,7 @@ export function startLoadRun(
   thresholds: readonly Threshold[],
   nodeInfo: ReadonlyMap<string, LoadNodeInfo>,
 ): LoadRunHandle {
-  if (rows.length === 0) throw new ValidationError("A load run needs at least one iteration.")
-  if (!Number.isInteger(options.concurrency) || options.concurrency < 1) {
-    throw new ValidationError("A load run needs a concurrency of at least 1.")
-  }
-  if (!Number.isInteger(options.iterations) || options.iterations < 1 || options.iterations > MAX_LOAD_ITERATIONS) {
-    throw new ValidationError(`A load run needs between 1 and ${MAX_LOAD_ITERATIONS} iterations.`)
-  }
-  // Each iteration would start a real browser: a load run would measure the machine, not the service.
-  if (scheduler.hasBrowserSteps(request.workflowId, request.workspaceId)) {
-    throw new ValidationError("A load run cannot run a workflow with browser steps.")
-  }
+  assertLoadable(rows, options, () => scheduler.hasBrowserSteps(request.workflowId, request.workspaceId))
   scheduler.ensureConcurrency(options.concurrency)
   const total = options.iterations
   const groupId = generateId()

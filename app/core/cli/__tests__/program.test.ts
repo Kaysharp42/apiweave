@@ -114,7 +114,7 @@ describe("a program built on the CLI", () => {
 
     expect((await run(["--help"], program)).stdout).toBe(`${USAGE.replace("Usage: apiweave run", "Usage: acme-check run")}\n${HELP}`)
     expect((await run(["--version"], program)).stdout).toBe("3.2.1\n")
-    expect(await run(["upload"], program)).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining("acme-check: unknown command 'upload'") as string })
+    expect(await run(["walk"], program)).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining("acme-check: unknown command 'walk'") as string })
     expect(starts).toEqual([])
   })
 
@@ -138,6 +138,7 @@ describe("a program built on the CLI", () => {
     expect(result).toMatchObject({ code: EXIT_PASSED, stderr: "" })
     expect(starts[1]).toMatchObject({ usesBrowser: false, ci: undefined, workflows: [{ name: "Health check" }] })
     const [only] = runs
+    expect(only).not.toHaveProperty("options")
     expect(only).toMatchObject({
       input: { kind: "iterations", title: `Shop ${TOKEN}` },
       plan: [{ name: "Health check", enabled: true, selected: true, reason: null }],
@@ -181,6 +182,94 @@ describe("a program built on the CLI", () => {
 
     expect(await usesBrowser(true)).toBe(true)
     expect(await usesBrowser(false)).toBe(false)
+  })
+
+  it("is not told of browser steps that no edge leads to", async () => {
+    const at = { position: { x: 0, y: 0 } }
+    const workflow = (workflowId: string, nodes: object[], edges: [string, string][]): object => ({
+      workflowId, name: workflowId, description: "", variables: {}, tags: [], selectedEnvironmentId: null,
+      nodes: [{ nodeId: "start", type: "start", ...at }, ...nodes.map((node) => ({ ...node, ...at }))],
+      edges: edges.map(([source, target]) => ({ edgeId: `${source}-${target}`, source, target })),
+    })
+    const wait = { nodeId: "wait", type: "delay", config: { duration: 1 } }
+    const click = { nodeId: "click", type: "browser", config: { action: "navigate", url: "http://127.0.0.1:1/" } }
+    const call = { nodeId: "call", type: "workflow", config: { targetWorkflowId: "wf_web" } }
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { project: { workflowOrder: unknown[] }; workflows: object[] }
+    project.project.workflowOrder = [{ workflowId: "wf_root", order: 0, enabled: true }, { workflowId: "wf_web", order: 1, enabled: false }]
+    project.workflows = [
+      workflow("wf_root", [wait, click, call], [["start", "wait"]]),
+      workflow("wf_web", [click], [["start", "click"]]),
+    ]
+    fs.writeFileSync(path.join(dir, "loose.aweproject"), JSON.stringify(project))
+    fs.writeFileSync(path.join(dir, "note.txt"), "")
+
+    // Refused by `prepare`, so that no browser starts.
+    await run(["run", "loose.aweproject", "--note", "note.txt"], acme())
+
+    expect(starts[0]!.usesBrowser).toBe(false)
+  })
+
+  it.each([
+    ["where", "w", "-w"],
+    ["env", undefined, "--env"],
+  ] as const)("rejects an output option that reuses %s or its short letter before parsing", async (name, short, conflict) => {
+    const program = acme()
+    const options = { [name]: { type: "string" as const, ...(short === undefined ? {} : { short }) } }
+    await expect(run(["--help"], { ...program, output: { ...program.output!, options } })).rejects.toThrow(`acme-check: run already uses ${conflict}`)
+    expect(received).toBe(0)
+  })
+
+  it.each([
+    ["a project without --workflow", ["-c", "1", "-n", "1"], "load mode runs one workflow"],
+    ["no iteration count or duration", ["-w", "Health check", "-c", "1"], "load mode needs --iteration-count"],
+    ["more iterations than a load run takes", ["-w", "Health check", "-c", "1", "-n", "100001"], "A load run needs between 1 and 100000 iterations."],
+    ["a malformed proxy before a missing workflow", ["--proxy", "http://a:%xx@127.0.0.1:1", "-c", "1"], "URI malformed"],
+  ])("is not asked to prepare a load run that is refused for %s", async (_reason, args, message) => {
+    const result = await run(smoke(baseUrl, ...args), acme())
+
+    expect(result).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining(message) as string })
+    expect(starts).toEqual([])
+  })
+
+  it("is not asked to prepare a load run of browser steps", async () => {
+    const steps = [{ nodeId: "start", type: "start" }, { nodeId: "open", type: "browser", config: { action: "navigate", url: "http://127.0.0.1:1/" } }]
+    const nodes = steps.map((node) => ({ ...node, position: { x: 0, y: 0 } }))
+    fs.writeFileSync(path.join(dir, "web.json"), JSON.stringify({ workflow: { workflowId: "wf_web", name: "Web", nodes, edges: [{ edgeId: "e", source: "start", target: "open" }], variables: {}, tags: [] } }))
+
+    const result = await run(["run", "web.json", "-c", "1", "-n", "1"], acme())
+
+    expect(result).toMatchObject({ code: EXIT_USAGE, stderr: "acme-check: A load run cannot run a workflow with browser steps.\n" })
+    expect(starts).toEqual([])
+  })
+
+  it.each([
+    ["a test run", []],
+    ["a load run", ["-w", "Health check", "-c", "1", "-n", "2"]],
+  ])("writes %s whose report cannot be written, and exits 2", async (_kind, args) => {
+    // A folder is no file.
+    const result = await run(smoke(baseUrl, ...args, "-r", "junit", "--reporter-junit-export", ".", "--note", "note.txt"), acme())
+
+    expect(result).toMatchObject({ code: EXIT_USAGE, stderr: expect.stringContaining("acme-check: EISDIR") as string })
+    expect(runs).toMatchObject([{ passed: true }])
+    expect(noted()).toBe(true)
+  })
+
+  it("reports both errors when the report and the output fail", async () => {
+    const result = await run(smoke(baseUrl, "--reporter-junit-export", ".", "--note", "note.txt"), acme(() => {
+      throw new Error(`no room for ${TOKEN}`)
+    }))
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toMatch(/^acme-check: the run was not written: no room for <SECRET>\nacme-check: EISDIR/)
+  })
+
+  it("survives a thrown value that has no text", async () => {
+    const nothing = (): never => {
+      throw Object.create(null) as Error
+    }
+
+    expect(await run(smoke(baseUrl, "--note", "note.txt"), acme(nothing))).toMatchObject({ code: EXIT_PASSED, stderr: "acme-check: the run was not written: an error that cannot be shown\n" })
+    expect(await run(smoke(), { name: "acme-check", version: "1", output: { options: {}, help: "", prepare: async () => nothing() } })).toMatchObject({ code: EXIT_USAGE, stderr: "acme-check: an error that cannot be shown\n" })
   })
 
   it("writes also when the run is stopped, and says what did not run", async () => {
@@ -235,28 +324,53 @@ console.log("ran")
     expect(stderr).toBe("acme-check: found Node.js 22.13.1, but acme-check needs Node.js 22.14 or newer (on the 23 line, 23.6 or newer).\n")
   }, 30_000)
 
-  it.skipIf(process.platform === "win32")("writes when its process is told to stop by a signal", async () => {
+  /** The program as a process of its own. `prepare` is its source; the run's requests go to `url`. */
+  async function asProcess(prepare: string, url: string): Promise<{ code: unknown; stderr: string }> {
     const entry = path.join(dir, "entry.cjs")
     const sources = (file: string): string => JSON.stringify(path.join(APP, "core", "cli", file))
     fs.writeFileSync(entry, `
 const fs = require("node:fs")
 const { runCli } = require(${sources("cli.ts")})
 const { runAsProcess } = require(${sources("main.ts")})
-const write = async (run) => fs.writeFileSync(${JSON.stringify(path.join(dir, "note.txt"))}, String(run.passed))
-const output = { options: {}, help: "", prepare: async () => ({ pictures: false, write }) }
+const never = () => new Promise(() => {})
+const note = (run) => fs.writeFileSync(${JSON.stringify(path.join(dir, "note.txt"))}, String(run.passed))
+const output = { options: {}, help: "", prepare: ${prepare} }
 runAsProcess("acme-check", (argv, io) => runCli(argv, io, { name: "acme-check", version: "1", output }))
 `)
-    const child = spawn(process.execPath, ["--require", "tsx/cjs", entry, "run", FIXTURE, "--var", `baseUrl=${baseUrl}/hang`], {
+    const child = spawn(process.execPath, ["--require", "tsx/cjs", entry, "run", FIXTURE, "--var", `baseUrl=${url}`], {
       cwd: APP,
       env: { ...process.env, APIWEAVE_SECRET_API_TOKEN: TOKEN },
     })
     let stderr = ""
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()))
-    onHang = () => void child.kill("SIGTERM")
-
+    onHang = () => void child.kill("SIGINT")
     const code = await new Promise((resolve) => child.on("close", resolve))
+    return { code, stderr }
+  }
+
+  it.skipIf(process.platform === "win32")("writes when its process is told to stop by a signal", async () => {
+    const { code, stderr } = await asProcess("async () => ({ pictures: false, write: async (run) => note(run) })", `${baseUrl}/hang`)
 
     expect([code, stderr]).toEqual([EXIT_FAILED, "acme-check: stopped early; the reports hold what ran until then\n"])
+    expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe("false")
+  }, 30_000)
+
+  it.each([
+    ["prepare", "never", "", ""],
+    ["write after a failed test", "async () => ({ pictures: false, write: run => { note(run); return never() } })", "/down", "false"],
+    ["write after a passed test", "async () => ({ pictures: false, write: run => { note(run); return never() } })", "", "true"],
+  ])("does not exit 0 when %s never finishes", async (_where, prepare, suffix, expected) => {
+    const { code, stderr } = await asProcess(prepare, baseUrl + suffix)
+
+    expect([code, stderr]).toEqual([EXIT_FAILED, ""])
+    if (expected === "") expect(received).toBe(0)
+    else expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe(expected)
+  }, 30_000)
+
+  it.skipIf(process.platform === "win32")("does not exit 0 when write never finishes after Ctrl+C", async () => {
+    const { code, stderr } = await asProcess("async () => ({ pictures: false, write: run => { note(run); return never() } })", `${baseUrl}/hang`)
+
+    expect([code, stderr]).toEqual([EXIT_FAILED, ""])
     expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe("false")
   }, 30_000)
 })
