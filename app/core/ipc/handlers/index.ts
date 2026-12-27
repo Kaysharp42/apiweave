@@ -33,10 +33,12 @@ export function registerAllHandlers(router: IpcRouter, deps: HandlerDeps): void 
   if (deps.canvasSettings !== undefined) registerCanvasSettingsHandlers(router, deps.canvasSettings)
   if (deps.onboarding !== undefined) registerOnboardingHandlers(router, deps.onboarding)
   registerWorkspaceHandlers(router, deps)
-  registerBranchHandlers(router, deps)
+  // Both are for agents, and the branch tools are git with a push.
+  const agentTools = deps.agentTools !== false
+  if (agentTools) registerBranchHandlers(router, deps)
   registerWorkflowHandlers(router, deps)
   registerAssertionHandlers(router, deps)
-  registerGuideHandlers(router)
+  if (agentTools) registerGuideHandlers(router)
   registerGrpcHandlers(router, deps.grpcDiscovery ?? new GrpcDiscoveryService())
   registerEnvironmentHandlers(router, deps)
   registerNodePresetHandlers(router, deps)

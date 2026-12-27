@@ -1,15 +1,15 @@
 // fallow-ignore-file code-duplication -- the agents registry table is the typed routing surface of this process: every row names a channel and forwards to its service method, so any channel gained clones every other by construction (same reasoning as `src/utils/apiweaveClient.ts`); fallow 2.104 has no range form, so file-level is the only single-justification form available
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell } from "electron"
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, renameSync } from "node:fs"
+import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { isTrustedSender } from "../core/ipc/register"
 import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
 import { rendererFile } from "../core/web/renderer_files"
 import type { InterfaceClient } from "../core/web"
-import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
 import { resolveDatabasePath } from "../core/db/connection"
 import { readStorageUsage, startDatabase } from "./database_startup"
@@ -18,6 +18,7 @@ import { STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
 import { cleanUpDatabase } from "../core/db/maintenance"
 import { AppSettingsRepository, SecretRepository, WorkspaceRepository } from "../core/repositories"
 import type { GitSyncService } from "../core/git/git_sync_service"
+import { HostCliService } from "../core/git/accounts/host_cli_service"
 import { cancelSignInWhenDocumentGoes, createCodeLink, registerGitHandlers, type GitSignIns } from "../core/host/git_sync"
 import { EditsSettler } from "./edits_settle"
 import { AgentOutputStreams } from "./agent_output_streams"
@@ -164,6 +165,9 @@ const editsSettler = new EditsSettler(() => [windowClient, ...(webInterface?.cli
 function publishDataRefresh(event: AgentWriteEvent): void {
   publishToClients(AGENT_WRITE_CHANNEL, event)
 }
+
+/** A file of the interface, read by Electron, which reads inside app.asar. */
+const readAsElectron = (filePath: string): Promise<Response> => net.fetch(pathToFileURL(filePath).toString())
 
 const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
 
@@ -603,15 +607,6 @@ if (!hasSingleInstanceLock) {
     const logsDir = app.getPath("logs")
     const version = app.getVersion()
     const openExternal = (url: string): Promise<void> => shell.openExternal(url)
-    // One-shot in-place rewrite: any workflow row persisted before the
-    // strict canonical-node schema landed is rewritten so its http-request
-    // KV fields (headers/cookies/queryParams/pathVariables) become
-    // `KeyValuePair[]`. Idempotent — rows already canonical are skipped, so
-    // running on every startup costs only the graph_json read of (tens to
-    // hundreds of) workflow rows.
-    const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
-    reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
-
     const openSecretsKey = (secrets: SecretRepository): Uint8Array | null =>
       openKeyfileAtStartup(path.join(userData, "keyfile.json"), secrets)?.masterKek ?? null
     // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
@@ -725,6 +720,7 @@ if (!hasSingleInstanceLock) {
     const focusClient = (client: InterfaceClient): void => {
       if (client.kind === "window" && client.isOpen()) mainWindow?.focus()
     }
+    const hostCli = new HostCliService()
     const core = createCore({
       database,
       userData,
@@ -742,9 +738,14 @@ if (!hasSingleInstanceLock) {
       focusClient,
       machine,
       allowFiles,
-      approveAgentRun,
-      agentRunRefused,
-      withWindowEdits: (workspaceId, work) => editsSettler.run(workspaceId, work),
+      hostCli,
+      // Unpacked from app.asar: a worker's entry is read outside Electron's asar shim.
+      gitWorkerFile: path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      agents: {
+        approveRun: approveAgentRun,
+        runRefused: agentRunRefused,
+        withWindowEdits: (workspaceId, work) => editsSettler.run(workspaceId, work),
+      },
     })
     if (core === null) {
       bootstrapLog.info("keyfile missing with stored secrets; user chose to quit")
@@ -755,7 +756,7 @@ if (!hasSingleInstanceLock) {
     }
     const {
       workspaces, collections, workflows, agents, workspaceGit, agentGuard, agentRunApprovals, scopeResolver,
-      clock, runEvents, browsersDir, browserLaunch, hostCli,
+      clock, runEvents, browsersDir, browserLaunch,
     } = core
     scheduler = core.scheduler
     storage = core.storageService
@@ -932,7 +933,7 @@ if (!hasSingleInstanceLock) {
         void gitSignIns?.cancelFor(client)
       },
       settings: appSettings,
-      serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY),
+      serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY, readAsElectron),
       openExternal: (url) => shell.openExternal(url),
       onChange: () => syncTray(startedHidden),
     })
@@ -1205,7 +1206,7 @@ if (!hasSingleInstanceLock) {
 
     // The policy, and why each source is in it, lives in web_security.ts.
     protocol.handle("app", (request) =>
-      rendererFile(frontendDistDir(), new URL(request.url).pathname, CONTENT_SECURITY_POLICY),
+      rendererFile(frontendDistDir(), new URL(request.url).pathname, CONTENT_SECURITY_POLICY, readAsElectron),
     )
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)

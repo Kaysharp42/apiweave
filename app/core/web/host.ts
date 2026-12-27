@@ -18,7 +18,7 @@ import type { InterfaceClient } from "./interface_client"
 import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
 import { isOwnUser } from "./peer_user"
 import { WebSessionStore, type WebStateStorage } from "./session_store"
-import { SIGNED_OUT_CSP, SIGNED_OUT_PAGE, signedInPage } from "./signed_out_page"
+import { SIGNED_OUT_CSP, signedInPage, signedOutPage } from "./signed_out_page"
 
 const HTTP_PORT = 80
 /** Where the interface lives when port 80 is taken or off limits. */
@@ -46,8 +46,22 @@ export interface WebHostOptions {
   readonly serveFile: (pathname: string) => Promise<Response>
   readonly state: WebStateStorage
   readonly now?: () => number
-  /** Tried in order before any free port. Tests pass their own. */
+  /** Tried in order before any free port. */
   readonly ports?: readonly number[]
+  /** The interface lives at `http://<name>.localhost`. Absent: the desktop app's address. */
+  readonly name?: string
+  /** What a browser that is not signed in is told to do, as plain text. Absent: the desktop app's instructions. */
+  readonly signedOutText?: string
+}
+
+/** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
+export function localhostName(name: string): string {
+  const label = name.toLowerCase()
+  // `xn--` is read as encoded letters, and most of what follows it is no address at all.
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label) || label.startsWith("xn--")) {
+    throw new Error(`"${name}" cannot be a host name: use at most 63 letters, digits and hyphens, with no hyphen first or last`)
+  }
+  return `${label}.localhost`
 }
 
 class HttpError extends Error {
@@ -77,8 +91,10 @@ export class WebHost {
   private readonly ownUser = new WeakMap<Duplex, Promise<boolean>>()
   private listener: LoopbackListener | null = null
   private previousPort: number | null = null
+  private readonly hostname: string
 
   constructor(private readonly options: WebHostOptions) {
+    this.hostname = options.name === undefined ? WEB_INTERFACE_HOST : localhostName(options.name)
     this.sessions = new WebSessionStore(options.state, options.now ?? Date.now)
   }
 
@@ -108,11 +124,11 @@ export class WebHost {
   }
 
   url(): string | null {
-    return this.listener === null ? null : originOf(this.listener.port)
+    return this.listener === null ? null : this.originOf(this.listener.port)
   }
 
   previousUrl(): string | null {
-    return this.previousPort === null ? null : originOf(this.previousPort)
+    return this.previousPort === null ? null : this.originOf(this.previousPort)
   }
 
   /** A link that signs in whichever browser opens it first, for one minute. */
@@ -164,10 +180,8 @@ export class WebHost {
     // the browser then sends that name as Host.
     if (!this.isOwnHost(req)) {
       res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
-      res.end(
-        `APIWeave's web interface is using this port. Open ${this.url() ?? "APIWeave"}, ` +
-          "or turn it off in APIWeave under Settings > Web interface to free the port.",
-      )
+      const free = this.options.signedOutText === undefined ? ", or turn it off in APIWeave under Settings > Web interface to free the port." : "."
+      res.end(`APIWeave's web interface is using this port. Open ${this.url() ?? "APIWeave"}${free}`)
       return
     }
 
@@ -177,7 +191,7 @@ export class WebHost {
 
     const url = requestUrl(req)
     if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
-    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, SIGNED_OUT_PAGE)
+    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText))
     if (url.pathname === WEB_SESSION_PATH || url.pathname === WEB_INVOKE_PATH) {
       if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
       if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
@@ -272,6 +286,10 @@ export class WebHost {
     })
   }
 
+  private originOf(port: number): string {
+    return port === HTTP_PORT ? `http://${this.hostname}` : `http://${this.hostname}:${port}`
+  }
+
   private isOwnHost(req: http.IncomingMessage): boolean {
     const url = this.url()
     return url !== null && req.headers.host === new URL(url).host
@@ -295,10 +313,6 @@ function parseJson(text: string): unknown {
   } catch {
     return undefined
   }
-}
-
-function originOf(port: number): string {
-  return port === HTTP_PORT ? `http://${WEB_INTERFACE_HOST}` : `http://${WEB_INTERFACE_HOST}:${port}`
 }
 
 function requestUrl(req: http.IncomingMessage): URL {

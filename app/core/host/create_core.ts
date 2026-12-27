@@ -1,9 +1,11 @@
+// fallow-ignore-file code-duplication -- the privileged calls are a routing table: every row names a channel and forwards to its service, so rows clone each other and those of the other modules that register channels, as in main.ts
 import path from "node:path"
 import type { IpcRouter } from "../ipc/index"
 import { emitRunProgress } from "../ipc/register"
 import type { InterfaceClient } from "../web"
 import { registerAllHandlers, type HandlerDeps } from "../ipc/handlers"
 import type { InitializedDatabase } from "../db"
+import { canonicalizeExistingWorkflows } from "../db/canonicalize_existing_workflows"
 import { registerStorageHandlers } from "./storage"
 import {
   AgentRepository,
@@ -25,7 +27,7 @@ import {
   WorkspaceRepository,
 } from "../repositories"
 import type { GitSyncService } from "../git/git_sync_service"
-import { HostCliService } from "../git/accounts/host_cli_service"
+import type { HostCliService } from "../git/accounts/host_cli_service"
 import { createGitSync, IMPORTED_DOMAINS } from "./git_sync"
 import type { PrivilegedCalls } from "./privileged_calls"
 import { RecordingHolder } from "./recording_holder"
@@ -97,6 +99,8 @@ export interface CoreOptions {
   readonly database: InitializedDatabase
   /** Clones and installed browsers live here. */
   readonly userData: string
+  /** The built `git-worker.cjs`. */
+  readonly gitWorkerFile: string
   readonly logsDir: string
   readonly version: string
   readonly isNewProfile: boolean
@@ -114,9 +118,16 @@ export interface CoreOptions {
   readonly focusClient: (client: InterfaceClient) => void
   readonly machine: () => WorkflowBrowserSettings
   readonly allowFiles: (workspaces: WorkspaceRepository) => NonNullable<SchedulerDeps["allowFiles"]>
-  readonly approveAgentRun: NonNullable<SchedulerDeps["approveAgentRun"]>
-  readonly agentRunRefused: (refusal: RunInputsRefusal, agent: string) => void
-  readonly withWindowEdits: BranchHandlerDeps["withWindowEdits"]
+  /** The user's git accounts. Null: history runs as the user's own git does, and `gh` and `glab` never run. */
+  readonly hostCli: HostCliService | null
+  /** Aborting cancels every run and any sign-in that is waiting. */
+  readonly stop?: AbortSignal
+  /** For a host with coding agents. Without them an agent's run may use no secret, and the router has no agent tools. */
+  readonly agents?: {
+    readonly approveRun: NonNullable<SchedulerDeps["approveAgentRun"]>
+    readonly runRefused: (refusal: RunInputsRefusal, agent: string) => void
+    readonly withWindowEdits: BranchHandlerDeps["withWindowEdits"]
+  }
 }
 
 export type Core = NonNullable<ReturnType<typeof createCore>>
@@ -152,13 +163,22 @@ function applySavedNetwork(
 // fallow-ignore-next-line complexity -- the composition root: one thing built after another.
 export function createCore(options: CoreOptions) {
   const {
-    database, userData, logsDir, version, isNewProfile, setLogRetentionDays, readStorageUsage, openSecretsKey, appHandlers, ipcRouter, calls,
-    publishToClients, openExternal, focusClient, machine, allowFiles, approveAgentRun, agentRunRefused, withWindowEdits,
+    database, userData, gitWorkerFile, logsDir, version, isNewProfile, setLogRetentionDays, readStorageUsage, openSecretsKey, appHandlers,
+    ipcRouter, calls, publishToClients, openExternal, focusClient, machine, allowFiles, hostCli, stop, agents: agentHost,
   } = options
   const publishDataRefresh = (event: AgentWriteEvent): void => publishToClients(AGENT_WRITE_CHANNEL, event)
   let gitSync: GitSyncService | null = null
   let pendingLayouts: PendingLayouts | null = null
   let scheduler: RunScheduler | null = null
+
+  // One-shot in-place rewrite: any workflow row persisted before the
+  // strict canonical-node schema landed is rewritten so its http-request
+  // KV fields (headers/cookies/queryParams/pathVariables) become
+  // `KeyValuePair[]`. Idempotent — rows already canonical are skipped, so
+  // running on every startup costs only the graph_json read of (tens to
+  // hundreds of) workflow rows.
+  const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
+  reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
 
   // Repositories — the only DB touchpoint. Every write to a workspace's
   // content is also reported to git sync, which commits it in auto mode.
@@ -304,7 +324,8 @@ export function createCore(options: CoreOptions) {
     emitProgress: (runId, event) => runEvents.publish(runId, event),
     allowFiles: allowFiles(workspaces),
     agentRunApprovals,
-    approveAgentRun,
+    ...(agentHost === undefined ? {} : { approveAgentRun: agentHost.approveRun }),
+    ...(stop === undefined ? {} : { stop }),
   })
 
   const interrupted = scheduler.reconcileOnStartup()
@@ -345,7 +366,7 @@ export function createCore(options: CoreOptions) {
   const runInputGate: RunInputGate = {
     check: (workspaceId, workflowId, selectedEnvironmentId) => runInputs.check(workspaceId, workflowId, selectedEnvironmentId),
     refused: (refusal, agent) => {
-      if (agent !== undefined) agentRunRefused(refusal, agent)
+      if (agent !== undefined) agentHost?.runRefused(refusal, agent)
     },
   }
   const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
@@ -355,18 +376,23 @@ export function createCore(options: CoreOptions) {
   const deps: HandlerDeps = {
     onboarding,
     app: appHandlers,
-    branches: {
-      // Started further down, after the window.
-      git: () => gitSync,
-      withWindowEdits,
-      onAgentBranch: (change) => {
-        publishToClients(GIT_AGENT_BRANCH_CHANNEL, change)
-        // A switch announces its import itself; a new branch imports nothing, but lists by branch changed.
-        if (change.created || change.merged) {
-          for (const domain of IMPORTED_DOMAINS) publishDataRefresh({ domain, action: "gitImport", workspaceId: change.workspaceId })
-        }
-      },
-    },
+    agentTools: agentHost !== undefined,
+    ...(agentHost === undefined
+      ? {}
+      : {
+          branches: {
+            // Started by the host, once its interface is up.
+            git: () => gitSync,
+            withWindowEdits: agentHost.withWindowEdits,
+            onAgentBranch: (change) => {
+              publishToClients(GIT_AGENT_BRANCH_CHANNEL, change)
+              // A switch announces its import itself; a new branch imports nothing, but lists by branch changed.
+              if (change.created || change.merged) {
+                for (const domain of IMPORTED_DOMAINS) publishDataRefresh({ domain, action: "gitImport", workspaceId: change.workspaceId })
+              }
+            },
+          },
+        }),
     workspaces: new WorkspaceService(workspaces, workflows, scopeResolver),
     collections: new CollectionService(collections, workflows, scopeResolver),
     workflows: workflowService,
@@ -395,7 +421,7 @@ export function createCore(options: CoreOptions) {
   }
   registerAllHandlers(ipcRouter, deps)
 
-  // OAuth 2.0 sign-in. Off the router like updates:* and agents:* below: it
+  // OAuth 2.0 sign-in. Off the router like updates:* and agents:*: it
   // opens the system browser and writes the secret store, and the router is
   // the MCP bridge's handler list. A run never signs in — an agent-started
   // one that needs a token nobody has fetched fails with that message.
@@ -404,6 +430,7 @@ export function createCore(options: CoreOptions) {
     secrets: secretService,
     environments,
     openExternal,
+    ...(stop === undefined ? {} : { signal: stop }),
   })
   calls.handleFrom(
     OAUTH_CHANNELS.authorize,
@@ -418,7 +445,7 @@ export function createCore(options: CoreOptions) {
 
   // Settings > Network. Off the router like oauth:*: where every request
   // goes and which servers are trusted is the user's call, never an agent's.
-  // Certificate paths come from the native picker below.
+  // The desktop's file picker fills in certificate paths.
   calls.handle(NETWORK_CHANNELS.get, () => networkSettings.state())
   calls.handle(
     NETWORK_CHANNELS.save,
@@ -477,10 +504,11 @@ export function createCore(options: CoreOptions) {
 
   registerStorageHandlers(calls, storageService)
 
-  // Version history. Off the router like network:* — see registerGitHandlers.
-  const hostCli = new HostCliService()
+  // Version history. Each host registers its calls: the desktop all of them
+  // (registerGitHandlers), one without git accounts those of history alone.
   const sync = createGitSync(
     userData,
+    gitWorkerFile,
     {
       workspaces,
       collections,
@@ -509,6 +537,6 @@ export function createCore(options: CoreOptions) {
   return {
     workspaces, collections, workflows, environments, nodePresets, workspaceGit, agents, agentGuard, agentRunApprovals,
     scopeResolver, secretStore, secretService, http, clock, runEvents, scheduler, pendingLayouts, browsersDir, browserLaunch,
-    networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync, hostCli,
+    networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync,
   }
 }

@@ -38,6 +38,8 @@ export interface AuthorizationCodeOptions {
   readonly openExternal: (url: string) => Promise<void>
   readonly now: () => number
   readonly timeoutMs?: number
+  /** Aborting ends the wait and closes the listener. */
+  readonly signal?: AbortSignal | undefined
 }
 
 /**
@@ -54,12 +56,20 @@ export async function authorizeWithPkce(
   http.validateUrl(request.authorizationUrl)
   const verifier = createPkceVerifier()
   const state = randomBytes(16).toString("base64url")
+  options.signal?.throwIfAborted()
   const server = createServer()
+  const close = (): void => {
+    server.close()
+    server.closeAllConnections()
+  }
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
     server.listen(0, "127.0.0.1", resolve)
   })
+  options.signal?.addEventListener("abort", close, { once: true })
   try {
+    // Aborted while the port was being taken: the listener above did not hear it.
+    options.signal?.throwIfAborted()
     const redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`
     const authorizationUrl = new URL(request.authorizationUrl)
     const query = authorizationUrl.searchParams
@@ -85,8 +95,8 @@ export async function authorizeWithPkce(
       params: { grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier },
     }, { now: options.now() })
   } finally {
-    server.close()
-    server.closeAllConnections()
+    options.signal?.removeEventListener("abort", close)
+    close()
   }
 }
 
@@ -100,7 +110,10 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
     const timer = setTimeout(() => {
       reject(new OAuthError("OAuth 2.0: sign-in timed out. Use Get token to try again."))
     }, timeoutMs)
-    server.once("close", () => clearTimeout(timer))
+    server.once("close", () => {
+      clearTimeout(timer)
+      reject(new Error("Sign-in was cancelled"))
+    })
     let answered = false
     server.on("request", (req, res) => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1")
@@ -146,6 +159,8 @@ export interface OAuthServiceDeps {
   }
   readonly openExternal: (url: string) => Promise<void>
   readonly now?: () => number
+  /** Aborting cancels a sign-in that is waiting for the browser. */
+  readonly signal?: AbortSignal | undefined
 }
 
 /**
@@ -176,7 +191,7 @@ export class OAuthService {
       clientAuth: config.clientAuth ?? "basic",
       ...(config.scope ? { scope: await fill(config.scope) } : {}),
       ...(config.audience ? { audience: await fill(config.audience) } : {}),
-    }, { openExternal: this.deps.openExternal, now: this.now })
+    }, { openExternal: this.deps.openExternal, now: this.now, signal: this.deps.signal })
     const scopeType = existing?.resolvedScope ?? (request.environmentId ? "environment" : "workspace")
     await this.deps.secrets.storePlaintext(request.workspaceId, {
       scopeType,

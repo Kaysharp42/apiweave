@@ -108,6 +108,22 @@ describe("authorizeWithPkce", () => {
     ).rejects.toThrow("OAuth 2.0: sign-in timed out")
   })
 
+  it("stops waiting and closes the listener when it is cancelled", async () => {
+    const stop = new AbortController()
+    let redirectUri = ""
+    await expect(
+      authorizeWithPkce(new SafeHttp(), request(), {
+        openExternal: async (url) => {
+          redirectUri = new URL(url).searchParams.get("redirect_uri")!
+          setImmediate(() => stop.abort())
+        },
+        now: () => 0,
+        signal: stop.signal,
+      }),
+    ).rejects.toThrow("Sign-in was cancelled")
+    await expect(fetch(redirectUri)).rejects.toThrow()
+  })
+
   it("releases the listener and its timer when the browser cannot be opened", async () => {
     const unhandled = vi.fn()
     process.on("unhandledRejection", unhandled)

@@ -111,6 +111,13 @@ interface AgentRunApprovalAttempt extends AgentRunApprovalRequest {
 /** The most moving pictures one run stores; its later steps show their screenshots in the video. */
 const RUN_FOOTAGE_MAX_BYTES = 50 * 1024 * 1024
 
+/** The question about files, with what the run read: what a host may tie a kept answer to. */
+export interface RunFilesQuestion extends RunFilesRequest {
+  readonly workflowId: string
+  /** The steps of the workflow and of every workflow it calls, as this run read them. */
+  readonly nodes: WorkflowGraph["nodes"]
+}
+
 export interface SchedulerDeps {
   readonly runs: RunRepository
   readonly workflows: WorkflowRepository
@@ -146,7 +153,7 @@ export interface SchedulerDeps {
    * hosts, each with its scheme. Asked before its first step, whoever started it, and again before a
    * file goes to a host that was not in the question. Absent: it may read none.
    */
-  readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
+  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -924,11 +931,12 @@ export class RunScheduler {
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
     let denied = false
+    const question = { ...shown, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId, nodes }
     const authorize = async (files: readonly string[], destinations: readonly string[]): Promise<boolean> => {
       const sendings = files.flatMap((file) => destinations.map((destination) => JSON.stringify([file, destination])))
       if (sendings.every((sending) => allowed.has(sending))) return true
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
-      denied ||= (await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files, destinations }, signal)) !== true
+      denied ||= (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
       if (signal.aborted) throw new Error("cancelled")
       if (!denied) for (const sending of sendings) allowed.add(sending)
       return !denied
@@ -936,7 +944,8 @@ export class RunScheduler {
     const files = [...new Set(real.values())]
     if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
     return {
-      readFile: (file) => readRunFile(file, (found) => files.includes(found)),
+      // A path the question resolved must still lead to that very file, not to another the user also allowed.
+      readFile: (file) => readRunFile(file, (found) => (real.has(file) ? real.get(file) === found : files.includes(found))),
       beforeSendingFiles: async (named, destination) => {
         // One that was not there at the question has not been asked about, so it is now.
         const files = named.map((file) => real.get(file) ?? file)
