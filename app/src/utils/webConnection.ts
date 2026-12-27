@@ -1,5 +1,9 @@
 import { toast } from "sonner";
-import { WEB_EVENTS_PATH } from "@shared/constants/webInterface";
+import {
+  WEB_EVENTS_PATH,
+  WEB_EVENTS_PROTOCOL,
+} from "@shared/constants/webInterface";
+import { sessionToken } from "./webSession";
 
 type Listener = (payload: unknown) => void;
 
@@ -86,7 +90,7 @@ function dropCalls(): void {
 export function connect(onReconnected: () => void, reconnecting = false): void {
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
-  const opening = new WebSocket(url);
+  const opening = new WebSocket(url, [WEB_EVENTS_PROTOCOL, sessionToken()]);
   socket = opening;
   opening.onopen = () => {
     open = true;

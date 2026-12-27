@@ -32,6 +32,8 @@ import { BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
 import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
 import { reachableWorkflows } from "./reachable_workflows"
+import { filesSentBy, readRunFile, realFile } from "./run_files"
+import type { RunFilesRequest } from "../services/run_file_permissions"
 import { resolveWorkflowBrowser } from "@shared/browser/resolve_workflow_browser"
 
 const DEFAULT_CONCURRENCY_CAP = 4
@@ -51,6 +53,14 @@ function startedByOf(request: Pick<EnqueueRequest, "agent" | "projectRunId">): R
  */
 export const AGENT_RUN_DENIED_ERROR =
   "Not run: an agent started this run and it was not allowed to send secrets"
+
+/** The run error of a run the user did not let read files on this computer. Fixed text, for the same reasons. */
+export const RUN_FILES_DENIED_ERROR = "Not run: it was not allowed to read files on this computer"
+
+/** Whether the user's answer stopped a run. */
+export function isDeniedByUser(run: Pick<Run, "error">): boolean {
+  return run.error === AGENT_RUN_DENIED_ERROR || run.error === RUN_FILES_DENIED_ERROR
+}
 
 /**
  * What the user answered when an agent-started run asked to send secrets.
@@ -131,6 +141,12 @@ export interface SchedulerDeps {
    * and asks again. Absent: remembered answers hold for the app session only.
    */
   readonly agentRunApprovals?: AgentRunApprovalStore
+  /**
+   * Whether a run may read these files on this computer and send them to these
+   * hosts, each with its scheme. Asked before its first step, whoever started it, and again before a
+   * file goes to a host that was not in the question. Absent: it may read none.
+   */
+  readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -591,7 +607,7 @@ export class RunScheduler {
         )
         if (!approved) {
           if (controller.signal.aborted) throw new Error("cancelled")
-          throw new AgentRunDenied()
+          throw new RunDenied(AGENT_RUN_DENIED_ERROR)
         }
         // The listed hosts are a prediction: an extractor or script can
         // rewrite a variable mid-run, a Call Workflow child has variables of
@@ -600,6 +616,22 @@ export class RunScheduler {
         // request this run and its sub-runs send must reach a listed host.
         http = http.restrictedTo(destinations)
       }
+      // A called workflow's addresses are filled in from its own variables.
+      const destinations = [...reachable.workflows].flatMap(([id, { nodes, variables = {} }]) =>
+        requestDestinations(
+          nodes.filter((node) => filesSentBy([node]).length > 0).map((node) => ({ ...node, config: { url: node.config?.["url"] } })),
+          environmentVariables ?? {},
+          id === workflow.workflowId ? mergedVariables : variables,
+          data,
+          // The scheme counts too: an answer for https is not one for http.
+          (url) => `${url.protocol}//${url.host}`,
+        ),
+      )
+      const files = await this.authorizeFiles(run, reachable.nodes, {
+        workflowName: workflow.name,
+        ...(agent !== undefined ? { agent } : {}),
+        destinations: [...new Set(destinations)],
+      }, controller.signal)
       // Every value this run resolved is scrubbed from whatever leaves the
       // executor — persisted results, node snapshots, progress events — for the
       // run and its Call Workflow sub-runs alike. The executor keeps the real
@@ -621,6 +653,7 @@ export class RunScheduler {
         rng: this.deps.rng,
         http,
         functions: this.deps.functions,
+        ...files,
         ...(environmentVariables ? { environmentVariables } : {}),
         ...(secretResolution.secrets ? { secrets: secretResolution.secrets } : {}),
         ...(data ? { data } : {}),
@@ -714,8 +747,8 @@ export class RunScheduler {
       if (controller.signal.aborted) {
         this.deps.runs.updateStatus(runId, "cancelled")
         this.emitFinished(runId, "cancelled")
-      } else if (error instanceof AgentRunDenied) {
-        this.deps.runs.updateStatus(runId, "failed", AGENT_RUN_DENIED_ERROR)
+      } else if (error instanceof RunDenied) {
+        this.deps.runs.updateStatus(runId, "failed", error.message)
         this.emitFinished(runId, "failed")
       } else {
         const existing = this.deps.runs.getById(runId)
@@ -871,6 +904,48 @@ export class RunScheduler {
   }
 
   /**
+   * How the run reads and sends the files its steps name, once they are
+   * allowed. A file that is not there is not asked about: its step fails, as
+   * any missing file's. A script, an extractor or a redirect can still change
+   * where a file goes, so each sending is held to what was in the question.
+   */
+  private async authorizeFiles(
+    run: Run,
+    nodes: WorkflowGraph["nodes"],
+    shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
+    signal: AbortSignal,
+  ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {
+    const real = new Map<string, string>()
+    for (const file of filesSentBy(nodes)) {
+      const found = await realFile(file).catch(() => undefined)
+      if (found !== undefined) real.set(file, found)
+    }
+    const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
+    const startedTogether = project ?? run.iteration?.groupId ?? run.runId
+    const allowed = new Set<string>()
+    let denied = false
+    const authorize = async (files: readonly string[], destinations: readonly string[]): Promise<boolean> => {
+      const sendings = files.flatMap((file) => destinations.map((destination) => JSON.stringify([file, destination])))
+      if (sendings.every((sending) => allowed.has(sending))) return true
+      // One no is enough: a workflow that goes on after a failed step must not ask again and again.
+      denied ||= (await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files, destinations }, signal)) !== true
+      if (signal.aborted) throw new Error("cancelled")
+      if (!denied) for (const sending of sendings) allowed.add(sending)
+      return !denied
+    }
+    const files = [...new Set(real.values())]
+    if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    return {
+      readFile: (file) => readRunFile(file, (found) => files.includes(found)),
+      beforeSendingFiles: async (named, destination) => {
+        // One that was not there at the question has not been asked about, so it is now.
+        const files = named.map((file) => real.get(file) ?? file)
+        if (!(await authorize(files, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${destination}`)
+      },
+    }
+  }
+
+  /**
    * The approval gate. A remembered answer — this session's or a persisted
    * "Never ask again" — skips the dialog; otherwise the user is asked, and
    * "session"/"always" also remember what they allowed: the agent, the
@@ -989,8 +1064,8 @@ export class RunScheduler {
   }
 }
 
-/** An agent-started run the user did not allow to send its secrets. */
-class AgentRunDenied extends Error {}
+/** A run the user did not allow. The message is the run's error. */
+class RunDenied extends Error {}
 
 /**
  * Where a run's requests go, for the approval prompt and the hosts the
@@ -1005,6 +1080,8 @@ export function requestDestinations(
   environmentVariables: Readonly<Record<string, unknown>>,
   variables: Readonly<Record<string, unknown>>,
   data: Readonly<Record<string, unknown>> = {},
+  /** What of a URL with a host names the destination. */
+  named: (url: URL) => string = (url) => url.host,
 ): string[] {
   const scopes: Record<string, Readonly<Record<string, unknown>>> = { env: environmentVariables, variables, data }
   const destinations = new Set<string>()
@@ -1021,7 +1098,8 @@ export function requestDestinations(
       return typeof value === "string" || typeof value === "number" ? String(value) : match
     })
     try {
-      destinations.add(new URL(filled).host || filled)
+      const parsed = new URL(filled)
+      destinations.add(parsed.host ? named(parsed) : filled)
     } catch {
       destinations.add(filled)
     }

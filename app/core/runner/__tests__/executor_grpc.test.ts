@@ -1,3 +1,7 @@
+import fs from "node:fs"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { WorkflowExecutor, type ExecutorOutput, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
@@ -55,6 +59,27 @@ describe("WorkflowExecutor — gRPC node", () => {
     expect(result.response).toMatchObject({ status: "OK", statusCode: 0, statusMessage: "OK", body: { order_id: "o-42", total: { currency: "EUR", cents: "9007199254740993" } } })
     expect(result.response.headers["x-server"]).toBe("test")
     expect(output.extractedVariables).toMatchObject({ orderId: "o-42", cents: "9007199254740993", trailer: "done", code: "OK" })
+  })
+
+  it.skipIf(process.platform === "win32")("does not connect to a socket file of a program on this computer", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-grpc-"))
+    const socket = path.join(dir, "daemon.sock")
+    let connections = 0
+    const daemon = net.createServer((client) => {
+      connections++
+      client.destroy()
+    })
+    await new Promise<void>((resolve) => daemon.listen(socket, resolve))
+    try {
+      for (const schemaSource of ["proto", "reflection"]) {
+        const output = await executor().executeWorkflow(workflow({ target: `unix:${socket}`, schemaSource, deadline: 2 }))
+        expect(resultOf(output).error).toContain("host and port")
+      }
+      expect(connections).toBe(0)
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve))
+      fs.rmSync(dir, { recursive: true })
+    }
   })
 
   it("fails the node on a non-OK status, naming the code and message", async () => {

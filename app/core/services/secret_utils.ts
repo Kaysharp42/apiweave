@@ -9,7 +9,8 @@
  */
 
 import type { JsonValue } from "@shared/types/JsonValue"
-import { containsCredentialMaterial, isDigitTokenCount, isSecretKey, isTokenCount, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isDigitTokenCount, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, isTokenCount, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { findMarkedPlaces, hideFragment, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
 /** Placeholder written in place of a redacted secret value. */
@@ -51,11 +52,9 @@ export function detectSecretsInValue(value: string): boolean {
   return SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value))
 }
 
-const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/
-
 /** Value-level secret heuristic used by export sanitizers: import patterns plus a bare-JWT check. */
 export function looksLikeSecretValue(value: string): boolean {
-  return detectSecretsInValue(value) || JWT_PATTERN.test(value)
+  return detectSecretsInValue(value) || containsJwt(value)
 }
 
 /**
@@ -87,27 +86,6 @@ export function isSecretReference(value: string): boolean {
   return new RegExp(`^${SECRET_REF_RE.source}$`).test(value)
 }
 
-/**
- * Any `{{...}}` placeholder a runtime interpolates against `env`/`variables`/
- * `prev`/`secrets` — a reference, not a literal. Round-trip redaction by value
- * (not key name) keys off this: a value that is one of these references holds
- * no secret and must survive a read verbatim, so `workflows_get` →
- * `workflows_patch` does not silently clobber `bearer.token: "{{variables.token}}"`,
- * `extractors.token: "response.body.token"`, or `body.password: "{{env.PASSWORD}}"`
- * with the `<SECRET>` literal. `{{funcName(...)}}` is intentionally out of scope: a function call only ever
- * yields a literal value, never the credential shape itself, and including it
- * risked false-positive preservation of opaque strings that happen to wrap in
- * braces.
- */
-// Case-sensitive to match `substituteVariables`, which resolves `varPath.startsWith("env.")`
-// etc. literally — `{{ENV.PASSWORD}}` is not a reference to the runtime, so redaction must
-// not treat it as one either.
-const INDIR_REF_RE = /\{\{\s*(?:env\.|variables\.|prev\b|secrets\.)/
-
-function containsIndirectionRef(value: string): boolean {
-  return INDIR_REF_RE.test(value)
-}
-
 /* ------------------------------------------------------------------------- *
  * Payload redaction contract
  *
@@ -130,47 +108,6 @@ function containsIndirectionRef(value: string): boolean {
  * ------------------------------------------------------------------------- */
 
 /**
- * Key names whose values are withheld from a payload leaving the app. Matched
- * against a camelCase-normalized key, so `apiKeys`, `userTokens` and
- * `masterKek` are caught the same way their snake_case spellings are.
- */
-const SYNC_SENSITIVE_NAME_RE = /(?:^|[_-])(token|password|secret|api[_-]?key|private[_-]?key|client[_-]?secret|credential)s?$/
-
-/**
- * Exact names that carry credentials without matching the pattern above:
- * transport auth/session headers, and this app's own vault field names (a
- * payload naming one of those is either a bug or a hostile import).
- * Exact-match on purpose — `cookies` is the config array holding cookie
- * entries, not a credential, and must survive.
- */
-const SYNC_SENSITIVE_EXACT: ReadonlySet<string> = new Set([
-  "authorization", "cookie", "set-cookie", "session", "sessionid", "sid", "jwt", "otp", "cvv",
-  "ciphertext", "plaintext", "kek", "dek", "master_kek", "wrapped_dek", "hmac_secret",
-  "secret_value", "encrypted_value", "encrypted_private_key",
-])
-
-/** True if a redacted payload must not carry a literal value under this key name. */
-export function isSyncSensitiveKey(key: string): boolean {
-  const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").trim().toLowerCase()
-  return isSecretKey(key) || SYNC_SENSITIVE_NAME_RE.test(normalized) || SYNC_SENSITIVE_EXACT.has(normalized)
-}
-
-/**
- * What a header, field or parameter of a sent request is also hidden for,
- * anywhere in its name. Only for sent requests: exports and Git sync do not read it.
- */
-const SENT_SENSITIVE_NAME_RE = /token|password|passwd|pwd|passphrase|secret|api[_-]?key|private[_-]?key|(?:access|auth)[_-]?key|credential|session|signature|authorization|authentication|cookie|jwt/i
-
-/**
- * True if run history, a bundle and an agent must not see the value under this
- * name of a sent request. Wider than the export rule: a request is only read,
- * never run again, so hiding too much costs less than hiding too little.
- */
-export function isSentSensitiveName(name: string): boolean {
-  return isSyncSensitiveKey(name) || SENT_SENSITIVE_NAME_RE.test(name)
-}
-
-/**
  * Lowercase stem a per-call placeholder is built from. Lowercase on purpose: a
  * reference in a URL *host* is normalised to lowercase by `URL`, and a
  * mixed-case token would come back unmatchable. A per-call random suffix makes
@@ -191,15 +128,6 @@ export function isEmptySyncValue(value: unknown): boolean {
 }
 
 /**
- * The one non-empty shape allowed under a sync-sensitive key: a value wired to
- * an `{{env.*}}`/`{{variables.*}}`/`{{prev...}}`/`{{secrets.*}}` slot on the
- * receiving machine, carrying no credential material of its own.
- */
-export function isCredentialFreeReference(value: unknown): boolean {
-  return typeof value === "string" && containsIndirectionRef(value) && !containsCredentialMaterial(value)
-}
-
-/**
  * The reference-preserving replacement shared by every redaction surface: a
  * credential-free `{{...}}` indirection keeps its value, everything else is
  * written back as `blank` (the empty string, `<SECRET>`, or `[FILTERED]`). Keeping
@@ -208,17 +136,6 @@ export function isCredentialFreeReference(value: unknown): boolean {
  */
 export function referenceOrBlank(value: unknown, blank: string): JsonValue {
   return isCredentialFreeReference(value) ? (value as JsonValue) : blank
-}
-
-/**
- * True when a string is nothing but `{{...}}` references (whitespace aside).
- * Cookie values are held to this stricter bar than a header's `Bearer
- * {{...}}`: session material can hide behind one appended reference, so only a
- * value that is purely a slot survives.
- */
-export function isReferenceOnlyValue(value: string): boolean {
-  const trimmed = value.trim()
-  return trimmed.length > 0 && trimmed.replace(REF_SPAN_RE, "").trim() === ""
 }
 
 const TEMPLATED_URL_START_RE = /^\s*\{\{[^{}]*\}\}/
@@ -474,7 +391,7 @@ export const SECRET_REFERENCE_AUTH_FIELDS: ReadonlyArray<readonly [string, reado
   ["jwt", ["secret"]],
 ]
 
-function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>): Record<string, JsonValue> {
+function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>, blank: string): Record<string, JsonValue> {
   const sanitized: Record<string, JsonValue> = { ...auth }
   const { bearer, basic, apiKey } = sanitized
   const leaf = (value: string): JsonValue => (isCredentialFreeReference(value) ? value : SECRET_PLACEHOLDER)
@@ -488,12 +405,15 @@ function sanitizeAuthConfigForExport(auth: Record<string, JsonValue>): Record<st
     sanitized["apiKey"] = { ...apiKey, value: leaf(apiKey["value"]) }
   }
   // These secret fields hold only `{{secrets.NAME}}` references (the schema
-  // refuses a literal); anything else blanks to "" so the bundle still imports.
+  // refuses a literal); anything else takes `blank`, which an export leaves
+  // empty so the bundle still imports.
   for (const [type, fields] of SECRET_REFERENCE_AUTH_FIELDS) {
     const config = sanitized[type]
     if (!isRecord(config)) continue
     const redacted = { ...config }
-    for (const field of fields) if (config[field] !== undefined) redacted[field] = referenceOrBlank(config[field], "")
+    for (const field of fields) {
+      if (config[field] !== undefined && config[field] !== "") redacted[field] = referenceOrBlank(config[field], blank)
+    }
     sanitized[type] = redacted
   }
   return sanitized
@@ -645,8 +565,9 @@ function sanitizeBodyForAgentRead(body: string): string {
  * {@link sanitizeUrlWithReferences}). A value that does not parse as a URL is
  * withheld whole only when it carries credential material.
  *
- * Applied to every field named `url` in an export and in an agent read, and to
- * a browser step's address-valued evidence in an agent read (`run_evidence.ts`).
+ * Applied to every field named `url` in an export, and to a browser step's
+ * address-valued evidence in an agent read (`run_evidence.ts`). An agent read of
+ * a `url` field marks what this drops, and reads the fragment instead.
  * `keepsCounts` leaves the digits of a token count in the query.
  */
 export function sanitizeUrlForExport(value: string, keepsCounts = false): string {
@@ -673,7 +594,14 @@ export function sanitizeUrlWithReferences(
   value: string,
   blank: string,
   isSensitiveKey: (key: string, value: string) => boolean,
+  removed = "",
 ): string {
+  // A marked copy is read and saved again: a route such as `#/login` has to survive it.
+  const hash = removed === "" ? -1 : value.indexOf("#")
+  if (hash >= 0) {
+    const address = value.slice(0, hash)
+    return sanitizeUrlWithReferences(address, blank, isSensitiveKey, removed) + hideFragment(address, value.slice(hash), removed)
+  }
   const { tokenized, restore } = tokenizeUrlReferences(value)
   const parsed = parseTokenizedUrl(tokenized, value)
   if (parsed === undefined) {
@@ -681,7 +609,7 @@ export function sanitizeUrlWithReferences(
   }
   const { url, syntheticScheme } = parsed
 
-  const componentsChanged = redactUrlComponents(url)
+  const componentsChanged = redactUrlComponents(url, removed, restore)
   const queryChanged = redactUrlQueryParams(url, blank, isSensitiveKey, restore)
   if (!componentsChanged && !queryChanged) {
     return value
@@ -731,11 +659,17 @@ function parseTokenizedUrl(
   }
 }
 
-/** Strip userinfo, fragment and any credential-looking path segment. Returns whether it changed anything. */
-function redactUrlComponents(url: URL): boolean {
+/**
+ * Strip userinfo, fragment and any credential-looking path segment, putting
+ * `mark` where a login or a segment was; a marked copy brings no fragment here,
+ * and keeps a login made of references only.
+ * Returns whether it changed anything.
+ */
+function redactUrlComponents(url: URL, mark: string, restore: (text: string) => string): boolean {
   let changed = false
-  if (url.username !== "" || url.password !== "") {
-    url.username = ""
+  const login = [url.username, url.password].filter((part) => part !== "")
+  if (login.length > 0 && (mark === "" || !login.every((part) => isReferenceOnlyValue(restore(part))))) {
+    url.username = mark
     url.password = ""
     changed = true
   }
@@ -745,7 +679,7 @@ function redactUrlComponents(url: URL): boolean {
   }
   const sanitizedPath = url.pathname
     .split("/")
-    .map((segment) => (containsCredentialMaterial(segment) ? "" : segment))
+    .map((segment) => (containsCredentialMaterial(segment) ? mark : segment))
     .join("/")
   if (sanitizedPath !== url.pathname) {
     url.pathname = sanitizedPath
@@ -836,9 +770,34 @@ export function sanitizeExportValueBeforeCounts(data: JsonValue): JsonValue {
  * flattens every body to `<SECRET>`, this mode keeps the entry with a redacted
  * value and redacts bodies leaf-by-leaf. See {@link sanitizeKeyValueArray} and
  * {@link sanitizeBodyForAgentRead}.
+ *
+ * On top of that, what a user typed is read by the same rules as the AI prompt
+ * of the JSON editor: by name in every kind of body, script and browser step.
  */
 export function sanitizeAgentReadValue(data: JsonValue): JsonValue {
-  return sanitizeValue(data, "agent-read")
+  return hideTypedContent(sanitizeValue(data, "agent-read"))
+}
+
+/** The fields of a response that hold what a user typed into a workflow, a preset or an environment. */
+const TYPED_CONTENT_FIELDS: ReadonlySet<string> = new Set(["config", "variables", "label", "description", "swaggerDocUrl"])
+
+function hideTypedContent(data: JsonValue): JsonValue {
+  if (Array.isArray(data)) return data.map(hideTypedContent)
+  if (!isRecord(data)) return data
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [
+    key,
+    TYPED_CONTENT_FIELDS.has(key)
+      ? hideWorkflowCredentials(value, SECRET_PLACEHOLDER, key) as JsonValue
+      : hideTypedContent(value),
+  ]))
+}
+
+/**
+ * What stands where something is taken out of a structure. A read may be written
+ * back, which must be refused rather than lose what was there; an export drops it.
+ */
+function removedMark(mode: SanitizeMode): string {
+  return mode === "agent-read" ? SECRET_PLACEHOLDER : ""
 }
 
 /**
@@ -848,7 +807,7 @@ export function sanitizeAgentReadValue(data: JsonValue): JsonValue {
  * field is one entry instead of another branch.
  */
 const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: SanitizeMode) => JsonValue | undefined>> = {
-  auth: (value) => (isRecord(value) ? sanitizeAuthConfigForExport(value) : undefined),
+  auth: (value, mode) => (isRecord(value) ? sanitizeAuthConfigForExport(value, removedMark(mode)) : undefined),
   fileUploads: (value) => (Array.isArray(value) ? sanitizeFileUploadsForExport(value) : undefined),
   cookies: (value, mode) => (Array.isArray(value) ? sanitizeKeyValueArray(value, true, mode) : undefined),
   // Extractor values are response paths ("response.body.data.access_token") by
@@ -857,7 +816,9 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // The path itself is still scanned: a credential pasted as a path is withheld
   // so it cannot ride an export bundle.
   extractors: (value) => (isRecord(value) ? sanitizeExtractorValues(value, SECRET_PLACEHOLDER) : undefined),
-  url: (value, mode) => (typeof value === "string" ? sanitizeUrlForExport(value, mode !== "export-before-counts") : undefined),
+  url: (value, mode) => typeof value === "string"
+    ? sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, mode === "export-before-counts" ? isSecretKey : isSecretParameter, removedMark(mode))
+    : undefined,
   // Export redacts a body leaf-by-leaf rather than flattening it to the
   // placeholder. A body is workflow config, and the bundle it lands in is what
   // rebuilds that workflow on another machine — flattening loses every request
@@ -898,9 +859,10 @@ function sanitizeField(key: string, value: JsonValue, mode: SanitizeMode): JsonV
   return undefined
 }
 
-function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
+/** `typed` says that `data` is inside a field a user typed into, which a reader may write back. */
+function sanitizeValue(data: JsonValue, mode: SanitizeMode, typed = false): JsonValue {
   if (Array.isArray(data)) {
-    return data.map((item) => sanitizeValue(item, mode))
+    return data.map((item) => sanitizeValue(item, mode, typed))
   }
   if (!isRecord(data)) {
     return data
@@ -908,9 +870,11 @@ function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
   const sanitized: Record<string, JsonValue> = {}
   for (const [key, value] of Object.entries(data)) {
     if (isForbiddenSecretStorageKey(key)) {
+      // Elsewhere such a key can be a node's id, and is left out as before.
+      if (typed && removedMark(mode) !== "") sanitized[key] = removedMark(mode)
       continue
     }
-    sanitized[key] = sanitizeField(key, value, mode) ?? sanitizeValue(value, mode)
+    sanitized[key] = sanitizeField(key, value, mode) ?? sanitizeValue(value, mode, typed || TYPED_CONTENT_FIELDS.has(key))
   }
   return sanitized
 }
@@ -925,18 +889,7 @@ function sanitizeValue(data: JsonValue, mode: SanitizeMode): JsonValue {
  * caller can name them instead of failing with "invalid input".
  */
 export function findRedactedPlaceholders(data: JsonValue, basePath = ""): string[] {
-  if (typeof data === "string") {
-    return data.includes(SECRET_PLACEHOLDER) ? [basePath === "" ? "(root)" : basePath] : []
-  }
-  if (Array.isArray(data)) {
-    return data.flatMap((item, index) => findRedactedPlaceholders(item, `${basePath}[${index}]`))
-  }
-  if (isRecord(data)) {
-    return Object.entries(data).flatMap(([key, value]) =>
-      findRedactedPlaceholders(value, basePath === "" ? key : `${basePath}.${key}`),
-    )
-  }
-  return []
+  return findMarkedPlaces(data, SECRET_PLACEHOLDER, basePath)
 }
 
 /** A secret reference recorded in an export bundle (name + which scope owns it). */

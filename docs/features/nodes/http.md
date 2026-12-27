@@ -163,6 +163,26 @@ The **Body** tab's **Body type** picker offers **None**, **JSON**, **Raw**, **Fo
 | **JSON-RPC** | A JSON-RPC 2.0 method, params and optional notification |
 | **SOAP** | A SOAP 1.1 or 1.2 envelope with an optional action |
 
+### Files
+
+A **Form-data** row of type **File**, and a **Binary** body of type **Local file path**, hold the path of a file on this computer. The file is read when the workflow runs.
+
+A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names every file the paths really lead to, and every host they go to, with `http` or `https` and the port. It also asks when an agent started the run.
+
+An answer is about hosts, not full addresses: **it holds for every address on that host**. On a host that many people share, such as file storage, code hosting or a chat service, somebody who changes the workflow can send the same file to their own place on it without a new question. `http` and `https` count as different hosts.
+
+- **Don't run** stops the run before it sends anything. It also answers for every other run started with it, such as the other rows of a data file. So does no answer within 2 minutes, also for a run an agent started.
+- **Allow once** answers for this run, and for the same files and hosts in all rows of a data-driven or load run and all workflows of a project run.
+- **Always allow in this workspace** is remembered on this computer, never in the repository or an export, until you delete the workspace. A workflow that later sends the file to another host asks again. An agent's runs have an answer of their own.
+
+Some hosts are only known while the workflow runs, for example after a script or a redirect. The dialog says so when it can tell. Before a file goes to a host you were not shown, APIWeave asks again, and without a yes the step fails and the file is not sent.
+
+What a host answers is no longer held to this: if it sends the file's content back, a later step can send that answer anywhere.
+
+With many files or hosts, or long ones, APIWeave asks in turns. A file path longer than 400 characters or a host longer than 270 cannot be shown in full (Chinese and Japanese characters count twice), so the run is not started.
+
+A file embedded as base64 is part of the workflow, so there is no question. In CI there is nobody to ask: see [files the tests may read](../../guides/ci.md#files-the-tests-may-read).
+
 ### GraphQL
 
 Choose **GraphQL** as the body type to write a **Query**, its **Variables** and, optionally, an **Operation name**, in separate editors. The request is sent the way [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/) describes:
@@ -305,9 +325,9 @@ A run keeps what an HTTP request really sent, and the **Request** tab of the ste
 
 - Every secret the run knows, wherever it appears, also when the request encodes it (JSON escapes, URL encoding, base64), and every token the run fetched or signed.
 - `Authorization`, `Cookie` and every header or query parameter the **Auth** tab adds, whatever their value.
-- **By name**, the value of a header, a query parameter or a body field whose name contains `token`, `secret`, `password`, `passwd`, `pwd`, `passphrase`, `api key`, `private key`, `access key`, `auth key`, `credential`, `session`, `signature`, `authorization`, `authentication`, `cookie` or `jwt`, as well as the names an export withholds. In an address also `code`, `ticket`, `SAMLResponse`, `key` and `sig`, and a user name and password before the host.
+- **By name**, the value of a header, a query parameter or a body field whose name contains `token`, `secret`, `password`, `passwd`, `pwd`, `passphrase`, `api key`, `private key`, `access key`, `auth key`, `credential`, `session`, `signature`, `authorization`, `authentication`, `cookie` or `jwt`, or has `pass`, `passcode`, `pin`, `totp`, `otp`, `pw` or `creds` as a whole word, or `AccountKey`, `signingKey`, `encryptionKey`, `primaryKey` or `secondaryKey` as whole words, or ends in the word `auth`, as well as the names an export withholds. In an address also `code`, `ticket`, `SAMLResponse`, `key` and `sig`, and a user name and password before the host.
 
-Hiding by name works in JSON, form-encoded, multipart, XML and GraphQL bodies, also JSON inside a form field. Only the value is replaced; the rest of the body stays as it was sent. An empty value, `null`, `true`, `false` and a `{{…}}` placeholder that nothing filled stay visible. A count of tokens stays visible: under a name that ends in `tokens` or `token_count`, such as `max_tokens`, `totalTokens` or `x-ratelimit-remaining-tokens`, a plain number is shown, and text is hidden as usual, also `"50"` in quotes in JSON. A name such as `session_timeout` contains one of these words and is hidden. To see a hidden value, look at the step, or at its row in your [data file](../data-driven-runs.md).
+Hiding by name works in JSON, form-encoded, multipart, XML and GraphQL bodies, also JSON inside a form field, on a `name: value` line of its own and in a `{"name": …, "value": …}` pair. Only the value is replaced; the rest of the body stays as it was sent. An empty value, `null`, `true`, `false` and a `{{…}}` placeholder that nothing filled stay visible. A count of tokens stays visible: under a name that ends in `tokens` or `token_count`, such as `max_tokens`, `totalTokens` or `x-ratelimit-remaining-tokens`, a plain number is shown, and text is hidden as usual, also `"50"` in quotes in JSON. A name that only says something about a credential, such as `token_type` or `session_timeout`, is shown. To see a hidden value, look at the step, or at its row in your [data file](../data-driven-runs.md).
 
 **Still visible:** a credential under any other name cannot be told from any other value, and neither can personal data. That includes the rows of a data file: a value from `{{data.…}}` is stored with the request that sent it unless its name hides it. A secret shorter than four characters is not masked either. Keep credentials in [secrets](../environments-and-secrets.md) or the **Auth** tab.
 
