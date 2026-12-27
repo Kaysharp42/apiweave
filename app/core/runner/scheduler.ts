@@ -143,7 +143,7 @@ export interface SchedulerDeps {
   readonly agentRunApprovals?: AgentRunApprovalStore
   /**
    * Whether a run may read these files on this computer and send them to these
-   * hosts. Asked before its first step, whoever started it, and again before a
+   * hosts, each with its scheme. Asked before its first step, whoever started it, and again before a
    * file goes to a host that was not in the question. Absent: it may read none.
    */
   readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
@@ -613,6 +613,8 @@ export class RunScheduler {
           environmentVariables ?? {},
           id === workflow.workflowId ? mergedVariables : variables,
           data,
+          // The scheme counts too: an answer for https is not one for http.
+          (url) => `${url.protocol}//${url.host}`,
         ),
       )
       const files = await this.authorizeFiles(run, reachable.nodes, {
@@ -922,9 +924,10 @@ export class RunScheduler {
     if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
     return {
       readFile: (file) => readRunFile(file, (found) => files.includes(found)),
-      beforeSendingFiles: async (named, host) => {
-        const files = named.flatMap((file) => real.get(file) ?? [])
-        if (!(await authorize(files, [host]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${host}`)
+      beforeSendingFiles: async (named, destination) => {
+        // One that was not there at the question has not been asked about, so it is now.
+        const files = named.map((file) => real.get(file) ?? file)
+        if (!(await authorize(files, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${destination}`)
       },
     }
   }
@@ -1064,6 +1067,8 @@ export function requestDestinations(
   environmentVariables: Readonly<Record<string, unknown>>,
   variables: Readonly<Record<string, unknown>>,
   data: Readonly<Record<string, unknown>> = {},
+  /** What of a URL with a host names the destination. */
+  named: (url: URL) => string = (url) => url.host,
 ): string[] {
   const scopes: Record<string, Readonly<Record<string, unknown>>> = { env: environmentVariables, variables, data }
   const destinations = new Set<string>()
@@ -1080,7 +1085,8 @@ export function requestDestinations(
       return typeof value === "string" || typeof value === "number" ? String(value) : match
     })
     try {
-      destinations.add(new URL(filled).host || filled)
+      const parsed = new URL(filled)
+      destinations.add(parsed.host ? named(parsed) : filled)
     } catch {
       destinations.add(filled)
     }

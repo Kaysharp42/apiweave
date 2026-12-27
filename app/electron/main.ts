@@ -135,7 +135,7 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "./agent_run_approval"
-import { RUN_FILES_BUTTONS, RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run_files_question"
+import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run_files_question"
 import { RunFilePermissions, type RunFilesDecision } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
@@ -873,7 +873,6 @@ if (!hasSingleInstanceLock) {
         const options: Electron.MessageBoxOptions = {
           type: "warning",
           ...question,
-          buttons: [...RUN_FILES_BUTTONS],
           defaultId: 0,
           cancelId: 0,
           noLink: true,

@@ -57,8 +57,8 @@ export type SafeFetchOptions = {
    * header) — whether or not a jar is in use. Never the values.
    */
   readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
-  /** Asked before each hop that carries the body, with the host it goes to; rejects to keep the body from it. */
-  readonly beforeBody?: (host: string) => Promise<void>
+  /** Asked before each hop that carries the body, with the origin it goes to; rejects to keep the body from it. */
+  readonly beforeBody?: (origin: string) => Promise<void>
   /** What a redirect that leaves the origin must not take along, beside Authorization, Cookie and Proxy-Authorization. */
   readonly originBound?: OriginBound
 }
@@ -228,7 +228,7 @@ export class SafeHttp {
       const host = new URL(currentUrl).host
       this.assertHostAllowed(host)
       if (opts.beforeBody && requestInit.body != null) {
-        await opts.beforeBody(host)
+        await opts.beforeBody(new URL(currentUrl).origin)
         // The user may have been asked, and the time to answer is not the request's.
         requestInit = { ...requestInit, signal: composeAbortSignal(opts.timeoutMs ?? this.timeoutMs, init.signal) }
       }

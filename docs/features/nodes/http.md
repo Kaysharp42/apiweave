@@ -166,13 +166,19 @@ The **Body** tab's **Body type** picker offers **None**, **JSON**, **Raw**, **Fo
 
 A **Form-data** row of type **File**, and a **Binary** body of type **Local file path**, hold the path of a file on this computer. The file is read when the workflow runs.
 
-A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names every file the paths really lead to, and every address they go to. With more than eight files or addresses it asks in turns. It also asks when an agent started the run.
+A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names every file the paths really lead to, and every host they go to, with `http` or `https` and the port. It also asks when an agent started the run.
 
-- **Don't run** stops the run before it sends anything. So does no answer within 2 minutes, also for a run an agent started.
-- **Allow once** answers for this run, and for the same files and addresses in all rows of a data-driven or load run and all workflows of a project run.
-- **Always allow in this workspace** is remembered on this computer, never in the repository or an export, until you delete the workspace. It holds for the files and addresses the dialog showed: a workflow that later sends the file somewhere else asks again. An agent's runs have an answer of their own.
+An answer is about hosts, not full addresses: **it holds for every address on that host**. On a host that many people share, such as file storage, code hosting or a chat service, somebody who changes the workflow can send the same file to their own place on it without a new question. `http` and `https` count as different hosts.
 
-Some addresses are only known while the workflow runs, for example after a script or a redirect. The dialog says so when it can tell. Before a file goes to an address you were not shown, APIWeave asks again, and without a yes the step fails and the file is not sent.
+- **Don't run** stops the run before it sends anything. It also answers for every other run started with it, such as the other rows of a data file. So does no answer within 2 minutes, also for a run an agent started.
+- **Allow once** answers for this run, and for the same files and hosts in all rows of a data-driven or load run and all workflows of a project run.
+- **Always allow in this workspace** is remembered on this computer, never in the repository or an export, until you delete the workspace. A workflow that later sends the file to another host asks again. An agent's runs have an answer of their own.
+
+Some hosts are only known while the workflow runs, for example after a script or a redirect. The dialog says so when it can tell. Before a file goes to a host you were not shown, APIWeave asks again, and without a yes the step fails and the file is not sent.
+
+What a host answers is no longer held to this: if it sends the file's content back, a later step can send that answer anywhere.
+
+With many files or hosts, or long ones, APIWeave asks in turns. A file path longer than 400 characters or a host longer than 270 cannot be shown in full (Chinese and Japanese characters count twice), so the run is not started.
 
 A file embedded as base64 is part of the workflow, so there is no question. In CI there is nobody to ask: see [files the tests may read](../../guides/ci.md#files-the-tests-may-read).
 
