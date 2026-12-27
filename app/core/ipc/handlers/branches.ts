@@ -2,12 +2,15 @@ import { z } from "zod"
 import type { AgentBranchChange, BranchReview, GitBranchRefusal, GitMergePick } from "@shared/types"
 import type { GitMergeState } from "@shared/types/GitMergeState"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
+import { hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
+import { splitPath } from "@shared/workspace-repo/paths"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { GitError, GitIdentityMissingError } from "../../git/git_errors"
 import { awaitWithin } from "../../git/git_process"
 import type { AgentGitCall, GitSyncService } from "../../git/git_sync_service"
 import { getLogger } from "../../logging/logger"
 import { movedMessage } from "../../mcp/agent_branch_guard"
+import { SECRET_PLACEHOLDER } from "../../services/secret_utils"
 import { ConflictError } from "../errors"
 import type { HandlerContext } from "../router"
 import type { IpcRouter } from "../router"
@@ -455,6 +458,25 @@ function placeOf({ recordId, path }: { readonly recordId: string; readonly path:
   return `${recordId}\n${path}`
 }
 
+/** A conflict, or a pick for one, with the credentials in the pieces of the record it holds hidden. */
+function hidden<T extends { readonly path: string }>(record: T, keys: readonly string[]): T {
+  const entry: Record<string, unknown> = { ...record }
+  for (const key of keys) {
+    if (entry[key] !== undefined) entry[key] = hiddenPiece(record.path, entry[key])
+  }
+  return entry as T
+}
+
+function hiddenPiece(path: string, value: unknown): unknown {
+  // A step's value or text does not say by itself whether it is typed into a password box.
+  if (/(?:^|\.)config\.(?:.*\.)?(?:value|text)$/.test(path)) return SECRET_PLACEHOLDER
+  // Put back under the names of its path, so that they are judged with it.
+  const names = splitPath(path)
+  let read = hideWorkflowCredentials(names.reduceRight((inner, name) => ({ [name]: inner }), value), SECRET_PLACEHOLDER)
+  for (const name of names) read = (read as Record<string, unknown>)[name]
+  return read
+}
+
 /** `record` with any of these values that is too long cut to a piece of its JSON. */
 function cut(record: object, keys: readonly string[]): Record<string, unknown> {
   const entry: Record<string, unknown> = { ...record }
@@ -476,10 +498,10 @@ function conflictResult(state: GitMergeState, here: { readonly branch: string; r
   return {
     ...here,
     merged: false,
-    conflicts: unsettled.slice(0, LIST_LIMIT).map((conflict) => cut(conflict, ["base", "ours", "theirs"])),
+    conflicts: unsettled.slice(0, LIST_LIMIT).map((conflict) => cut(hidden(conflict, ["base", "ours", "theirs"]), ["base", "ours", "theirs"])),
     moreConflicts: Math.max(0, unsettled.length - LIST_LIMIT),
     pickedConflicts,
-    picks: picks.slice(0, LIST_LIMIT).map((one) => cut(one, ["value"])),
+    picks: picks.slice(0, LIST_LIMIT).map((one) => cut(hidden(one, ["value"]), ["value"])),
     message: [
       `Updating ${here.branch} from ${here.mainBranch} conflicts. In each, ours is ${here.branch} and theirs is ${here.mainBranch}.`,
       "Call branches_merge again with picks, one per conflict ({recordId, path, side} or {recordId, path, value}); ask the user when it is not clear which to keep.",

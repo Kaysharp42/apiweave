@@ -11,6 +11,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **MCP reads hide credentials typed into a workflow in every kind of body and step.** Earlier versions showed a connected agent some of them, for example in a JSON body with an unquoted `{{...}}` reference, a SOAP, gRPC or WebSocket message or a browser step. Keep credentials in secrets, and replace any that an agent may have read.
+
+### Fixed
+
+- **The AI prompt of the JSON editor includes the current workflow** when **Include current workflow JSON (for updating)** is ticked, with its credentials hidden. No released version put the workflow into the prompt.
+
 ## [1.7.1] — 2026-12-26
 
 ### Security
