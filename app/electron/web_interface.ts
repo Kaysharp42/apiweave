@@ -1,3 +1,4 @@
+import { clipboard } from "electron"
 import type { WebInterfaceStatus } from "@shared/types/WebInterfaceStatus"
 import { WEB_INTERFACE_CHANNELS } from "../core/ipc/channels"
 import type { IpcRouter } from "../core/ipc/router"
@@ -75,6 +76,10 @@ export class WebInterface {
     return this.options.openExternal(this.host.signInUrl())
   }
 
+  copySignInLink(): void {
+    clipboard.writeText(this.host.signInUrl())
+  }
+
   publish(channel: string, payload: unknown): void {
     this.host.publish(channel, payload)
   }
@@ -115,4 +120,5 @@ export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handl
     (enabled: unknown) => web.setEnabled(enabled === true),
   )
   calls.handle(WEB_INTERFACE_CHANNELS.openInBrowser, () => web.openInBrowser())
+  calls.handle(WEB_INTERFACE_CHANNELS.copySignInLink, () => web.copySignInLink())
 }
