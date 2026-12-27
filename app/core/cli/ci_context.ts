@@ -246,7 +246,7 @@ function readAzure(env: Env): CiContext {
     runId: buildId,
     attempt: text(env, "SYSTEM_JOBATTEMPT"),
     jobId: text(env, "SYSTEM_JOBID"),
-    jobName: text(env, "SYSTEM_JOBDISPLAYNAME"),
+    jobName: jobNameOf(text(env, "SYSTEM_STAGENAME"), text(env, "SYSTEM_JOBDISPLAYNAME")),
     runner: text(env, "AGENT_NAME"),
     trigger: triggerOf(text(env, "BUILD_REASON"), { IndividualCI: "push", BatchedCI: "push", PullRequest: "pull-request", Schedule: "schedule", Manual: "manual" }),
     repository: text(env, "BUILD_REPOSITORY_URI"),
@@ -268,6 +268,12 @@ function readAzure(env: Env): CiContext {
     pullRequest: text(env, "SYSTEM_PULLREQUEST_PULLREQUESTNUMBER") ?? text(env, "SYSTEM_PULLREQUEST_PULLREQUESTID"),
     fork: fork === "true" ? true : fork === "false" ? false : undefined,
   }
+}
+
+/** Two stages often have a job of the same name, so the stage comes first. Azure's implicit stage has no name worth showing. */
+function jobNameOf(stage: string | undefined, job: string | undefined): string | undefined {
+  if (job === undefined) return undefined
+  return stage === undefined || stage === "__default" ? job : `${stage} / ${job}`
 }
 
 function readBitbucket(env: Env): CiContext {

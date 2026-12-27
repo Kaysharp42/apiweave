@@ -32,6 +32,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **`apiweave run` uses less memory in long browser suites.** Screenshots wait in a temporary folder until `--evidence-dir` writes them, and are not kept at all without it.
 - **Recording a run's video asks less of the machine on pages that keep changing.** The browser is now asked for about twelve pictures a second, instead of having most of what it makes thrown away.
 - **A run's video always plays every step.** In a run of more than 40 steps, passed steps were shortened to one scene unless you turned on **Every step**, so a long passed run was little more than its result. The videos of long runs are now minutes long, and quick browser steps that check nothing, such as a key press, take less time in them. A project run's video still shortens passed steps, and keeps **Every step**.
+- **On Azure Pipelines, a run bundle names the stage with the job.** `ci.jobName` reads `<stage> / <job>`, such as `Web / E2E`, so jobs of the same name in two stages can be told apart. A job in the implicit stage keeps its name alone.
 
 ### Fixed
 
