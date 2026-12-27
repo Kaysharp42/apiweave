@@ -96,6 +96,8 @@ export class WorkspaceRepository {
   public delete(workspaceId: string): boolean {
     const deleted = this.store.delete("DELETE FROM workspaces WHERE id = ?", [workspaceId]).changes > 0
     this.clearCodeFolder(workspaceId)
+    // A repository opened later may carry the same id, and must not be trusted for it.
+    deleteSetting(this.store, allowedRunFilesKey(workspaceId))
     if (deleted) this.notifyChanged(workspaceId)
     return deleted
   }
@@ -128,12 +130,24 @@ export class WorkspaceRepository {
     deleteSetting(this.store, codeFolderKey(workspaceId))
   }
 
+  // What the user always lets the workspace's runs send. On this computer only,
+  // like the code folder: a repository must not answer for the user.
+  public getAllowedRunFiles(workspaceId: string): string | undefined {
+    return getSetting(this.store, allowedRunFilesKey(workspaceId))
+  }
+
+  public setAllowedRunFiles(workspaceId: string, allowed: string): void {
+    // Deleted while the question was open: nothing would remove the entry.
+    if (this.getById(workspaceId) !== undefined) setSetting(this.store, allowedRunFilesKey(workspaceId), allowed)
+  }
+
   private notifyChanged(workspaceId: string): void {
     notifyWorkspaceWrite(this.store, this.onChanged, workspaceId, "workspace-notify")
   }
 }
 
 const codeFolderKey = (workspaceId: string): string => `workspaces.code_folder.${workspaceId}`
+const allowedRunFilesKey = (workspaceId: string): string => `workspaces.allowed_run_files.${workspaceId}`
 
 function rowToWorkspace(row: WorkspaceRow): Workspace {
   const settings = parseJson<WorkspaceSettings>(row.settings_json)

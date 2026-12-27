@@ -167,11 +167,13 @@ The **Body** tab's **Body type** picker offers **None**, **JSON**, **Raw**, **Fo
 
 A **Form-data** row of type **File**, and a **Binary** body of type **Local file path**, hold the path of a file on this computer. The file is read when the workflow runs.
 
-A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names the file the path really leads to, and where the workflow sends its requests. It also asks when an agent started the run.
+A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names every file the paths really lead to, and every address they go to. With more than eight files or addresses it asks in turns. It also asks when an agent started the run.
 
-- **Don't run** stops the run before it sends anything. So does no answer within 2 minutes.
-- **Allow once** answers for this run, and for all rows of a data-driven or load run and all workflows of a project run.
-- **Always allow in this workspace** is remembered on this computer, never in the repository or an export. It also covers later changes to the workflows, including where they send the file. An agent's runs have an answer of their own.
+- **Don't run** stops the run before it sends anything. So does no answer within 2 minutes, also for a run an agent started.
+- **Allow once** answers for this run, and for the same files and addresses in all rows of a data-driven or load run and all workflows of a project run.
+- **Always allow in this workspace** is remembered on this computer, never in the repository or an export, until you delete the workspace. It holds for the files and addresses the dialog showed: a workflow that later sends the file somewhere else asks again. An agent's runs have an answer of their own.
+
+Some addresses are only known while the workflow runs, for example after a script or a redirect. The dialog says so when it can tell. Before a file goes to an address you were not shown, APIWeave asks again, and without a yes the step fails and the file is not sent.
 
 A file embedded as base64 is part of the workflow, so there is no question. In CI there is nobody to ask: see [files the tests may read](../../guides/ci.md#files-the-tests-may-read).
 

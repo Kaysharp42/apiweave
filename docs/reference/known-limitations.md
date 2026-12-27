@@ -548,7 +548,8 @@ browser, and a wildcard host entry is skipped there.
 
 - **An answer to always allow a file cannot be taken back one by one.** There is
   no list of [the files a workspace may send](../features/nodes/http.md#files).
-  It ends when the file is moved.
+  It ends when the file is moved, when the workflow sends it somewhere else, and
+  when the workspace is deleted.
 
 ## Web Interface
 

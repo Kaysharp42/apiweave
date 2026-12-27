@@ -1,5 +1,5 @@
 import { z } from "zod"
-import type { AppSettingsRepository } from "../repositories"
+import type { WorkspaceRepository } from "../repositories"
 
 /** What the user is asked before a run may read files on this computer. */
 export interface RunFilesRequest {
@@ -11,40 +11,45 @@ export interface RunFilesRequest {
   readonly agent?: string
   /** Real paths, links followed. */
   readonly files: readonly string[]
-  /** Where the workflow says its requests go; see `requestDestinations`. */
+  /** The hosts they go to. One that is only known while the workflow runs stands as written, and is asked about again then. */
   readonly destinations: readonly string[]
 }
 
-/** "always" also answers for later runs in the workspace that the same party starts. */
+/** "always" also answers for later runs in the workspace that the same party starts and that send these files to these hosts. */
 export type RunFilesDecision = "once" | "always" | "deny"
 
-/** On this computer only: never in a repository or an export, whose author must not answer for the user. */
-const SETTING = "runs.allowedFiles"
-const allowedSchema = z.array(z.object({ workspaceId: z.string(), agent: z.string().nullable(), file: z.string() }))
+const allowedSchema = z.array(z.object({ agent: z.string().nullable(), file: z.string(), destination: z.string() }))
 type Allowed = z.infer<typeof allowedSchema>
 
 /**
- * Which files the user lets the runs of a workspace read. A workflow may come
- * from somebody else, through git or an import, and names the files it sends.
+ * Which files the user lets the runs of a workspace send, and where. A workflow
+ * may come from somebody else, through git or an import, and names both.
  */
 export class RunFilePermissions {
   private readonly answers = new Map<string, Promise<RunFilesDecision>>()
 
   constructor(
-    private readonly settings: Pick<AppSettingsRepository, "get" | "set">,
+    private readonly workspaces: Pick<WorkspaceRepository, "getAllowedRunFiles" | "setAllowedRunFiles">,
     private readonly ask: (request: RunFilesRequest, signal: AbortSignal) => Promise<RunFilesDecision>,
   ) {}
 
   async allow(request: RunFilesRequest, signal: AbortSignal): Promise<boolean> {
     const { workspaceId, agent = null } = request
-    const allowed = this.allowed()
-    const files = request.files.filter((file) => !allowed.some((entry) => entry.workspaceId === workspaceId && entry.agent === agent && entry.file === file))
-    if (files.length === 0) return true
-    const key = JSON.stringify([request.startedTogether, files])
+    const allowed = this.allowed(workspaceId)
+    const open = pairs(request).filter(
+      ({ file, destination }) => !allowed.some((entry) => entry.agent === agent && entry.file === file && entry.destination === destination),
+    )
+    if (open.length === 0) return true
+    const files = [...new Set(open.map(({ file }) => file))]
+    const destinations = [...new Set(open.map(({ destination }) => destination))]
+    const key = JSON.stringify([request.startedTogether, files, destinations])
     let answer = this.answers.get(key)
     if (answer === undefined) {
-      answer = this.ask({ ...request, files }, signal).then((decision) => {
-        if (decision === "always") this.settings.set(SETTING, JSON.stringify([...this.allowed(), ...files.map((file) => ({ workspaceId, agent, file }))]))
+      answer = this.ask({ ...request, files, destinations }, signal).then((decision) => {
+        if (decision === "always") {
+          const added = pairs({ files, destinations }).map((pair) => ({ agent, ...pair }))
+          this.workspaces.setAllowedRunFiles(workspaceId, JSON.stringify([...this.allowed(workspaceId), ...added]))
+        }
         return decision
       })
       this.answers.set(key, answer)
@@ -52,12 +57,16 @@ export class RunFilePermissions {
     return (await answer) !== "deny"
   }
 
-  private allowed(): Allowed {
+  private allowed(workspaceId: string): Allowed {
     try {
-      return allowedSchema.parse(JSON.parse(this.settings.get(SETTING) ?? "[]"))
+      return allowedSchema.parse(JSON.parse(this.workspaces.getAllowedRunFiles(workspaceId) ?? "[]"))
     } catch {
       // Unreadable means the user is asked again.
       return []
     }
   }
+}
+
+function pairs({ files, destinations }: Pick<RunFilesRequest, "files" | "destinations">): { file: string; destination: string }[] {
+  return files.flatMap((file) => destinations.map((destination) => ({ file, destination })))
 }
