@@ -13,15 +13,11 @@ echo "========================================"
 echo
 
 if ! command -v node &>/dev/null; then
-  echo "ERROR: Node.js not found. Install Node.js 22.12 or newer from https://nodejs.org"
+  echo "ERROR: Node.js not found. Install Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer) from https://nodejs.org"
   exit 1
 fi
-NODE_VERSION="$(node -v | sed 's/^v//')"
-NODE_MAJOR="${NODE_VERSION%%.*}"
-NODE_REST="${NODE_VERSION#*.}"
-NODE_MINOR="${NODE_REST%%.*}"
-if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 12 ]; }; then
-  echo "ERROR: Node.js 22.12 or newer is required (found $(node -v)). Download it from https://nodejs.org"
+if ! node -e 'const [a, b, c] = process.versions.node.split(/\./).map(Number); process.exit((a === 22 && (b > 22 || (b === 22 && c >= 2))) || (a === 24 && b >= 15) || a >= 26 ? 0 : 1)'; then
+  echo "ERROR: Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer) is required (found $(node -v)). Download it from https://nodejs.org"
   exit 1
 fi
 echo "Node.js $(node -v) detected"

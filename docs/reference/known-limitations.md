@@ -26,7 +26,7 @@ compatibility policy does not require it.*
 | Linux | x86_64 with glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+, Fedora 35+). There is no Linux arm64 build. |
 | CLI | Node.js 22.14 or newer (on the 23 line, 23.6 or newer). The `@apiweave/cli` tarball runs without Electron and without an APIWeave data folder. |
 | MCP launcher | Node.js 20 or newer on the `PATH` your MCP client runs with. Only the stdio launcher needs it; the direct HTTP config does not. |
-| Source builds | Node.js 22.12 or newer and npm. On Linux, `node-pty` builds a native addon, so a C++ toolchain is needed (`build-essential` on Debian/Ubuntu, or `make`, `python3` and `g++`/`clang++`). The prebuilt installers do not need it. |
+| Source builds | Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer) and npm. On Linux, `node-pty` builds a native addon, so a C++ toolchain is needed (`build-essential` on Debian/Ubuntu, or `make`, `python3` and `g++`/`clang++`). The prebuilt installers do not need it. |
 
 The Linux AppImage needs FUSE 2, or `--appimage-extract-and-run` where FUSE is
 unavailable. On Arch, the `.pacman` package has no FUSE requirement and is the
