@@ -199,6 +199,8 @@ const cli = {
   external: require("./scripts/cli-runtime-dependencies.cjs"),
   plugins: [noElectron],
   logLevel: "warning",
+  // What went into the files, for the NOTICES of the published package.
+  metafile: true,
 }
 const buildCli = () =>
   Promise.all([
@@ -209,7 +211,10 @@ const buildCli = () =>
       outfile: "dist/cli/apiweave.cjs",
     }),
     esbuild.build({ ...cli, entryPoints: ["core/runner/script_worker.ts"], outfile: "dist/cli/script-worker.cjs" }),
-  ]).then(() => copyMigrations("cli"))
+  ]).then((results) => {
+    fs.writeFileSync(path.join(__dirname, "dist", "cli", "metafile.json"), JSON.stringify(results.map((result) => result.metafile)))
+    copyMigrations("cli")
+  })
 
 ;(process.argv.includes("--cli") ? buildCli() : buildDesktop())
   .catch((error) => {

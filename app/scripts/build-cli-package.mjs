@@ -8,6 +8,7 @@ import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { cliNotices } from "./cli-notices.mjs"
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const appPackage = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"))
@@ -29,6 +30,8 @@ for (const file of ["apiweave.cjs", "script-worker.cjs"]) {
 }
 fs.cpSync(path.join(cliDir, "migrations"), path.join(packageDir, "dist", "cli", "migrations"), { recursive: true })
 fs.copyFileSync(path.join(appDir, "..", "LICENSE"), path.join(packageDir, "LICENSE"))
+const metafiles = JSON.parse(fs.readFileSync(path.join(cliDir, "metafile.json"), "utf8"))
+fs.writeFileSync(path.join(packageDir, "NOTICES"), `${cliNotices(appDir, metafiles, path.join(appDir, "scripts", "licenses"))}\n`)
 
 const packageJson = {
   name: "@apiweave/cli",
@@ -36,7 +39,7 @@ const packageJson = {
   description: "Headless APIWeave test runner for CI",
   license: "MIT",
   bin: { apiweave: "dist/cli/apiweave.cjs" },
-  files: ["dist/cli", "README.md", "LICENSE"],
+  files: ["dist/cli", "README.md", "LICENSE", "NOTICES"],
   engines: { node: "^22.14.0 || >=23.6.0" },
   // The exact versions the build and its checks used: a range would let users
   // install a combination no release ever ran.
