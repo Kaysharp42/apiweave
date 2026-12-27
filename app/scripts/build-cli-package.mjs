@@ -37,7 +37,7 @@ const packageJson = {
   license: "MIT",
   bin: { apiweave: "dist/cli/apiweave.cjs" },
   files: ["dist/cli", "README.md", "LICENSE"],
-  engines: { node: ">=22.12.0" },
+  engines: { node: "^22.14.0 || >=23.6.0" },
   // The exact versions the build and its checks used: a range would let users
   // install a combination no release ever ran.
   dependencies: Object.fromEntries(

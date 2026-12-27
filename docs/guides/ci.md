@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - Something to run: a workspace repository (a folder holding `.apiweave/format.json`, see [Keep Tests in a Git Repository](git-workflows.md)), a workflow export (`.json`, from **Export…** on the workflow's sidebar row, or the row's hover **Export workflow**) or a project bundle (`.aweproject`, from **Export…** on the project's sidebar row, or the row's hover **Export project**). See [Projects](../features/projects.md) for exporting a bundle. A Postman Collection v2.1 runs too, converted on the fly; see [Migrate from Postman](migrating-from-postman.md).
-- Node.js 22.12 or later on the machine that runs the tests.
+- Node.js 22.14 or later (on the 23 line, 23.6 or later) on the machine that runs the tests.
 - The released CLI tarball (see [Install the CLI](#install-the-cli)), or a checkout of this repository if you are [building the CLI from source](#build-the-cli-from-source).
 
 ## How it works
@@ -55,7 +55,7 @@ curl -fsSL -o apiweave-cli.tgz \
 
 The package is named `@apiweave/cli`; it is distributed as the release tarball
 for now, not from the npm registry. The command it installs is `apiweave`, and
-it needs Node.js 22.12 or newer.
+it needs Node.js 22.14 or newer (on the 23 line, 23.6 or newer).
 
 ## Build the CLI from source
 
