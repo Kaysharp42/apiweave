@@ -344,7 +344,7 @@ The host in the message is the one in the remote's URL (`github.com` for `https:
 
 ### Where the settings are
 
-**Settings → Workspace → Version history (git)** holds the same state and actions as the sync status popover, plus the **Commit automatically** switch, the **Remote** and its **Branch** with **Switch branch…**, **Connect to remote** or **Disconnect**, and **Stop tracking…**.
+**Settings → Workspace → Version history (git)** holds the same state and actions as the sync status popover, plus the **Commit automatically** switch, the **Remote** and its **Branch** with **Switch branch…**, **Connect to remote** or **Disconnect**, and **Stop tracking…**. In a tracked workspace with at least one workflow in no project, a notice above the sync controls names up to three of those workflows, says `apiweave run` leaves them out, and adds “and N more” for the rest.
 
 ![Version history (git) with a connected remote and its branch](https://apiweave.app/media/screens/git-version-history.webp)
 
