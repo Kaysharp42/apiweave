@@ -253,20 +253,9 @@ export class McpHost {
       return json(res, 405, { error: "method_not_allowed" })
     }
 
-    if (isOversizedContentLength(req.headers["content-length"], this.maxBodyBytes)) {
-      req.resume()
-      return json(res, 413, { error: "payload_too_large" })
-    }
-
-    let body: unknown
-    try {
-      body = await readJson(req, this.maxBodyBytes)
-    } catch (error) {
-      if (error instanceof Error && error.message === "payload_too_large") {
-        return json(res, 413, { error: "payload_too_large" })
-      }
-      return json(res, 400, { error: "invalid_json" })
-    }
+    const read = await this.takeBody(req, res)
+    if (read === null) return
+    const { body } = read
 
     // Existing session → route the message to its retained transport.
     if (sessionId) {
@@ -283,6 +272,28 @@ export class McpHost {
       return
     }
     await this.handleStateless(req, res, body)
+  }
+
+  /** The request's body, or null once the caller has been told why it is refused. */
+  private async takeBody(req: http.IncomingMessage, res: http.ServerResponse): Promise<{ readonly body: unknown } | null> {
+    const refuse = (status: number, error: string): null => {
+      json(res, status, { error })
+      return null
+    }
+    if (isOversizedContentLength(req.headers["content-length"], this.maxBodyBytes)) {
+      req.resume()
+      return refuse(413, "payload_too_large")
+    }
+
+    let body: unknown
+    try {
+      body = await readJson(req, this.maxBodyBytes)
+    } catch (error) {
+      if (error instanceof Error && error.message === "payload_too_large") return refuse(413, "payload_too_large")
+      return refuse(400, "invalid_json")
+    }
+    // The body can take minutes to arrive, and the token can be regenerated meanwhile.
+    return this.authorized(req) ? { body } : refuse(401, "unauthorized")
   }
 
   /** Needs no token and tells nothing: the answer is of use only to whoever holds the token already. */
