@@ -7,6 +7,7 @@ import type { GitBranchRefusal } from "@shared/types/GitBranchRefusal";
 import type { GitIdentity } from "@shared/types/GitIdentity";
 import type { BranchActionKind } from "../../types/BranchActionKind";
 import type { BranchOutcome } from "../../types/BranchOutcome";
+import { appName } from "@shared/utils/appName";
 
 interface BranchOutcomeNoticeProps {
   readonly outcome: BranchOutcome;
@@ -76,7 +77,7 @@ function NextStep({
 
 function outcomeText({ refusal, error, notice }: BranchOutcome) {
   if (refusal?.code === "changed")
-    return "Something changed that APIWeave can't point to. Check the list again.";
+    return `Something changed that ${appName()} can't point to. Check the list again.`;
   return refusal?.message ?? error ?? notice;
 }
 

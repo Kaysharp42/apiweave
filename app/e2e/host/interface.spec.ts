@@ -15,6 +15,9 @@ const LEFT_OUT =
 /** What no page of this host may say, lessons aside: a lesson may name a hidden page in passing. */
 const NOT_SAID = /\bagents?\b|\bMCP\b|Electron|desktop app|client certificate/i;
 
+/** The name the host gives the product is the only one said. The formats it reads and writes keep theirs. */
+const OTHER_NAME = /APIWeave(?! workspace repository| workflow| 1\.6)/;
+
 /** What no lesson may tell its reader to do. */
 const NOT_ASKED = /Choose folder…|Add client certificate|Add CA certificate|Open Settings → (Agents|MCP|Updates)|choose the Account|Choose the Account|desktop app (is|and)/;
 
@@ -79,6 +82,8 @@ async function nothingLeftOut(page: Page, where: string): Promise<void> {
     await expect(page.getByRole(role, { name: LEFT_OUT }), `${where}: ${role}`).toHaveCount(0);
   }
   await expect(page.locator("body"), where).not.toContainText(NOT_SAID);
+  await expect(page.locator("body"), where).not.toContainText(OTHER_NAME);
+  await expect(page, where).not.toHaveTitle(OTHER_NAME);
 }
 
 test("a host without the desktop app shows nothing it lacks, and calls nothing it lacks", async ({ page }) => {
@@ -87,7 +92,7 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
   // What a new host opens on, before anything is made.
-  await expect(page.getByRole("heading", { name: "Welcome to APIWeave" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Zed" })).toBeVisible();
   await nothingLeftOut(page, "the first page");
 
   // A workspace with a workflow that ran, a project and a version history, made as the page would.

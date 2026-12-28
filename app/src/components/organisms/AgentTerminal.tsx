@@ -8,6 +8,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 // stylesheets — it only sets tokens and chrome, and never fights this one.
 import "@xterm/xterm/css/xterm.css";
 import { agents, desktop } from "../../utils/apiweaveClient";
+import { appName } from "@shared/utils/appName";
 
 /**
  * How much un-parsed output is allowed to pile up before the PTY is told to
@@ -243,7 +244,7 @@ export function AgentTerminal({
           // business owning a user-facing string. Without it the terminal just
           // stops, which reads exactly like a hung agent.
           terminal.write(
-            "\r\n\x1b[2m[APIWeave released this session's scrollback]\x1b[0m\r\n",
+            `\r\n\x1b[2m[${appName()} released this session's scrollback]\x1b[0m\r\n`,
           );
           return;
         }

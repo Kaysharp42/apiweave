@@ -10,6 +10,7 @@ import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
 import { ROW_GAP } from "@shared/layout/wrapRows"
 import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
 import { safeName } from "@shared/env-file/envFile"
+import { appName } from "@shared/utils/appName"
 
 /**
  * Postman Collection v2.1 → APIWeave project bundle. Pure: it builds the same
@@ -160,7 +161,7 @@ const REEXPORT_HINT = "Re-export it from Postman as Collection v2.1 (… → Exp
 
 function parseCollection(input: unknown): PostmanCollection {
   if (!isRecord(input)) throw new ValidationError("A Postman collection must be a JSON object")
-  if (isPostmanV1(input)) throw new ValidationError(`This is a Postman Collection v1 file, which APIWeave does not import. ${REEXPORT_HINT}`)
+  if (isPostmanV1(input)) throw new ValidationError(`This is a Postman Collection v1 file, which ${appName()} does not import. ${REEXPORT_HINT}`)
   const info = input["info"]
   const schema = isRecord(info) && typeof info["schema"] === "string" ? info["schema"] : ""
   if (schema.includes("/v2.0.")) throw new ValidationError(`This is a Postman Collection v2.0 file. ${REEXPORT_HINT}`)
@@ -467,7 +468,7 @@ class PostmanConverter {
         label: "Postman scripts",
         position: { x: 0, y: bottomOf(chain.nodes) + ROW_GAP },
         config: {
-          content: `Postman scripts APIWeave did not convert. They are kept for reference; nothing in this note runs.\n\n${notes.join("\n\n")}`,
+          content: `Postman scripts ${appName()} did not convert. They are kept for reference; nothing in this note runs.\n\n${notes.join("\n\n")}`,
         },
       })
     }
@@ -708,7 +709,7 @@ class PostmanConverter {
         converted = this.convertOAuth2(params, owner.owner, label)
         break
       default:
-        this.warnings.add(`${owner.owner} uses ${owner.auth.type} auth, which APIWeave does not support; its requests are imported without auth`)
+        this.warnings.add(`${owner.owner} uses ${owner.auth.type} auth, which ${appName()} does not support; its requests are imported without auth`)
     }
     this.convertedAuth.set(owner.auth, converted)
     return converted
@@ -720,7 +721,7 @@ class PostmanConverter {
       ? "client_credentials"
       : grant === "authorization_code" || grant === "authorization_code_with_pkce" ? "authorization_code" : null
     if (grantType === null) {
-      this.warnings.add(`${owner} uses the OAuth 2.0 ${grant} grant, which APIWeave does not support; its requests are imported without auth`)
+      this.warnings.add(`${owner} uses the OAuth 2.0 ${grant} grant, which ${appName()} does not support; its requests are imported without auth`)
       return null
     }
     const oauth2: Record<string, JsonValue> = {
@@ -810,11 +811,11 @@ class PostmanConverter {
     if (name.startsWith("$")) {
       const fn = DYNAMIC_VARIABLES[name]
       if (fn !== undefined) return `{{${fn}}}`
-      this.warnings.add(`Dynamic variable {{${name}}} has no APIWeave equivalent; it is left as is`)
+      this.warnings.add(`Dynamic variable {{${name}}} has no ${appName()} equivalent; it is left as is`)
       return `{{${name}}}`
     }
     const safe = safeName(name)
-    if (safe !== name) this.warnings.add(`Variable {{${name}}} is renamed ${safe}: APIWeave names use letters, digits and underscores`)
+    if (safe !== name) this.warnings.add(`Variable {{${name}}} is renamed ${safe}: ${appName()} names use letters, digits and underscores`)
     if (workflow.setVariables.has(name)) return `{{variables.${safe}}}`
     const setter = this.setAnywhere.get(name)
     if (setter !== undefined) {

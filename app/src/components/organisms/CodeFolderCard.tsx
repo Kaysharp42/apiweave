@@ -6,6 +6,7 @@ import { errorText } from "../../utils/gitRemote";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
 import { Notice } from "../molecules/Notice";
+import { appName } from "@shared/utils/appName";
 
 /** What the linked folder is on, or why that cannot be read. */
 function FolderState({ folder }: { readonly folder: CodeFolder }) {
@@ -51,7 +52,7 @@ export function CodeFolderCard({
   return (
     <Card
       title="Code folder"
-      description="APIWeave only reads the folder's branch. An agent with no folder of its own starts here."
+      description={`${appName()} only reads the folder's branch. An agent with no folder of its own starts here.`}
     >
       <div className="space-y-3">
         {error !== null && <Notice tone="error">{error}</Notice>}

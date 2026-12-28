@@ -3,6 +3,7 @@ import {
   WEB_SESSION_STORAGE_KEY,
   WEB_SIGNED_OUT_PATH,
 } from "@shared/constants/webInterface";
+import { appName } from "@shared/utils/appName";
 
 let temporaryToken: string | undefined;
 
@@ -55,7 +56,7 @@ function stopHere(): Promise<never> {
   box.className =
     "flex h-screen flex-col items-center justify-center gap-3 text-body text-text-primary";
   const text = document.createElement("p");
-  text.textContent = "The page could not load what APIWeave remembers for it.";
+  text.textContent = `The page could not load what ${appName()} remembers for it.`;
   const again = document.createElement("button");
   again.type = "button";
   again.textContent = "Try again";

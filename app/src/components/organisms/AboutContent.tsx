@@ -12,6 +12,7 @@ import {
 } from "../../constants/AboutLinks";
 import type { AboutContentProps } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 const LINK_CLASS =
   "inline-flex items-center gap-1.5 text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--aw-primary)";
@@ -72,7 +73,7 @@ function AboutHeader({
       <div className="min-w-0">
         {showIdentity && (
           <p className="text-heading font-semibold tracking-[-0.01em] text-text-primary">
-            APIWeave
+            {appName()}
           </p>
         )}
         <p className="text-xs text-text-secondary">

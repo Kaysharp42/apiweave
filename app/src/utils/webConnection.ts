@@ -5,6 +5,7 @@ import {
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
 import { offers } from "./offers";
+import { appName } from "@shared/utils/appName";
 
 type Listener = (payload: unknown) => void;
 
@@ -21,7 +22,7 @@ interface PendingCall {
 
 const RECONNECT_MS = 2_000;
 const CONNECTION_TOAST = "web-interface-connection";
-export const NOT_RUNNING = "APIWeave is not running. Start it, then try again.";
+export const NOT_RUNNING = `${appName()} is not running. Start it, then try again.`;
 
 const listeners = new Map<string, Set<Listener>>();
 const pending = new Map<number, PendingCall>();
@@ -83,7 +84,7 @@ function dropCalls(): void {
   const dropped = [...pending.values()];
   pending.clear();
   for (const { reject } of dropped) {
-    reject(new Error("The connection to APIWeave was lost. Try again."));
+    reject(new Error(`The connection to ${appName()} was lost. Try again.`));
   }
 }
 
@@ -109,7 +110,7 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
     socket = null;
     dropCalls();
     if (wasOpen || !reconnecting) {
-      toast.error("Not connected to APIWeave", {
+      toast.error(`Not connected to ${appName()}`, {
         id: CONNECTION_TOAST,
         description: offers("web-interface")
           ? "Changes can't be saved until it is running again. If it is running, open this page from Settings › Web interface in the desktop app."

@@ -2,6 +2,7 @@ import { Select } from "../atoms/Select";
 import type { GitAccountPickerProps } from "../../types";
 import { gitAccountKey as keyOf, gitAccountRef, sameGitAccount } from "../../utils/gitAccounts";
 import { FormField } from "./FormField";
+import { appName } from "@shared/utils/appName";
 
 /** The option a choice of no account stands for: whatever git would do on its own. */
 const OWN_CREDENTIALS = "";
@@ -29,7 +30,7 @@ export function GitAccountPicker({
   return (
     <FormField
       label="Account"
-      hint="APIWeave asks gh or glab for this account's token on every sync and stores none."
+      hint={`${appName()} asks gh or glab for this account's token on every sync and stores none.`}
     >
       <Select
         aria-label="Account"

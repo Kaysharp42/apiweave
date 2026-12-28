@@ -17,6 +17,7 @@ import type {
   OpenWorkspaceOutcome,
 } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 const FORM_ID = "open-workspace-from-git-form";
 
@@ -148,7 +149,7 @@ export function OpenWorkspaceFromGitModal({
 
         {outcome.kind === "duplicate" && (
           <p className="text-body text-text-secondary">
-            This workspace is already in APIWeave:{" "}
+            This workspace is already in {appName()}:{" "}
             <strong className="font-semibold text-text-primary">
               {outcome.workspace.name}
             </strong>

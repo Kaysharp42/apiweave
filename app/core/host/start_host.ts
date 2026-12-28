@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { isSupportedNode, LOWEST_NODE } from "../cli/node_version"
@@ -11,6 +11,7 @@ import { IpcRouter } from "../ipc/router"
 import { getLogger } from "../logging/logger"
 import { AppSettingsRepository } from "../repositories"
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
+import { setAppName } from "@shared/utils/appName"
 import { openKeyfile } from "../secrets/keyfile"
 import { machineBrowserSettings } from "../services/machine_browser_settings"
 import { WebHost, localhostName, type InterfaceClient } from "../web"
@@ -71,7 +72,15 @@ export interface HostOptions {
    * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
    */
   readonly gitStart?: WorkspaceGitMode
+  /**
+   * A name for the product and the path of an SVG file that stands for its logo
+   * and icon. Absent: APIWeave's. The name holds for the whole process.
+   */
+  readonly brand?: { readonly name: string; readonly logo: string }
 }
+
+/** Where the built interface has its logo and its icon. */
+const LOGO_PATHS: readonly string[] = ["/apiweave.svg", "/apiweave-small.svg", "/apiweave.png", "/favicon.ico"]
 
 export interface Host {
   /** A link that signs in whichever browser opens it first, for one minute. */
@@ -111,6 +120,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
   localhostName(options.name)
   // Older ones would start, then leave every network setting unapplied.
   if (!isSupportedNode()) throw new Error(`A host needs ${LOWEST_NODE}; this is Node.js ${process.versions.node}.`)
+  const logo = options.brand === undefined ? undefined : readFileSync(options.brand.logo)
+  setAppName(options.brand?.name)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
   keepPrivate(dataDir)
@@ -197,7 +208,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
     web = new WebHost({
       router,
       calls: { call: (client, channel, args) => calls.call(client, channel, args), closed: () => undefined },
-      serveFile: (pathname) => rendererFile(interfaceDir, pathname, WEB_CONTENT_SECURITY_POLICY, diskFile),
+      serveFile: async (pathname) =>
+        logo !== undefined && LOGO_PATHS.includes(pathname)
+          ? new Response(logo, { headers: { "Content-Type": "image/svg+xml" } })
+          : rendererFile(interfaceDir, pathname, WEB_CONTENT_SECURITY_POLICY, diskFile),
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,

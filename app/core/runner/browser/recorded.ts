@@ -16,6 +16,7 @@ import {
   type RecordingValues,
 } from "./recording_values"
 import { fileBasename, type EventDisposition, type RawActionClass, type RawClickPoint, type RecorderAction } from "./recorder_adapter"
+import { appName } from "@shared/utils/appName"
 
 /** A click position as the browser step stores it. */
 type ClickPosition = NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
@@ -110,15 +111,15 @@ const WARNINGS = {
   imageMap: "Clicks on an image map area are not supported by browser steps yet, so this click needs review.",
   processingError: "A recorded action could not be processed, so it was saved as a Needs review step. Re-record it or replace it before running.",
   unsupportedAction:
-    "A recorded action has no matching step in APIWeave, so it was saved as a Needs review step. Replace it with a step or delete it before running.",
+    `A recorded action has no matching step in ${appName()}, so it was saved as a Needs review step. Replace it with a step or delete it before running.`,
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
   clickRefused: "The canvas click could not be measured. Re-record it before running this workflow.",
   deliveryUnproven:
-    "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.",
+    `The recording ended before ${appName()} could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.`,
   inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
   ambiguousTarget:
-    "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
+    `${appName()} could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.`,
 } as const
 
 type Converted =

@@ -198,6 +198,7 @@ import type { CanvasNodeTemplate } from "../types/CanvasNodeTemplate";
 import type { CanvasNodeContextMenuState } from "../types/CanvasNodeContextMenuState";
 import { buildNodeMenuItems } from "../utils/nodeMenuItems";
 import { offers } from "../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 // Everything that opens over the canvas is loaded when it opens. The node
 // editor alone pulls in every node-type panel, and the JSON, import and
@@ -335,7 +336,7 @@ function leavingMapText(nodes: readonly CanvasNode[], layout: CanvasLayout | nul
     named === 0 ? "" : `, and so do the ${named === 1 ? "chapter" : `${named} chapters`} you named`;
   return {
     title: `Remove ${removed === 1 ? "1 chapter" : `${removed} chapters`}?`,
-    message: `${name} does not use the chapters APIWeave made for the map, so they will disappear. Your steps stay${kept}.`,
+    message: `${name} does not use the chapters ${appName()} made for the map, so they will disappear. Your steps stay${kept}.`,
     confirmLabel: layout === "line" ? "Switch to one line" : "Switch to rows",
   };
 }

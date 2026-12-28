@@ -211,6 +211,31 @@ describe("a host of the web interface", () => {
     await expect(remember("apiweave.panelTips.seen.d", longest)).rejects.toThrow()
   })
 
+  it("wears the name and the logo its host gives it, in the pages and in what its core says", async () => {
+    fs.writeFileSync(path.join(dir, "index.html"), "<head><title>APIWeave - Visual API Test Workflows</title></head>")
+    const logo = path.join(dir, "logo.svg")
+    fs.writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    const host = await start("branded", { brand: { name: 'Z"$&<co>', logo } })
+    const browser = await signIn(host.signInUrl())
+    const get = (at: string) => send(browser.origin, at, { headers: { Cookie: "" } })
+    const written = "Z&#34;$&#38;&#60;co&#62;"
+
+    const page = (await get("/")).body
+    expect(page).toContain(`<meta name="apiweave-name" content="${written}">`)
+    expect(page).toContain(`<title>${written}</title>`)
+    expect((await get("/signed-out")).body).toContain(`<title>Sign in to ${written}</title>`)
+    for (const at of ["/apiweave.svg", "/apiweave-small.svg", "/apiweave.png", "/favicon.ico"]) {
+      expect(await get(at), at).toMatchObject({ body: fs.readFileSync(logo, "utf8"), headers: { "content-type": "image/svg+xml" } })
+    }
+    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+    const collection = { requests: [] }
+    await expect(browser.invoke("projects", "previewPostman", { workspaceId, collection })).rejects.toThrow('which Z"$&<co> does not import')
+
+    await Promise.all(hosts.splice(0).map((started) => started.stop()))
+    const plain = await signIn((await start("unbranded")).signInUrl())
+    expect((await send(plain.origin, "/", { headers: { Cookie: "" } })).body).toContain("<title>APIWeave</title>")
+  })
+
   it("registers the calls of this list and refuses any other", async () => {
     const registered = vi.spyOn(PrivilegedCalls.prototype, "handleFrom")
     const host = await start("list")
@@ -263,6 +288,12 @@ describe("a host of the web interface", () => {
       await expect(start("refused", { name, dataDir: path.join(dir, "refused") }), name).rejects.toThrow("cannot be a host name")
     }
     expect(fs.existsSync(path.join(dir, "refused"))).toBe(false)
+  })
+
+  it("refuses a logo it cannot read, before it writes anything", async () => {
+    const brand = { name: "Zed", logo: path.join(dir, "no-such.svg") }
+    await expect(start("no-logo", { brand })).rejects.toThrow("ENOENT")
+    expect(fs.existsSync(path.join(dir, "no-logo"))).toBe(false)
   })
 
   it("does not wait for an answer about files when it is stopped", async () => {

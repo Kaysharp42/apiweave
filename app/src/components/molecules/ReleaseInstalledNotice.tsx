@@ -6,6 +6,7 @@ import { isInReleaseRange } from "../../utils/releaseRange";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 interface ReleaseInstalledNoticeProps {
   /** After the close button removed the notice, for the page to place focus. */
@@ -35,7 +36,7 @@ export function ReleaseInstalledNotice({
       className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--aw-radius-lg) bg-surface-raised py-1.5 pr-2 pl-4 shadow-lit"
     >
       <p className="text-body font-medium text-text-primary tabular-nums">
-        APIWeave {release.to} installed
+        {appName()} {release.to} installed
       </p>
       {count > 0 && (
         <p className="text-xs text-text-secondary tabular-nums">

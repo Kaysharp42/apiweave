@@ -17,6 +17,7 @@ import {
 } from "../runner/oauth"
 import type { SafeHttp } from "../runner/safe_http"
 import type { SecretService } from "./secret_service"
+import { appName } from "@shared/utils/appName"
 
 /** RFC 8252 §7.3 loopback redirect: one callback, then the listener closes. */
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000
@@ -137,7 +138,7 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
         "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'none'",
       })
-      res.end(callbackPage(failure === null ? "Signed in. You can close this tab and return to APIWeave." : `Sign-in failed: ${failure}.`))
+      res.end(callbackPage(failure === null ? `Signed in. You can close this tab and return to ${appName()}.` : `Sign-in failed: ${failure}.`))
       if (failure === null) resolve(code!)
       else reject(new OAuthError(`OAuth 2.0: sign-in failed: ${failure}`))
     })
@@ -145,7 +146,7 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
 }
 
 function callbackPage(message: string): string {
-  return `<!doctype html><meta charset="utf-8"><title>APIWeave</title><p>${escapeHtml(message)}</p>`
+  return `<!doctype html><meta charset="utf-8"><title>${appName()}</title><p>${escapeHtml(message)}</p>`
 }
 
 function escapeHtml(text: string): string {

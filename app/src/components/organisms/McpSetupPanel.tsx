@@ -17,6 +17,7 @@ import { mcp } from "../../utils/apiweaveClient";
 import type { McpClientConfig } from "@shared/types/McpClientConfig";
 import type { McpStatus } from "@shared/types/McpStatus";
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval";
+import { appName } from "@shared/utils/appName";
 
 /** The `mcpServers` snippet that has the agent run the stdio launcher with Node.
  * No token: the launcher reads it from the user-data folder it sits in. */
@@ -291,8 +292,8 @@ function ManualSetupCard({ config, launcherPath }: ManualSetupCardProps) {
               }}
             />
             <p className="text-xs text-text-secondary">
-              Your agent runs this launcher itself, so APIWeave never shows as
-              disconnected: when APIWeave is closed, the launcher starts it in
+              Your agent runs this launcher itself, so {appName()} never shows as
+              disconnected: when {appName()} is closed, the launcher starts it in
               the tray. The config holds no token. Needs{" "}
               <strong className="font-semibold">Node.js 20 or newer</strong> on
               the PATH the agent runs with.
@@ -309,7 +310,7 @@ function ManualSetupCard({ config, launcherPath }: ManualSetupCardProps) {
             }}
           />
           <p className="text-xs text-text-secondary">
-            No Node.js needed, but APIWeave must already be running when the
+            No Node.js needed, but {appName()} must already be running when the
             agent starts, or the agent marks the server as failed until you
             reconnect it.
           </p>
@@ -467,7 +468,7 @@ export function McpSetupPanel() {
           settings.onRegenerate();
         }}
         title="Regenerate the MCP token?"
-        message="The current token stops working immediately and open MCP sessions are closed. Paste the new client config into each MCP client, and relaunch any agent you started from APIWeave."
+        message={`The current token stops working immediately and open MCP sessions are closed. Paste the new client config into each MCP client, and relaunch any agent you started from ${appName()}.`}
         confirmLabel="Regenerate"
         intent="warning"
       />

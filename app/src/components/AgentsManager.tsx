@@ -111,8 +111,8 @@ export function AgentsManager({ className }: AgentsManagerProps) {
               strokeWidth={1.5}
             />
           }
-          title="Agents need the desktop app"
-          description="Coding agents run as local processes, so they are only available in the APIWeave desktop app."
+          title="Agents are not available here"
+          description="Coding agents run as local processes, so they are not available here."
         />
       </div>
     );

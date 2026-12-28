@@ -1,6 +1,7 @@
 import { Notice } from "../molecules/Notice";
 import { GitAuthorForm } from "./GitAuthorForm";
 import type { WorkspaceSyncStopsProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Where a new workspace's sync stopped, in its dialog: git needs to be told
@@ -14,7 +15,7 @@ export function WorkspaceSyncStops({ sync, busy, onCommitAuthor }: WorkspaceSync
         <div className="space-y-2 rounded-(--aw-radius-md) border border-border px-3 py-2">
           <p className="text-body text-text-secondary">
             The workspace is created and tracked. Tell git who is making its
-            commits, and APIWeave creates the repository and connects it
+            commits, and {appName()} creates the repository and connects it
             straight away.
           </p>
           {sync.authorError !== null && (

@@ -3,6 +3,7 @@ import { Download, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "../atoms/Button";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
 import { dragStyle, noDragStyle } from "../../utils/windowDragStyles";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Surfaces the update moments worth interrupting for. There are two, and the
@@ -55,7 +56,7 @@ export function UpdateBanner() {
     if (state === "downloaded") {
       return {
         Icon: RefreshCw,
-        headline: `APIWeave v${version} is ready.`,
+        headline: `${appName()} v${version} is ready.`,
         detail: "Restart to install it.",
         action: {
           label: "Restart now",
@@ -67,7 +68,7 @@ export function UpdateBanner() {
     if (state === "downloading") {
       return {
         Icon: Loader2,
-        headline: `Downloading APIWeave v${version}…`,
+        headline: `Downloading ${appName()} v${version}…`,
         detail:
           typeof percent === "number"
             ? `${Math.round(percent)}% — it installs on your next restart.`
@@ -79,7 +80,7 @@ export function UpdateBanner() {
     return canSelfInstall
       ? {
           Icon: Download,
-          headline: `APIWeave v${version} is available.`,
+          headline: `${appName()} v${version} is available.`,
           detail: "Download it now — it installs on your next restart.",
           action: {
             label: "Download update",
@@ -92,7 +93,7 @@ export function UpdateBanner() {
         }
       : {
           Icon: ExternalLink,
-          headline: `APIWeave v${version} is available.`,
+          headline: `${appName()} v${version} is available.`,
           detail:
             "This build can't update itself — open the release page to download it.",
           action: {

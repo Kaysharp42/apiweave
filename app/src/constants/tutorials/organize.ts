@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 6 — Organize and reuse. Presets, projects, workflow JSON and
@@ -557,9 +558,9 @@ export const organizeChapter: TutorialChapter = {
       chapterId: "organize",
       title: "Import a Postman collection",
       summary:
-        "Bring a Collection v2.1 and its environment into APIWeave as a project, preview what becomes what, and create the secrets the import does not carry.",
+        `Bring a Collection v2.1 and its environment into ${appName()} as a project, preview what becomes what, and create the secrets the import does not carry.`,
       outcome:
-        "You can turn a Postman collection into an APIWeave project whose requests, folders, variables and checks survived the move.",
+        `You can turn a Postman collection into an ${appName()} project whose requests, folders, variables and checks survived the move.`,
       keywords: [
         "postman",
         "collection",
@@ -573,7 +574,7 @@ export const organizeChapter: TutorialChapter = {
       durationMinutes: 6,
       prerequisites: [
         "A collection exported from Postman as Collection v2.1, and optionally its environment.",
-        "An APIWeave workspace to import into.",
+        `An ${appName()} workspace to import into.`,
       ],
       steps: [
         {
@@ -610,7 +611,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Import the project",
           instruction:
-            "Click Import as new project. The button is disabled until a preview exists. APIWeave creates a new project and its workflows, plus the Postman: <name> environment when the collection defines variables or you supply an environment file, and selects that environment on every imported workflow.",
+            `Click Import as new project. The button is disabled until a preview exists. ${appName()} creates a new project and its workflows, plus the Postman: <name> environment when the collection defines variables or you supply an environment file, and selects that environment on every imported workflow.`,
           detail:
             "The import is one transaction: it lands whole or not at all. Saved responses are not imported. A binary body or form-data file field is skipped with a warning, and a script that cannot be converted is kept in a Postman scripts note.",
         },

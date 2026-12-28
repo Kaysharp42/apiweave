@@ -86,6 +86,7 @@ import { FORMAT_PATHS, isFormatPath } from "./format_paths"
 import { describeFileConflicts } from "./opaque_files"
 import { settleTreeEntries, withoutPaths } from "./tree_entries"
 import { readWorkspaceTree, readWorkspaceTreeAt, removeCheckedOutEntry, treeTarget, writeWorkspaceTree } from "./workspace_tree"
+import { appName } from "@shared/utils/appName"
 
 /** How long auto mode waits after the last edit before it commits: one commit per burst of edits. */
 export const AUTO_COMMIT_DELAY_MS = 30_000
@@ -100,8 +101,8 @@ export const SYNC_INTERVAL_MS = 5 * 60_000
  */
 export const DISPOSE_WAIT_MS = 5_000
 
-const TRACK_MESSAGE = "Start tracking this workspace in APIWeave"
-const RECREATE_MESSAGE = "Recreate this workspace's repository from APIWeave"
+const trackMessage = (): string => `Start tracking this workspace in ${appName()}`
+const recreateMessage = (): string => `Recreate this workspace's repository from ${appName()}`
 /** Shown where history starts by hand, in place of that commit. */
 const REMADE_MESSAGE = "This workspace's history was not there, so it was made again, empty. Nothing was committed: Retry commits the workspace as it is now."
 
@@ -228,17 +229,17 @@ const NEW_BRANCH_MARKER = "apiweave-new-branch"
 /** How long creating a branch waits for the remote to say which names it has. */
 const REMOTE_NAMES_WAIT_MS = 5_000
 
-const DISPOSING_MESSAGE = "APIWeave is closing, so the workspace was not opened. Open it again after the next start."
+const disposingMessage = (): string => `${appName()} is closing, so the workspace was not opened. Open it again after the next start.`
 
 /** A change to a workspace's records refused because a run or a recording is using them. */
 class WorkspaceBusyError extends ConflictError {}
 
-const REMOTE_MERGE_MESSAGE = "This merge is with the remote's copy of the branch, not an update from the main branch. Only the user can settle it, in APIWeave."
+const remoteMergeMessage = (): string => `This merge is with the remote's copy of the branch, not an update from the main branch. Only the user can settle it, in ${appName()}.`
 
 /** An open refused because the service is disposing: the app is quitting, so nothing new may start. */
 export class GitSyncDisposedError extends Error {
   constructor() {
-    super(DISPOSING_MESSAGE)
+    super(disposingMessage())
     this.name = "GitSyncDisposedError"
   }
 }
@@ -249,7 +250,7 @@ const baseDivergedMessage = (base: string): string =>
   `${base} on this computer and on the remote have both changed. Open ${base} and sync it, then try again.`
 const OFFLINE_MESSAGE = "The remote could not be reached. Check the connection and try again."
 const MAIN_UNKNOWN_MESSAGE =
-  "APIWeave has not yet been able to ask the remote which branch is this workspace's main one. Check the connection and try again."
+  `${appName()} has not yet been able to ask the remote which branch is this workspace's main one. Check the connection and try again.`
 const AUTHOR_NEEDED_MESSAGE = "Git needs a name and an email address to commit as. Add them, then try again."
 /** Hosts whose provider needs no account to be known. */
 const WELL_KNOWN_HOSTS: Readonly<Record<string, GitProvider>> = { "github.com": "github", "gitlab.com": "gitlab" }
@@ -617,7 +618,7 @@ export class GitSyncService {
       // written schedules a commit of its own instead of going unnoticed.
       this.repositories.workspaceGit.insert(workspaceId, this.startMode)
       try {
-        if (this.startMode === "auto") await this.commitCycle(workspaceId, directory, { message: TRACK_MESSAGE })
+        if (this.startMode === "auto") await this.commitCycle(workspaceId, directory, { message: trackMessage() })
         else {
           // The first commit is the user's: the repository is made, and what it does not hold waits for it.
           const { branch } = this.trackedBinding(workspaceId)
@@ -2115,7 +2116,7 @@ export class GitSyncService {
   /** The waiting merge is one that updating the agent's branch, still open, from the main branch started. */
   private assertUpdateMerge(workspaceId: string, agent: AgentGitCall): void {
     assertOpen(this.mergingBinding(workspaceId), agent)
-    if (this.repositories.workspaceGit.getMerge(workspaceId)?.fromBase !== true) throw new ConflictError(REMOTE_MERGE_MESSAGE)
+    if (this.repositories.workspaceGit.getMerge(workspaceId)?.fromBase !== true) throw new ConflictError(remoteMergeMessage())
   }
 
   /** {@link resolveMerge} past the lock: settle the picks and finish, or record why it could not. */
@@ -2688,7 +2689,7 @@ export class GitSyncService {
       if (binding.mode === "auto" || (missing && this.startMode === "auto")) {
         try {
           // Moves a clone an import never caught up with back to the database first.
-          await this.commitCycle(binding.workspaceId, directory, missing ? { message: RECREATE_MESSAGE } : {})
+          await this.commitCycle(binding.workspaceId, directory, missing ? { message: recreateMessage() } : {})
         } catch (error) {
           // The edits are still waiting, and the status must say so.
           await this.seedUncommitted(binding.workspaceId, directory, binding.branch)
@@ -3722,9 +3723,9 @@ export class GitSyncService {
     const others = left.length === 1 ? "" : ` (and ${left.length - 1} more)`
     throw new ValidationError(
       rule === undefined
-        ? `Git did not store ${file}${others} as APIWeave wrote it, so nothing was committed. Your edits are still in APIWeave. ` +
+        ? `Git did not store ${file}${others} as ${appName()} wrote it, so nothing was committed. Your edits are still in ${appName()}. ` +
             "A git attribute or filter that rewrites the file, or an assume-unchanged or skip-worktree mark on it, can cause this. Remove it, then try again."
-        : `Git ignores ${file}${others}, so nothing was committed. Your edits are still in APIWeave. ` +
+        : `Git ignores ${file}${others}, so nothing was committed. Your edits are still in ${appName()}. ` +
             `Remove the rule "${rule.pattern}" ${await this.whereIsRule(directory, rule, theirs)}, then try again.`,
     )
   }
@@ -4076,7 +4077,7 @@ function assertOpen({ branch }: WorkspaceGitBinding, agent: AgentGitCall | undef
 }
 
 function pushUnknownMessage(baseBranch: string): string {
-  return `The remote did not confirm the push within ${AGENT_PUSH_WAIT_MS / 1000} seconds, so the merge may or may not have reached ${baseBranch}. Call branches_merge again: it finishes a merge that got there, and merges otherwise. If this happens again, ask the user to merge in APIWeave.`
+  return `The remote did not confirm the push within ${AGENT_PUSH_WAIT_MS / 1000} seconds, so the merge may or may not have reached ${baseBranch}. Call branches_merge again: it finishes a merge that got there, and merges otherwise. If this happens again, ask the user to merge in ${appName()}.`
 }
 
 /** The ids of every record a snapshot holds. */
@@ -4096,7 +4097,7 @@ function refuse(code: GitBranchRefusalCode, message: string, details?: string): 
 /** Without accounts no `gh` or `glab` is ever asked, so signing in would change nothing. */
 function unknownPullRequestHost(hasAccounts: boolean): GitBranchRefusal {
   const how = hasAccounts ? "Sign in to it with gh or glab, or open the page yourself." : "Open the page yourself."
-  return refuse("unknown_host", `APIWeave does not know this host's pull request page. ${how}`)
+  return refuse("unknown_host", `${appName()} does not know this host's pull request page. ${how}`)
 }
 
 /** A push the host turned down, as a refusal the caller can act on; anything else is thrown as it is. */
@@ -4297,7 +4298,7 @@ function assertAccountFitsRemote(remoteUrl: string, account: GitAccountRef | nul
   if (host !== authorityOf(account.host)) {
     throw new ValidationError(`${account.login} signs in to ${account.host}, but this remote is on ${host}. Choose an account on ${host}, or none.`)
   }
-  if (remoteUrl.includes("=")) throw new ValidationError(`APIWeave cannot sign in as ${account.login} to a remote URL with '=' in it. Connect without an account.`)
+  if (remoteUrl.includes("=")) throw new ValidationError(`${appName()} cannot sign in as ${account.login} to a remote URL with '=' in it. Connect without an account.`)
 }
 
 function isReachFailure(error: WorkspaceGitError): boolean {

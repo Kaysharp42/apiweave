@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 4 — Debug and observe. Runs and history, the visualization
@@ -98,7 +99,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         {
           title: "Export a run",
           instruction:
-            "Open a finished run's ⋯ menu, in its row or in the run view header, and choose Export JUnit XML or Export HTML report. APIWeave asks where to save the file.",
+            `Open a finished run's ⋯ menu, in its row or in the run view header, and choose Export JUnit XML or Export HTML report. ${appName()} asks where to save the file.`,
           detail:
             "A pending or running run has no ⋯ menu; export and delete wait until the run has finished.",
         },

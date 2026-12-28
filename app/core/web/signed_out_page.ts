@@ -1,4 +1,5 @@
 import { WEB_SESSION_STORAGE_KEY } from "@shared/constants/webInterface"
+import { appName } from "@shared/utils/appName"
 
 export const SIGNED_OUT_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -13,7 +14,7 @@ export function signedOutPage(instructions?: string): string {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sign in to APIWeave</title>
+    <title>Sign in to ${asText(appName())}</title>
     <style>
       :root { color-scheme: light dark; }
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif; }
@@ -33,8 +34,8 @@ export function signedOutPage(instructions?: string): string {
 `
 }
 
-function asText(text: string): string {
-  return text.replace(/[&<>]/g, (character) => `&#${character.charCodeAt(0)};`)
+export function asText(text: string): string {
+  return text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`)
 }
 
 /** Keeps the new session where only this address can read it, then opens the app. The token is base64url. */
@@ -45,7 +46,7 @@ export function signedInPage(token: string, nonce: string): { readonly csp: stri
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>APIWeave</title>
+    <title>${asText(appName())}</title>
     <script nonce="${nonce}">
       localStorage.setItem("${WEB_SESSION_STORAGE_KEY}", "${token}");
       location.replace("/");

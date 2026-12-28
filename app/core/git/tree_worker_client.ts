@@ -2,6 +2,7 @@ import type { Worker } from "node:worker_threads"
 import type { ContractErrorCode } from "@shared/contract/errors"
 import { AppError, ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import type { GitTreeWork } from "./git_tree_work"
+import { appName } from "@shared/utils/appName"
 
 export interface TreeWorkerRequest {
   readonly id: number
@@ -18,7 +19,7 @@ interface PendingCall {
   readonly reject: (error: Error) => void
 }
 
-const CLOSED_MESSAGE = "APIWeave is closing, so the git worker was stopped."
+const closedMessage = (): string => `${appName()} is closing, so the git worker was stopped.`
 
 /** The classes callers test for, by the code each one carries. */
 const ERROR_CLASSES: Partial<Record<ContractErrorCode, new (message: string) => AppError>> = {
@@ -56,14 +57,14 @@ export class TreeWorkerClient implements GitTreeWork {
     this.disposed = true
     const worker = this.worker
     this.worker = undefined
-    this.rejectAll(new Error(CLOSED_MESSAGE))
+    this.rejectAll(new Error(closedMessage()))
     void worker?.terminate()
   }
 
   /** Posts before returning: the arguments are copied as they are now. */
   private call<T>(op: TreeWorkerRequest["op"], args: readonly unknown[]): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      if (this.disposed) throw new Error(CLOSED_MESSAGE)
+      if (this.disposed) throw new Error(closedMessage())
       const worker = this.worker ?? this.start()
       const id = ++this.lastId
       worker.postMessage({ id, op, args } satisfies TreeWorkerRequest)

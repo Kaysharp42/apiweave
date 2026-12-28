@@ -1,5 +1,6 @@
 import type { TutorialChapter } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 9 — App. Settings, and updates/startup.
@@ -164,7 +165,7 @@ export const appChapter: TutorialChapter = {
         {
           title: "Recover from a failed startup",
           instruction:
-            "If startup fails, for example because the database was written by a newer APIWeave build, the app shows an APIWeave could not start dialog that names the error, the log file and the data folder, then exits. Fix the cause it names, then relaunch the app.",
+            `If startup fails, for example because the database was written by a newer APIWeave build, the app shows an ${appName()} could not start dialog that names the error, the log file and the data folder, then exits. Fix the cause it names, then relaunch the app.`,
           detail:
             "The app opens the local database and secrets keyfile before any window appears, so a startup failure never leaves a blank window behind.",
         },
@@ -188,7 +189,7 @@ export const appChapter: TutorialChapter = {
             "Self-initiated checks stay quiet unless they find something; a check that failed because the machine was briefly offline is written to the log rather than shown.",
         },
         {
-          title: "APIWeave could not start",
+          title: `${appName()} could not start`,
           instruction:
             "Startup failed before a window opened. Read the error in the dialog, check the log file it names and the data folder's disk permissions, then relaunch.",
         },
@@ -292,7 +293,7 @@ export const appChapter: TutorialChapter = {
     {
       id: "background-and-about",
       chapterId: "app",
-      title: "Keep APIWeave in the tray, and find its data",
+      title: `Keep ${appName()} in the tray, and find its data`,
       summary:
         "Keep running in the tray, Open at login, the tray menu, and the About dialog and Settings › About page: versions, the data folder and Copy diagnostics.",
       outcome:
@@ -328,14 +329,14 @@ export const appChapter: TutorialChapter = {
         {
           title: "Use the tray menu",
           instruction:
-            "Open the tray icon. The menu has Open APIWeave and Quit APIWeave.",
+            `Open the tray icon. The menu has Open ${appName()} and Quit ${appName()}.`,
           detail:
-            "Open APIWeave brings the hidden window back. Some Linux desktops, such as stock GNOME, show no tray icon at all; launching APIWeave again then brings the window back instead.",
+            `Open ${appName()} brings the hidden window back. Some Linux desktops, such as stock GNOME, show no tray icon at all; launching ${appName()} again then brings the window back instead.`,
         },
         {
           title: "Start hidden when you sign in",
           instruction:
-            "Turn on Open at login. The next sign-in starts APIWeave hidden in the tray.",
+            `Turn on Open at login. The next sign-in starts ${appName()} hidden in the tray.`,
           detail:
             "Windows and macOS record this as a system login item. Linux writes an XDG autostart entry, ~/.config/autostart/apiweave.desktop; a compositor that reads neither, such as Hyprland or Sway without uwsm, needs exec-once = apiweave --hidden in its own config.",
         },
@@ -344,7 +345,7 @@ export const appChapter: TutorialChapter = {
           instruction:
             "Click the version button in the sidebar footer, or open Settings → About. Both show the same content.",
           detail:
-            "The dialog is titled About APIWeave. Try it from the command palette too: press Ctrl+K and choose About APIWeave.",
+            `The dialog is titled About ${appName()}. Try it from the command palette too: press Ctrl+K and choose About ${appName()}.`,
         },
         {
           title: "Read the versions and the data folder",
@@ -364,15 +365,15 @@ export const appChapter: TutorialChapter = {
       example: {
         caption: "What Copy diagnostics puts on the clipboard",
         language: "text",
-        code: "APIWeave 1.4.2\nElectron <version>\nChromium <version>\nNode <version>\nPlatform Windows (x64) · <build>\nData folder C:\\Users\\you\\AppData\\Roaming\\APIWeave",
+        code: `${appName()} 1.4.2\nElectron <version>\nChromium <version>\nNode <version>\nPlatform Windows (x64) · <build>\nData folder C:\\Users\\you\\AppData\\Roaming\\${appName()}`,
       },
       expectedResult:
-        "Closing the window leaves APIWeave running in the tray, a sign-in starts it hidden when you asked for that, and you can quote the exact version, platform and data-folder path from About.",
+        `Closing the window leaves ${appName()} running in the tray, a sign-in starts it hidden when you asked for that, and you can quote the exact version, platform and data-folder path from About.`,
       troubleshooting: [
         {
           title: "There is no tray icon",
           instruction:
-            "Some Linux desktops show no tray at all. The window is still running: launch APIWeave again to bring it back, and quit with the app's own Quit command.",
+            `Some Linux desktops show no tray at all. The window is still running: launch ${appName()} again to bring it back, and quit with the app's own Quit command.`,
         },
         {
           title: "Closing the window quit the app",
@@ -415,7 +416,7 @@ export const appChapter: TutorialChapter = {
       ],
       durationMinutes: 7,
       prerequisites: [
-        "The desktop app is running.",
+        offers("web-interface") ? "The desktop app is running." : `${appName()} is open.`,
         "A proxy address, or a CA certificate file, or both.",
       ],
       steps: [

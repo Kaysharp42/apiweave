@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 8 — Agents. Embedded coding-agent sessions and the local MCP bridge.
@@ -43,7 +44,7 @@ export const agentsChapter: TutorialChapter = {
           instruction:
             "Choose Settings in the sidebar navigation, then Agents. The panel lists built-in agents with an availability badge: Ready, Not installed, Broken or Unsupported.",
           detail:
-            "Every agent is a CLI you install and authenticate yourself. APIWeave launches it under your credentials and never proxies or bundles access.",
+            `Every agent is a CLI you install and authenticate yourself. ${appName()} launches it under your credentials and never proxies or bundles access.`,
         },
         {
           title: "Confirm a CLI is installed",
@@ -69,7 +70,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Read the briefing the agent receives",
           instruction:
-            "Know that the agent is briefed by APIWeave before you type anything: the MCP server's instructions reach every agent, and a per-session briefing file carries the workflow, workspace and folder for CLIs that accept standing instructions.",
+            `Know that the agent is briefed by ${appName()} before you type anything: the MCP server's instructions reach every agent, and a per-session briefing file carries the workflow, workspace and folder for CLIs that accept standing instructions.`,
           detail:
             "Briefing and MCP config files are scratch: they are written per session outside your repository and deleted when the session reaches a terminal state.",
         },
@@ -140,7 +141,7 @@ export const agentsChapter: TutorialChapter = {
     {
       id: "mcp",
       chapterId: "agents",
-      title: "Drive APIWeave over MCP",
+      title: `Drive ${appName()} over MCP`,
       summary:
         "Enable the local bridge, connect a client with the token, use tools, resources and prompts, and see agent writes and runs in the app.",
       outcome:
@@ -176,9 +177,9 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Connect your agents",
           instruction:
-            "Under Connect your agents, click Connect for each client you use (Claude Code, Codex, OpenCode, Cursor, VS Code, Claude Desktop), then restart it. APIWeave adds its stdio launcher to that client's own user settings, changing only the apiweave entry. Needs Node.js 20 or newer. For any other client, copy the launcher config from the same page.",
+            `Under Connect your agents, click Connect for each client you use (Claude Code, Codex, OpenCode, Cursor, VS Code, Claude Desktop), then restart it. ${appName()} adds its stdio launcher to that client's own user settings, changing only the apiweave entry. Needs Node.js 20 or newer. For any other client, copy the launcher config from the same page.`,
           detail:
-            "The launcher answers the client at once and starts APIWeave in the tray when it is not running, so the client never marks the server as disconnected. It holds no token. Without Node.js, copy the direct HTTP config instead, and start APIWeave before the client.",
+            `The launcher answers the client at once and starts ${appName()} in the tray when it is not running, so the client never marks the server as disconnected. It holds no token. Without Node.js, copy the direct HTTP config instead, and start ${appName()} before the client.`,
         },
         {
           title: "Or add the client configuration by hand",
@@ -216,9 +217,9 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Test a feature on its own branch",
           instruction:
-            "In a git-tracked workspace, tell the agent to test the feature in APIWeave on the same branch as your code. It opens or creates that branch, and a notice offers Switch back. Ask it to merge when the code is merged. It cannot delete an unmerged branch.",
+            `In a git-tracked workspace, tell the agent to test the feature in ${appName()} on the same branch as your code. It opens or creates that branch, and a notice offers Switch back. Ask it to merge when the code is merged. It cannot delete an unmerged branch.`,
           detail:
-            "APIWeave asks before you leave a branch the agent is working on; if you switch anyway, its next change is refused instead of landing on that branch.",
+            `${appName()} asks before you leave a branch the agent is working on; if you switch anyway, its next change is refused instead of landing on that branch.`,
         },
         {
           title: "Watch agent activity in the app",
@@ -241,12 +242,12 @@ export const agentsChapter: TutorialChapter = {
         code: '{\n  "mcpServers": {\n    "apiweave": {\n      "command": "node",\n      "args": ["LAUNCHER_PATH"]\n    }\n  }\n}',
       },
       expectedResult:
-        "The client lists APIWeave's tools and can create a workflow, run it, and read its metadata, while every change shows up live in the desktop app.",
+        `The client lists ${appName()}'s tools and can create a workflow, run it, and read its metadata, while every change shows up live in the desktop app.`,
       troubleshooting: [
         {
           title: "The server shows as failed or disconnected",
           instruction:
-            "With the direct HTTP config, APIWeave must be running before the client starts. Switch to the launcher config, which starts APIWeave itself.",
+            `With the direct HTTP config, ${appName()} must be running before the client starts. Switch to the launcher config, which starts ${appName()} itself.`,
         },
         {
           title: "node is not found",
@@ -256,7 +257,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Connection refused (direct HTTP)",
           instruction:
-            "APIWeave must be running and the bridge enabled. Copy the current URL from the MCP server settings page instead of assuming 47271.",
+            `${appName()} must be running and the bridge enabled. Copy the current URL from the MCP server settings page instead of assuming 47271.`,
         },
         {
           title: "401 Unauthorized",
@@ -294,7 +295,7 @@ export const agentsChapter: TutorialChapter = {
       summary:
         "Hand a connected agent one task and let it build, run and debug the workflows that prove your API works.",
       outcome:
-        "You can hand an agent a testing task through the e2e prompt and follow the workflows it builds and runs in APIWeave.",
+        `You can hand an agent a testing task through the e2e prompt and follow the workflows it builds and runs in ${appName()}.`,
       keywords: [
         "e2e",
         "end to end",
@@ -312,7 +313,7 @@ export const agentsChapter: TutorialChapter = {
       durationMinutes: 8,
       requiresNetwork: true,
       prerequisites: [
-        "An MCP client connected to APIWeave, or an agent launched from the canvas toolbar.",
+        `An MCP client connected to ${appName()}, or an agent launched from the canvas toolbar.`,
         "A workspace, and an API whose code, spec or description the agent can read.",
       ],
       steps: [
@@ -321,7 +322,7 @@ export const agentsChapter: TutorialChapter = {
           instruction:
             "Open Settings → MCP server, click Connect for Claude Code or OpenCode under Connect your agents, then restart that client. A CLI that takes MCP wiring is connected when the canvas launches it.",
           detail:
-            "The e2e prompt is an MCP prompt, so the client needs APIWeave's server. Codex does not show MCP prompts; ask it in plain words instead.",
+            `The e2e prompt is an MCP prompt, so the client needs ${appName()}'s server. Codex does not show MCP prompts; ask it in plain words instead.`,
         },
         {
           title: "Type the command",
@@ -333,7 +334,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Watch it find the scope",
           instruction:
-            "The agent starts from the workspace APIWeave launched it in, or finds one with workspaces_list. workspaces_map shows the workflows that already exist, with their endpoints, variables and env and secret references, so it extends one before writing another.",
+            `The agent starts from the workspace ${appName()} launched it in, or finds one with workspaces_list. workspaces_map shows the workflows that already exist, with their endpoints, variables and env and secret references, so it extends one before writing another.`,
           detail:
             "It reads your API's routes, handlers, validation and OpenAPI spec for the real paths, fields and status codes, and environments_list and secrets_list for the environment's base URL and the secret names it may use.",
         },
@@ -356,12 +357,12 @@ export const agentsChapter: TutorialChapter = {
           instruction:
             "After a green run, type /apiweave:author_assertions in OpenCode or /mcp__apiweave__author_assertions in Claude Code. The agent turns what you ask for in words into rules, validates and previews them, asks for your approval when the request calls for it, and applies them under a revision guard.",
           detail:
-            "The prompt is instruction text only. Your agent does the language-to-rules translation, and APIWeave validates and saves the result.",
+            `The prompt is instruction text only. Your agent does the language-to-rules translation, and ${appName()} validates and saves the result.`,
         },
         {
           title: "Ask in plain words when prompts are missing",
           instruction:
-            "If your client shows no slash commands, say it in a sentence: Use APIWeave to test the orders API end to end: create, list and cancel an order.",
+            `If your client shows no slash commands, say it in a sentence: Use ${appName()} to test the orders API end to end: create, list and cancel an order.`,
           detail:
             "The same tools are there; only the reusable prompt text is missing.",
         },
@@ -377,7 +378,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "The agent asks what to test",
           instruction:
-            "Type the task after the command: with none, the agent asks for one. If it saw only the first word, update APIWeave and restart the client, or put the whole task in quotes.",
+            `Type the task after the command: with none, the agent asks for one. If it saw only the first word, update ${appName()} and restart the client, or put the whole task in quotes.`,
         },
         {
           title: "The e2e command does not appear",
@@ -390,7 +391,7 @@ export const agentsChapter: TutorialChapter = {
             "The workflow sends a stored secret. Answer the dialog, or read the lesson Approve what an agent may run.",
         },
         {
-          title: "The agent cannot reach APIWeave",
+          title: `The agent cannot reach ${appName()}`,
           instruction:
             "Turn on Enable local MCP server in Settings → MCP server, then reconnect the client or launch a new agent session.",
         },
@@ -425,7 +426,7 @@ export const agentsChapter: TutorialChapter = {
       durationMinutes: 6,
       requiresNetwork: true,
       prerequisites: [
-        "An agent connected to APIWeave's MCP server.",
+        `An agent connected to ${appName()}'s MCP server.`,
         "A workflow that reads at least one stored secret, and a destination you trust for it.",
       ],
       steps: [
@@ -446,7 +447,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Choose what the answer remembers",
           instruction:
-            "Click Deny to refuse, Allow once for this run, Allow for this session for later runs of the same workflow from that agent until APIWeave restarts, or Never ask again to keep the answer across restarts.",
+            `Click Deny to refuse, Allow once for this run, Allow for this session for later runs of the same workflow from that agent until ${appName()} restarts, or Never ask again to keep the answer across restarts.`,
           detail:
             "Deny is the default and the cancel action. A remembered answer asks again as soon as the secrets, destinations or scripts change.",
         },
@@ -469,14 +470,14 @@ export const agentsChapter: TutorialChapter = {
           instruction:
             "The same Agent runs card lists Remembered approvals, one row per answer with its workflow, agent, secrets and destinations. Click Revoke to be asked again.",
           detail:
-            "Allow for this session answers disappear when APIWeave restarts; Never ask again answers stay until you revoke them.",
+            `Allow for this session answers disappear when ${appName()} restarts; Never ask again answers stay until you revoke them.`,
         },
         {
           title: "Regenerate a leaked token",
           instruction:
             "If the MCP token may have leaked, click Regenerate token… in Settings → MCP server. The old token stops at once and open sessions close.",
           detail:
-            "A client on the stdio launcher reads the new token when it reconnects. A direct HTTP config embeds the old one and must be updated, and an agent launched from APIWeave must be relaunched.",
+            `A client on the stdio launcher reads the new token when it reconnects. A direct HTTP config embeds the old one and must be updated, and an agent launched from ${appName()} must be relaunched.`,
         },
       ],
       example: {
@@ -510,7 +511,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "A client stops authenticating after Regenerate token…",
           instruction:
-            "Give a direct HTTP client the new token, or reconnect a launcher-based client, and relaunch any agent started from APIWeave.",
+            `Give a direct HTTP client the new token, or reconnect a launcher-based client, and relaunch any agent started from ${appName()}.`,
         },
       ],
       relatedLessonIds: ["mcp", "embedded-agents", "secrets"],

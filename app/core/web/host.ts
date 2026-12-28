@@ -8,6 +8,7 @@ import {
   WEB_EVENTS_PROTOCOL,
   WEB_INTERFACE_HOST,
   WEB_INVOKE_PATH,
+  WEB_NAME_META,
   WEB_OFFERS_META,
   WEB_SESSION_PATH,
   WEB_SIGNED_OUT_PATH,
@@ -20,7 +21,8 @@ import type { InterfaceClient } from "./interface_client"
 import { listenOnLoopback, type LoopbackListener } from "./loopback_listener"
 import { isOwnUser } from "./peer_user"
 import { WebSessionStore, type WebStateStorage } from "./session_store"
-import { SIGNED_OUT_CSP, signedInPage, signedOutPage } from "./signed_out_page"
+import { SIGNED_OUT_CSP, asText, signedInPage, signedOutPage } from "./signed_out_page"
+import { appName } from "@shared/utils/appName"
 
 const HTTP_PORT = 80
 /** Where the interface lives when port 80 is taken or off limits. */
@@ -181,7 +183,7 @@ export class WebHost {
         }
         // Only our own messages go out; the router logs why a call failed.
         if (error instanceof HttpError) sendJson(res, error.status, { message: error.message })
-        else sendJson(res, 500, { message: "Something went wrong in APIWeave" })
+        else sendJson(res, 500, { message: `Something went wrong in ${appName()}` })
       })
     })
     server.on("connection", (socket) => this.ownUser.set(socket, isOwnUser(socket)))
@@ -202,13 +204,13 @@ export class WebHost {
     // the browser then sends that name as Host.
     if (!this.isOwnHost(req)) {
       res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
-      const free = this.options.signedOutText === undefined ? ", or turn it off in APIWeave under Settings > Web interface to free the port." : "."
-      res.end(`APIWeave's web interface is using this port. Open ${this.url() ?? "APIWeave"}${free}`)
+      const free = this.options.signedOutText === undefined ? `, or turn it off in ${appName()} under Settings > Web interface to free the port.` : "."
+      res.end(`${appName()}'s web interface is using this port. Open ${this.url() ?? appName()}${free}`)
       return
     }
 
     if ((await this.ownUser.get(req.socket)) !== true) {
-      throw new HttpError(403, "APIWeave answers only programs of the user it runs as")
+      throw new HttpError(403, `${appName()} answers only programs of the user it runs as`)
     }
 
     const url = requestUrl(req)
@@ -278,7 +280,10 @@ export class WebHost {
       return
     }
     // Fixed words only, so there is nothing to escape.
-    res.end((await file.text()).replace("<head>", `<head><meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}">`))
+    const name = asText(appName())
+    const metas = `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
+    // Functions, so that a `$` in the name is not read as part of the replacement.
+    res.end((await file.text()).replace("<head>", () => `<head>${metas}`).replace(/<title>[^<]*<\/title>/, () => `<title>${name}</title>`))
   }
 
   private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {

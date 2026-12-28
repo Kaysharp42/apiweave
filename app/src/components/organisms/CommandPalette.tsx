@@ -18,6 +18,7 @@ import type {
   CommandPaletteItem,
   CommandPaletteProps,
 } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /** Below this many characters only commands are filtered: one letter matches most of a workspace. */
 const SEARCH_MIN_LENGTH = 2;
@@ -32,7 +33,7 @@ const NODE_RESULT_LIMIT = 10;
  */
 const ABOUT_COMMAND: CanvasCommand = {
   id: "app.about",
-  title: "About APIWeave",
+  title: `About ${appName()}`,
   group: "Application",
   keywords: ["about", "version", "licence", "license", "credits"],
   when: () => true,

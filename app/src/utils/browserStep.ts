@@ -10,6 +10,7 @@ import type { BrowserLocator } from "@shared/types/BrowserLocator";
 import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason";
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult";
 import type { BrowserStepDraft } from "../types/BrowserStepDraft";
+import { appName } from "@shared/utils/appName";
 
 const MODIFIERS: readonly BrowserStepDraft["modifiers"][number][] = ["Alt", "Control", "ControlOrMeta", "Meta", "Shift"];
 
@@ -21,7 +22,7 @@ const NEEDS_REVIEW_REASON_TEXT: Readonly<Record<BrowserNeedsReviewReason, string
   "unsupported-check": "This check could not be recorded automatically, so choose what the step should check.",
   "click-unmeasured": "This click's position could not be measured, so it cannot be replayed reliably.",
   "processing-error": "This recorded action could not be processed. Re-record from here or replace it with a step.",
-  "unsupported-action": "This recorded action has no matching step in APIWeave. Replace with step or Delete.",
+  "unsupported-action": `This recorded action has no matching step in ${appName()}. Replace with step or Delete.`,
   "ambiguous-target": "Nothing on the page tells this element apart from others like it, so a run could act on the wrong one. Re-pick it or replace this step, and describe the element by what is around it. If this was a stray click, delete the step.",
   "delivery-unproven": "The recording may have missed actions before it ended. Compare the steps with what you did, then delete this step or re-record from it.",
   "input-before-recorder": "The page received input before the recorder was listening, so the action was not captured. Compare the steps with what you did, then delete this step or re-record from it.",

@@ -1,4 +1,5 @@
 import type { AppInfo } from "@shared/types/AppInfo";
+import { appName } from "@shared/utils/appName";
 
 const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   win32: "Windows",
@@ -25,7 +26,7 @@ export const interfaceVersion = (info: AppInfo): string =>
  */
 export function diagnosticsText(info: AppInfo): string {
   return [
-    `APIWeave ${interfaceVersion(info)}`,
+    `${appName()} ${interfaceVersion(info)}`,
     ...(isHostInfo(info) ? [`Host ${info.version}`] : [`Electron ${info.electron}`, `Chromium ${info.chromium}`]),
     `Node ${info.node}`,
     `Platform ${platformLabel(info)}`,
