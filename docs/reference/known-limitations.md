@@ -619,7 +619,8 @@ browser, and a wildcard host entry is skipped there.
   branch per client. A client that sends single requests without a session is
   not covered, and neither is one that connects directly over HTTP and was
   dropped after 10 idle minutes: it starts again from the branch that is open.
-- **After APIWeave restarts, an agent starts from the branch that is open.**
+- **After APIWeave restarts, an agent starts from the branch that is open,**
+  except one you started from APIWeave, which keeps its own.
 - **Two agents cannot work on two branches of one workspace at once.** A
   workspace has one open branch.
 - **A browser tab that does not answer within five seconds is not waited for

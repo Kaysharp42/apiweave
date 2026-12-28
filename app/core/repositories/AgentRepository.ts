@@ -401,6 +401,19 @@ export class AgentRepository {
     return this.getSession(sessionId)
   }
 
+  /** The branch a session's agent works on in `workspaceId`, where the session was briefed with one. */
+  public launchBranch(sessionId: string, workspaceId: string): string | undefined {
+    const row = this.store.query<{ briefed_branch: string | null }>(
+      "SELECT briefed_branch FROM agent_sessions WHERE id = ? AND workspace_id = ?",
+      [sessionId, workspaceId],
+    )[0]
+    return row?.briefed_branch ?? undefined
+  }
+
+  public setLaunchBranch(sessionId: string, workspaceId: string, branch: string): void {
+    this.store.set("UPDATE agent_sessions SET briefed_branch = ? WHERE id = ? AND workspace_id = ?", [branch, sessionId, workspaceId])
+  }
+
   /**
    * Anything still marked live at startup is a leftover from a crash or a hard
    * quit — the process it named did not survive the app that owned it.

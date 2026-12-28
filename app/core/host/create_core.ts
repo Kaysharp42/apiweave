@@ -225,6 +225,7 @@ export function createCore(options: CoreOptions) {
   const agentGuard = new AgentBranchGuard({
     openBranch: (workspaceId) => workspaceGit.get(workspaceId)?.branch ?? null,
     workflowName: (workflowId) => workflows.getById(workflowId)?.name ?? null,
+    launches: agents,
   })
   const secretStore = new SecretRepository(database.kvStore)
   const appSettings = new AppSettingsRepository(database.kvStore)
