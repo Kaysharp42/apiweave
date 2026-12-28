@@ -58,7 +58,8 @@ export async function rendererFile(
   // never cache.
   const headers = new Headers(response.headers)
   headers.set("Cache-Control", "no-store")
-  if (pathname === "/index.html") {
+  // By the file, not by how its path was written; a filesystem may not tell capitals apart.
+  if (path.relative(baseDir, filePath).toLowerCase() === "index.html") {
     headers.set("Content-Security-Policy", contentSecurityPolicy)
   }
   return new Response(response.body, {

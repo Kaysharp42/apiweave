@@ -21,8 +21,10 @@ const REPOSITORY_LOCATION_VARIABLES = [
   "GIT_PREFIX",
 ] as const
 
+export const isNetworkCommand = (command: GitCommand): boolean => NETWORK_COMMANDS.has(command)
+
 export function timeoutFor(command: GitCommand, overrides: Partial<Record<GitCommand, number>>): number {
-  return overrides[command] ?? (NETWORK_COMMANDS.has(command) ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS)
+  return overrides[command] ?? (isNetworkCommand(command) ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS)
 }
 
 /** The configuration every invocation carries, ahead of the subcommand. */
@@ -159,6 +161,8 @@ export interface GitExecOptions {
   readonly verbatim?: boolean
   /** Told each piece of stderr as it arrives, for a process whose output matters before it exits. */
   readonly onStderr?: ((text: string) => void) | undefined
+  /** A kill, for a timeout or a cancel, ends the processes under this one too, also outside Windows. */
+  readonly withChildren?: boolean
   /** Aborting it kills the process tree, as the timeout does, and resolves `cancelled`. */
   readonly signal?: AbortSignal | undefined
 }
@@ -238,11 +242,45 @@ function waitForExit(child: ChildProcess): Promise<boolean> {
   })
 }
 
+/**
+ * The processes under `pid`, from the process list. On Linux and macOS a kill
+ * does not reach git's children either: `git-remote-https` would stay on its
+ * connection. None when the list cannot be read.
+ */
+function processesUnder(pid: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile("ps", ["-A", "-o", "pid=,ppid="], (error, stdout) => {
+      const children = new Map<number, number[]>()
+      for (const line of error === null ? stdout.split("\n") : []) {
+        const [child, parent] = line.trim().split(/\s+/).map(Number)
+        if (child !== undefined && parent !== undefined) children.set(parent, [...(children.get(parent) ?? []), child])
+      }
+      const found: number[] = []
+      for (const next = [pid]; next.length > 0; ) {
+        for (const child of children.get(next.pop()!) ?? []) {
+          found.push(child)
+          next.push(child)
+        }
+      }
+      resolve(found)
+    })
+  })
+}
+
 /** Kill git, tree included, and wait for it to go: a killed git still running holds `index.lock`, and the next command would fail on it. */
-async function terminateAndWait(child: ChildProcess): Promise<boolean> {
+async function terminateAndWait(child: ChildProcess, withChildren: boolean): Promise<boolean> {
   const tree = await taskkillTree(child)
   if (!tree) {
+    // Listed before the parent is gone, which is when they can still be told apart.
+    const under = withChildren && process.platform !== "win32" && child.pid !== undefined ? await processesUnder(child.pid) : []
     child.kill()
+    for (const pid of under) {
+      try {
+        process.kill(pid)
+      } catch {
+        // Gone already.
+      }
+    }
   }
   const exited = await waitForExit(child)
   // Only `taskkill /T` reaches the children on Windows.
@@ -294,7 +332,7 @@ export function execGit(file: string, args: readonly string[], options: GitExecO
       child.stderr?.destroy()
       // Bounded: the terminate stage reports the outcome even if the kill never completes.
       let gone = false
-      const terminated = terminateAndWait(child).then((confirmed) => {
+      const terminated = terminateAndWait(child, options.withChildren === true).then((confirmed) => {
         gone = confirmed
       })
       void awaitWithin(terminated, TERMINATE_TIMEOUT_MS).then(() =>

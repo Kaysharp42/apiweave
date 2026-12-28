@@ -4,13 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { WebInterfaceSettingsPanel } from "../WebInterfaceSettingsPanel";
 import { webInterface } from "../../../utils/apiweaveClient";
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../../../utils/apiweaveClient", () => ({
   webInterface: {
     isAvailable: () => true,
     getStatus: vi.fn(),
     setEnabled: vi.fn(),
     openInBrowser: vi.fn().mockResolvedValue(undefined),
+    copySignInLink: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -23,6 +24,16 @@ const MOVED = {
 
 describe("WebInterfaceSettingsPanel", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("offers a one-time sign-in link separately from the address and default browser", async () => {
+    vi.mocked(webInterface.getStatus).mockResolvedValue(MOVED);
+    const user = userEvent.setup();
+    render(<WebInterfaceSettingsPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Copy sign-in link" }));
+    expect(webInterface.copySignInLink).toHaveBeenCalledOnce();
+    expect(webInterface.openInBrowser).not.toHaveBeenCalled();
+  });
 
   it("shows the address once turned on, says when it moved, and opens it", async () => {
     vi.mocked(webInterface.getStatus).mockResolvedValue(OFF);

@@ -51,8 +51,7 @@ function RunningDetails({ url, previousUrl }: RunningDetailsProps) {
       <div className="space-y-3 px-4">
         {previousUrl !== null && (
           <Notice tone="warning" title="The address changed">
-            It was {previousUrl}. Every browser was signed out, so click Open in
-            browser to sign in again.
+            It was {previousUrl}. Every browser was signed out. Sign in again below.
           </Notice>
         )}
         {new URL(url).port !== "" && (
@@ -61,20 +60,39 @@ function RunningDetails({ url, previousUrl }: RunningDetailsProps) {
             computer.
           </p>
         )}
-        <Button
-          size="sm"
-          icon={<ExternalLink className="h-3.5 w-3.5" />}
-          onClick={() => {
-            webInterface.openInBrowser().catch((cause: unknown) => {
-              toast.error(`Could not open the browser — ${message(cause)}`);
-            });
-          }}
-        >
-          Open in browser
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            icon={<ExternalLink className="h-3.5 w-3.5" />}
+            onClick={() => {
+              webInterface.openInBrowser().catch((cause: unknown) => {
+                toast.error(`Could not open the browser — ${message(cause)}`);
+              });
+            }}
+          >
+            Open in browser
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Copy className="h-3.5 w-3.5" />}
+            onClick={() => {
+              webInterface.copySignInLink().then(
+                () => toast.success("Sign-in link copied. Paste it within 1 minute."),
+                (cause: unknown) => toast.error(`Could not copy the sign-in link — ${message(cause)}`),
+              );
+            }}
+          >
+            Copy sign-in link
+          </Button>
+        </div>
         <p className="max-w-[64ch] text-xs text-text-secondary">
-          Opening it from here signs that browser in for 30 days, so you can
-          type the address after that. Anyone using that browser profile can
+          To sign in to another browser or profile on this computer, paste the
+          link into its address bar. It works once and expires in 1 minute.
+          Keep it private.
+        </p>
+        <p className="max-w-[64ch] text-xs text-text-secondary">
+          Each browser stays signed in for 30 days. Anyone using that profile can
           do everything you can here, including starting agents and pushing to
           git. In Safari it needs macOS 26 or later.
         </p>
@@ -83,7 +101,7 @@ function RunningDetails({ url, previousUrl }: RunningDetailsProps) {
   );
 }
 
-/** Settings › Web interface: the switch, the address and the sign-in button. */
+/** Settings › Web interface: the switch, the address and sign-in options. */
 export function WebInterfaceSettingsPanel() {
   const available = webInterface.isAvailable();
   const [status, setStatus] = useState<WebInterfaceStatus | null>(null);

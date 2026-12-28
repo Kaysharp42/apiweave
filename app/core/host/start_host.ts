@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { initDatabase } from "../db"
 import { resolveDatabasePath } from "../db/connection"
-import { cleanUpDatabase } from "../db/maintenance"
+import { backupsDirectory, cleanUpDatabase } from "../db/maintenance"
 import { readDatabaseUsageFromFile } from "../db/usage"
 import { AGENT_WRITE_CHANNEL } from "../ipc/channels"
 import { IpcRouter } from "../ipc/router"
@@ -28,7 +28,10 @@ const STATE_SETTING = "web.state"
 
 /** What runs the web interface without the desktop app: a Node.js program. */
 export interface HostOptions {
-  /** Everything the host stores. There is no default, so it is never the desktop app's folder by accident. One host at a time per folder. */
+  /**
+   * Everything the host stores. There is no default, so it is never the desktop app's folder by accident. One host at a time per folder.
+   * A folder that is not there is made for this user alone. One that is there keeps its mode; what in it holds data is made private.
+   */
   readonly dataDir: string
   /** The built interface, as `npm run build:renderer` leaves it. */
   readonly interfaceDir: string
@@ -45,8 +48,6 @@ export interface HostOptions {
   readonly openFolder: (folder: string) => Promise<void>
   /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
   readonly runFiles?: HostRunFiles
-  /** Tried in order before the port used last and any free one. */
-  readonly ports?: readonly number[]
 }
 
 export interface Host {
@@ -54,8 +55,27 @@ export interface Host {
   signInUrl(): string
   /** The handlers the interface calls. */
   readonly router: IpcRouter
-  /** Ends what is running as `interrupted` and closes everything. */
+  /**
+   * Ends what is running as `interrupted`, git that waits for a remote too, and closes everything.
+   * An import from an address that does not answer ends by itself within 30 seconds.
+   */
   stop(): Promise<void>
+}
+
+/**
+ * The database, the copies taken of it and git's clones hold responses and
+ * variables as they are: only this user may read them. SQLite gives its write
+ * log the database's mode.
+ */
+function keepPrivate(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  const database = resolveDatabasePath(dataDir)
+  closeSync(openSync(database, "a", 0o600))
+  chmodSync(database, 0o600)
+  for (const folder of [backupsDirectory(database), path.join(dataDir, "git")]) {
+    mkdirSync(folder, { recursive: true, mode: 0o700 })
+    chmodSync(folder, 0o700)
+  }
 }
 
 /**
@@ -68,6 +88,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
   localhostName(options.name)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
+  keepPrivate(dataDir)
   const database = initDatabase({ userDataPath: dataDir, log: (message) => log.info(message) })
   const stopping = new AbortController()
   let core: Core | null = null
@@ -75,10 +96,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 
   const close = async (): Promise<void> => {
     stopping.abort(INTERRUPTED)
+    // Before the tabs are cut off: the one that records saves its last steps.
+    await core?.recordingService.shutdown().catch((error: unknown) => log.warn("could not end the recording", error))
     await web?.stop({ signOut: false })
     if (core !== null) {
-      const { scheduler, recordingService, gitSync, pendingLayouts, storageService } = core
-      await Promise.allSettled([scheduler.shutdown(2000), recordingService.shutdown(), gitSync.dispose()])
+      const { scheduler, gitSync, pendingLayouts, storageService } = core
+      await Promise.allSettled([scheduler.shutdown(2000), gitSync.dispose()])
       pendingLayouts.flush()
       storageService.dispose()
     }
@@ -149,7 +172,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       signedOutText: options.signedOutText,
       offers: offeredBy(calls),
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
-      ports: options.ports ?? [],
+      ports: [],
     })
     await web.start()
     void gitSync.start().catch((error: unknown) => log.warn("version history sync could not start", error))

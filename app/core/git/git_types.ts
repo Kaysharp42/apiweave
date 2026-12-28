@@ -165,6 +165,8 @@ export interface GitRemoteOptions {
 }
 
 export interface GitServiceOptions {
+  /** Aborting ends the calls that wait for a remote, and any made later. */
+  readonly stop?: AbortSignal | undefined
   /** An empty directory handed to `core.hooksPath`, so no hook ever runs. The caller owns it. */
   readonly hooksDir: string
   /** The git executable; defaults to `git`, resolved through the child's PATH. */
