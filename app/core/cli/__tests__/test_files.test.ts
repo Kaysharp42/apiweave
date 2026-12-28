@@ -54,8 +54,7 @@ it("sends the files of the tests' own checkout, and none that lies or leads outs
   for (const file of ["fixtures/invoice.txt", path.join(checkout, "fixtures", "invoice.txt"), "tests/../fixtures/invoice.txt"]) {
     expect(await send(file), file).toMatchObject({ code: EXIT_PASSED, sent: 1 })
   }
-  // CI systems leave the token they cloned with in .git/config.
-  for (const file of [path.join(dir, "private.txt"), "../private.txt", "fixtures/link.txt", ".git/config"]) {
+  for (const file of [path.join(dir, "private.txt"), "../private.txt", "fixtures/link.txt"]) {
     const refused = await send(file)
     expect(refused, file).toMatchObject({ code: EXIT_USAGE, sent: 0 })
     expect(refused.stderr).toContain(`workflow "Standalone ping" sends`)
@@ -66,6 +65,16 @@ it("sends the files of the tests' own checkout, and none that lies or leads outs
   }
   for (const allowed of ["../private.txt", ".."]) {
     expect(await send("../private.txt", ["--allow-file", allowed]), allowed).toMatchObject({ code: EXIT_PASSED, sent: 1 })
+  }
+})
+
+it("never sends a file inside a git folder, also when it is named", async () => {
+  // CI systems leave the token they cloned with in .git/config.
+  for (const options of [[], ["--allow-file", ".git/config"], ["--allow-file", ".git"], ["--allow-file", ".."]]) {
+    const refused = await send(".git/config", options)
+    expect(refused, options.join(" ")).toMatchObject({ code: EXIT_USAGE, sent: 0 })
+    expect(refused.stderr).toContain("Files inside a git folder are never sent.")
+    expect(refused.stderr).not.toContain("add:")
   }
 })
 

@@ -20,6 +20,7 @@ import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import type { SecretRepository } from "../repositories"
 import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
 import type { HostCliService } from "../git/accounts/host_cli_service"
+import { assertNetworkRemoteUrl } from "../git/git_arguments"
 import { CodeLink, type CodeLinkOptions } from "../git/code_link"
 import { secretNamesWithValue } from "../git/branch_secrets"
 import { GitIdentityMissingError } from "../git/git_errors"
@@ -71,7 +72,7 @@ export function createGitSync(
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
     startMode,
-    cloneRoot: path.join(userDataPath, "git"),
+    cloneRoot: cloneRootOf(userDataPath),
     git: new GitService({ hooksDir, stop }),
     repositories,
     // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
@@ -93,6 +94,9 @@ export function createGitSync(
         }),
   })
 }
+
+/** Where the app keeps its checkouts, one folder for each workspace. */
+export const cloneRootOf = (userDataPath: string): string => path.join(userDataPath, "git")
 
 /** Where git calls run with no hooks, and the one that reads a config file runs in no repository. */
 const hooksDirOf = (userDataPath: string): string => path.join(userDataPath, "git-hooks")
@@ -231,7 +235,13 @@ export function registerHistoryHandlers(
   gitSync: GitSyncService,
   openExternal: GitSignInPorts["openExternal"],
   publishRefresh: (event: AgentWriteEvent) => void,
+  /** False: a remote URL from the interface may name no place on this computer. */
+  localRemotes: boolean,
 ): void {
+  const remoteUrlOf = (url: unknown): string => {
+    const given = RemoteUrlSchema.parse(url)
+    return localRemotes ? given : assertNetworkRemoteUrl(given)
+  }
   handleWorkspace(calls, GIT_CHANNELS.status, (workspaceId) => gitSync.status(workspaceId))
   calls.handle(GIT_CHANNELS.statusAll, () => gitSync.statusAll())
   handleWorkspace(calls, GIT_CHANNELS.track, (workspaceId) => trackOrAskForAuthor(gitSync, workspaceId))
@@ -280,7 +290,7 @@ export function registerHistoryHandlers(
     (workspaceId: unknown, url: unknown, account: unknown, branch: unknown) =>
       gitSync.connectRemote(
         workspaceIdOf(workspaceId),
-        RemoteUrlSchema.parse(url),
+        remoteUrlOf(url),
         accountOf(account),
         branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
       ),
@@ -289,7 +299,7 @@ export function registerHistoryHandlers(
     GIT_CHANNELS.openFromGit,
     (url: unknown, account: unknown, branch: unknown) =>
       gitSync.openFromGit(
-        RemoteUrlSchema.parse(url),
+        remoteUrlOf(url),
         accountOf(account),
         branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
       ),
@@ -297,7 +307,7 @@ export function registerHistoryHandlers(
   calls.handle(
     GIT_CHANNELS.listRemoteBranches,
     (url: unknown, account: unknown) =>
-      gitSync.listRemoteBranches(RemoteUrlSchema.parse(url), accountOf(account)),
+      gitSync.listRemoteBranches(remoteUrlOf(url), accountOf(account)),
   )
   calls.handle(
     GIT_CHANNELS.listBranches,
@@ -404,7 +414,7 @@ export function registerGitHandlers(
   codeLink: CodeLink,
   publishRefresh: (event: AgentWriteEvent) => void,
 ): GitSignIns {
-  registerHistoryHandlers(calls, gitSync, signInPorts.openExternal, publishRefresh)
+  registerHistoryHandlers(calls, gitSync, signInPorts.openExternal, publishRefresh, true)
   calls.handle(GIT_CHANNELS.agentAtWork, (workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId)))
   return registerAccountHandlers(calls, gitSync, hostCli, signInPorts, codeLink)
 }

@@ -738,6 +738,7 @@ if (!hasSingleInstanceLock) {
       focusClient,
       machine,
       allowFiles,
+      certificatePaths: true,
       hostCli,
       // Unpacked from app.asar: a worker's entry is read outside Electron's asar shim.
       gitWorkerFile: path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),

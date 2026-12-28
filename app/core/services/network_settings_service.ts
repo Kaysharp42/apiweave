@@ -1,14 +1,20 @@
+import path from "node:path"
 import type { NetworkSettings } from "@shared/types/NetworkSettings"
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState"
 import { NetworkSettingsSchema, NetworkSettingsUpdateSchema } from "@shared/zod-schemas/NetworkSettingsSchema"
 import type { AppSettingsRepository } from "../repositories"
 import { decrypt, encrypt } from "../secrets/crypto"
 import { ValidationError } from "../ipc/errors"
+import { getLogger } from "../logging/logger"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
+
+const log = getLogger("network-settings")
 
 const SETTINGS_KEY = "network.settings"
 const PROXY_PASSWORD_KEY = "network.proxyPassword"
 const PASSPHRASE_PREFIX = "network.passphrase."
+/** Says what is wrong to a caller that is told no path. */
+const STORED_CERTIFICATE_PROBLEM = "A stored certificate no longer loads."
 
 /** Trust the OS store out of the box: a corporate CA installed there then just works. */
 export const DEFAULT_NETWORK_SETTINGS: NetworkSettings = {
@@ -40,29 +46,26 @@ export class NetworkSettingsService {
   public constructor(
     private readonly settings: AppSettingsRepository,
     private readonly masterKek: Uint8Array,
+    /** False: who calls may name no certificate file, and is told of none that is set here. */
+    private readonly takesPaths: boolean,
   ) {}
 
   public state(): NetworkSettingsState {
     const settings = this.stored()
     const credentials = this.credentials(settings)
-    let problem: string | null = null
-    try {
-      buildNetworkConfig(settings, credentials)
-    } catch (error) {
-      problem = error instanceof Error ? error.message : String(error)
-    }
+    const problem = this.problem(settings, credentials)
     return {
-      settings,
+      settings: this.takesPaths ? settings : { ...settings, caCertificateFiles: [], clientCertificates: [] },
       proxyPasswordSet: credentials.proxyPassword !== undefined,
-      passphraseSet: [...credentials.passphrases.keys()],
+      passphraseSet: this.takesPaths ? [...credentials.passphrases.keys()] : [],
       problem,
     }
   }
 
-  /** The stored settings, loaded. Throws when a file is missing or unusable. */
+  /** The stored settings, loaded. Throws when a file is missing or unusable and the caller may name one. */
   public config(): NetworkConfig {
     const settings = this.stored()
-    return buildNetworkConfig(settings, this.credentials(settings))
+    return this.load(settings, this.credentials(settings))
   }
 
   /**
@@ -71,11 +74,11 @@ export class NetworkSettingsService {
    */
   public save(input: unknown): NetworkConfig {
     const update = NetworkSettingsUpdateSchema.parse(input)
-    const { settings } = update
+    const settings = this.accepted(update.settings)
     const current = this.credentials(this.stored())
     const passphrases = new Map<string, string>()
     for (const { id } of settings.clientCertificates) {
-      const given = update.passphrases?.[id]
+      const given = this.takesPaths ? update.passphrases?.[id] : undefined
       const value = given === undefined ? current.passphrases.get(id) : given
       if (value !== null && value !== undefined && value !== "") passphrases.set(id, value)
     }
@@ -88,7 +91,7 @@ export class NetworkSettingsService {
     }
     let config: NetworkConfig
     try {
-      config = buildNetworkConfig(settings, credentials)
+      config = this.load(settings, credentials)
     } catch (error) {
       throw new ValidationError(error instanceof Error ? error.message : String(error))
     }
@@ -100,6 +103,50 @@ export class NetworkSettingsService {
     }
     for (const [id, value] of passphrases) this.writeSealed(PASSPHRASE_PREFIX + id, value)
     return config
+  }
+
+  /** The settings to store for what a caller sent, by whether it may name files. */
+  private accepted(settings: NetworkSettings): NetworkSettings {
+    const named = filesNamed(settings)
+    if (this.takesPaths) {
+      // A relative path is read from wherever the program was started, which changes.
+      if (!named.every((file) => path.isAbsolute(file))) throw new ValidationError("Give the full path of each certificate file.")
+      return settings
+    }
+    if (named.length > 0) throw new ValidationError("This host takes no certificate file path from a browser.")
+    // What was set on the computer itself stays as it is.
+    const { caCertificateFiles, clientCertificates } = this.stored()
+    return { ...settings, caCertificateFiles, clientCertificates }
+  }
+
+  /**
+   * What requests use. A caller that may name no file cannot repair one either,
+   * so for it a certificate that no longer loads is left out and the rest applies.
+   */
+  private load(settings: NetworkSettings, credentials: Credentials): NetworkConfig {
+    const rest = { ...proxyConfig(settings, credentials.proxyPassword), useSystemCa: settings.useSystemCa }
+    if (this.takesPaths) return { ...rest, ...certificateConfig(settings, credentials) }
+    const left: string[] = []
+    const certificates = certificateConfig(settings, credentials, (why) => left.push(why))
+    // For whoever runs the host: the caller is told no file.
+    if (left.length > 0) log.warn(`stored certificates left out: ${left.join("; ")}`)
+    return { ...rest, ...certificates }
+  }
+
+  /** Why the stored settings do not load. Only a caller that may name a file is told which one. */
+  private problem(settings: NetworkSettings, credentials: Credentials): string | null {
+    const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+    try {
+      proxyConfig(settings, credentials.proxyPassword)
+    } catch (error) {
+      return messageOf(error)
+    }
+    try {
+      certificateConfig(settings, credentials)
+    } catch (error) {
+      return this.takesPaths ? messageOf(error) : STORED_CERTIFICATE_PROBLEM
+    }
+    return null
   }
 
   private stored(): NetworkSettings {
@@ -139,20 +186,38 @@ export class NetworkSettingsService {
   }
 }
 
-function buildNetworkConfig(settings: NetworkSettings, credentials: Credentials): NetworkConfig {
+function filesNamed({ caCertificateFiles, clientCertificates }: NetworkSettings): string[] {
+  return [...caCertificateFiles, ...clientCertificates.flatMap(({ certFile, keyFile, pfxFile }) => [certFile, keyFile, pfxFile])].filter((file) => file !== "")
+}
+
+/** `leaveOut` hears why a certificate does not load, and it is left out. Without it, that throws. */
+function certificateConfig(
+  settings: NetworkSettings,
+  credentials: Credentials,
+  leaveOut?: (why: string) => void,
+): Pick<NetworkConfig, "ca" | "clientCertificates"> {
+  const loaded = <T>(load: () => T): T[] => {
+    try {
+      return [load()]
+    } catch (error) {
+      if (leaveOut === undefined) throw error
+      leaveOut(error instanceof Error ? error.message : String(error))
+      return []
+    }
+  }
   return {
-    ...proxyConfig(settings, credentials.proxyPassword),
-    ca: loadCaCertificates(settings.caCertificateFiles),
-    useSystemCa: settings.useSystemCa,
-    clientCertificates: settings.clientCertificates.map((entry) => {
+    ca: settings.caCertificateFiles.flatMap((file) => loaded(() => loadCaCertificates([file])[0]!)),
+    clientCertificates: settings.clientCertificates.flatMap((entry) => {
       const passphrase = credentials.passphrases.get(entry.id)
-      return loadClientCertificate({
-        host: entry.host,
-        ...(entry.pfxFile ? { pfxFile: entry.pfxFile } : {}),
-        ...(entry.certFile ? { certFile: entry.certFile } : {}),
-        ...(entry.keyFile ? { keyFile: entry.keyFile } : {}),
-        ...(passphrase === undefined ? {} : { passphrase }),
-      })
+      return loaded(() =>
+        loadClientCertificate({
+          host: entry.host,
+          ...(entry.pfxFile ? { pfxFile: entry.pfxFile } : {}),
+          ...(entry.certFile ? { certFile: entry.certFile } : {}),
+          ...(entry.keyFile ? { keyFile: entry.keyFile } : {}),
+          ...(passphrase === undefined ? {} : { passphrase }),
+        }),
+      )
     }),
   }
 }

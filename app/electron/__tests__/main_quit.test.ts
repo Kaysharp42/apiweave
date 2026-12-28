@@ -77,6 +77,8 @@ describe("the desktop app over the core it shares with other hosts", () => {
     await import("../main")
     await vi.waitFor(() => expect(syncing).toHaveBeenCalled(), { timeout: 20_000 })
 
+    // The window is on this computer, so a certificate file may be named in it.
+    expect(vi.mocked(createCore).mock.calls[0]![0].certificatePaths).toBe(true)
     const work = async (): Promise<void> => undefined
     await vi.mocked(createCore).mock.calls[0]![0].agents!.withWindowEdits("workspace", work)
     expect(windowEdits).toHaveBeenCalledWith("workspace", work)

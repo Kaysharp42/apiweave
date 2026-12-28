@@ -34,7 +34,7 @@ import { convertPostmanCollection, isPostmanCollection } from "../services/postm
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { reachableWorkflows } from "../runner/reachable_workflows"
-import { filesSentBy, realFile } from "../runner/run_files"
+import { filesSentBy, isInGitFolder, realFile } from "../runner/run_files"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
@@ -976,14 +976,17 @@ async function checkFiles(targets: readonly CliTarget[], mayRead: (real: string)
         if (real === undefined || mayRead(real)) continue
         // Where the path leads, not what the workflow wrote: the option is meant to be copied into a shell.
         const option = `--allow-file ${shellQuoted(path.isAbsolute(file) ? real : path.relative(process.cwd(), real))}`
-        refused.set(`  workflow ${JSON.stringify(name)} sends ${JSON.stringify(file)}`, option)
+        refused.set(`  workflow ${JSON.stringify(name)} sends ${JSON.stringify(file)}`, isInGitFolder(real) ? "" : option)
       }
     }
   }
   if (refused.size === 0) return
+  const options = [...new Set(refused.values())].filter(Boolean).join(" ")
+  const inGit = [...refused.values()].includes("")
+  const advice = inGit ? "Files inside a git folder are never sent. If you trust these tests with the others" : "If you trust these tests with them"
   throw new UsageError(
-    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in .git:\n${[...refused.keys()].join("\n")}\n` +
-      `If you trust these tests with them, add:\n  ${[...new Set(refused.values())].join(" ")}`,
+    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in a git folder:\n${[...refused.keys()].join("\n")}\n` +
+      (options ? `${advice}, add:\n  ${options}` : "Files inside a git folder are never sent."),
   )
 }
 

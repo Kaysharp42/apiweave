@@ -19,6 +19,7 @@ void startHost({
   version: "1.2.3",
   name: "node-host",
   signedOutText: "Run the program again.",
+  browserOnThisComputer: false,
   openExternal: async () => undefined,
   memory: {
     read: () => (fs.existsSync(memoryFile) ? fs.readFileSync(memoryFile, "utf8") : undefined),

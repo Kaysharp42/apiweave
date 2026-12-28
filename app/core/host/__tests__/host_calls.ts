@@ -46,7 +46,7 @@ export const CALLS = [
  * Every other call the interface can make, by the feature its host would need.
  * The page of a host shows nothing of them.
  */
-export const LEFT_OUT: Readonly<Record<Exclude<HostFeature, "folder-window" | "run-files" | "auto-commit">, readonly string[]>> = {
+export const LEFT_OUT: Readonly<Record<Exclude<HostFeature, "folder-window" | "run-files" | "local-paths" | "auto-commit">, readonly string[]>> = {
   agents: [
     ...Object.values(AGENT_CHANNELS), ...Object.values(AGENT_STREAM_CHANNELS),
     "mcp:connectAgent", "mcp:disable", "mcp:disconnectAgent", "mcp:enable", "mcp:getStatus", "mcp:listAgentApprovals",

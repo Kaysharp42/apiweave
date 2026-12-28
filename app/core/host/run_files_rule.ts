@@ -1,6 +1,10 @@
-import { testFiles } from "../cli/test_files"
+import { lstat, realpath, stat } from "node:fs/promises"
+import path from "node:path"
+import { testFiles, testFolders } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
+import { isNetworkPath } from "../git/code_folder"
 import type { RunFilesQuestion, SchedulerDeps } from "../runner/scheduler"
+import { cloneRootOf } from "./git_sync"
 
 const log = getLogger("run-files")
 
@@ -24,19 +28,72 @@ export interface HostRunFiles {
   ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean>
 }
 
-/** The scheduler's `allowFiles` for a host: its folder first, then its question. */
-export function hostRunFiles(runFiles: HostRunFiles | undefined): NonNullable<SchedulerDeps["allowFiles"]> {
+/**
+ * The scheduler's `allowFiles` for a host: its folder first, then its question.
+ * A file in `dataDir` is the host's own, its key among them, and is never sent,
+ * unless the run's own repository is checked out there and the file is its.
+ */
+export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["allowFiles"]> {
   return async (request, signal) => {
-    if (runFiles === undefined) return false
-    // A folder that cannot be named or read allows nothing unasked.
-    const inFolder = await (async () => {
-      const folder = runFiles.folder(request.workspaceId)
-      return folder === undefined ? undefined : await testFiles(folder, true, [])
-    })().catch(() => undefined)
+    if (runFiles === undefined || (await anyKept(dataDir, request.workspaceId, request.files))) return false
+    const inFolder = await folderTest(runFiles, request.workspaceId)
     // Already the files that are read, with links followed: a second look could find another.
     const files = request.files.filter((file) => inFolder?.(file) !== true)
     return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal), signal)
   }
+}
+
+/** What is read without a question. A folder that cannot be named or read allows nothing unasked. */
+async function folderTest(runFiles: HostRunFiles, workspaceId: string, test = testFiles): Promise<((file: string) => boolean) | undefined> {
+  try {
+    const folder = runFiles.folder(workspaceId)
+    return folder === undefined ? undefined : await test(folder, true, [])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The scheduler's `mayTellAbout` for a host whose browsers are elsewhere: only
+ * of a path that lies in the repository folder, so that a run tells nothing
+ * about what is anywhere else.
+ */
+export function hostMayTell(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["mayTellAbout"]> {
+  return async (workspaceId, file) => {
+    if (runFiles === undefined || isNetworkPath(file)) return false
+    // Judged by the closest thing on the way to it that is there.
+    for (let at = path.resolve(file); at !== path.dirname(at); at = path.dirname(at)) {
+      if ((await lstat(at).catch(() => undefined)) === undefined) continue
+      // A link that leads nowhere may be aimed anywhere.
+      const real = await realpath(at).catch(() => undefined)
+      return real !== undefined && !(await anyKept(dataDir, workspaceId, [real])) && (await folderTest(runFiles, workspaceId, testFolders))?.(real) === true
+    }
+    return false
+  }
+}
+
+/**
+ * Whether one of `files` lies in `dataDir`, outside the checkout of the
+ * workspace's repository, or cannot be judged. A folder is recognised by which
+ * it is, not by how it is spelled: a filesystem may take two spellings for one.
+ * A path to the network cannot be judged: looking at it signs in to the server
+ * it names, and a server answers for its files as it likes. A hard link to a
+ * file of the data folder, and a mount of a part of it, are not recognised; only
+ * somebody with access to the computer can make one.
+ */
+async function anyKept(dataDir: string, workspaceId: string, files: readonly string[]): Promise<boolean> {
+  const which = (at: string) => stat(at, { bigint: true }).then(({ dev, ino }) => `${dev}:${ino}`)
+  const data = await which(dataDir)
+  const own = await which(path.join(cloneRootOf(dataDir), workspaceId)).catch(() => "none")
+  for (const file of files) {
+    if (isNetworkPath(file)) return true
+    for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
+      const here = await which(at).catch(() => undefined)
+      if (here === undefined || here === data) return true
+      if (here === own) break
+    }
+  }
+  return false
 }
 
 /** A yes only when `ask` says so before the run is cancelled; it may never answer. */
