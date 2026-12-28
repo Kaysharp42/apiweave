@@ -391,8 +391,8 @@ export const appChapter: TutorialChapter = {
     },
     {
       id: "network",
-      // Its steps add certificates by choosing their files.
-      needs: "file-choice",
+      // Its steps add certificates by their files.
+      needs: "certificates",
       chapterId: "app",
       title: "Network: proxy, CAs and client certificates",
       summary:
@@ -437,14 +437,16 @@ export const appChapter: TutorialChapter = {
         {
           title: "Trust the certificates you need",
           instruction:
-            "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, click Add CA certificate (PEM)… and choose the file.",
+            offers("file-choice")
+              ? "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, click Add CA certificate (PEM)… and choose the file."
+              : "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, enter the file's full path under CA certificate file (PEM) and click Add.",
           detail:
             "The file is read on Save and again at startup, and one file may hold several certificates. The trash button beside an entry removes it.",
         },
         {
           title: "Present a client certificate",
           instruction:
-            "In Client certificates, click Add client certificate and fill in Host, such as api.example.com, *.example.com or api.example.com:8443, then choose Certificate (PEM) and Key (PEM), or an Or PFX / PKCS#12 file instead.",
+            `In Client certificates, click Add client certificate and fill in Host, such as api.example.com, *.example.com or api.example.com:8443, then ${offers("file-choice") ? "choose" : "enter the full paths under"} Certificate (PEM) and Key (PEM), or an Or PFX / PKCS#12 file instead.`,
           detail:
             "Type a Passphrase for an encrypted key or PFX. The first entry whose host matches a request is used, and the match is made again on each redirect hop. Remove deletes the entry, and its passphrase with it on Save.",
         },
@@ -486,7 +488,7 @@ export const appChapter: TutorialChapter = {
         {
           title: "A request fails with UNABLE_TO_VERIFY_LEAF_SIGNATURE",
           instruction:
-            "Add the CA that signed the server's certificate with Add CA certificate (PEM)…, or rely on Trust the operating system's certificates if the CA is in the system store. Adding the server's own certificate does not help.",
+            `Add the CA that signed the server's certificate ${offers("file-choice") ? "with Add CA certificate (PEM)…" : "under CA certificate file (PEM)"}, or rely on Trust the operating system's certificates if the CA is in the system store. Adding the server's own certificate does not help.`,
         },
         {
           title: "Save refuses a certificate",

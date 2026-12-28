@@ -20,19 +20,57 @@ import { offers } from "../../utils/offers";
 const MUTUAL_TLS_SENTENCE =
   "Presented to servers that ask for one (mutual TLS). The first entry whose host matches the request is used.";
 
+const TYPED_PATH_HINT = "The full path of the file on this computer.";
+
+/** The CA file list's field where no picker can fill it. */
+function TypedCaFile({ onAdd }: { readonly onAdd: (path: string) => void }) {
+  const [value, setValue] = useState("");
+  if (!offers("certificates") || offers("file-choice")) return null;
+  return (
+    <div className="py-4">
+      <FormField label="CA certificate file (PEM)" hint={TYPED_PATH_HINT}>
+        <div className="flex items-center gap-2">
+          <Input value={value} onChange={(event) => setValue(event.target.value)} className="font-mono" />
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={value.trim() === ""}
+            onClick={() => {
+              onAdd(value.trim());
+              setValue("");
+            }}
+          >
+            Add
+          </Button>
+        </div>
+      </FormField>
+    </div>
+  );
+}
+
 interface FileChooserProps {
   readonly label: string;
   readonly value: string;
   readonly onChange: (path: string) => void;
 }
 
-/** A file path chosen in the native picker: main reads it, the renderer only ever holds the path. */
+/**
+ * A file path chosen in the native picker: main reads it, the renderer only ever
+ * holds the path. Without a picker it is typed, on the computer that reads it.
+ */
 function FileChooser({ label, value, onChange }: FileChooserProps) {
   const choose = (): void => {
     void network.chooseFile().then((path) => {
       if (path !== null) onChange(path);
     });
   };
+  if (!offers("file-choice")) {
+    return (
+      <FormField label={label} hint={TYPED_PATH_HINT}>
+        <Input value={value} onChange={(event) => onChange(event.target.value)} className="font-mono" />
+      </FormField>
+    );
+  }
   return (
     <FormField label={label}>
       <div className="flex items-center gap-2">
@@ -101,6 +139,11 @@ export function NetworkSettingsPanel() {
 
   const update = (patch: Partial<NetworkSettings>): void =>
     setDraft({ ...draft, ...patch });
+  const addCaFile = (path: string): void => {
+    if (!draft.caCertificateFiles.includes(path)) {
+      update({ caCertificateFiles: [...draft.caCertificateFiles, path] });
+    }
+  };
   const updateCertificate = (
     id: string,
     patch: Partial<ClientCertificateSetting>,
@@ -197,11 +240,7 @@ export function NetworkSettingsPanel() {
             icon={<Plus className="h-3.5 w-3.5" />}
             onClick={() => {
               void network.chooseFile().then((path) => {
-                if (path !== null && !draft.caCertificateFiles.includes(path)) {
-                  update({
-                    caCertificateFiles: [...draft.caCertificateFiles, path],
-                  });
-                }
+                if (path !== null) addCaFile(path);
               });
             }}
           >
@@ -216,6 +255,8 @@ export function NetworkSettingsPanel() {
             checked={draft.useSystemCa}
             onChange={(next) => update({ useSystemCa: next })}
           />
+
+          <TypedCaFile onAdd={addCaFile} />
 
           {draft.caCertificateFiles.length > 0 && (
             <RowList>
@@ -246,8 +287,8 @@ export function NetworkSettingsPanel() {
         </div>
       </Card>
 
-      {/* A certificate is named by choosing its file, so without a picker there is none to set. */}
-      {offers("file-choice") && <Card
+      {/* A certificate is named by its file, so where none can be named there is none to set. */}
+      {offers("certificates") && <Card
         title="Client certificates"
         description={MUTUAL_TLS_SENTENCE}
         footer={

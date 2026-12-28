@@ -1,5 +1,8 @@
+import { stat } from "node:fs/promises"
+import path from "node:path"
 import { testFiles } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
+import { isNetworkPath } from "../git/code_folder"
 import type { RunFilesQuestion, SchedulerDeps } from "../runner/scheduler"
 
 const log = getLogger("run-files")
@@ -24,10 +27,13 @@ export interface HostRunFiles {
   ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean>
 }
 
-/** The scheduler's `allowFiles` for a host: its folder first, then its question. */
-export function hostRunFiles(runFiles: HostRunFiles | undefined): NonNullable<SchedulerDeps["allowFiles"]> {
+/**
+ * The scheduler's `allowFiles` for a host: its folder first, then its question.
+ * A file in `dataDir` is the host's own, its key among them, and is never sent.
+ */
+export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["allowFiles"]> {
   return async (request, signal) => {
-    if (runFiles === undefined) return false
+    if (runFiles === undefined || (await anyIn(dataDir, request.files))) return false
     // A folder that cannot be named or read allows nothing unasked.
     const inFolder = await (async () => {
       const folder = runFiles.folder(request.workspaceId)
@@ -37,6 +43,22 @@ export function hostRunFiles(runFiles: HostRunFiles | undefined): NonNullable<Sc
     const files = request.files.filter((file) => inFolder?.(file) !== true)
     return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal), signal)
   }
+}
+
+/**
+ * Whether one of `files` lies in `folder`, by which folder that is and not by
+ * how it is spelled: a filesystem may take two spellings for one. A path to the
+ * network is not looked at, which alone would reach out to it.
+ */
+async function anyIn(folder: string, files: readonly string[]): Promise<boolean> {
+  const kept = await stat(folder, { bigint: true })
+  for (const file of files.filter((each) => !isNetworkPath(each))) {
+    for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
+      const here = await stat(at, { bigint: true }).catch(() => undefined)
+      if (here?.dev === kept.dev && here.ino === kept.ino) return true
+    }
+  }
+  return false
 }
 
 /** A yes only when `ask` says so before the run is cancelled; it may never answer. */

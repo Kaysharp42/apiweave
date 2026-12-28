@@ -40,6 +40,8 @@ export class NetworkSettingsService {
   public constructor(
     private readonly settings: AppSettingsRepository,
     private readonly masterKek: Uint8Array,
+    /** False: who calls may name no certificate file, and the ones set here are left out of what it reads. */
+    private readonly takesPaths = true,
   ) {}
 
   public state(): NetworkSettingsState {
@@ -52,9 +54,9 @@ export class NetworkSettingsService {
       problem = error instanceof Error ? error.message : String(error)
     }
     return {
-      settings,
+      settings: this.takesPaths ? settings : { ...settings, caCertificateFiles: [], clientCertificates: [] },
       proxyPasswordSet: credentials.proxyPassword !== undefined,
-      passphraseSet: [...credentials.passphrases.keys()],
+      passphraseSet: this.takesPaths ? [...credentials.passphrases.keys()] : [],
       problem,
     }
   }
@@ -71,11 +73,17 @@ export class NetworkSettingsService {
    */
   public save(input: unknown): NetworkConfig {
     const update = NetworkSettingsUpdateSchema.parse(input)
-    const { settings } = update
+    let { settings } = update
+    if (!this.takesPaths) {
+      if (namesAFile(settings)) throw new ValidationError("This host takes no certificate file path from a browser.")
+      // What was set on the computer itself stays as it is.
+      const { caCertificateFiles, clientCertificates } = this.stored()
+      settings = { ...settings, caCertificateFiles, clientCertificates }
+    }
     const current = this.credentials(this.stored())
     const passphrases = new Map<string, string>()
     for (const { id } of settings.clientCertificates) {
-      const given = update.passphrases?.[id]
+      const given = this.takesPaths ? update.passphrases?.[id] : undefined
       const value = given === undefined ? current.passphrases.get(id) : given
       if (value !== null && value !== undefined && value !== "") passphrases.set(id, value)
     }
@@ -137,6 +145,10 @@ export class NetworkSettingsService {
       Buffer.from(key),
     )
   }
+}
+
+function namesAFile({ caCertificateFiles, clientCertificates }: NetworkSettings): boolean {
+  return caCertificateFiles.length > 0 || clientCertificates.some((entry) => entry.certFile !== "" || entry.keyFile !== "" || entry.pfxFile !== "")
 }
 
 function buildNetworkConfig(settings: NetworkSettings, credentials: Credentials): NetworkConfig {

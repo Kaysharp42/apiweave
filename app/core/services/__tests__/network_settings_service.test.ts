@@ -65,6 +65,16 @@ describe("NetworkSettingsService", () => {
     expect(settings.get("network.passphrase.cert-1")).toBeUndefined()
   })
 
+  it("keeps a client certificate set on the computer from a caller that may name no file", () => {
+    const kek = randomBytes(32)
+    new NetworkSettingsService(settings, kek).save({ settings: { ...withProxy, clientCertificates: [pfxEntry] }, passphrases: { "cert-1": PFX_PASSPHRASE } })
+    const far = new NetworkSettingsService(settings, kek, false)
+
+    expect(far.state()).toMatchObject({ settings: { clientCertificates: [] }, passphraseSet: [] })
+    const config = far.save({ settings: withProxy, passphrases: { "cert-1": null } })
+    expect(config.clientCertificates?.[0]).toMatchObject({ passphrase: PFX_PASSPHRASE })
+  })
+
   it.each([
     [{ ...DEFAULT_NETWORK_SETTINGS, caCertificateFiles: [fixturePath("nope.pem")] }, /cannot read/],
     [{ ...DEFAULT_NETWORK_SETTINGS, clientCertificates: [pfxEntry] }, /Client certificate for api\.example\.com/],

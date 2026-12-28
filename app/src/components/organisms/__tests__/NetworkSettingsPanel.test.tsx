@@ -80,4 +80,27 @@ describe("NetworkSettingsPanel", () => {
     expect(screen.getByRole("heading", { name: "Proxy" })).toBeInTheDocument();
     expect(screen.getByText("Reading network settings…")).toBeInTheDocument();
   });
+
+  it("takes typed paths where paths are accepted and there is no file picker", async () => {
+    document.head.innerHTML = '<meta name="apiweave-offers" content="certificates">';
+    const user = userEvent.setup();
+    render(<NetworkSettingsPanel />);
+
+    await user.type(await screen.findByLabelText("CA certificate file (PEM)"), "/etc/ca.pem");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Add client certificate" }));
+    await user.type(screen.getByLabelText("Certificate (PEM)"), "/etc/client.pem");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByRole("button", { name: /Choose/ })).not.toBeInTheDocument();
+    expect(network.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({
+          caCertificateFiles: ["/etc/ca.pem"],
+          clientCertificates: [expect.objectContaining({ certFile: "/etc/client.pem" })],
+        }),
+      }),
+    );
+    document.head.innerHTML = "";
+  });
 });

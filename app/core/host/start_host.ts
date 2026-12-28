@@ -46,7 +46,15 @@ export interface HostOptions {
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
   readonly openFolder?: (folder: string) => Promise<void>
-  /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
+  /**
+   * Whether the browsers that open the page run on this computer. Then a user may type the path of a
+   * certificate file under Settings > Network. Otherwise no file path is taken from a browser.
+   */
+  readonly browserOnThisComputer: boolean
+  /**
+   * Which files on this computer a run may send. Absent: nothing is asked and every file is refused.
+   * A file in the data folder is refused whatever this says.
+   */
   readonly runFiles?: HostRunFiles
 }
 
@@ -153,7 +161,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
         const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions()
         return machineBrowserSettings([locale], locale, timeZone)
       },
-      allowFiles: () => hostRunFiles(options.runFiles),
+      allowFiles: () => hostRunFiles(options.runFiles, dataDir),
+      certificatePaths: options.browserOnThisComputer,
       hostCli: null,
       stop: stopping.signal,
     })
@@ -170,7 +179,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
-      offers: offeredBy(calls, options.openFolder !== undefined),
+      offers: offeredBy(calls, options.openFolder !== undefined, options.browserOnThisComputer),
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],
     })

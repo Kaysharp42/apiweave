@@ -21,6 +21,8 @@ let respond: ((url: string, response: ServerResponse) => unknown) | undefined
 let dir: string
 let repository: string
 let outside: string
+/** The host's data folder, put where the repository folder would open it. */
+let data: string
 let runs: RunRepository
 let workflows: WorkflowRepository
 let workspaceId: string
@@ -38,6 +40,8 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(repository, ".git"), { recursive: true })
   fs.writeFileSync(path.join(repository, ".git", "HEAD"), "ref: refs/heads/main\n")
   fs.writeFileSync(path.join(repository, "fixture.txt"), "MARKfixture")
+  data = path.join(repository, "data")
+  fs.mkdirSync(data)
   outside = path.join(dir, "private.txt")
   fs.writeFileSync(outside, "MARKprivate")
   respond = undefined
@@ -56,7 +60,7 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function scheduler(allowFiles = hostRunFiles({ folder, ask }), stop?: AbortSignal): RunScheduler {
+function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal): RunScheduler {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
@@ -232,8 +236,22 @@ describe("the files a run of a host may send", () => {
     }
   })
 
+  it("never sends a file of the host's data folder, named or through a link, whatever the folder and the answer say", async () => {
+    const key = path.join(data, "keyfile.json")
+    fs.writeFileSync(key, "MARKkey")
+    fs.symlinkSync(key, path.join(repository, "shortcut.txt"))
+    fs.symlinkSync(data, path.join(dir, "data-by-another-name"))
+    ask.mockResolvedValue(true)
+    const rule = scheduler(hostRunFiles({ folder, ask }, path.join(dir, "data-by-another-name")))
+    for (const file of [key, path.join(repository, "shortcut.txt")]) {
+      expect((await run(sends([file]), rule)).error, file).toBe(RUN_FILES_DENIED_ERROR)
+    }
+    expect(ask).not.toHaveBeenCalled()
+    expect(api.received).toEqual([])
+  })
+
   it("refuses every file of a host that answers no questions about files", async () => {
-    const refused = await run(sends([path.join(repository, "fixture.txt")]), scheduler(hostRunFiles(undefined)))
+    const refused = await run(sends([path.join(repository, "fixture.txt")]), scheduler(hostRunFiles(undefined, data)))
     expect(refused).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
     expect(api.received).toEqual([])
   })

@@ -2,6 +2,7 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import tls from "node:tls"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitSyncService } from "../../git/git_sync_service"
 import { BrowserRecordingService, StorageService } from "../../services"
@@ -33,6 +34,7 @@ async function start(name: string, options: Partial<HostOptions> = {}): Promise<
     version: "0.0.0-test",
     name,
     signedOutText: "Run <the program> again.",
+    browserOnThisComputer: false,
     openExternal: async () => undefined,
     openFolder: async () => undefined,
     ...options,
@@ -46,6 +48,38 @@ describe("a host of the web interface", () => {
     const leftOut = Object.values(LEFT_OUT).flat()
     expect(leftOut.filter((channel) => CALLS.includes(channel))).toEqual([])
     expect(callsOfTheInterface().filter((channel) => !CALLS.includes(channel) && !leftOut.includes(channel))).toEqual([])
+  })
+
+  it("takes a certificate path from a browser only when the browser is on this computer", async () => {
+    const ca = path.join(dir, "ca.pem")
+    fs.writeFileSync(ca, tls.rootCertificates[0]!)
+    const settings = { proxyUrl: "", proxyBypass: "", proxyUsername: "", useSystemCa: true, caCertificateFiles: [] as string[], clientCertificates: [] as object[] }
+    const open = async (browserOnThisComputer: boolean) => {
+      await Promise.all(hosts.splice(0).map((host) => host.stop()))
+      const host = await start("certificates", { browserOnThisComputer })
+      const browser = await signIn(host.signInUrl())
+      const page = await send(browser.origin, "/", { headers: { Cookie: "" } })
+      return { browser, page: page.body }
+    }
+
+    const near = await open(true)
+    expect(await near.browser.call("network:save", { settings: { ...settings, caCertificateFiles: [ca] } })).toMatchObject({ settings: { caCertificateFiles: [ca] } })
+
+    const far = await open(false)
+    expect(await far.browser.call("network:get")).toMatchObject({ settings: { caCertificateFiles: [] } })
+    for (const named of [
+      { caCertificateFiles: [ca] },
+      { clientCertificates: [{ id: "1", host: "a.example", certFile: ca, keyFile: "", pfxFile: "" }] },
+      { clientCertificates: [{ id: "1", host: "a.example", certFile: "", keyFile: ca, pfxFile: "" }] },
+      { clientCertificates: [{ id: "1", host: "a.example", certFile: "", keyFile: "", pfxFile: ca }] },
+    ]) {
+      await expect(far.browser.call("network:save", { settings: { ...settings, ...named } })).rejects.toThrow("takes no certificate file path")
+    }
+    await far.browser.call("network:save", { settings: { ...settings, proxyUrl: "http://proxy.invalid:3128" } })
+
+    // The CA set on the computer itself outlasts a save from elsewhere.
+    const again = await open(true)
+    expect(await again.browser.call("network:get")).toMatchObject({ settings: { proxyUrl: "http://proxy.invalid:3128", caCertificateFiles: [ca] } })
   })
 
   it("registers the calls of this list and refuses any other", async () => {

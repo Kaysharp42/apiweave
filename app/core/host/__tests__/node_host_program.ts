@@ -15,6 +15,7 @@ void startHost({
   version: "0.0.0-test",
   name: "node-host",
   signedOutText: "Run the program again.",
+  browserOnThisComputer: false,
   openExternal: async () => undefined,
 }).then((host) => {
   process.stdin.once("data", () => {
