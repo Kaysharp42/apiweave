@@ -217,6 +217,10 @@ rejected config names its node's list index and field in the error path.
   \`aw.response\` (status, headers, body, json(), text()), sets
   \`aw.variables.set(name, value)\`, and checks with \`aw.test(name, () =>
   aw.expect(x).toBe(y))\`; a failed test or a thrown error fails the node.
+  Read failed checks in \`workflows_debugContext\` evidence or \`runs_getNodeResult\`
+  with \`sections: ["error"]\`. Each \`scriptTests\` entry gives the phase, name
+  and failure message. \`failedScriptTests\` counts all failures, including any
+  that did not fit. Request one node or lower \`maxBytes\` to fit more checks.
   Secrets only as \`aw.secrets.get("NAME")\` with a literal name. Prefer
   extractors and assertion nodes when they can express it.
 - \`responseSchemas\` — JSON Schemas keyed by status (\`"200"\`, \`"2XX"\`,

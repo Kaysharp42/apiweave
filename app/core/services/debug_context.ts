@@ -17,7 +17,7 @@ import {
   INLINE_RESULT_BUDGET_BYTES,
   truncateUtf8,
 } from "./read_budgets"
-import { browserEvidenceSummary, callEvidenceSummary } from "./run_evidence"
+import { browserEvidenceSummary, callEvidenceSummary, scriptFailures, trimScriptFailures } from "./run_evidence"
 import { scopeAriaSnapshot } from "./aria_scope"
 import type { EnvironmentService } from "./environment_service"
 import type { RunService } from "./run_service"
@@ -419,6 +419,7 @@ function buildEvidence(
     hasError: error.length > 0,
     ...(error.length === 0 ? {} : { errorPreview: truncated ? truncateUtf8(error, errorBudget) : error }),
     errorTruncated: truncated,
+    ...scriptFailures(result, errorBudget),
     errorBytes,
     ...(result.expectedStatus !== undefined ? { expectedStatus: result.expectedStatus } : {}),
     responseStatusCode: statusCode,
@@ -590,6 +591,7 @@ function fitBudget(
 ): WorkflowDebugContext {
   const byId = new Map(workflow.nodes.map((node) => [node.nodeId, node]))
   const bytes = (): number => Buffer.byteLength(JSON.stringify(response), "utf8")
+  trimScriptFailures(response.evidence, bytes() - INLINE_RESULT_BUDGET_BYTES)
   dropErrorPreviews(response, bytes)
   dropBrowserSummaries(response, bytes)
   dropDiagnosisTail(response, bytes)

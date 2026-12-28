@@ -89,6 +89,51 @@ test.describe("sidebar overlay", () => {
     await expect(projects).toBeFocused();
   });
 
+  test("resting the pointer on the rail shows the list until it leaves", async ({
+    page,
+  }) => {
+    await openShell(page, 1280);
+    await page.getByRole("button", { name: "Collapse navigation" }).click();
+    const main = page.locator("#main-content");
+    const isRail = (rail: boolean) =>
+      expect(sidebar(page)).toHaveAttribute("data-collapsed", String(rail));
+    await isRail(true);
+    await expect.poll(async () => (await main.boundingBox())?.x).toBe(68);
+
+    // The pointer that collapsed it still rests on it: that is no new visit.
+    await page.waitForTimeout(400);
+    await isRail(true);
+    // The footer's buttons would move from under the pointer.
+    await page.mouse.move(700, 400);
+    await page.getByRole("button", { name: "Tutorials" }).hover();
+    await page.waitForTimeout(400);
+    await isRail(true);
+
+    await page.mouse.move(700, 400);
+    await page.mouse.move(34, 400);
+    await isRail(false);
+    await expect(sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name)).toBeVisible();
+    await expect(overlay(page)).toHaveCount(0);
+    expect((await main.boundingBox())?.x).toBe(68);
+
+    // A row's menu reaches outside the sidebar, and so may the pointer.
+    await sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name).click({ button: "right" });
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.mouse.move(700, 400);
+    await page.waitForTimeout(400);
+    await isRail(false);
+    await page.keyboard.press("Escape");
+    await page.mouse.move(710, 400);
+    await isRail(true);
+
+    await page.mouse.move(34, 400);
+    await page.getByRole("button", { name: "Keep open" }).click();
+    await page.mouse.move(700, 400);
+    await page.waitForTimeout(400);
+    await isRail(false);
+    await expect.poll(async () => (await main.boundingBox())?.x).toBe(248);
+  });
+
   test("the narrow toggle and Ctrl+B both open the overlay, Escape closes it and returns focus", async ({
     page,
   }) => {

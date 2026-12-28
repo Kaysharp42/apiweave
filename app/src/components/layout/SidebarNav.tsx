@@ -5,6 +5,7 @@ import {
   ChevronRight,
   House,
   LayoutGrid,
+  Pin,
   Settings,
   Workflow,
   type LucideIcon,
@@ -188,6 +189,7 @@ export function SidebarNav({
   onToggleCollapsed,
   onRevealSection,
   toggleLabel,
+  peeking = false,
 }: SidebarNavProps) {
   const { navigationSelectedValue } = useNavigationSelection();
   const selectSection = useSectionSelect(collapsed, onRevealSection);
@@ -196,9 +198,13 @@ export function SidebarNav({
   // learn a release exists.
   const { pending: updatePending } = useUpdateStatus();
 
+  const expandedToggle = peeking
+    ? { name: "Keep open", text: "Keep open", icon: Pin }
+    : { name: "Collapse navigation", text: "Collapse", icon: ChevronLeft };
+  const ToggleIcon = collapsed ? ChevronRight : expandedToggle.icon;
   const toggleAccessibleLabel = collapsed
     ? (toggleLabel ?? "Expand navigation")
-    : "Collapse navigation";
+    : expandedToggle.name;
 
   return (
     <nav aria-label="Main navigation" className="px-2 pt-1">
@@ -234,13 +240,9 @@ export function SidebarNav({
             collapsed ? "justify-center px-0" : "justify-start",
           ].join(" ")}
         >
-          {collapsed ? (
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <>
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Collapse</span>
-            </>
+          <ToggleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed && (
+            <span className="truncate">{expandedToggle.text}</span>
           )}
         </button>
       </div>

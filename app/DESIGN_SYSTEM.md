@@ -348,7 +348,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | Component       | File                       | Purpose                                                    |
 | --------------- | -------------------------- | ---------------------------------------------------------- |
 | `MainLayout`     | `layout/MainLayout.tsx`     | Top-level shell: `SidebarDock` beside the agent\|canvas `Allotment` (never keyed), the main column with the kept-mounted canvas and `StatusBar`. Picks `CompactShell` or `DesktopSplit` in JS. |
-| `SidebarDock`    | `layout/SidebarDock.tsx`    | The sidebar's slot: in flow at 248/68px, or the temporary overlay, a modal dialog with a Headless UI `FocusTrap` while open. |
+| `SidebarDock`    | `layout/SidebarDock.tsx`    | The sidebar over its 248/68px slot: at the slot's width, opened by hovering the rail (`useSidebarPeek`), or the temporary overlay, a modal dialog with a Headless UI `FocusTrap` while open. |
 | `Sidebar`        | `layout/Sidebar.tsx`        | Head, nav, section list (expanded only), footer; 248px column or 68px rail. |
 | `SidebarHead`    | `layout/SidebarHead.tsx`    | Sidebar top row (`--aw-top-row`): window drag region and brand; the brand hides in the macOS rail under the traffic lights. |
 | `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |

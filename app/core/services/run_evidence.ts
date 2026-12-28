@@ -137,6 +137,7 @@ function buildNodeEvidence(
   return {
     ...base,
     ...(wanted.has("error") && result.error !== undefined && result.error !== null ? { error: result.error } : {}),
+    ...(wanted.has("error") ? scriptFailures(result, bounds.maxBytes) : {}),
     ...(wanted.has("assertions") && result.assertions !== undefined ? { assertions: result.assertions } : {}),
     ...(wanted.has("extractors") && result.extractorOutcomes !== undefined ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
     ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, result.sentCookies, bounds) } : {}),
@@ -146,6 +147,30 @@ function buildNodeEvidence(
     omittedSections: [],
     budgetOmitted: false,
   }
+}
+
+export function scriptFailures(result: RunResult, maxBytes: number): Pick<NodeEvidence, "scriptTests" | "failedScriptTests"> {
+  const scriptTests = result.scripts?.flatMap(({ phase, tests }) =>
+    tests.filter((test) => !test.passed).map(({ name, error }) => ({
+      phase,
+      name: truncateUtf8Marked(name, maxBytes),
+      passed: false as const,
+      ...(error === undefined ? {} : { message: truncateUtf8Marked(error, maxBytes) }),
+    })),
+  )
+  return scriptTests?.length ? { scriptTests, failedScriptTests: scriptTests.length } : {}
+}
+
+/** Drop whole rows from the tail, keeping the total so omissions are visible on both reads. */
+export function trimScriptFailures(items: Pick<NodeEvidence, "scriptTests">[], excessBytes: number): number {
+  let freed = 0
+  for (let i = items.length - 1; i >= 0 && freed < excessBytes; i--) {
+    const tests = items[i]?.scriptTests
+    while (tests?.length && freed < excessBytes) {
+      freed += Buffer.byteLength(JSON.stringify(tests.pop())) + (tests.length ? 1 : 0)
+    }
+  }
+  return freed
 }
 
 /**
@@ -484,6 +509,7 @@ function applyEvidenceBudget(page: BudgetInput): NodeEvidencePage {
     omittedBodyCount += dropped.omittedBodies
     budgetBytes -= freed
   }
+  budgetBytes -= trimScriptFailures(items, budgetBytes - page.budgetLimitBytes)
   return {
     runId: page.runId,
     workflowId: page.workflowId,

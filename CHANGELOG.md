@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Rest the pointer on the collapsed sidebar to open it**, with the workflow list, over the canvas. It closes when you move away; **Keep open** makes it stay.
 - **A tracked workspace names in its version history settings the workflows that `apiweave run` leaves out.**
 - **A failed check in a run's video leads to the step it read.** A link under the video names the step and goes to it, also inside a called workflow.
 - **A run keeps the request it sent.** The result of an HTTP step has a new **Request** tab with the headers and body as they went out, so a failed test shows them, also when no answer came. HTML and JUnit reports and videos do not include them. Secrets read `<SECRET>`, and so do the values of headers, query parameters and body fields named like a credential, such as `password` or `token`, also when typed as plain text. A count of tokens such as `max_tokens` stays visible. **A credential under any other name cannot be recognised and is now kept in run history, as are the other values of a data row. Use a secret for a credential.** A load run keeps no single request. Run history grows by about the size of the request bodies. See [What a run keeps of a request](docs/features/nodes/http.md#what-a-run-keeps-of-a-request).
@@ -36,6 +37,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **MCP reports which `aw.test` checks failed and why.** `workflows_debugContext` and `runs_getNodeResult` now include the test names and failure messages. [#425](https://github.com/Kaysharp42/apiweave/issues/425)
 - **A run that is still going when the app is quit is recorded as interrupted**, like one still waiting to start. Cancelled is the word for a run you cancel yourself.
 - **The CLI says which Node.js it needs instead of crashing.** `@apiweave/cli` said it ran on Node.js 22.12 or newer, but on Node.js 22.12.0 to 22.13.1 and 23.0.0 to 23.5.0 the process died with a segmentation fault when a run opened its database (seen on Linux x64; 1.7.1 has the same fault). Runs never worked on these versions. `--ca-cert` and `--use-system-ca` also need a function that Node.js 22.14.0 and 23.6.0 to 23.9.0 do not have. The CLI now needs Node.js 22.15 or newer, on the 23 line 23.10 or newer: on an older one every command, `--help` among them, prints one line with the version found and exits `2`.
 - **The CLI package carries the licence notices of the packages built into it**, in a `NOTICES` file.

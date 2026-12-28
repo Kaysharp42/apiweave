@@ -213,6 +213,7 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
           collapsed={chrome.collapsed}
           onToggleCollapsed={chrome.onToggle}
           onRevealSection={chrome.onRevealSection}
+          peek={chrome.peek}
           {...(chrome.toggleLabel !== undefined && {
             toggleLabel: chrome.toggleLabel,
           })}
@@ -278,6 +279,7 @@ export function DesktopSplit({
           collapsed={chrome.collapsed}
           onToggleCollapsed={chrome.onToggle}
           onRevealSection={chrome.onRevealSection}
+          peek={chrome.peek}
           {...(chrome.toggleLabel !== undefined && {
             toggleLabel: chrome.toggleLabel,
           })}
