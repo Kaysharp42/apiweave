@@ -79,6 +79,11 @@ or a project run, **Settings › Storage** with limits on history, your own
 **sidebar order**, a **setup checklist** and **What's new**, and the **web
 interface** in your own browser.
 
+**1.8 (v1.8.0):** the web interface does **everything the desktop window
+does**, with a sign-in link for another browser; **CI reports** that name
+their commit, group failed steps by kind and list what did not run; the
+**request** each HTTP step sent; and run videos that play every step.
+
 ## Next
 
 - **Signed desktop builds.** Ship installers signed with an Apple Developer ID

@@ -56,7 +56,7 @@ function stopHere(): Promise<never> {
   box.className =
     "flex h-screen flex-col items-center justify-center gap-3 text-body text-text-primary";
   const text = document.createElement("p");
-  text.textContent = `The page could not load what ${appName()} remembers for it.`;
+  text.textContent = `The page could not start a session with ${appName()}.`;
   const again = document.createElement("button");
   again.type = "button";
   again.textContent = "Try again";

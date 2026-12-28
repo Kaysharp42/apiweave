@@ -27,8 +27,12 @@ function entriesOf(text: string | undefined): Record<string, string> {
 }
 
 export function pageMemory(memory: HostMemory) {
-  /** Set while the store cannot be read. Nothing is written over it until a page loads it again. */
   let unreadable = false
+  /**
+   * Set once a page was handed nothing of the store. The host cannot tell its pages apart, as the tabs
+   * of a browser send one sign-in, so it then writes for none of them until it starts again.
+   */
+  let closed = false
   const load = (): Record<string, string> | undefined => {
     try {
       const entries = entriesOf(memory.read())
@@ -42,11 +46,14 @@ export function pageMemory(memory: HostMemory) {
   }
   return {
     /** What a page is handed. */
-    all: (): Readonly<Record<string, string>> => load() ?? UNREADABLE,
+    all: (): Readonly<Record<string, string>> => {
+      const entries = load()
+      if (entries === undefined) closed = true
+      return entries ?? UNREADABLE
+    },
     /** One key, onto what the store holds now: two open pages keep each other's other keys. */
     remember: (key: string, value: string | null): void => {
-      // A page that was handed nothing of the store must not write over it, also when it can be read again by now.
-      const next = unreadable ? undefined : load()
+      const next = closed ? undefined : load()
       if (next === undefined) return
       if (value === null) delete next[key]
       else next[key] = value

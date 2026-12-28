@@ -73,6 +73,23 @@ describe("history that starts by hand", () => {
     expect((await harness.sync.status(harness.workspaceId)).lastError?.message).toBe("no room left")
   })
 
+  it("still says that the repository was made again when the remote is out of reach", async () => {
+    const harness = byHand()
+    const remote = makeBareRemote(harness.sandbox)
+    await harness.sync.track(harness.workspaceId)
+    await harness.sync.syncNow(harness.workspaceId)
+    await harness.sync.connectRemote(harness.workspaceId, remote.url)
+    await harness.sync.settled()
+    rmSync(harness.dir, { recursive: true, force: true })
+    rmSync(remote.dir, { recursive: true, force: true })
+
+    await harness.restart()
+    await harness.sync.start()
+    await harness.sync.settled()
+
+    expect((await harness.sync.status(harness.workspaceId)).lastError?.message).toContain("made again")
+  })
+
   it("still commits at start for a workspace whose user turned Commit automatically on", async () => {
     const harness = byHand()
     await harness.sync.track(harness.workspaceId)
