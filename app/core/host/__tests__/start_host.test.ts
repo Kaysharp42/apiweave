@@ -72,6 +72,12 @@ describe("a host of the web interface", () => {
     expect(await offered("asks-nothing", {})).toBe("folder-window")
   })
 
+  it("refuses to show its data folder when it can show none", async () => {
+    const browser = await signIn((await start("no-window", { openFolder: undefined })).signInUrl())
+
+    await expect(browser.invoke("app", "revealDataFolder")).rejects.toThrow()
+  })
+
   it("registers the calls of this list and refuses any other", async () => {
     const registered = vi.spyOn(PrivilegedCalls.prototype, "handleFrom")
     const host = await start("list")

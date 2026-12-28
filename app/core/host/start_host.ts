@@ -143,7 +143,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
           dataFolder: dataDir,
         },
         revealDataFolder: () => {
-          void options.openFolder?.(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
+          if (options.openFolder === undefined) throw new Error("this host cannot show a folder")
+          void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
         },
       },
       ipcRouter: router,
