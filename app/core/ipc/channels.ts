@@ -115,6 +115,7 @@ export const WEB_INTERFACE_CHANNELS = {
   getStatus: "web:getStatus",
   setEnabled: "web:setEnabled",
   openInBrowser: "web:openInBrowser",
+  copySignInLink: "web:copySignInLink",
 } as const
 
 /**

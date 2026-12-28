@@ -3,8 +3,8 @@ import { WEB_SESSION_STORAGE_KEY } from "@shared/constants/webInterface"
 export const SIGNED_OUT_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-const DESKTOP_SIGN_IN =
-  "In the APIWeave desktop app, go to <strong>Settings › Web interface</strong> and click <strong>Open in browser</strong>."
+const DESKTOP_SIGN_IN = `<p>In the APIWeave desktop app, go to <strong>Settings › Web interface</strong> and click <strong>Copy sign-in link</strong>. Paste it into this browser’s address bar within 1 minute.</p>
+      <p>For your default browser, click <strong>Open in browser</strong>.</p>`
 
 /** What a browser that is not signed in gets instead of the app. `instructions` is plain text; absent, the desktop app's. */
 export function signedOutPage(instructions?: string): string {
@@ -25,7 +25,7 @@ export function signedOutPage(instructions?: string): string {
   <body>
     <main>
       <h1>This browser is not signed in</h1>
-      <p>${instructions === undefined ? DESKTOP_SIGN_IN : asText(instructions)}</p>
+      ${instructions === undefined ? DESKTOP_SIGN_IN : `<p>${asText(instructions)}</p>`}
       <p>A sign-in ends after 30 days, when the address changes, and with some updates. <a href="/">Try again</a></p>
     </main>
   </body>

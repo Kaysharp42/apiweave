@@ -24,7 +24,7 @@
 
 While the interface is on, the tray menu has **Open in browser** too.
 
-To use another browser, make it your default and click **Open in browser** again. The link works once, for one minute.
+To sign in to another browser or profile on this computer, click **Copy sign-in link** and paste it into that browser’s address bar within one minute. Keep the link private. It works once and signs that profile in for 30 days. **Copy address** copies only the address for browsers already signed in.
 
 ## The address
 
@@ -71,7 +71,7 @@ Anyone who can use your signed-in browser profile can do everything you can in t
 
 ## Troubleshooting
 
-- **If the browser says it is not signed in**, click **Open in browser** in **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, when you turn the interface off, and once with the update that moved them out of cookies.
+- **If the browser says it is not signed in**, use **Open in browser** or copy a fresh sign-in link from **Settings › Web interface**. Sign-ins end after 30 days, when the address changes, when you turn the interface off, and once with the update that moved them out of cookies.
 - **If the browser says "APIWeave answers only programs of the user it runs as"**, the browser runs as another user, or this Linux system hides `/proc/net/tcp`. Start the browser as the user who runs APIWeave.
 - **If the page says "Not connected to APIWeave"**, start the app. The page reconnects by itself.
 - **If another program can't use port 80, or `localhost` shows a message from APIWeave**, turn the interface off, start that program, then turn it on again. APIWeave moves to another port.

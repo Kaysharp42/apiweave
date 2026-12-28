@@ -10,4 +10,5 @@ export type WebInterfaceBridge = {
   readonly setEnabled: (enabled: boolean) => Promise<WebInterfaceStatus>
   /** Opens the default browser on a one-time link that signs it in. */
   readonly openInBrowser: () => Promise<void>
+  readonly copySignInLink: () => Promise<void>
 }
