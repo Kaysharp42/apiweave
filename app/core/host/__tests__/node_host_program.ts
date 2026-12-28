@@ -25,6 +25,7 @@ void startHost({
   name: "node-host",
   signedOutText: "Run the program again.",
   browserOnThisComputer: false,
+  signInsEndWithHost: process.env.HOST_SIGN_INS_END_WITH_HOST === "1",
   openExternal: async () => undefined,
   brand: { name: "Zed", logo: logoFile },
   memory: {

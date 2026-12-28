@@ -50,6 +50,8 @@ export interface WebHostOptions {
   readonly serveFile: (pathname: string) => Promise<Response>
   readonly state: WebStateStorage
   readonly now?: () => number
+  /** Sign-ins are held in memory only, and end with this process. */
+  readonly signInsEndWithHost?: boolean
   /** Tried in order before any free port. */
   readonly ports?: readonly number[]
   /** The interface lives at `http://<name>.localhost`. Absent: the desktop app's address. */
@@ -104,7 +106,7 @@ export class WebHost {
 
   constructor(private readonly options: WebHostOptions) {
     this.hostname = options.name === undefined ? WEB_INTERFACE_HOST : localhostName(options.name)
-    this.sessions = new WebSessionStore(options.state, options.now ?? Date.now)
+    this.sessions = new WebSessionStore(options.state, options.now ?? Date.now, options.signInsEndWithHost)
   }
 
   async start(): Promise<void> {
@@ -215,7 +217,7 @@ export class WebHost {
 
     const url = requestUrl(req)
     if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
-    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText))
+    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText, this.options.signInsEndWithHost))
     if (url.pathname === WEB_SESSION_PATH) {
       if (!this.sessions.isSignedIn(bearerToken(req))) {
         const token = this.sessions.automaticSession
