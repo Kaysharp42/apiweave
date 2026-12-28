@@ -238,6 +238,7 @@ describe("WebHost access", () => {
     const now = await signIn()
     expect(await session(now)).toBe(204)
     expect(JSON.parse(saved!)).toEqual({ port: stopped, signedIn: [] })
+    expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("A sign-in ends when APIWeave stops.")
   })
 
   // On Linux another user can read the sign-in link in the browser's arguments. Here the app is the one that runs as somebody else.

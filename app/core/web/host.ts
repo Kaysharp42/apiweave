@@ -217,7 +217,7 @@ export class WebHost {
 
     const url = requestUrl(req)
     if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
-    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText))
+    if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText, this.options.signInsEndWithHost))
     if (url.pathname === WEB_SESSION_PATH) {
       if (!this.sessions.isSignedIn(bearerToken(req))) {
         const token = this.sessions.automaticSession

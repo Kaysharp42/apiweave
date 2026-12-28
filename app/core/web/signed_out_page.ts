@@ -8,7 +8,8 @@ const DESKTOP_SIGN_IN = `<p>In the APIWeave desktop app, go to <strong>Settings 
       <p>For your default browser, click <strong>Open in browser</strong>.</p>`
 
 /** What a browser that is not signed in gets instead of the app. `instructions` is plain text; absent, the desktop app's. */
-export function signedOutPage(instructions?: string): string {
+export function signedOutPage(instructions?: string, endsWithHost?: boolean): string {
+  const lasts = endsWithHost ? `when ${asText(appName())} stops` : "after 30 days, when the address changes, and with some updates"
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -27,7 +28,7 @@ export function signedOutPage(instructions?: string): string {
     <main>
       <h1>This browser is not signed in</h1>
       ${instructions === undefined ? DESKTOP_SIGN_IN : `<p>${asText(instructions)}</p>`}
-      <p>A sign-in ends after 30 days, when the address changes, and with some updates. <a href="/">Try again</a></p>
+      <p>A sign-in ends ${lasts}. <a href="/">Try again</a></p>
     </main>
   </body>
 </html>
