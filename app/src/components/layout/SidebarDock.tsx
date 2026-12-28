@@ -1,6 +1,6 @@
 import { FocusTrap, FocusTrapFeatures } from "@headlessui/react";
 import type { KeyboardEvent } from "react";
-import { SidebarWidths, SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
+import { SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 import type { SidebarDockProps } from "../../types";
 import { Scrim } from "../atoms/Backdrop";
 
@@ -19,8 +19,9 @@ const OVERLAY_FEATURES =
   FocusTrapFeatures.RestoreFocus;
 
 /**
- * The sidebar's slot: in flow at 248px or 68px, or a temporary overlay over the
- * canvas. The wrapper (a Headless UI `FocusTrap`) is stable across open and
+ * The sidebar and the slot it takes in the row, 248px or 68px. The sidebar
+ * floats over its slot, so the temporary overlay and the peek widen it without
+ * the canvas reflowing. The wrapper (a Headless UI `FocusTrap`) is stable across open and
  * close, so the `Sidebar` inside it — and any agent session state it owns — is
  * never remounted.
  *
@@ -33,6 +34,8 @@ export function SidebarDock({ chrome, children }: SidebarDockProps) {
   const {
     overlayOpen,
     width,
+    slotWidth,
+    peek,
     onDismissOverlay,
   } = chrome;
 
@@ -57,22 +60,20 @@ export function SidebarDock({ chrome, children }: SidebarDockProps) {
       {overlayOpen && (
         <Scrim className="z-40" onClick={onDismissOverlay} />
       )}
-      {/* Holds the rail's slot while the sidebar floats, so the main column
-          (and the canvas in it) does not reflow under the overlay. */}
-      {overlayOpen && (
-        <div
-          style={{ width: SidebarWidths.rail!.absolute }}
-          className="h-full shrink-0"
-          aria-hidden="true"
-        />
-      )}
+      <div
+        style={{ width: slotWidth }}
+        className="h-full shrink-0 transition-[width] duration-chrome-slow ease-chrome motion-reduce:transition-none"
+        aria-hidden="true"
+      />
       <FocusTrap
         as="div"
+        ref={peek.dockRef}
         style={{ width }}
         className={[
-          "h-full shrink-0 overflow-hidden border-r border-border bg-surface",
-          "transition-[width] duration-chrome-slow ease-chrome motion-reduce:transition-none",
-          overlayOpen ? "fixed bottom-0 left-0 top-0 z-50" : "relative",
+          "fixed bottom-0 left-0 top-0 overflow-hidden border-r border-border bg-surface",
+          "transition-[width,box-shadow] duration-chrome-slow ease-chrome motion-reduce:transition-none",
+          overlayOpen ? "z-50" : "z-40",
+          peek.open ? "shadow-float" : "",
         ].join(" ")}
         features={overlayOpen ? OVERLAY_FEATURES : FocusTrapFeatures.None}
         {...(overlayOpen && {

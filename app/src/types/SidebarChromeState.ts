@@ -1,3 +1,5 @@
+import type { SidebarPeek } from "./SidebarPeek";
+
 export interface SidebarChromeState {
   /** Whether the sidebar renders as the icon rail. */
   collapsed: boolean;
@@ -7,6 +9,9 @@ export interface SidebarChromeState {
   autoRail: boolean;
   /** The sidebar's rendered width: 248 expanded, 68 as the rail. */
   width: number;
+  /** The width it takes from the main column: it floats over the rest of its own. */
+  slotWidth: number;
+  peek: SidebarPeek;
   /**
    * The explicit collapse/expand control: toggles the overlay while it is open
    * or while the viewport is auto-railed, and the persisted preference on a
