@@ -44,6 +44,18 @@ async function start(name: string, options: Partial<HostOptions> = {}): Promise<
 }
 
 describe("a host of the web interface", () => {
+  it("does not start on a Node.js that cannot trust a CA, and makes no folder", async () => {
+    const dataDir = path.join(dir, "old-node")
+    const { getCACertificates } = tls
+    tls.getCACertificates = undefined as never
+    try {
+      await expect(start("old-node")).rejects.toThrow("A host needs Node.js 22.15 or newer")
+    } finally {
+      tls.getCACertificates = getCACertificates
+    }
+    expect(fs.existsSync(dataDir)).toBe(false)
+  })
+
   it("has a decision for every call the interface can make: a host answers it, or its page leaves the feature out", () => {
     const leftOut = Object.values(LEFT_OUT).flat()
     expect(leftOut.filter((channel) => CALLS.includes(channel))).toEqual([])
@@ -80,6 +92,23 @@ describe("a host of the web interface", () => {
     // The CA set on the computer itself outlasts a save from elsewhere.
     const again = await open(true)
     expect(await again.browser.call("network:get")).toMatchObject({ settings: { proxyUrl: "http://proxy.invalid:3128", caCertificateFiles: [ca] } })
+  })
+
+  it("tells the page it sends files by path only when it can be asked about them", async () => {
+    const offered = async (name: string, options: Partial<HostOptions>) => {
+      const { origin } = await signIn((await start(name, options)).signInUrl())
+      return /<meta name="apiweave-offers" content="([^"]*)"/.exec((await send(origin, "/")).body)?.[1]
+    }
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
+
+    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("run-files")
+    expect(await offered("asks-nothing", {})).toBe("folder-window")
+  })
+
+  it("refuses to show its data folder when it can show none", async () => {
+    const browser = await signIn((await start("no-window", { openFolder: undefined })).signInUrl())
+
+    await expect(browser.invoke("app", "revealDataFolder")).rejects.toThrow()
   })
 
   it("registers the calls of this list and refuses any other", async () => {

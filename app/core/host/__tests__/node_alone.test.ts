@@ -119,7 +119,8 @@ describe("the web interface hosted by Node.js alone", () => {
     const again = await startProgram("waiting")
     const browserAgain = await signIn(again.link)
     expect(await browserAgain.invoke("workspaces", "get", { workspaceId })).toMatchObject({ name: "Team" })
-    again.stop()
+    // As when the test that started it is gone: the input just closes.
+    again.child.stdin.end()
     expect(await again.exited, again.output()).toBe(0)
   }, 40_000)
 })

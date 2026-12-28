@@ -917,3 +917,14 @@ describe("GitSyncService branches", () => {
     expect(binding(harness).branch).toBe("main")
   })
 })
+
+describe("a pull request for a server nothing names", () => {
+  it("asks for no sign-in where there are no accounts", async () => {
+    const { harness } = await connectedHarness()
+    const { workspaceId, sync, repositories } = harness
+    await sync.createBranch(workspaceId, "feature")
+    repositories.workspaceGit.setRemote(workspaceId, "https://git.example.org/acme/tests.git", "feature", null)
+
+    expect(await sync.pullRequestPage(workspaceId)).toMatchObject({ code: "unknown_host", message: "APIWeave does not know this host's pull request page. Open the page yourself." })
+  })
+})

@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { isSupportedNode, LOWEST_NODE } from "../cli/node_version"
 import { initDatabase } from "../db"
 import { resolveDatabasePath } from "../db/connection"
 import { backupsDirectory, cleanUpDatabase } from "../db/maintenance"
@@ -17,7 +18,6 @@ import { diskFile, rendererFile } from "../web/renderer_files"
 import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
-import { offeredBy } from "./offers"
 import { PrivilegedCalls } from "./privileged_calls"
 import { hostRunFiles, type HostRunFiles } from "./run_files_rule"
 
@@ -95,6 +95,8 @@ function keepPrivate(dataDir: string): void {
 export async function startHost(options: HostOptions): Promise<Host> {
   // Refused before anything is written.
   localhostName(options.name)
+  // Older ones would start, then leave every network setting unapplied.
+  if (!isSupportedNode()) throw new Error(`A host needs ${LOWEST_NODE}; this is Node.js ${process.versions.node}.`)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
   keepPrivate(dataDir)
@@ -150,7 +152,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
           dataFolder: dataDir,
         },
         revealDataFolder: () => {
-          void options.openFolder?.(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
+          if (options.openFolder === undefined) throw new Error("this host cannot show a folder")
+          void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
         },
       },
       ipcRouter: router,
@@ -180,7 +183,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
-      offers: offeredBy(calls, options.openFolder !== undefined, options.browserOnThisComputer),
+      // What a host registers never varies, so the page's other features are all absent.
+      offers: [
+        ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
+        ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
+        ...(options.browserOnThisComputer ? (["certificates"] as const) : []),
+      ],
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],
     })
