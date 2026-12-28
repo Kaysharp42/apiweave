@@ -5,7 +5,7 @@ import type { IpcRouter } from "../core/ipc/router"
 import type { AppSettingsRepository } from "../core/repositories"
 import { WebHost, type InterfaceClient } from "../core/web"
 import { isDevBuild } from "./dev_profile"
-import type { PrivilegedCalls } from "./privileged_calls"
+import type { PrivilegedCalls } from "../core/host/privileged_calls"
 
 const ENABLED_SETTING = "web.enabled"
 /** The port last used and the hashes of signed-in browsers' tokens. */

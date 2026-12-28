@@ -38,6 +38,7 @@ import {
   execGit,
   gitConfigArgs,
   gitEnvironment,
+  isNetworkCommand,
   timeoutFor,
   type GitExecOutcome,
 } from "./git_process"
@@ -190,6 +191,7 @@ export class GitService {
   private readonly platform: NodeJS.Platform
   private readonly identity: GitIdentity | undefined
   private readonly timeouts: Partial<Record<GitCommand, number>>
+  private readonly stop: AbortSignal | undefined
 
   constructor(options: GitServiceOptions) {
     this.gitPath = options.gitPath ?? "git"
@@ -199,6 +201,7 @@ export class GitService {
     this.installUrl = gitInstallUrl(this.platform)
     this.identity = options.identity
     this.timeouts = options.timeouts ?? {}
+    this.stop = options.stop
   }
 
   /** Throws {@link GitNotInstalledError} when git is absent; on macOS the command-line-tools stub counts as absent until `git version` works. */
@@ -787,10 +790,12 @@ export class GitService {
     onStderr?: (text: string) => void,
   ): Promise<string> {
     const timeoutMs = timeoutFor(command, this.timeouts)
+    const stop = isNetworkCommand(command) ? this.stop : undefined
+    const ends = stop === undefined ? signal : AbortSignal.any(signal === undefined ? [stop] : [signal, stop])
     const outcome = await execGit(
       this.gitPath,
       [...this.configArgs, ...(credential === undefined ? [] : credentialConfigArgs(credential)), ...args],
-      { cwd, env: credential === undefined ? this.env : credentialEnvironment(this.env, credential), timeoutMs, input, signal, onStderr },
+      { cwd, env: credential === undefined ? this.env : credentialEnvironment(this.env, credential), timeoutMs, input, signal: ends, onStderr, withChildren: stop !== undefined },
     )
     if (outcome.status === "exited" && outcome.exitCode === 0) {
       return outcome.stdout

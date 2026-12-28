@@ -1,88 +1,40 @@
 // fallow-ignore-file code-duplication -- the agents registry table is the typed routing surface of this process: every row names a channel and forwards to its service method, so any channel gained clones every other by construction (same reasoning as `src/utils/apiweaveClient.ts`); fallow 2.104 has no range form, so file-level is the only single-justification form available
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell } from "electron"
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, renameSync } from "node:fs"
+import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
-import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
+import { isTrustedSender } from "../core/ipc/register"
 import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
-import { rendererFile } from "./renderer_files"
+import { rendererFile } from "../core/web/renderer_files"
 import type { InterfaceClient } from "../core/web"
-import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
-import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
 import { resolveDatabasePath } from "../core/db/connection"
 import { readStorageUsage, startDatabase } from "./database_startup"
-import { registerStorageHandlers } from "./storage"
+import { createCore, reportCount } from "../core/host/create_core"
 import { STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
 import { cleanUpDatabase } from "../core/db/maintenance"
-import {
-  AgentRepository,
-  AgentRunApprovalRepository,
-  AppSettingsRepository,
-  CollectionRepository,
-  EnvironmentRepository,
-  NodePresetRepository,
-  RecordingOutboxRepository,
-  RunArtifactRepository,
-  RunRepository,
-  RunRetentionRepository,
-  StorageSettingsRepository,
-  ProjectRunRepository,
-  SecretRepository,
-  SnapshotRepository,
-  WorkflowRepository,
-  WorkspaceGitRepository,
-  WorkspaceRepository,
-} from "../core/repositories"
+import { AppSettingsRepository, SecretRepository, WorkspaceRepository } from "../core/repositories"
 import type { GitSyncService } from "../core/git/git_sync_service"
 import { HostCliService } from "../core/git/accounts/host_cli_service"
-import { cancelSignInWhenDocumentGoes, createCodeLink, createGitSync, IMPORTED_DOMAINS, registerGitHandlers, type GitSignIns } from "./git_sync"
+import { cancelSignInWhenDocumentGoes, createCodeLink, registerGitHandlers, type GitSignIns } from "../core/host/git_sync"
 import { EditsSettler } from "./edits_settle"
 import { AgentOutputStreams } from "./agent_output_streams"
-import { PrivilegedCalls } from "./privileged_calls"
-import { RecordingHolder } from "./recording_holder"
+import { PrivilegedCalls } from "../core/host/privileged_calls"
 import { KeyfileLocked, KeyfileMissing, openKeyfile, type Keyfile } from "../core/secrets/keyfile"
 import { osKeyProtector } from "./key_protector"
-import {
-  AgentService,
-  ScopeResolver,
-  type ScopeExistence,
-  WorkspaceService,
-  CollectionService,
-  WorkflowService,
-  AssertionAuthoringService,
-  WorkflowAnalysisService,
-  EnvironmentService,
-  NodePresetService,
-  RunService,
-  RunInputChecker,
-  secretStateOf,
-  type RunInputGate,
-  ProjectRunService,
-  RunFilmService,
-  RunOverviewService,
-  SecretService,
-  ProjectExportService,
-  ImportService,
-  OAuthService,
-  NetworkSettingsService,
-  BrowserSettingsService,
-  CanvasSettingsService,
-  BrowserRecordingService,
-  GrpcDiscoveryService,
-  StorageService,
-  OnboardingService,
-} from "../core/services"
-import { replayToNode } from "../core/services/browser_replay"
+import { AgentService, BrowserRecordingService, StorageService } from "../core/services"
 import { machineBrowserSettings } from "../core/services/machine_browser_settings"
-import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
-import { detectInstalledBrowsers } from "../core/runner/browser/detect"
+import { RunScheduler } from "../core/runner"
+import type { AgentRunApprovalDecision, AgentRunApprovalRequest, SchedulerDeps } from "../core/runner/scheduler"
+import type { AppHandlerDeps } from "../core/ipc/handlers/app"
+import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { installedFirefox } from "../core/runner/browser/installed_firefox"
 import { BrowserInstaller } from "./browser_installer"
-import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
-import { AgentBranchGuard, McpHost } from "../core/mcp"
+import { McpHost } from "../core/mcp"
 import { DEFAULT_MCP_PORT } from "../core/mcp/host"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
@@ -92,11 +44,8 @@ import type { AgentDefinition } from "@shared/types/AgentDefinition"
 import type { AgentScope } from "@shared/types/AgentScope"
 import type { AgentEmbeddedLaunchRequest, AgentLaunchRequest } from "@shared/types/AgentsBridge"
 import type { McpStatus } from "@shared/types/McpStatus"
-import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
-import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent"
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent"
-import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest"
 import {
   AGENT_CHANNELS,
   AGENT_OUTPUT_PORT_CHANNEL,
@@ -105,21 +54,14 @@ import {
   AGENT_WRITE_CHANNEL,
   BROWSER_CHANNELS,
   BROWSER_INSTALL_STATUS_CHANNEL,
-  GIT_AGENT_BRANCH_CHANNEL,
   GIT_EDITS_SETTLE_REPLY_CHANNEL,
-  GIT_STATUS_CHANGED_CHANNEL,
   NETWORK_CHANNELS,
-  OAUTH_CHANNELS,
-  PROJECT_RUN_CHANGED_CHANNEL,
   RUN_INPUTS_MISSING_CHANNEL,
-  RUN_FINISHED_CHANNEL,
-  RUN_STARTED_CHANNEL,
   SCREEN_READER_ARG,
   UPDATE_STATUS_CHANGED_CHANNEL,
   WINDOW_CLOSE_ACK_CHANNEL,
   WINDOW_CLOSE_REPLY_CHANNEL,
   WINDOW_CLOSE_REQUEST_CHANNEL,
-  WORKFLOW_CHANGED_CHANNEL,
 } from "../core/ipc/channels"
 import { UpdateManager } from "./updater"
 import { CONTENT_SECURITY_POLICY, isAppUrl, restrictPermissions, WEB_CONTENT_SECURITY_POLICY } from "./web_security"
@@ -127,9 +69,7 @@ import { getLogger } from "../core/logging/logger"
 import { initLogging, ipcLog, logFilePath, revealLogFile, setLogRetentionDays } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
 import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
-import { launchBrowser, loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
-import { browserNetwork } from "../core/runner/browser/network"
-import type { NetworkConfig } from "../core/runner/network"
+import { launchBrowser, loadBrowserDriver } from "../core/runner/browser/session"
 import {
   AGENT_RUN_APPROVAL_BUTTONS,
   AGENT_RUN_APPROVAL_TIMEOUT_MS,
@@ -137,7 +77,7 @@ import {
   agentRunApprovalText,
 } from "./agent_run_approval"
 import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run_files_question"
-import { RunFilePermissions, type RunFilesDecision } from "../core/services/run_file_permissions"
+import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
   createQuitCoordinator,
@@ -226,26 +166,8 @@ function publishDataRefresh(event: AgentWriteEvent): void {
   publishToClients(AGENT_WRITE_CHANNEL, event)
 }
 
-/** Logs `describe(count)` when a startup sweep found something to report. */
-function reportCount(
-  log: ReturnType<typeof getLogger>,
-  count: number,
-  describe: (count: number) => string,
-): void {
-  if (count > 0) log.info(describe(count))
-}
-
-/** Applies the saved network settings; one that no longer loads leaves the defaults in place. */
-function applySavedNetwork(
-  settings: NetworkSettingsService,
-  apply: (config: NetworkConfig) => void,
-): void {
-  try {
-    apply(settings.config())
-  } catch (error) {
-    bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+/** A file of the interface, read by Electron, which reads inside app.asar. */
+const readAsElectron = (filePath: string): Promise<Response> => net.fetch(pathToFileURL(filePath).toString())
 
 const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
 
@@ -681,183 +603,14 @@ if (!hasSingleInstanceLock) {
     const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
     preparingDatabase = false
     database = startup.database
-    // One-shot in-place rewrite: any workflow row persisted before the
-    // strict canonical-node schema landed is rewritten so its http-request
-    // KV fields (headers/cookies/queryParams/pathVariables) become
-    // `KeyValuePair[]`. Idempotent — rows already canonical are skipped, so
-    // running on every startup costs only the graph_json read of (tens to
-    // hundreds of) workflow rows.
-    const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
-    reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
-
-    // Repositories — the only DB touchpoint. Every write to a workspace's
-    // content is also reported to git sync, which commits it in auto mode.
-    const noteWorkspaceWrite = (workspaceId: string): void => gitSync?.workspaceChanged(workspaceId)
-    const workspaces = new WorkspaceRepository(database.kvStore, noteWorkspaceWrite)
-    // One broadcast for every workflow write, wherever it came from: renderer
-    // saves, MCP tools and imports all go through the repository.
-    const sendWorkflowChanged = (event: WorkflowChangedEvent): void => {
-      gitSync?.workflowChanged(event)
-      publishToClients(WORKFLOW_CHANGED_CHANNEL, event)
-    }
-    const workflows = new WorkflowRepository(database.kvStore, sendWorkflowChanged)
-    // Settings > Storage. Read by the run repository on every prune, so a saved limit applies at once.
-    const storageSettings = new StorageSettingsRepository(database.kvStore)
-    const runs = new RunRepository(database.kvStore, () => storageSettings.read())
-    const { databasePath } = database
-    const storageService = new StorageService({
-      settings: storageSettings,
-      retention: new RunRetentionRepository(database.kvStore),
-      database: database.database,
-      databasePath,
-      logsDirectory: app.getPath("logs"),
-      setLogRetention: setLogRetentionDays,
-      readDatabaseUsage: () => readStorageUsage(databasePath),
-      // The domain every run list already reloads on.
-      onRunsDeleted: () => publishDataRefresh({ domain: "workflows", action: "clearRunHistory" }),
-      log: (message) => bootstrapLog.warn(message),
-    })
-    storage = storageService
-    storageService.start()
-    const runArtifacts = new RunArtifactRepository(database.kvStore)
-    const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
-    const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
-    const nodePresets = new NodePresetRepository(database.kvStore, noteWorkspaceWrite)
-    const snapshots = new SnapshotRepository(database.kvStore)
-    const agents = new AgentRepository(database.kvStore)
-    const workspaceGit = new WorkspaceGitRepository(database.kvStore)
-    // Keeps agents' writes on the branch they work on; see `AgentBranchGuard`.
-    const agentGuard = new AgentBranchGuard({
-      openBranch: (workspaceId) => workspaceGit.get(workspaceId)?.branch ?? null,
-      workflowName: (workflowId) => workflows.getById(workflowId)?.name ?? null,
-    })
-    const secretStore = new SecretRepository(database.kvStore)
-    const appSettings = new AppSettingsRepository(database.kvStore)
-    // The appearance the window painted last run. Read here, before
-    // `createWindow`, so the first frame opens in the user's preference rather
-    // than guessing from the OS — except for `system`, which asks the OS.
-    savedWindowPreference = storedWindowPreference(
-      appSettings.get(WINDOW_THEME_SETTING),
-    )
-    const agentRunApprovals = new AgentRunApprovalRepository(database.kvStore)
-    // Whether an agent-started run may use its resolved secrets without the
-    // native approval prompt. The MCP settings panel owns the switch; the
-    // scheduler still limits an allowed run to the hosts it reported.
-    const readAutoApproveAgentRuns = (): boolean =>
-      database === null ? false : appSettings.getBoolean("mcp.autoApproveAgentRuns")
-    const writeAutoApproveAgentRuns = (enabled: boolean): void => {
-      if (database === null) return
-      appSettings.setBoolean("mcp.autoApproveAgentRuns", enabled)
-    }
-
-    // Auth seam: single-owner always-allow.
-    const existence: ScopeExistence = {
-      workspaceExists: (id) => workspaces.getById(id) !== undefined,
-      environmentExists: (id) => environments.getById(id) !== undefined,
-    }
-    const scopeResolver = new ScopeResolver(existence)
-
-    // Keyfile: the persisted master KEK that deterministically derives the
-    // sealed-box private seed. Seeded once on first run; read thereafter, and
-    // sealed by the OS keychain where there is one. Lose it and every stored
-    // secret is orphaned (intentional — never auto-regenerate).
-    const keyfilePath = path.join(app.getPath("userData"), "keyfile.json")
-    const keyfile = openKeyfileAtStartup(keyfilePath, secretStore)
-    if (keyfile === null) {
-      bootstrapLog.info("keyfile missing with stored secrets; user chose to quit")
-      database.close()
-      database = null
-      app.exit(1)
-      return
-    }
-    const secretService = new SecretService(secretStore, scopeResolver, environments, keyfile.masterKek)
-
-    // Runner: in-process scheduler drives the executor.
-    const clock = new WallClockProvider()
-    const rng = new CryptoRandomProvider()
-    const http = new SafeHttp()
-    // Settings > Network (proxy, trusted CAs, client certificates). A saved
-    // setting that no longer loads (a certificate file moved) leaves the
-    // defaults in place; the Network page shows the problem.
-    const networkSettings = new NetworkSettingsService(appSettings, keyfile.masterKek)
-    // What requests use now, kept for the browser: a page goes through the same
-    // proxy and presents the same client certificates.
-    let networkConfig: NetworkConfig = {}
-    const applyNetwork = (config: NetworkConfig): void => {
-      http.configure(config)
-      networkConfig = config
-    }
-    applySavedNetwork(networkSettings, applyNetwork)
-    // Settings > Browser: which installed browser a run drives and whether it
-    // is visible. Read on every launch, so a change applies to the next run.
-    const browserSettings = new BrowserSettingsService(appSettings)
-    // Settings > Canvas > Default layout: read by every write that arranges without naming one.
-    const canvasSettings = new CanvasSettingsService(appSettings)
-    const defaultLayout = () => canvasSettings.get().defaultLayout
-    const browsersDir = path.join(app.getPath("userData"), "browsers")
-    /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
-    const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
-      const { channel } = browserSettings.get()
-      // Only an explicit Firefox needs the app-installed path; loading
-      // Playwright for a run that uses Automatic would undo its lazy load.
-      const firefoxPath = channel === "firefox" ? installedFirefox(browsersDir) : undefined
-      return {
-        ...(channel === undefined ? {} : { channel }),
-        ...browserNetwork(networkConfig),
-        ...(firefoxPath === undefined ? {} : { firefoxPath }),
-      }
-    }
-    let verifiedFirefoxVersion = ""
-    const verifyFirefox = async (): Promise<void> => {
-      const firefoxPath = installedFirefox(browsersDir)
-      if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed. Try again, or run the command below.")
-      const launched = await launchBrowser({
-        ...browserLaunch(),
-        channel: "firefox",
-        headless: true,
-        firefoxPath,
-        timeout: FIREFOX_CHECK_TIMEOUT_MS,
-      })
-      try {
-        verifiedFirefoxVersion = launched.browser.version()
-      } finally {
-        await launched.browser.close().catch(() => undefined)
-      }
-    }
-    const installer = new BrowserInstaller({
-      hostEntryPath: path.join(__dirname, "browser-install-host.cjs"),
-      browsersDir,
-      network: () => networkConfig,
-      onStatus: (status) => publishToClients(BROWSER_INSTALL_STATUS_CHANNEL, status),
-      verify: verifyFirefox,
-    })
-    browserInstaller = installer
-    const functions = new DynamicFunctions(clock, rng)
-    // Single run-event broker: the scheduler publishes raw transitions; the
-    // broker stamps seq/ts and fans out to the renderer (IPC) and MCP sessions.
-    const runEvents = new RunEventBroker({ now: () => clock.isoNow() })
-    runEvents.subscribe((event) => {
-      emitRunProgress({ send: publishToClients }, event)
-      // Every run's opening event, on an unkeyed channel: the per-run topic
-      // above can only be subscribed to by whoever already knows the runId,
-      // which is only ever the caller of `runs.create`. A run an agent started
-      // over MCP has no such caller in the renderer, so this is the only way a
-      // canvas learns it should be showing one. The workflow identity is
-      // resolved here because `run.started` does not carry it.
-      if (event.kind !== "run.started" && event.kind !== "run.finished") return
-      const identity = runs.getEventIdentity(event.runId)
-      if (identity === undefined) return
-      if (event.kind === "run.started") {
-        publishToClients(RUN_STARTED_CHANNEL, identity)
-      } else {
-        publishToClients(RUN_FINISHED_CHANNEL, {
-          ...identity,
-          status: event.status,
-        } satisfies RunFinishedEvent)
-      }
-    })
+    const userData = app.getPath("userData")
+    const logsDir = app.getPath("logs")
+    const version = app.getVersion()
+    const openExternal = (url: string): Promise<void> => shell.openExternal(url)
+    const openSecretsKey = (secrets: SecretRepository): Uint8Array | null =>
+      openKeyfileAtStartup(path.join(userData, "keyfile.json"), secrets)?.masterKek ?? null
     // fallow-ignore-next-line complexity -- one question after the other, with a window or without; the decisions are tested in run_files_question.test.ts.
-    const runFiles = new RunFilePermissions(workspaces, async (request, signal) => {
+    const askRunFiles = async (request: RunFilesRequest, signal: AbortSignal): Promise<RunFilesDecision> => {
       let decision: RunFilesDecision = "always"
       for (const question of runFilesQuestions(request)) {
         if (decision === "deny") break
@@ -879,173 +632,163 @@ if (!hasSingleInstanceLock) {
         if (answer !== "always") decision = answer
       }
       return decision
-    })
-    scheduler = new RunScheduler({
-      runs,
-      workflows,
-      environments,
-      http,
-      functions,
-      clock,
-      rng,
-      resolveSecret: (name, chain) =>
-        secretService.resolvePlaintext(name, chain).then((r) => ({ plaintext: r.plaintext, scopeType: r.scopeType })),
-      // One OAuth 2.0 token cache for the app session: client-credentials
-      // tokens are reused across runs until they near expiry.
-      oauthTokens: new Map(),
-      snapshots,
-      // A failed browser step's screenshot (migration 033) is stored by the
-      // executor's evidence path and read back by `runs.getArtifact`.
-      saveArtifact: (artifact) => runArtifacts.save(artifact),
-      keepFootage: () => storageSettings.read().keepFootage,
-      // Settings > Browser, read at launch. The scheduler forces headless for an
-      // agent-started run, so `showBrowser` only ever affects the user's own.
-      browser: () => ({ ...browserLaunch(), headless: !browserSettings.get().showBrowser }),
-      saveSecret: async (name, value, scope) => {
-        await secretService.storePlaintext(scope.workspaceId, { ...scope, name, value, label: "OAuth 2.0 token" })
-      },
-      emitProgress: (runId, event) => runEvents.publish(runId, event),
-      allowFiles: (request, signal) => runFiles.allow(request, signal),
-      agentRunApprovals,
-      approveAgentRun: async (request, signal) => {
-        if (readAutoApproveAgentRuns()) {
-          mcpLog.info(`agent run ${request.runId}: secrets auto-approved by the MCP setting`)
-          return signal.aborted ? "deny" : "once"
-        }
-        const win = mainWindow
-        if (win === null || win.isDestroyed()) return "deny"
-        if (!win.isFocused()) win.flashFrame(true)
-        const { message, detail } = agentRunApprovalText(request)
-        const { response } = await dialog.showMessageBox(win, {
-          type: "warning",
-          title: "Allow an agent to use your secrets?",
-          message,
-          detail,
-          buttons: [...AGENT_RUN_APPROVAL_BUTTONS],
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-          // Closed as cancelled — a deny — on timeout or when the run is cancelled.
-          signal: AbortSignal.any([signal, AbortSignal.timeout(AGENT_RUN_APPROVAL_TIMEOUT_MS)]),
-        })
-        if (!win.isDestroyed()) win.flashFrame(false)
-        const decision = agentRunApprovalDecision(response)
-        mcpLog.info(
-          `agent run ${request.runId}: secrets ${decision === "deny" ? "denied" : `allowed (${decision})`} by the user`,
-        )
-        return decision
-      },
-    })
-
-    const interrupted = scheduler.reconcileOnStartup()
-    reportCount(bootstrapLog, interrupted, (n) => `reconciled ${n} stuck run(s) to interrupted`)
-
-    // Project runs drive the same scheduler, one workflow run at a time. Every
-    // change to a project run's record goes to the renderer whole.
-    const projectRuns = new ProjectRunRepository(database.kvStore)
-    const projectRunner = new ProjectRunner({
-      projectRuns,
-      collections,
-      workflows,
-      environments,
-      runs,
-      scheduler,
-      onChange: (projectRun) => publishToClients(PROJECT_RUN_CHANGED_CHANNEL, projectRun),
-    })
-    const interruptedProjectRuns = projectRunner.reconcileOnStartup()
-    reportCount(bootstrapLog, interruptedProjectRuns, (n) => `reconciled ${n} stuck project run(s) to interrupted`)
-
-    // Services over the scoped repos; RunService drives the scheduler so
-    // runs.create actually executes and runs.cancel aborts a live run. The
-    // run-event broker gives runs.create/wait their event-driven observation
-    // without DB polling; a disconnect or deadline never cancels the run.
-    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments, { defaultLayout })
-    pendingLayouts = workflowService.pendingLayouts
-    // Every run is checked for `{{env.*}}` that are not set and `{{secrets.*}}`
-    // that are not set or are empty before it starts: workflow runs, project runs and
-    // browser inspections. The renderer checks before its own runs and shows
-    // the result itself; an agent's refused run is pushed to the window,
-    // because only the user can add the secrets it lacks.
-    const runInputs = new RunInputChecker({
-      workflows,
-      environments,
-      // Opened here only to see whether the value is blank; it never leaves main.
-      secretState: async (name, chain) => secretStateOf(await secretService.resolvePlaintext(name, chain)),
-    })
+    }
+    const allowFiles = (workspaces: WorkspaceRepository): NonNullable<SchedulerDeps["allowFiles"]> => {
+      const runFiles = new RunFilePermissions(workspaces, askRunFiles)
+      return (request, signal) => runFiles.allow(request, signal)
+    }
+    const approveAgentRun = async (request: AgentRunApprovalRequest, signal: AbortSignal): Promise<AgentRunApprovalDecision> => {
+      if (readAutoApproveAgentRuns()) {
+        mcpLog.info(`agent run ${request.runId}: secrets auto-approved by the MCP setting`)
+        return signal.aborted ? "deny" : "once"
+      }
+      const win = mainWindow
+      if (win === null || win.isDestroyed()) return "deny"
+      if (!win.isFocused()) win.flashFrame(true)
+      const { message, detail } = agentRunApprovalText(request)
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning",
+        title: "Allow an agent to use your secrets?",
+        message,
+        detail,
+        buttons: [...AGENT_RUN_APPROVAL_BUTTONS],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        // Closed as cancelled — a deny — on timeout or when the run is cancelled.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(AGENT_RUN_APPROVAL_TIMEOUT_MS)]),
+      })
+      if (!win.isDestroyed()) win.flashFrame(false)
+      const decision = agentRunApprovalDecision(response)
+      mcpLog.info(
+        `agent run ${request.runId}: secrets ${decision === "deny" ? "denied" : `allowed (${decision})`} by the user`,
+      )
+      return decision
+    }
     // An agent retrying a refused run in a loop raises the window once per
     // workflow per cooldown, not on every attempt.
     const runInputsNotice = new RunInputsNoticeThrottle()
-    const runInputGate: RunInputGate = {
-      check: (workspaceId, workflowId, selectedEnvironmentId) => runInputs.check(workspaceId, workflowId, selectedEnvironmentId),
-      refused: (refusal, agent) => {
-        if (agent === undefined) return
-        mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
-        if (!runInputsNotice.admit(refusal)) return
-        if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
-        publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+    const agentRunRefused = (refusal: RunInputsRefusal, agent: string): void => {
+      mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
+      if (!runInputsNotice.admit(refusal)) return
+      if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
+      publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+    }
+    // About describes this process; none of it is configurable from there.
+    const appHandlers: AppHandlerDeps = {
+      info: {
+        version,
+        electron: versionOrUnknown(process.versions.electron),
+        chromium: versionOrUnknown(process.versions.chrome),
+        node: process.versions.node,
+        platform: process.platform,
+        arch: process.arch,
+        osVersion: os.release(),
+        dataFolder: userData,
+      } satisfies AppInfo,
+      revealDataFolder: () => {
+        void shell.openPath(userData)
       },
     }
-    const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
-    const onboarding = new OnboardingService(appSettings)
-    onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
-    const projectRunService = new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate)
-    const deps: HandlerDeps = {
-      onboarding,
-      // About describes this process; none of it is configurable from there.
-      app: {
-        info: {
-          version: app.getVersion(),
-          electron: versionOrUnknown(process.versions.electron),
-          chromium: versionOrUnknown(process.versions.chrome),
-          node: process.versions.node,
-          platform: process.platform,
-          arch: process.arch,
-          osVersion: os.release(),
-          dataFolder: app.getPath("userData"),
-        } satisfies AppInfo,
-        revealDataFolder: () => {
-          void shell.openPath(app.getPath("userData"))
-        },
-      },
-      branches: {
-        // Started further down, after the window.
-        git: () => gitSync,
+    const machine = (): WorkflowBrowserSettings => machineBrowserSettings(
+      app.getPreferredSystemLanguages(),
+      app.getLocale(),
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    )
+
+    const appSettings = new AppSettingsRepository(database.kvStore)
+    // The appearance the window painted last run. Read here, before
+    // `createWindow`, so the first frame opens in the user's preference rather
+    // than guessing from the OS — except for `system`, which asks the OS.
+    savedWindowPreference = storedWindowPreference(
+      appSettings.get(WINDOW_THEME_SETTING),
+    )
+    // Whether an agent-started run may use its resolved secrets without the
+    // native approval prompt. The MCP settings panel owns the switch; the
+    // scheduler still limits an allowed run to the hosts it reported.
+    const readAutoApproveAgentRuns = (): boolean =>
+      database === null ? false : appSettings.getBoolean("mcp.autoApproveAgentRuns")
+    const writeAutoApproveAgentRuns = (enabled: boolean): void => {
+      if (database === null) return
+      appSettings.setBoolean("mcp.autoApproveAgentRuns", enabled)
+    }
+
+    // Everything the window and signed-in browsers may do and an agent may not.
+    // Registered here, in `createCore` and in the modules below, never on `ipcRouter`.
+    const calls = new PrivilegedCalls(ipcMain, windowClient)
+    // After signing in in the browser, back to where the user started. A tab is already there.
+    const focusClient = (client: InterfaceClient): void => {
+      if (client.kind === "window" && client.isOpen()) mainWindow?.focus()
+    }
+    const hostCli = new HostCliService()
+    const core = createCore({
+      database,
+      userData,
+      logsDir,
+      version,
+      isNewProfile,
+      setLogRetentionDays,
+      readStorageUsage,
+      openSecretsKey,
+      appHandlers,
+      ipcRouter,
+      calls,
+      publishToClients,
+      openExternal,
+      focusClient,
+      machine,
+      allowFiles,
+      hostCli,
+      // Unpacked from app.asar: a worker's entry is read outside Electron's asar shim.
+      gitWorkerFile: path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      agents: {
+        approveRun: approveAgentRun,
+        runRefused: agentRunRefused,
         withWindowEdits: (workspaceId, work) => editsSettler.run(workspaceId, work),
-        onAgentBranch: (change) => {
-          publishToClients(GIT_AGENT_BRANCH_CHANNEL, change)
-          // A switch announces its import itself; a new branch imports nothing, but lists by branch changed.
-          if (change.created || change.merged) {
-            for (const domain of IMPORTED_DOMAINS) publishDataRefresh({ domain, action: "gitImport", workspaceId: change.workspaceId })
-          }
-        },
       },
-      workspaces: new WorkspaceService(workspaces, workflows, scopeResolver),
-      collections: new CollectionService(collections, workflows, scopeResolver),
-      workflows: workflowService,
-      workflowAnalysis: new WorkflowAnalysisService(workflowService, runService),
-      assertionAuthoring: new AssertionAuthoringService(workflowService, runService),
-      canvasSettings,
-      environments: new EnvironmentService(environments, scopeResolver, workflows, secretStore),
-      nodePresets: new NodePresetService(nodePresets, scopeResolver),
-      runs: runService,
-      snapshots,
-      runArtifacts,
-      secrets: secretService,
-      projects: new ProjectExportService(
-        collections,
-        workflows,
-        environments,
-        scopeResolver,
-        secretStore,
-        () => clock.isoNow(),
-      ),
-      imports: new ImportService(workflows, environments, collections, scopeResolver, http, { defaultLayout }),
-      grpcDiscovery: new GrpcDiscoveryService(http),
-      projectRuns: projectRunService,
-      runFilm: new RunFilmService({ runs: runService, workflows, environments, projectRuns: projectRunService, collections }),
-      runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
+    })
+    if (core === null) {
+      bootstrapLog.info("keyfile missing with stored secrets; user chose to quit")
+      database.close()
+      database = null
+      app.exit(1)
+      return
     }
-    registerAllHandlers(ipcRouter, deps)
+    const {
+      workspaces, collections, workflows, agents, workspaceGit, agentGuard, agentRunApprovals, scopeResolver,
+      clock, runEvents, browsersDir, browserLaunch,
+    } = core
+    scheduler = core.scheduler
+    storage = core.storageService
+    browserRecording = core.recordingService
+    pendingLayouts = core.pendingLayouts
+    gitSync = core.gitSync
+
+    let verifiedFirefoxVersion = ""
+    const verifyFirefox = async (): Promise<void> => {
+      const firefoxPath = installedFirefox(browsersDir)
+      if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed. Try again, or run the command below.")
+      const launched = await launchBrowser({
+        ...browserLaunch(),
+        channel: "firefox",
+        headless: true,
+        firefoxPath,
+        timeout: FIREFOX_CHECK_TIMEOUT_MS,
+      })
+      try {
+        verifiedFirefoxVersion = launched.browser.version()
+      } finally {
+        await launched.browser.close().catch(() => undefined)
+      }
+    }
+    const installer = new BrowserInstaller({
+      hostEntryPath: path.join(__dirname, "browser-install-host.cjs"),
+      browsersDir,
+      network: () => core.networkConfig(),
+      onStatus: (status) => publishToClients(BROWSER_INSTALL_STATUS_CHANNEL, status),
+      verify: verifyFirefox,
+    })
+    browserInstaller = installer
 
     attachIpcRouter(ipcMain, ipcRouter)
 
@@ -1077,9 +820,6 @@ if (!hasSingleInstanceLock) {
       if (database === null) return
       appSettings.setBoolean("mcp.enabled", enabled)
     }
-    // Everything the window and signed-in browsers may do and an agent may not.
-    // Registered here and in the modules below, never on `ipcRouter`.
-    const calls = new PrivilegedCalls(ipcMain, windowClient)
     calls.handleFrom(GIT_EDITS_SETTLE_REPLY_CHANNEL, (client, requestId: unknown, saved: unknown) =>
       editsSettler.answer(client, requestId, saved),
     )
@@ -1193,7 +933,7 @@ if (!hasSingleInstanceLock) {
         void gitSignIns?.cancelFor(client)
       },
       settings: appSettings,
-      serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY),
+      serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY, readAsElectron),
       openExternal: (url) => shell.openExternal(url),
       onChange: () => syncTray(startedHidden),
     })
@@ -1289,42 +1029,6 @@ if (!hasSingleInstanceLock) {
       },
     )
 
-    // After signing in in the browser, back to where the user started. A tab is already there.
-    const focusClient = (client: InterfaceClient): void => {
-      if (client.kind === "window" && client.isOpen()) mainWindow?.focus()
-    }
-    // OAuth 2.0 sign-in. Off the router like updates:* and agents:* below: it
-    // opens the system browser and writes the secret store, and the router is
-    // the MCP bridge's handler list. A run never signs in — an agent-started
-    // one that needs a token nobody has fetched fails with that message.
-    const oauthService = new OAuthService({
-      http,
-      secrets: secretService,
-      environments,
-      openExternal: (url) => shell.openExternal(url),
-    })
-    calls.handleFrom(
-      OAUTH_CHANNELS.authorize,
-      async (client, request: OAuthTokenRequest) => {
-        const status = await oauthService.authorize(request)
-        focusClient(client)
-        return status
-      },
-    )
-    calls.handle(OAUTH_CHANNELS.status, (request: OAuthTokenRequest) => oauthService.status(request))
-    calls.handle(OAUTH_CHANNELS.clear, (request: OAuthTokenRequest) => oauthService.clear(request))
-
-    // Settings > Network. Off the router like oauth:*: where every request
-    // goes and which servers are trusted is the user's call, never an agent's.
-    // Certificate paths come from the native picker below.
-    calls.handle(NETWORK_CHANNELS.get, () => networkSettings.state())
-    calls.handle(
-      NETWORK_CHANNELS.save,
-      (update: unknown) => {
-        applyNetwork(networkSettings.save(update))
-        return networkSettings.state()
-      },
-    )
     calls.handleFrom(
       NETWORK_CHANNELS.chooseFile,
       async (client): Promise<string | null> => {
@@ -1342,19 +1046,6 @@ if (!hasSingleInstanceLock) {
       },
     )
 
-    // Settings > Browser. Off the router like network:*: which browser runs and
-    // whether a window appears on the user's screen is the user's call, never an
-    // agent's. `listInstalled` launches and closes each candidate to find out;
-    // results are cached for a minute and `force` re-checks.
-    calls.handle(BROWSER_CHANNELS.getSettings, () => browserSettings.get())
-    calls.handle(BROWSER_CHANNELS.setSettings, (settings: unknown) => browserSettings.save(settings))
-    calls.handle(
-      BROWSER_CHANNELS.listInstalled,
-      (force: unknown) => {
-        const firefoxPath = installedFirefox(browsersDir)
-        return detectInstalledBrowsers({ force: force === true, ...(firefoxPath === undefined ? {} : { firefoxPath }) })
-      },
-    )
     calls.handle(BROWSER_CHANNELS.installFirefox, () => installer.install())
     calls.handle(
       BROWSER_CHANNELS.cancelFirefoxInstall,
@@ -1364,74 +1055,6 @@ if (!hasSingleInstanceLock) {
     )
     calls.handle(BROWSER_CHANNELS.firefoxInstallStatus, () => installer.status())
 
-    // Recording. Off the router for a sharper reason still: it opens a window
-    // on the user's screen and sees every key typed into it. The steps go to
-    // the canvas, which inserts them; nothing here writes a workflow.
-    const recordingHolder = new RecordingHolder(() => recordingService)
-    const recordingService: BrowserRecordingService = new BrowserRecordingService({
-      workflows,
-      environments,
-      secrets: {
-        list: (workspaceId, scopeType, scopeId) => secretService.list(workspaceId, scopeType, scopeId),
-        resolvePlaintext: (name, chain) => secretService.resolvePlaintext(name, chain),
-      },
-      launch: browserLaunch,
-      machine: () => machineBrowserSettings(
-        app.getPreferredSystemLanguages(),
-        app.getLocale(),
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ),
-      publish: (event) => recordingHolder.publish(event),
-      now: () => Date.now(),
-      // Re-pick and re-record replay the workflow as an ordinary run, in a
-      // browser on the user's screen that the run leaves open.
-      replay: (request, signal) => {
-        const runs = scheduler
-        if (runs === null) return Promise.reject(new Error("the run scheduler is not ready"))
-        return replayToNode(runs, { ...browserLaunch(), headless: false }, request, signal)
-      },
-      outbox: new RecordingOutboxRepository(database.kvStore),
-    })
-    browserRecording = recordingService
-    calls.handleFrom(BROWSER_CHANNELS.startRecording, (client, request: unknown) => recordingHolder.start(client, () => recordingService.start(request)))
-    calls.handle(BROWSER_CHANNELS.stopRecording, () => recordingService.stop())
-    calls.handleFrom(BROWSER_CHANNELS.recordingStatus, (client) => recordingHolder.status(client))
-    calls.handleFrom(BROWSER_CHANNELS.ackRecording, (client, input: unknown) => recordingHolder.ack(client, input))
-    calls.handleFrom(BROWSER_CHANNELS.discardRecording, (client, input: unknown) => recordingHolder.discard(client, input))
-    calls.handleFrom(BROWSER_CHANNELS.repickElement, (client, request: unknown) => recordingHolder.start(client, () => recordingService.repick(request)))
-    calls.handleFrom(BROWSER_CHANNELS.rerecordFrom, (client, request: unknown) => recordingHolder.start(client, () => recordingService.rerecord(request)))
-    calls.handleFrom(BROWSER_CHANNELS.recordAfter, (client, request: unknown) => recordingHolder.start(client, () => recordingService.recordAfter(request)))
-
-    registerStorageHandlers(calls, storageService)
-
-    // Version history. Off the router like network:* — see registerGitHandlers.
-    const hostCli = new HostCliService()
-    const sync = createGitSync(
-      app.getPath("userData"),
-      {
-        workspaces,
-        collections,
-        workflows,
-        environments,
-        presets: nodePresets,
-        workspaceGit,
-      },
-      hostCli,
-      (status) => publishToClients(GIT_STATUS_CHANGED_CHANNEL, status),
-      publishDataRefresh,
-      (workspaceId) => {
-        const recording = recordingService.status()
-        if (recording?.active === true && recording.status.workspaceId === workspaceId) {
-          return "A browser recording is in progress. Stop it first."
-        }
-        const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
-        if (running) return "A run is in progress in this workspace. Wait for it to finish, or cancel it, first."
-        return agentGuard.busyWith(workspaceId)
-      },
-      (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
-      secretStore,
-    )
-    gitSync = sync
     // The picker runs here, in main, so the path the renderer eventually sees
     // came from the OS rather than from the renderer.
     const pickDirectory = async ({ title, defaultPath }: { readonly title: string; readonly defaultPath?: string }): Promise<string | null> => {
@@ -1450,7 +1073,7 @@ if (!hasSingleInstanceLock) {
       pickDirectory,
       hostCli,
     })
-    gitSignIns = registerGitHandlers(calls, sync, hostCli, {
+    gitSignIns = registerGitHandlers(calls, core.gitSync, hostCli, {
       // Only ever a page gh or glab printed for the host being signed in to.
       openExternal: (url) => shell.openExternal(url),
       focus: focusClient,
@@ -1583,7 +1206,7 @@ if (!hasSingleInstanceLock) {
 
     // The policy, and why each source is in it, lives in web_security.ts.
     protocol.handle("app", (request) =>
-      rendererFile(frontendDistDir(), new URL(request.url).pathname, CONTENT_SECURITY_POLICY),
+      rendererFile(frontendDistDir(), new URL(request.url).pathname, CONTENT_SECURITY_POLICY, readAsElectron),
     )
 
     const windowLoaded = createWindow(!startedHidden || showAfterStartup)
@@ -1592,7 +1215,7 @@ if (!hasSingleInstanceLock) {
     // the first paint. A hidden start loads too, and a failed load still syncs.
     void windowLoaded
       .catch(() => false)
-      .then(() => sync.start())
+      .then(() => core.gitSync.start())
       .catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
     const hasUserDataDir =
       app.commandLine.hasSwitch("user-data-dir") ||

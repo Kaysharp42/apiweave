@@ -24,7 +24,7 @@ import type { OnboardingService } from "../../services/onboarding_service"
 
 /**
  * The service bundle every handler module registers against. Constructed once at
- * the composition root (main.ts / MCP host) with the concrete repositories and
+ * the composition root (core/host/create_core.ts) with the concrete repositories and
  * providers, then handed to {@link registerAllHandlers}. Constructor DI only — no
  * module singletons (acceptance criterion).
  */
@@ -62,6 +62,8 @@ export interface HandlerDeps {
   readonly app?: AppHandlerDeps
   /** Git for the agent branch tools. Absent where version history never starts: they say it is not ready. */
   readonly branches?: BranchHandlerDeps
+  /** False where the host has no coding agents: the router then has no `branches` and no `guides`. */
+  readonly agentTools?: boolean
   /** First-run and what's-new state. Absent for the same callers as `app`. */
   readonly onboarding?: OnboardingService
 }

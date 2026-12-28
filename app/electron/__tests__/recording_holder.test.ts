@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResume"
 import type { InterfaceClient } from "../../core/web"
-import { RecordingHolder } from "../recording_holder"
+import { RecordingHolder } from "../../core/host/recording_holder"
 
 it("gives a recording to the interface that started it, and to the next to ask once that one is gone", async () => {
   let resume: BrowserRecordingResume | null = null

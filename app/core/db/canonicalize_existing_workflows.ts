@@ -14,7 +14,7 @@ import { canonicalizeWorkflowGraph } from "../repositories/helpers"
  * workflows; reading their `graph_json` is sub-millisecond).
  *
  * Returns the number of workflow rows rewritten (useful for diagnostics;
- * the call site in `electron/main.ts` logs it once).
+ * the call site in `core/host/create_core.ts` logs it once).
  */
 export function canonicalizeExistingWorkflows(store: KVStore): number {
   interface WorkflowRow extends SqliteRow {

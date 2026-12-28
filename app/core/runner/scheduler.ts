@@ -111,6 +111,20 @@ interface AgentRunApprovalAttempt extends AgentRunApprovalRequest {
 /** The most moving pictures one run stores; its later steps show their screenshots in the video. */
 const RUN_FOOTAGE_MAX_BYTES = 50 * 1024 * 1024
 
+/** The reason to abort with when the program ends under a run: it is then `interrupted`, not `cancelled`. */
+export const INTERRUPTED = "interrupted"
+
+function endingOf(signal: AbortSignal): "cancelled" | "interrupted" {
+  return signal.reason === INTERRUPTED ? "interrupted" : "cancelled"
+}
+
+/** The question about files, with what the run read: what a host may tie a kept answer to. */
+export interface RunFilesQuestion extends RunFilesRequest {
+  readonly workflowId: string
+  /** The steps of the workflow and of every workflow it calls, as this run read them. */
+  readonly nodes: WorkflowGraph["nodes"]
+}
+
 export interface SchedulerDeps {
   readonly runs: RunRepository
   readonly workflows: WorkflowRepository
@@ -146,7 +160,7 @@ export interface SchedulerDeps {
    * hosts, each with its scheme. Asked before its first step, whoever started it, and again before a
    * file goes to a host that was not in the question. Absent: it may read none.
    */
-  readonly allowFiles?: (request: RunFilesRequest, signal: AbortSignal) => Promise<boolean>
+  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -162,7 +176,7 @@ export interface SchedulerDeps {
    * Absent: headless, the first installed of Chrome, Edge and Chromium.
    */
   readonly browser?: () => BrowserLaunchSettings
-  /** Once aborted, every run is cancelled, and so is any enqueued later. */
+  /** Once aborted, every run is cancelled, and so is any enqueued later. Aborted with {@link INTERRUPTED}, they end `interrupted`. */
   readonly stop?: AbortSignal
   /** Stores each browser step's screenshot (the run_artifacts table). Absent: screenshots are not kept. */
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
@@ -274,8 +288,9 @@ export class RunScheduler {
 
   public constructor(private readonly deps: SchedulerDeps) {
     this.cap = deps.concurrencyCap ?? DEFAULT_CONCURRENCY_CAP
-    deps.stop?.addEventListener("abort", () => {
-      for (const runId of [...this.queue, ...this.activeRuns.keys()]) this.cancel(runId)
+    const stop = deps.stop
+    stop?.addEventListener("abort", () => {
+      for (const runId of [...this.queue, ...this.activeRuns.keys()]) this.cancel(runId, endingOf(stop))
     }, { once: true })
   }
 
@@ -348,7 +363,7 @@ export class RunScheduler {
     })
     this.holdInMemory(run.runId, request)
     this.queue.push(run.runId)
-    if (this.deps.stop?.aborted === true) this.cancel(run.runId)
+    if (this.deps.stop?.aborted === true) this.cancel(run.runId, endingOf(this.deps.stop))
     void this.drain()
     return run.runId
   }
@@ -411,10 +426,10 @@ export class RunScheduler {
     this.deps.runs.pruneHistory(workflowId)
   }
 
-  public cancel(runId: string): boolean {
+  public cancel(runId: string, as: "cancelled" | "interrupted" = "cancelled"): boolean {
     const controller = this.activeRuns.get(runId)
     if (controller) {
-      controller.abort()
+      controller.abort(as === "interrupted" ? INTERRUPTED : undefined)
       return true
     }
     const idx = this.queue.indexOf(runId)
@@ -424,10 +439,10 @@ export class RunScheduler {
       this.runData.delete(runId)
       this.runInspections.delete(runId)
       this.runReplays.delete(runId)
-      this.deps.runs.updateStatus(runId, "cancelled")
+      this.deps.runs.updateStatus(runId, as)
       // A queued run never reached executeRun, so nothing else will publish its
       // terminal event — do it here or a subscriber waits forever (Phase 6).
-      this.emitFinished(runId, "cancelled")
+      this.emitFinished(runId, as)
       return true
     }
     return false
@@ -458,8 +473,10 @@ export class RunScheduler {
   }
 
   public async shutdown(graceMs = 2000): Promise<void> {
+    // Runs still queued never start: taken off first, so that a run ending below does not start the next one.
+    for (const runId of [...this.queue]) this.cancel(runId, "interrupted")
     for (const controller of this.activeRuns.values()) {
-      controller.abort()
+      controller.abort(INTERRUPTED)
     }
     const deadline = Date.now() + graceMs
     while (this.activeRuns.size > 0 && Date.now() < deadline) {
@@ -472,13 +489,8 @@ export class RunScheduler {
       // dedups a later duplicate terminal).
       this.emitFinished(runId, "interrupted")
     }
-    // Runs still queued never started; mark and publish a terminal so any
-    // subscriber unwinds rather than hanging on a run that will never run.
-    for (const runId of this.queue) {
-      this.deps.runs.updateStatus(runId, "interrupted")
-      this.emitFinished(runId, "interrupted")
-    }
-    this.queue.length = 0
+    // Anything enqueued while this waited.
+    for (const runId of [...this.queue]) this.cancel(runId, "interrupted")
   }
 
   private async drain(): Promise<void> {
@@ -715,8 +727,8 @@ export class RunScheduler {
             }
           },
           finish: (childRunId, childOutput) => {
-            if (childOutput) this.recordOutcome(childRunId, mask(childOutput))
-            else if (controller.signal.aborted) this.deps.runs.updateStatus(childRunId, "cancelled")
+            if (childOutput) this.recordOutcome(childRunId, mask(childOutput), controller.signal)
+            else if (controller.signal.aborted) this.deps.runs.updateStatus(childRunId, endingOf(controller.signal))
             else this.deps.runs.updateStatus(childRunId, "failed", "Workflow execution failed")
           },
         },
@@ -742,11 +754,11 @@ export class RunScheduler {
         )
       }
 
-      this.emitFinished(runId, this.recordOutcome(runId, mask(output)))
+      this.emitFinished(runId, this.recordOutcome(runId, mask(output), controller.signal))
     } catch (error) {
       if (controller.signal.aborted) {
-        this.deps.runs.updateStatus(runId, "cancelled")
-        this.emitFinished(runId, "cancelled")
+        this.deps.runs.updateStatus(runId, endingOf(controller.signal))
+        this.emitFinished(runId, endingOf(controller.signal))
       } else if (error instanceof RunDenied) {
         this.deps.runs.updateStatus(runId, "failed", error.message)
         this.emitFinished(runId, "failed")
@@ -785,7 +797,7 @@ export class RunScheduler {
    * Persist an executor output as a run's terminal evidence + status. Shared by
    * top-level runs and Call Workflow sub-runs. `output` must already be masked.
    */
-  private recordOutcome(runId: string, output: ExecutorOutput): RunTerminalStatus {
+  private recordOutcome(runId: string, output: ExecutorOutput, signal: AbortSignal): RunTerminalStatus {
     const failureMessage = safeFailureMessage(output.failedNodes)
     this.deps.runs.updateExecutionEvidence(runId, {
       results: sanitizeRunResults(output.results),
@@ -794,7 +806,7 @@ export class RunScheduler {
       failureMessage,
     })
     if (output.status !== "failed") {
-      const status = output.status === "passed" ? "completed" : "cancelled"
+      const status = output.status === "passed" ? "completed" : endingOf(signal)
       this.deps.runs.updateStatus(runId, status)
       return status
     }
@@ -924,23 +936,38 @@ export class RunScheduler {
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
     let denied = false
-    const authorize = async (files: readonly string[], destinations: readonly string[]): Promise<boolean> => {
-      const sendings = files.flatMap((file) => destinations.map((destination) => JSON.stringify([file, destination])))
+    const question = { ...shown, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId, nodes }
+    /** Every file that a path which was not there at the question has led to when it was read. */
+    const late = new Map<string, Set<string>>()
+    /** `read` pairs each file with the path the workflow names it by: another path to it is asked about again. */
+    const authorize = async (read: readonly (readonly [string, string])[], destinations: readonly string[]): Promise<boolean> => {
+      const sendings = read.flatMap(([named, file]) => destinations.map((destination) => JSON.stringify([named, file, destination])))
       if (sendings.every((sending) => allowed.has(sending))) return true
+      const files = [...new Set(read.map(([, file]) => file))]
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
-      denied ||= (await this.deps.allowFiles?.({ ...shown, startedTogether, workspaceId: run.workspaceId, files, destinations }, signal)) !== true
+      denied ||= (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
       if (signal.aborted) throw new Error("cancelled")
       if (!denied) for (const sending of sendings) allowed.add(sending)
       return !denied
     }
     const files = [...new Set(real.values())]
-    if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
     return {
-      readFile: (file) => readRunFile(file, (found) => files.includes(found)),
+      // A path the question resolved must still lead to that very file, not to another the user also allowed.
+      readFile: (file) =>
+        readRunFile(file, (found) => {
+          if (real.has(file)) return real.get(file) === found
+          late.set(file, (late.get(file) ?? new Set()).add(found))
+          return files.includes(found)
+        }),
       beforeSendingFiles: async (named, destination) => {
-        // One that was not there at the question has not been asked about, so it is now.
-        const files = named.map((file) => real.get(file) ?? file)
-        if (!(await authorize(files, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${destination}`)
+        // One that was not there at the question has not been asked about, so it is now, as the file that was read.
+        const read = named.flatMap((name) => {
+          const known = real.get(name)
+          return known === undefined ? [...(late.get(name) ?? [name])].map((file) => [name, file] as const) : [[known, known] as const]
+        })
+        const sent = read.map(([, file]) => file).join(", ")
+        if (!(await authorize(read, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${sent} to ${destination}`)
       },
     }
   }

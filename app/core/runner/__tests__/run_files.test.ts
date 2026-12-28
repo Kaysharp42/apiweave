@@ -265,7 +265,8 @@ describe("a run that sends files on this computer", () => {
       return "once"
     }).mockResolvedValue("deny")
     await run({ workspaceId, workflowId })
-    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [later], destinations: [host()] }), expect.anything())
+    // As the file that was read: `later` is a link to it.
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [file], destinations: [host()] }), expect.anything())
     expect(leaked()).toBe(0)
   })
 

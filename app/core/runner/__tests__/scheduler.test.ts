@@ -1684,6 +1684,19 @@ describe("RunScheduler", () => {
       expect(["interrupted", "cancelled", "completed"].includes(status ?? "")).toBe(true)
       expect(scheduler.getActiveCount()).toBe(0)
     })
+
+    it("records the running run and the waiting one as interrupted", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 5000)
+      const scheduler = makeScheduler({ concurrencyCap: 1 })
+
+      const running = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      const waiting = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await scheduler.shutdown(2000)
+
+      expect([runs.getById(running)?.status, runs.getById(waiting)?.status]).toEqual(["interrupted", "interrupted"])
+    })
   })
 })
 

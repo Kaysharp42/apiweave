@@ -17,19 +17,19 @@ import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { isWorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
-import type { SecretRepository } from "../core/repositories"
+import type { SecretRepository } from "../repositories"
 import type { PullRequestPageResult } from "@shared/types/PullRequestPageResult"
-import type { HostCliService } from "../core/git/accounts/host_cli_service"
-import { CodeLink, type CodeLinkOptions } from "../core/git/code_link"
-import { secretNamesWithValue } from "../core/git/branch_secrets"
-import { GitIdentityMissingError } from "../core/git/git_errors"
-import { GitService } from "../core/git/git_service"
-import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
-import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
-import { TreeWorkerClient } from "../core/git/tree_worker_client"
-import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../core/ipc/channels"
-import { getLogger } from "../core/logging/logger"
-import type { InterfaceClient } from "../core/web"
+import type { HostCliService } from "../git/accounts/host_cli_service"
+import { CodeLink, type CodeLinkOptions } from "../git/code_link"
+import { secretNamesWithValue } from "../git/branch_secrets"
+import { GitIdentityMissingError } from "../git/git_errors"
+import { GitService } from "../git/git_service"
+import { GitSyncService, type GitSyncRepositories } from "../git/git_sync_service"
+import { listTaggedWorkspaces } from "../git/tagged_workspaces"
+import { TreeWorkerClient } from "../git/tree_worker_client"
+import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../ipc/channels"
+import { getLogger } from "../logging/logger"
+import type { InterfaceClient } from "../web"
 import type { PrivilegedCalls } from "./privileged_calls"
 
 const log = getLogger("git-sign-in")
@@ -49,40 +49,46 @@ export const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environ
  * its lists for.
  *
  * A workspace bound to an account gets that account's token from `hostCli`,
- * one git call at a time. `busyWith` is why a switch may not replace a
+ * one git call at a time; a host without accounts passes null, and then no `gh`
+ * or `glab` is ever run. `busyWith` is why a switch may not replace a
  * workspace's records now, or null; `settleEdits` makes its delayed writes first.
  */
 export function createGitSync(
   userDataPath: string,
+  /** The built `git-worker.cjs`. */
+  workerFile: string,
   repositories: GitSyncRepositories,
-  hostCli: HostCliService,
+  hostCli: HostCliService | null,
   onStatusChanged: (status: WorkspaceGitStatus) => void,
   publishRefresh: (event: AgentWriteEvent) => void,
   busyWith: (workspaceId: string) => string | null,
   settleEdits: (workspaceId: string) => void,
   secrets: SecretRepository,
+  stop: AbortSignal | undefined,
 ): GitSyncService {
   const hooksDir = hooksDirOf(userDataPath)
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
     cloneRoot: path.join(userDataPath, "git"),
-    git: new GitService({ hooksDir }),
+    git: new GitService({ hooksDir, stop }),
     repositories,
     // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
-    treeWork: new TreeWorkerClient(
-      () => new Worker(path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)),
-    ),
+    treeWork: new TreeWorkerClient(() => new Worker(workerFile)),
     onStatusChanged,
     onImported: (workspaceId) => {
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId })
     },
     // A new workspace exists, so the switcher's list must refetch; nothing else in the app held its records yet.
     onOpened: (workspaceId) => publishRefresh({ domain: "workspaces", action: "gitImport", workspaceId }),
-    credentials: (account) => hostCli.token(account),
     busyWith,
     settleEdits,
     secretsWithValue: (workspaceId) => secretNamesWithValue(secrets, repositories.environments, workspaceId),
-    providerOf: async (host) => (await hostCli.listAccounts()).accounts.find((account) => account.host === host)?.provider,
+    ...(hostCli === null
+      ? {}
+      : {
+          credentials: (account) => hostCli.token(account),
+          providerOf: async (host) => (await hostCli.listAccounts()).accounts.find((account) => account.host === host)?.provider,
+        }),
   })
 }
 
@@ -206,36 +212,33 @@ async function trackOrAskForAuthor(gitSync: GitSyncService, workspaceId: string)
   }
 }
 
+/** A call that takes the workspace's id and nothing else. */
+function handleWorkspace(calls: Pick<PrivilegedCalls, "handle">, channel: string, call: (workspaceId: string) => unknown): void {
+  calls.handle(channel, (workspaceId: unknown) => call(workspaceIdOf(workspaceId)))
+}
+
 /**
- * The `__APIWEAVE_GIT__` handlers. Deliberately off the `core/ipc/handlers/`
- * registry, like `updates:*` and `agents:*`: the registry is also the MCP
- * bridge's handler list, and an agent that could reach git could connect a
- * remote and push a workspace to a repository it controls. The same goes for
- * the user's git accounts: an agent that could pick one could push wherever
- * that account can write, and one that could create repositories could
- * publish a workspace.
+ * The `__APIWEAVE_GIT__` handlers for version history, which every host has.
+ * Like the two below, deliberately off the `core/ipc/handlers/` registry, as
+ * `updates:*` and `agents:*` are: the registry is also the MCP bridge's handler
+ * list, and an agent that could reach git could connect a remote and push a
+ * workspace to a repository it controls.
  */
-export function registerGitHandlers(
-  calls: Pick<PrivilegedCalls, "handle" | "handleFrom">,
+export function registerHistoryHandlers(
+  calls: Pick<PrivilegedCalls, "handle">,
   gitSync: GitSyncService,
-  hostCli: HostCliService,
-  signInPorts: GitSignInPorts,
-  agentAtWork: (workspaceId: string) => AgentAtWork | null,
-  codeLink: CodeLink,
+  openExternal: GitSignInPorts["openExternal"],
   publishRefresh: (event: AgentWriteEvent) => void,
-): GitSignIns {
-  const handleWorkspace = (channel: string, call: (workspaceId: string) => Promise<unknown>): void => {
-    calls.handle(channel, (workspaceId: unknown) => call(workspaceIdOf(workspaceId)))
-  }
-  handleWorkspace(GIT_CHANNELS.status, (workspaceId) => gitSync.status(workspaceId))
+): void {
+  handleWorkspace(calls, GIT_CHANNELS.status, (workspaceId) => gitSync.status(workspaceId))
   calls.handle(GIT_CHANNELS.statusAll, () => gitSync.statusAll())
-  handleWorkspace(GIT_CHANNELS.track, (workspaceId) => trackOrAskForAuthor(gitSync, workspaceId))
-  handleWorkspace(GIT_CHANNELS.untrackLoss, (workspaceId) => gitSync.untrackLoss(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.track, (workspaceId) => trackOrAskForAuthor(gitSync, workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.untrackLoss, (workspaceId) => gitSync.untrackLoss(workspaceId))
   calls.handle(
     GIT_CHANNELS.untrack,
     (workspaceId: unknown, confirm: unknown) => gitSync.untrack(workspaceIdOf(workspaceId), ConfirmSchema.parse(confirm ?? undefined)),
   )
-  handleWorkspace(GIT_CHANNELS.pendingChanges, (workspaceId) => gitSync.pendingChanges(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.pendingChanges, (workspaceId) => gitSync.pendingChanges(workspaceId))
   calls.handle(
     GIT_CHANNELS.mergeState,
     (workspaceId: unknown, picks: unknown) =>
@@ -251,14 +254,14 @@ export function registerGitHandlers(
     (workspaceId: unknown, recordIds: unknown) =>
       gitSync.mergeRecordCommits(workspaceIdOf(workspaceId), MergeRecordIdsSchema.parse(recordIds)),
   )
-  handleWorkspace(GIT_CHANNELS.abandonMerge, (workspaceId) => gitSync.abandonMerge(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.abandonMerge, (workspaceId) => gitSync.abandonMerge(workspaceId))
   calls.handle(
     GIT_CHANNELS.resolveMerge,
     (workspaceId: unknown, picks: unknown, request: unknown) =>
       gitSync.resolveMerge(workspaceIdOf(workspaceId), mergePicksOf(picks), commitRequestOf(request)),
   )
-  handleWorkspace(GIT_CHANNELS.disconnectRemote, (workspaceId) => gitSync.disconnectRemote(workspaceId))
-  handleWorkspace(GIT_CHANNELS.discardLocalChanges, (workspaceId) => gitSync.discardLocalChanges(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.disconnectRemote, (workspaceId) => gitSync.disconnectRemote(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.discardLocalChanges, (workspaceId) => gitSync.discardLocalChanges(workspaceId))
   calls.handle(
     GIT_CHANNELS.setMode,
     (workspaceId: unknown, mode: unknown) => {
@@ -279,10 +282,6 @@ export function registerGitHandlers(
         accountOf(account),
         branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
       ),
-  )
-  calls.handle(
-    GIT_CHANNELS.setAccount,
-    (workspaceId: unknown, account: unknown) => gitSync.setAccount(workspaceIdOf(workspaceId), accountOf(account)),
   )
   calls.handle(
     GIT_CHANNELS.openFromGit,
@@ -341,13 +340,30 @@ export function registerGitHandlers(
   calls.handle(
     GIT_CHANNELS.pullRequestPage,
     (workspaceId: unknown, request: unknown) =>
-      openPullRequestPage(gitSync, signInPorts.openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
+      openPullRequestPage(gitSync, openExternal, workspaceIdOf(workspaceId), commitRequestOf(request)),
   )
-  handleWorkspace(GIT_CHANNELS.codeFolder, (workspaceId) => codeLink.codeFolder(workspaceId))
-  handleWorkspace(GIT_CHANNELS.chooseCodeFolder, (workspaceId) => codeLink.chooseCodeFolder(workspaceId))
-  handleWorkspace(GIT_CHANNELS.clearCodeFolder, async (workspaceId) => codeLink.clearCodeFolder(workspaceId))
-  handleWorkspace(GIT_CHANNELS.codePullRequest, (workspaceId) => codeLink.codePullRequest(workspaceId))
-  calls.handle(GIT_CHANNELS.agentAtWork, (workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId)))
+}
+
+/**
+ * The calls that use the user's git accounts, and the code folder. Never an
+ * agent's: one that could pick an account could push wherever that account can
+ * write, and one that could create repositories could publish a workspace.
+ */
+function registerAccountHandlers(
+  calls: Pick<PrivilegedCalls, "handle" | "handleFrom">,
+  gitSync: GitSyncService,
+  hostCli: HostCliService,
+  signInPorts: GitSignInPorts,
+  codeLink: CodeLink,
+): GitSignIns {
+  calls.handle(
+    GIT_CHANNELS.setAccount,
+    (workspaceId: unknown, account: unknown) => gitSync.setAccount(workspaceIdOf(workspaceId), accountOf(account)),
+  )
+  handleWorkspace(calls, GIT_CHANNELS.codeFolder, (workspaceId) => codeLink.codeFolder(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.chooseCodeFolder, (workspaceId) => codeLink.chooseCodeFolder(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.clearCodeFolder, async (workspaceId) => codeLink.clearCodeFolder(workspaceId))
+  handleWorkspace(calls, GIT_CHANNELS.codePullRequest, (workspaceId) => codeLink.codePullRequest(workspaceId))
   calls.handle(GIT_CHANNELS.listAccounts, () => hostCli.listAccounts())
   const signIns = new GitSignIns(hostCli, signInPorts)
   calls.handleFrom(
@@ -374,6 +390,21 @@ export function registerGitHandlers(
     (account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync }),
   )
   return signIns
+}
+
+/** Every git call of the desktop app. */
+export function registerGitHandlers(
+  calls: Pick<PrivilegedCalls, "handle" | "handleFrom">,
+  gitSync: GitSyncService,
+  hostCli: HostCliService,
+  signInPorts: GitSignInPorts,
+  agentAtWork: (workspaceId: string) => AgentAtWork | null,
+  codeLink: CodeLink,
+  publishRefresh: (event: AgentWriteEvent) => void,
+): GitSignIns {
+  registerHistoryHandlers(calls, gitSync, signInPorts.openExternal, publishRefresh)
+  calls.handle(GIT_CHANNELS.agentAtWork, (workspaceId: unknown) => agentAtWork(workspaceIdOf(workspaceId)))
+  return registerAccountHandlers(calls, gitSync, hostCli, signInPorts, codeLink)
 }
 
 /**
