@@ -134,6 +134,31 @@ jobs:
           prefix="$RUNNER_TEMP/apiweave-cli"
           npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
           node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"
+      # The lowest Node.js the CLI declares. Both ways to trust a CA of one's own
+      # need a function that came with it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.15.0"
+      - name: Trust a private CA on the lowest Node.js
+        run: |
+          cli="$PWD/dist/cli/apiweave.cjs"
+          collection="$PWD/core/cli/__fixtures__/private-ca.postman_collection.json"
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=ci-ca -keyout ca.key -out ca.pem
+          openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout tls.key -out tls.csr
+          echo 'subjectAltName=DNS:localhost' > tls.ext
+          openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile tls.ext -out tls.pem
+          openssl s_server -accept 8443 -cert tls.pem -key tls.key -www -quiet > /dev/null &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in $(seq 20); do curl -sf --cacert ca.pem https://localhost:8443/ >/dev/null && break; sleep 0.5; done
+          test "$(node --version)" = v22.15.0
+          # Without the CA the run must fail, or the two runs after it prove nothing.
+          status=0
+          node "$cli" run "$collection" || status=$?
+          test "$status" -eq 1
+          node "$cli" run "$collection" --ca-cert ca.pem
+          SSL_CERT_FILE="$PWD/ca.pem" node "$cli" run "$collection" --use-system-ca
 
   renderer:
     runs-on: ubuntu-latest
