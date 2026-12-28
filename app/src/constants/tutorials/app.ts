@@ -224,8 +224,7 @@ export const appChapter: TutorialChapter = {
           title: "Open the appearance gallery",
           instruction:
             "Open Settings from the sidebar, then Appearance under the App group. The page has one card, Theme, holding eight tiles.",
-          detail:
-            "The App group also holds Background, Browser, Canvas, Git accounts, MCP server, Network, Updates and About; Appearance is the only page that changes how the whole app looks.",
+          detail: `The App group also holds ${offers("agents") ? "Background, Browser, Canvas, Git accounts, MCP server, Network, Updates and About" : "Getting started, Browser, Canvas, Network, Storage and About"}; Appearance is the only page that changes how the whole app looks.`,
         },
         {
           title: "Compare the eight tiles",

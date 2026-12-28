@@ -497,7 +497,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "What the open gesture is called at each step",
         language: "text",
-        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       Account, Repository, Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
+        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       " + (offers("accounts") ? "Account, Repository" : "Repository URL") + ", Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
       },
       expectedResult:
         "The repository opens as a new workspace with its projects, workflows and environments in place, syncing with the same remote as the machine that pushed it, and only its secrets left to add.",
