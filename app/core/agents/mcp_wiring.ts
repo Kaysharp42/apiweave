@@ -34,26 +34,26 @@ export interface WiringInput {
 }
 
 /** The one place that says why an agent was not given the launcher. */
-export function decideMcpWiring({ own, launcher, namesToken, cmdWouldRead }: WiringInput): McpWiring {
+export function decideMcpWiring(input: WiringInput): McpWiring {
+  const { own, launcher } = input
   if (own === "profile") {
     return none(`did not give this agent its MCP server because Codex cannot be asked what a profile holds; connect Codex under Settings → MCP server, then launch it again.`)
   }
   if (own === "unanswered") {
     return none(`did not give this agent its MCP server because Codex did not say what its settings hold; check that "codex mcp get apiweave" runs in this folder, then launch it again.`)
   }
-  const reason = namesToken
-    ? "its command settings name {url} or {token}; remove them to use the launcher"
-    : own === "url"
-      ? "its own settings have an apiweave entry with an address; remove that entry to use the launcher"
-      : launcher !== null && "missing" in launcher
-        ? MISSING[launcher.missing]
-        : cmdWouldRead
-          ? "Windows would read part of the launcher's path as a command; launch it in the embedded terminal"
-          : null
+  const reason = whyNotTheLauncher(input)
   if (reason === null && launcher !== null && !("missing" in launcher)) return { kind: "launcher", launcher }
   // Codex and OpenCode cannot load an address laid over an entry that has a command.
   if (own === "stdio") return { kind: "own" }
   return { kind: "token", notice: reason === null ? null : `${appName()} gave this agent the MCP token itself because ${reason}.` }
+}
+
+function whyNotTheLauncher({ own, launcher, namesToken, cmdWouldRead }: WiringInput): string | null {
+  if (namesToken) return "its command settings name {url} or {token}; remove them to use the launcher"
+  if (own === "url") return "its own settings have an apiweave entry with an address; remove that entry to use the launcher"
+  if (launcher !== null && "missing" in launcher) return MISSING[launcher.missing]
+  return cmdWouldRead ? "Windows would read part of the launcher's path as a command; launch it in the embedded terminal" : null
 }
 
 /**

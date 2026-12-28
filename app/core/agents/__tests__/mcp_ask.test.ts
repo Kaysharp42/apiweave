@@ -48,12 +48,12 @@ describe.skipIf(process.platform === "win32")("asking Codex", () => {
 
     const [asked] = calls()
     const deep = path.join(fs.realpathSync(dir), "sub", "deep")
-    expect(asked).toContain(`${deep} :: -c a=1 --enable x -c projects={`)
+    expect(asked).toContain(`${deep} :: --config a=1 --enable x -c projects={`)
     for (const folder of [deep, path.dirname(deep), "/"]) expect(asked).toContain(`"${folder}"={trust_level="trusted"}`)
     expect(asked).toMatch(/mcp get apiweave --json$/)
   })
 
-  it.each([["--profile", "p"], ["-p", "p"], ["--profile=p"]])("does not ask about a profile, which `mcp get` ignores: %s", async (...argv) => {
+  it.each([["--profile", "p"], ["-p", "p"], ["--profile=p"], ["-pp"]])("does not ask about a profile, which `mcp get` ignores: %s", async (...argv) => {
     await expect(mcpEntries.codex({ ...cli("exit 0"), argv })).resolves.toBe("profile")
     expect(fs.existsSync(path.join(dir, "calls"))).toBe(false)
   })

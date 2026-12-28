@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { parseArgs } from "node:util"
 import { openCodeUserEntry } from "../mcp/connect/clients"
 import { isRecord } from "../mcp/connect/json_connector"
 import { spawnCommandFor } from "./executable"
@@ -59,21 +60,23 @@ function ask(run: AgentRun, args: readonly string[], timeout: number): Promise<A
 }
 
 /** The options of Codex's command line that decide which settings it loads. */
-function codexOptions(argv: readonly string[]): { readonly options: string[]; readonly folder?: string; readonly profile: boolean } {
-  const options: string[] = []
-  let folder: string | undefined
-  let profile = false
-  for (let at = 0; at < argv.length; at += 1) {
-    const argument = argv[at]!
-    const equals = argument.startsWith("--") ? argument.indexOf("=") : -1
-    const flag = equals < 0 ? argument : argument.slice(0, equals)
-    const value = (): string => (equals < 0 ? (argv[(at += 1)] ?? "") : argument.slice(equals + 1))
-    if (flag === "-c" || flag === "--config" || flag === "--enable" || flag === "--disable") options.push(flag, value())
-    else if (flag === "-C" || flag === "--cd") folder = value()
-    else if (flag === "--profile" || /^-p/.test(flag)) profile = true
-    else if (/^-c./.test(flag)) options.push(argument)
-  }
-  return folder === undefined ? { options, profile } : { options, folder, profile }
+function codexOptions(argv: readonly string[]): { readonly options: string[]; readonly folder: string | undefined; readonly profile: boolean } {
+  const { values, tokens } = parseArgs({
+    args: [...argv],
+    strict: false,
+    tokens: true,
+    options: {
+      config: { type: "string", short: "c" },
+      enable: { type: "string" },
+      disable: { type: "string" },
+      cd: { type: "string", short: "C" },
+      profile: { type: "string", short: "p" },
+    },
+  })
+  const options = tokens.flatMap((token) =>
+    token.kind === "option" && ["config", "enable", "disable"].includes(token.name) ? [`--${token.name}`, token.value ?? ""] : [],
+  )
+  return { options, folder: typeof values.cd === "string" ? values.cd : undefined, profile: values.profile !== undefined }
 }
 
 /**
@@ -100,7 +103,7 @@ async function codex(run: AgentRun): Promise<OwnEntry> {
   const { options, folder, profile } = codexOptions(run.argv)
   // `codex mcp get` takes a profile and then ignores it.
   if (profile) return "profile"
-  const cwd = folder === undefined ? run.cwd : path.resolve(run.cwd, folder)
+  const cwd = path.resolve(run.cwd, folder ?? ".")
   const answer = await ask({ ...run, cwd }, [...options, "-c", trusting(cwd), "mcp", "get", "apiweave", "--json"], ASK_TIMEOUT_MS)
   if (!answer.ok) return answer.stderr.includes("No MCP server named 'apiweave' found") ? null : "unanswered"
   const shown = parsed(answer.stdout)
