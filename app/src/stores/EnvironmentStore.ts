@@ -113,7 +113,7 @@ const useEnvironmentStore = create<EnvironmentState>()((set, _get) => ({
  *    the current workspace
  * 4. null
  *
- * The localStorage default outlives workspace switches and environment
+ * The remembered default outlives workspace switches and environment
  * deletions, so it is only trusted when the current workspace still has that
  * environment; otherwise a new workflow would save a dangling
  * `selectedEnvironmentId` and be rejected as not_found.

@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { SidebarNavItems } from "../constants/SidebarNav";
 import type { NavigationState, NavSection } from "../types";
-import { pageStorage } from "../utils/pageStorage";
+import { keptAs } from "../utils/pageStorage";
 
 /**
  * Only `collapseNavBar` — the user's explicit sidebar choice — survives a
@@ -29,8 +29,7 @@ const useNavigationStore = create<NavigationState>()(
         set((state) => ({ sidebarOverlayOpen: !state.sidebarOverlayOpen })),
     }),
     {
-      name: "apiweave:v1:navigation",
-      storage: createJSONStorage(() => pageStorage),
+      ...keptAs<Pick<NavigationState, "collapseNavBar">>("apiweave:v1:navigation"),
       partialize: (state) => ({ collapseNavBar: state.collapseNavBar }),
     },
   ),

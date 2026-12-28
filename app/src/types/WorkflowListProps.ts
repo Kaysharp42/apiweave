@@ -1,9 +1,7 @@
 import type { WorkflowListItem } from "./WorkflowListItem";
-import type { ScopedEnvironment } from "./ScopedEnvironment";
 
 export interface WorkflowListProps {
   workflows: WorkflowListItem[];
-  environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
   isRefreshing: boolean;
   searchQuery: string;

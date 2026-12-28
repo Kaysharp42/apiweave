@@ -1,4 +1,6 @@
+import { isPageKey } from "@shared/constants/pageMemory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canvasTips } from "../canvas/tips";
 
 const remember = vi.fn<(key: string, value: string | null) => Promise<null>>();
 let remembered: Record<string, string> | null;
@@ -33,6 +35,26 @@ describe("pageStorage", () => {
     ]);
     expect(storage.keys()).toEqual(["themePreference"]);
     expect(localStorage.length).toBe(0);
+  });
+
+  it("sends a change only when the one before it has arrived", async () => {
+    let arrive = (): void => undefined;
+    remember.mockImplementationOnce(() => new Promise((resolve) => (arrive = () => resolve(null))));
+    const storage = await load();
+
+    storage.setItem("themePreference", "dark");
+    storage.setItem("themePreference", "light");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(remember).toHaveBeenCalledTimes(1);
+
+    arrive();
+    await vi.waitFor(() => expect(remember).toHaveBeenCalledTimes(2));
+  });
+
+  it("has a key a host takes for every tip of the canvas", () => {
+    for (const { id } of canvasTips) {
+      expect(isPageKey(`apiweave.canvasTips.dismissed.${id}`), id).toBe(true);
+    }
   });
 
   it("goes on when a change cannot be sent", async () => {

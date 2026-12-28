@@ -7,12 +7,15 @@ const STORAGE_PREFIX = "apiweave:v1:";
  * versioned key is the contract, and the bare key is what an older build (and
  * therefore a downgrade) reads.
  */
-export function getStoredValue(key: string): string | null {
-  const versionedKey = `${STORAGE_PREFIX}${key}`;
+/** A preference kept under both its names. */
+type StoredName = "autoSaveEnabled" | "themePreference";
+
+export function getStoredValue(key: StoredName): string | null {
+  const versionedKey = `${STORAGE_PREFIX}${key}` as const;
   return pageStorage.getItem(versionedKey) ?? pageStorage.getItem(key);
 }
 
-export function setStoredValue(key: string, value: string): void {
+export function setStoredValue(key: StoredName, value: string): void {
   pageStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
   pageStorage.setItem(key, value);
 }

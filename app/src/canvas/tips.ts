@@ -1,7 +1,7 @@
 import type { CanvasTipContext } from "../types/CanvasTipContext";
 import type { CanvasTipDefinition } from "../types/CanvasTipDefinition";
 
-const canvasTips: readonly CanvasTipDefinition[] = [
+export const canvasTips: readonly CanvasTipDefinition[] = [
   {
     id: "group-selection",
     text: "Frame this selection",

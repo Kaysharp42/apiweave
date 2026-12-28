@@ -12,7 +12,7 @@ import {
   rowIconColor,
   rowSurface,
 } from "./rowStyles";
-import { workflowRowLabels } from "../../../utils/workflowRowLabels";
+import { getSidebarItemLabel } from "../../../utils/sidebarItemLabel";
 import type { WorkflowItemProps } from "../../../types";
 
 /**
@@ -26,7 +26,6 @@ export function WorkflowItem({
   workflow,
   isActive,
   reorder,
-  environments,
   onWorkflowClick,
   onExportWorkflow,
   onDeleteWorkflow,
@@ -36,7 +35,7 @@ export function WorkflowItem({
   onMoveWorkflowToWorkspace,
 }: WorkflowItemProps) {
   const contextMenu = useContextMenu();
-  const labels = workflowRowLabels(workflow, environments);
+  const name = getSidebarItemLabel(workflow.name, "Untitled workflow");
 
   const handleActivate = () => onWorkflowClick(workflow);
 
@@ -86,14 +85,13 @@ export function WorkflowItem({
           <div className="min-w-0 flex-1 text-left overflow-hidden">
             <div
               className="truncate font-medium text-text-primary"
-              title={labels.name}
+              title={name}
             >
-              {labels.name}
+              {name}
             </div>
 
             <WorkflowItemBadges
               nodeCount={workflow.nodeCount}
-              labels={labels}
             />
           </div>
         </button>

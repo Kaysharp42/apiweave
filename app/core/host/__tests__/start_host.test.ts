@@ -154,8 +154,8 @@ describe("a host of the web interface", () => {
     }
     fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
 
-    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("auto-commit run-files")
-    expect(await offered("asks-nothing", {})).toBe("auto-commit folder-window")
+    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("auto-commit-start run-files")
+    expect(await offered("asks-nothing", {})).toBe("auto-commit-start folder-window")
   })
 
   it("refuses to show its data folder when it can show none", async () => {

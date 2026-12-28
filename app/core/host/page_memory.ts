@@ -1,43 +1,53 @@
 import { z } from "zod"
-import { PAGE_MEMORY_KEY, PAGE_MEMORY_MAX_VALUE } from "@shared/constants/pageMemory"
+import { PAGE_MEMORY_MAX_VALUE, isPageKey, type PageKey } from "@shared/constants/pageMemory"
 import { getLogger } from "../logging/logger"
 
 const log = getLogger("page-memory")
 const MAX_BYTES = 256 * 1024
 
-/** Where a host keeps what the page remembers: one text, which only this module reads and writes. */
+/**
+ * Where a host keeps what the page remembers: one text, which only this module reads and writes.
+ * `write` replaces it as a whole or not at all, since a text cut short cannot be read.
+ */
 export interface HostMemory {
   read(): string | undefined
   write(text: string): void
 }
 
-/** What `text` holds of the page's memory. Anything else in it is dropped. */
+/** What a page is handed while the store cannot be read: only auto-save off, so that one who turned it off finds it off. */
+const UNREADABLE: Readonly<Record<string, string>> = { autoSaveEnabled: "false", "apiweave:v1:autoSaveEnabled": "false" } satisfies Partial<Record<PageKey, string>>
+
+/** What `text` holds of the page's memory; anything else in it is dropped. Throws when it is not a JSON object. */
 function entriesOf(text: string | undefined): Record<string, string> {
-  try {
-    const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(text ?? "{}"))
-    return Object.fromEntries(
-      Object.entries(stored).filter((entry): entry is [string, string] =>
-        PAGE_MEMORY_KEY.test(entry[0]) && typeof entry[1] === "string" && entry[1].length <= PAGE_MEMORY_MAX_VALUE),
-    )
-  } catch {
-    return {}
-  }
+  const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(text ?? "{}"))
+  return Object.fromEntries(
+    Object.entries(stored).filter((entry): entry is [string, string] =>
+      isPageKey(entry[0]) && typeof entry[1] === "string" && entry[1].length <= PAGE_MEMORY_MAX_VALUE),
+  )
 }
 
 export function pageMemory(memory: HostMemory) {
+  /** Set while the store cannot be read. Nothing is written over it until a page loads it again. */
+  let unreadable = false
+  const load = (): Record<string, string> | undefined => {
+    try {
+      const entries = entriesOf(memory.read())
+      unreadable = false
+      return entries
+    } catch (error) {
+      if (!unreadable) log.warn("what the page remembers cannot be read; it is left as it is", error)
+      unreadable = true
+      return undefined
+    }
+  }
   return {
-    /** What a page is handed. A store that cannot be read hands it nothing. */
-    all: (): Record<string, string> => {
-      try {
-        return entriesOf(memory.read())
-      } catch (error) {
-        log.warn("could not read what the page remembers", error)
-        return {}
-      }
-    },
+    /** What a page is handed. */
+    all: (): Readonly<Record<string, string>> => load() ?? UNREADABLE,
     /** One key, onto what the store holds now: two open pages keep each other's other keys. */
     remember: (key: string, value: string | null): void => {
-      const next = entriesOf(memory.read())
+      // A page that was handed nothing of the store must not write over it, also when it can be read again by now.
+      const next = unreadable ? undefined : load()
+      if (next === undefined) return
       if (value === null) delete next[key]
       else next[key] = value
       const text = JSON.stringify(next)

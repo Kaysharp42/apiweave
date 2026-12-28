@@ -12,7 +12,7 @@ import { pageStorage } from "./pageStorage";
 
 const STORAGE_PREFIX = "apiweave:v1:";
 const KEY = "lastWorkspaceSlug";
-const VERSIONED_KEY = `${STORAGE_PREFIX}${KEY}`;
+const VERSIONED_KEY = `${STORAGE_PREFIX}${KEY}` as const;
 
 export function getLastWorkspaceSlug(): string | null {
   if (typeof window === "undefined") return null;

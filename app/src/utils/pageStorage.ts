@@ -1,3 +1,5 @@
+import type { PageKey } from "@shared/constants/pageMemory";
+import { createJSONStorage, type StateStorage } from "zustand/middleware";
 import type { PageStorage } from "../types";
 import { apiweave } from "./apiweaveClient";
 import { createGuardedLocalStorage } from "./guardedStorage";
@@ -53,3 +55,8 @@ const remembered = isWebInterface() ? await requireWebSession() : null;
 /** What the page remembers: kept by the browser, unless the host does. */
 export const pageStorage: PageStorage =
   remembered === null ? browserKept() : hostKept(remembered);
+
+/** The `persist` options of a store kept in the page's memory. zustand takes any text for the name, so it is checked here. */
+export function keptAs<S>(name: PageKey) {
+  return { name, storage: createJSONStorage<S>(() => pageStorage as StateStorage) };
+}

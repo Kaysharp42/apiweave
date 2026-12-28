@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { AppInfo } from "@shared/types/AppInfo"
 import { AppInfoSchema } from "@shared/zod-schemas"
-import { PAGE_MEMORY_KEY, PAGE_MEMORY_MAX_VALUE } from "@shared/constants/pageMemory"
+import { PAGE_MEMORY_MAX_VALUE, isPageKey } from "@shared/constants/pageMemory"
 import type { IpcRouter } from "../router"
 import { NoInput } from "./common"
 
@@ -40,7 +40,7 @@ export function registerAppHandlers(router: IpcRouter, deps: AppHandlerDeps): vo
   const { remember } = deps
   if (remember === undefined) return
   router.register("app", "remember", {
-    input: z.object({ key: z.string().regex(PAGE_MEMORY_KEY), value: z.string().max(PAGE_MEMORY_MAX_VALUE).nullable() }).strict(),
+    input: z.object({ key: z.string().refine(isPageKey), value: z.string().max(PAGE_MEMORY_MAX_VALUE).nullable() }).strict(),
     output: z.null(),
     handle: ({ key, value }) => {
       remember(key, value)

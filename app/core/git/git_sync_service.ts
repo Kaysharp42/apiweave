@@ -102,6 +102,8 @@ export const DISPOSE_WAIT_MS = 5_000
 
 const TRACK_MESSAGE = "Start tracking this workspace in APIWeave"
 const RECREATE_MESSAGE = "Recreate this workspace's repository from APIWeave"
+/** Shown where history starts by hand, in place of that commit. */
+const REMADE_MESSAGE = "This workspace's history was not there, so it was made again, empty. Nothing was committed: Retry commits the workspace as it is now."
 
 /** The one remote a workspace's repository has. */
 const ORIGIN = "origin"
@@ -617,9 +619,10 @@ export class GitSyncService {
       try {
         if (this.startMode === "auto") await this.commitCycle(workspaceId, directory, { message: TRACK_MESSAGE })
         else {
-          // The first commit is the user's: the repository is made, and the workspace's files wait for it.
-          await this.prepareClone(workspaceId, directory, this.trackedBinding(workspaceId).branch, {})
-          this.writes.set(workspaceId, this.writeCount(workspaceId) + 1)
+          // The first commit is the user's: the repository is made, and what it does not hold waits for it.
+          const { branch } = this.trackedBinding(workspaceId)
+          await this.prepareClone(workspaceId, directory, branch, {})
+          await this.seedUncommitted(workspaceId, directory, branch)
         }
       } catch (error) {
         if (error instanceof GitIdentityMissingError) throw error
@@ -2312,8 +2315,9 @@ export class GitSyncService {
 
   /**
    * At startup: recreate the repository of every tracked workspace whose clone
-   * is gone, clear a lock a crash left in one, and commit what auto mode had
-   * not committed when the app last quit. A workspace that fails keeps its
+   * is gone (without a commit where history starts by hand), clear a lock a
+   * crash left in one, and commit what auto mode had not committed when the app
+   * last quit. A workspace that fails keeps its
    * error in its status and does not stop the others.
    *
    * A clone no row claims is left exactly where it is. It is what restoring a
@@ -2680,7 +2684,8 @@ export class GitSyncService {
     // for the resolve that redoes it.
     const merging = binding.state === "merging" && (await this.reconcileMerge(binding, directory))
     if (!merging) {
-      if (missing || binding.mode === "auto") {
+      // Where history starts by hand, a clone that is gone is made again without a commit.
+      if (binding.mode === "auto" || (missing && this.startMode === "auto")) {
         try {
           // Moves a clone an import never caught up with back to the database first.
           await this.commitCycle(binding.workspaceId, directory, missing ? { message: RECREATE_MESSAGE } : {})
@@ -2691,7 +2696,7 @@ export class GitSyncService {
           throw error
         }
       } else {
-        await this.reconcileManual(binding, directory)
+        await this.reconcileManual(binding, directory, missing)
       }
     }
     // The row is the truth about the remote: a clone that was recreated or adopted gets it back. Local git only, no network.
@@ -2740,17 +2745,23 @@ export class GitSyncService {
     return true
   }
 
-  /** A manual workspace's startup: nothing is committed for it, but the clone is made right and its waiting edits are counted. */
-  private async reconcileManual(binding: WorkspaceGitBinding, directory: string): Promise<void> {
+  /**
+   * A manual workspace's startup: nothing is committed for it, but the clone is made right and its waiting edits
+   * are counted. A clone that is `gone` is made again here, and the user is told.
+   */
+  private async reconcileManual(binding: WorkspaceGitBinding, directory: string, gone: boolean): Promise<void> {
     try {
-      await this.returnToDatabase(binding.workspaceId, directory)
+      // Not left to `seedUncommitted`, which only logs a failure.
+      if (gone) await this.prepareClone(binding.workspaceId, directory, binding.branch, {})
+      else await this.returnToDatabase(binding.workspaceId, directory)
     } catch (error) {
       this.recordFailure(binding.workspaceId, "error", error)
       await this.announce(binding.workspaceId)
       throw error
     }
+    if (gone) this.recordFailure(binding.workspaceId, "error", new Error(REMADE_MESSAGE))
     // The app quit, or crashed, in the middle of a cycle.
-    if (binding.state === "syncing") this.settleIdle(binding.workspaceId)
+    else if (binding.state === "syncing") this.settleIdle(binding.workspaceId)
     // Not committed, as an auto workspace's were just now: still waiting, and the status must say so.
     await this.seedUncommitted(binding.workspaceId, directory, binding.branch)
     await this.announce(binding.workspaceId)
@@ -3430,11 +3441,11 @@ export class GitSyncService {
     if (!this.disposed || state === "diverged") this.repositories.workspaceGit.setState(workspaceId, state, describeError(error))
   }
 
-  /** Whether the workspace's repositories announced a write its last commit did not include. */
   private get startMode(): WorkspaceGitMode {
     return this.options.startMode ?? "auto"
   }
 
+  /** Whether the workspace's repositories announced a write its last commit did not include. */
   private uncommittedWrites(workspaceId: string): boolean {
     return this.writeCount(workspaceId) !== this.committedCount(workspaceId)
   }

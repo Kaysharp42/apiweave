@@ -204,7 +204,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       ...(memory === undefined ? {} : { remembered: memory.all }),
       // What a host registers never varies, so the page's other features are all absent.
       offers: [
-        ...(options.gitStart === "manual" ? [] : (["auto-commit"] as const)),
+        ...(options.gitStart === "manual" ? [] : (["auto-commit-start"] as const)),
         ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
         ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
         ...(options.browserOnThisComputer ? (["local-paths"] as const) : []),
