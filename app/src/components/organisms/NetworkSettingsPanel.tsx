@@ -27,7 +27,7 @@ function TypedCaFile({ onAdd }: { readonly onAdd: (path: string) => void }) {
   const [value, setValue] = useState("");
   if (!offers("certificates") || offers("file-choice")) return null;
   return (
-    <div className="py-4">
+    <div className="p-4">
       <FormField label="CA certificate file (PEM)" hint={TYPED_PATH_HINT}>
         <div className="flex items-center gap-2">
           <Input value={value} onChange={(event) => setValue(event.target.value)} className="font-mono" />
