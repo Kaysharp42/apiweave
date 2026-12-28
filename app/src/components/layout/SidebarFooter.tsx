@@ -9,6 +9,7 @@ import { GitAccountsMenu } from "./GitAccountsMenu";
 import { GitSyncControl } from "./GitSyncControl";
 import { ThemeMenu } from "./ThemeMenu";
 import type { SidebarFooterProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /** The tutorials link's destination, from the current org/workspace or the
  * route params, falling back to "personal" for either. */
@@ -62,7 +63,7 @@ export function SidebarFooter({ collapsed }: SidebarFooterProps) {
         <ThemeMenu />
         {tutorialsButton}
         <IconButton
-          tooltip={`About APIWeave (v${appVersion})`}
+          tooltip={`About ${appName()} (v${appVersion})`}
           size="md"
           variant="secondary"
           onClick={openAbout}
@@ -86,7 +87,7 @@ export function SidebarFooter({ collapsed }: SidebarFooterProps) {
           variant="ghost"
           size="xs"
           className="font-mono text-2xs"
-          aria-label={`v${appVersion}, About APIWeave`}
+          aria-label={`v${appVersion}, About ${appName()}`}
           onClick={openAbout}
         >
           v{appVersion}

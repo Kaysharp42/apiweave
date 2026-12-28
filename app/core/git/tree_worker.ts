@@ -1,4 +1,5 @@
 import { parentPort } from "node:worker_threads"
+import { setAppName } from "@shared/utils/appName"
 import { AppError } from "../ipc/errors"
 import { inProcessTreeWork } from "./git_tree_work"
 import type { TreeWorkerReply, TreeWorkerRequest } from "./tree_worker_client"
@@ -9,7 +10,8 @@ import type { TreeWorkerReply, TreeWorkerRequest } from "./tree_worker_client"
  */
 const port = parentPort!
 
-port.on("message", async ({ id, op, args }: TreeWorkerRequest) => {
+port.on("message", async ({ id, op, args, name }: TreeWorkerRequest) => {
+  setAppName(name)
   try {
     const run = inProcessTreeWork[op] as (...values: unknown[]) => Promise<unknown>
     port.postMessage({ id, value: await run(...args) } satisfies TreeWorkerReply)

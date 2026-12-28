@@ -9,6 +9,7 @@ import { withoutCanvasOnlyNodes } from "@shared/graph/frames"
 import { NotFoundError } from "../ipc/errors"
 import { forEachString } from "./node_facts"
 import { scriptSecretNames } from "./secret_utils"
+import { appName } from "@shared/utils/appName"
 
 /**
  * Where a secret stands for a run: no value anywhere down the chain, a value
@@ -205,7 +206,7 @@ export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
   const where = [...environments].map(([id, name]) => `'${name}' (${id})`).join(", ")
   const summary = `${missingRunInputsSummary(refusal)}${where === "" ? "" : ` Set the variables in environment ${where}.`}`
   return refusal.checks.some((check) => check.missing.some((item) => item.kind === "secret"))
-    ? `${summary} Only the user can add or change a secret, in APIWeave; they have been shown what is missing.`
+    ? `${summary} Only the user can add or change a secret, in ${appName()}; they have been shown what is missing.`
     : summary
 }
 

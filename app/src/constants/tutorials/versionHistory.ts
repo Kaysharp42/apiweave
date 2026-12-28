@@ -1,5 +1,6 @@
 import type { TutorialChapter } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 7 — Version history and sync. Keeping a workspace in git: tracking
@@ -51,7 +52,9 @@ export const versionHistoryChapter: TutorialChapter = {
             ? "Click Track this workspace. The first commit holds the whole workspace."
             : "Click Track this workspace, then Commit now. The first commit holds the whole workspace.",
           detail:
-            "The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\APIWeave on Windows, ~/Library/Application Support/APIWeave on macOS and ~/.config/APIWeave on Linux. It is browsable with any git tool, and only APIWeave should write there.",
+            offers("web-interface")
+              ? `The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\APIWeave on Windows, ~/Library/Application Support/APIWeave on macOS and ~/.config/APIWeave on Linux. It is browsable with any git tool, and only ${appName()} should write there.`
+              : `The repository is an ordinary git repository in the data folder, at git/<workspace id>/. Settings → About shows that folder. It is browsable with any git tool, and only ${appName()} should write there.`,
         },
         {
           title: "Choose when commits happen",
@@ -133,9 +136,9 @@ export const versionHistoryChapter: TutorialChapter = {
       chapterId: "version-history",
       title: "Connect a GitHub or GitLab account",
       summary:
-        "Sign in from APIWeave, choose which account a workspace syncs as, create its repository, and start a workspace already synced.",
+        `Sign in from ${appName()}, choose which account a workspace syncs as, create its repository, and start a workspace already synced.`,
       outcome:
-        "The repository a workspace syncs with is reached as the GitHub or GitLab account you chose, and APIWeave can create that repository for you.",
+        `The repository a workspace syncs with is reached as the GitHub or GitLab account you chose, and ${appName()} can create that repository for you.`,
       keywords: [
         "github",
         "gitlab",
@@ -177,9 +180,9 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Install the command-line tool",
           instruction:
-            "Install the GitHub CLI (gh) from cli.github.com or the GitLab CLI (glab) from gitlab.com/gitlab-org/cli, then restart APIWeave. The tool keeps the token; APIWeave stores none.",
+            `Install the GitHub CLI (gh) from cli.github.com or the GitLab CLI (glab) from gitlab.com/gitlab-org/cli, then restart ${appName()}. The tool keeps the token; ${appName()} stores none.`,
           detail:
-            "Until a tool is installed its sign-in is disabled; the menu says the tool is missing and points to Settings > Git accounts, which says where to get it. A remote can still be connected by its URL, signed in with your own git credentials. GitLab sign-in needs GitLab 17.9 or later for its device flow, and a glab whose auth status --output json APIWeave can read.",
+            `Until a tool is installed its sign-in is disabled; the menu says the tool is missing and points to Settings > Git accounts, which says where to get it. A remote can still be connected by its URL, signed in with your own git credentials. GitLab sign-in needs GitLab 17.9 or later for its device flow, and a glab whose auth status --output json ${appName()} can read.`,
         },
         {
           title: "Sign in",
@@ -189,7 +192,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "The dialog shows the one-time code and opens the page to enter it on. Paste the code there and finish in the browser; the dialog waits and then says Signed in to <host> as <login>. Open browser again reopens the page, and Cancel stops the tool. A GitHub Enterprise Server without a device flow has no code: the browser page alone finishes it.",
         },
         {
-          title: "Know what changes outside APIWeave",
+          title: `Know what changes outside ${appName()}`,
           instruction:
             "Signing in does what the same command does in a terminal. On GitHub the account becomes gh's active account on that host, so gh commands, and repositories that use gh's credential helper there, act as it. On GitLab it replaces the account glab had for that host, sets that host to HTTPS and may make it glab's default host.",
           detail:
@@ -200,19 +203,19 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "For a connected https:// workspace, open Version history (git) and choose the Account under Remote. Only accounts on the remote's host are offered, plus Your own git sign-in (credential manager or SSH key).",
           detail:
-            "APIWeave asks gh or glab for that account's token on every fetch, push and clone, and stores none. A bound account that is no longer signed in stays listed, so the choice never changes silently. An SSH remote signs in with your SSH key: it shows no Account picker, and an account signs in over https:// to its own host only.",
+            `${appName()} asks gh or glab for that account's token on every fetch, push and clone, and stores none. A bound account that is no longer signed in stays listed, so the choice never changes silently. An SSH remote signs in with your SSH key: it shows no Account picker, and an account signs in over https:// to its own host only.`,
         },
         {
           title: "Create the repository",
           instruction:
             "In Version history (git), with no remote yet, choose Create repository… under the Repository list. Choose the Account and Owner, keep the Repository name (the workspace's slug) or change it, leave Visibility at Private, and click Create and connect.",
           detail:
-            "It creates an empty repository — no README, licence or first commit — owned by the account or one of its GitHub organizations or GitLab groups, and tags it with the topic apiweave-workspace so APIWeave can find it later. The workspace is connected and, over https://, bound to the account. A name that is already taken is refused by name, never reused, and APIWeave never deletes a repository. If the tag could not be added, the panel says so and the repository still works.",
+            `It creates an empty repository — no README, licence or first commit — owned by the account or one of its GitHub organizations or GitLab groups, and tags it with the topic apiweave-workspace so ${appName()} can find it later. The workspace is connected and, over https://, bound to the account. A name that is already taken is refused by name, never reused, and ${appName()} never deletes a repository. If the tag could not be added, the panel says so and the repository still works.`,
         },
         {
           title: "Pick a repository, or use a URL",
           instruction:
-            "With an account signed in, every remote form asks for the Account first, then lists its Repository: both Connect to remote and Open from git… list the repositories that hold a workspace or that APIWeave created, with Show all repositories for the rest. Use a URL instead takes anything the list does not hold.",
+            `With an account signed in, every remote form asks for the Account first, then lists its Repository: both Connect to remote and Open from git… list the repositories that hold a workspace or that ${appName()} created, with Show all repositories for the rest. Use a URL instead takes anything the list does not hold.`,
           detail:
             "The refresh button beside Repository reads the list again, and a line under it says when an owner could not be listed or a list stopped at 100. An https:// URL on the host of an account that signs in over HTTPS is reached as that account; any other URL, and the last Account option, Your own git sign-in (credential manager or SSH key) — another host, sign in with your own git credentials. With no account signed in, the form is the URL field alone.",
         },
@@ -230,12 +233,12 @@ export const versionHistoryChapter: TutorialChapter = {
         code: "Sidebar footer, account button  this workspace's account\nSettings > App > Git accounts  tools, versions, accounts, Refresh, Sign in…\nSign-in dialog                 one-time code, Open browser again, Cancel\nVersion history > Remote       Account, then Repository, Create repository…\nCreate workspace               Sync with GitHub or GitLab (on once signed in)\nAgent-created workspace        Create a repository? dialog, same fields\nA created repository           empty, Private unless changed, apiweave-workspace",
       },
       expectedResult:
-        "A GitHub or GitLab account is signed in from APIWeave, the workspace reaches its repository as that account, and APIWeave holds no token of its own.",
+        `A GitHub or GitLab account is signed in from ${appName()}, the workspace reaches its repository as that account, and ${appName()} holds no token of its own.`,
       troubleshooting: [
         {
           title: "Add GitHub account is disabled",
           instruction:
-            "The GitHub CLI (gh) is not installed. Install it from cli.github.com, restart APIWeave, then sign in. Until then, connect a remote by its URL.",
+            `The GitHub CLI (gh) is not installed. Install it from cli.github.com, restart ${appName()}, then sign in. Until then, connect a remote by its URL.`,
         },
         {
           title: "Signing in failed",
@@ -249,14 +252,14 @@ export const versionHistoryChapter: TutorialChapter = {
         },
         {
           title:
-            "A sync says APIWeave couldn't get this workspace's account's sign-in",
+            `A sync says ${appName()} couldn't get this workspace's account's sign-in`,
           instruction:
             "Sign in to that account again, or choose another Account in Version history. A url.insteadOf or pushInsteadOf rule, or an extra remote.origin url or pushurl in your git configuration, can also cause it: the remote must resolve to exactly one https URL on the account's host. Remove the rule, or choose Your own git sign-in.",
         },
         {
           title: "The repository was created but connecting failed",
           instruction:
-            "The repository is kept. The message says so, the connect form is filled in with its URL, and Connect to remote is the retry. APIWeave never deletes a repository.",
+            `The repository is kept. The message says so, the connect form is filled in with its URL, and Connect to remote is the retry. ${appName()} never deletes a repository.`,
         },
         {
           title: "Create workspace finished but the workspace is not synced",
@@ -306,8 +309,8 @@ export const versionHistoryChapter: TutorialChapter = {
               : "In Version history (git), enter the Repository URL under Remote and click Connect to remote.",
           detail:
             offers("accounts")
-              ? "The list holds the account's repositories that have a workspace in them or that APIWeave created, and Show all repositories adds the rest. Connecting one with commits follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and This workspace's branch keeps the one its history is on. Create repository… makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone."
-              : "Git signs in with the credential manager or SSH key of the computer that runs APIWeave.",
+              ? `The list holds the account's repositories that have a workspace in them or that ${appName()} created, and Show all repositories adds the rest. Connecting one with commits follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and This workspace's branch keeps the one its history is on. Create repository… makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.`
+              : `Git signs in with the credential manager or SSH key of the computer that runs ${appName()}.`,
         },
         {
           title: "Know what the connect does",
@@ -350,7 +353,7 @@ export const versionHistoryChapter: TutorialChapter = {
               {
                 title: "Follow your code's branch",
                 instruction:
-                  "In Version history (git), under Code folder, click Choose folder… and pick the folder of the code you are testing. When the code is on another branch, a notice offers to switch to or create the matching one. APIWeave only reads the folder's branch and never switches by itself. An agent you launch from a workflow or project with no folder of its own starts in this one.",
+                  `In Version history (git), under Code folder, click Choose folder… and pick the folder of the code you are testing. When the code is on another branch, a notice offers to switch to or create the matching one. ${appName()} only reads the folder's branch and never switches by itself. An agent you launch from a workflow or project with no folder of its own starts in this one.`,
               },
             ]
           : []),
@@ -460,8 +463,8 @@ export const versionHistoryChapter: TutorialChapter = {
               : "Enter the Repository URL and click Open workspace.",
           detail:
             offers("accounts")
-              ? "The list holds the account's repositories that have a workspace on their default branch, or that APIWeave created; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on."
-              : "Git signs in with the credential manager or SSH key of the computer that runs APIWeave.",
+              ? `The list holds the account's repositories that have a workspace on their default branch, or that ${appName()} created; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on.`
+              : `Git signs in with the credential manager or SSH key of the computer that runs ${appName()}.`,
         },
         {
           title: "Know what is checked first",
@@ -480,7 +483,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Handle a workspace that is already here",
           instruction:
-            "If the repository's workspace is already in the app, the dialog says This workspace is already in APIWeave and names it. Open it goes there and Back returns to the URL; nothing in the app changes.",
+            `If the repository's workspace is already in the app, the dialog says This workspace is already in ${appName()} and names it. Open it goes there and Back returns to the URL; nothing in the app changes.`,
         },
         {
           title: "Review what the import reports",
@@ -515,7 +518,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "The repository is empty or holds something other than a workspace. Check the URL, and choose the branch that holds the workspace with Choose branch….",
         },
         {
-          title: "Opening says the repository was written by a newer APIWeave",
+          title: "Opening says it was saved by a newer version",
           instruction:
             "It uses a format version this build does not read. Update the app.",
         },
@@ -597,7 +600,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "Stop tracking deletes this device's history, and tracking again starts a new one. Connecting the old repository then merges the two ways instead of refusing it: content the copies share passes silently, what only one copy has is kept, and a place both copies hold with different values is a conflict in this view.",
           detail:
-            "A repository holding a different workspace is still refused, naming it. Ids that differ only in letter case say to rename the workspace in the repository, and a repository a newer APIWeave wrote says to update the app.",
+            "A repository holding a different workspace is still refused, naming it. Ids that differ only in letter case say to rename the workspace in the repository, and one saved by a newer version says to update the app.",
         },
         {
           title: "Read the item list",
@@ -827,7 +830,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Leave the app's repository alone",
           instruction:
-            "Do not add a remote, edit or commit in <userData>/git/<workspace id>/ by hand: Connect to remote and Disconnect are how its remote is set, and only APIWeave writes there.",
+            `Do not add a remote, edit or commit in <userData>/git/<workspace id>/ by hand: Connect to remote and Disconnect are how its remote is set, and only ${appName()} writes there.`,
         },
       ],
       example: {

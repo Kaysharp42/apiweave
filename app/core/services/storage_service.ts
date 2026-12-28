@@ -17,6 +17,7 @@ import type { DatabaseUsage } from "../db/usage"
 import { ValidationError } from "../ipc/errors"
 import { isExpiredLogFile, logFileStamp, parseLogFileName } from "../logging/daily_files"
 import type { RunRetentionRepository, StorageSettingsRepository } from "../repositories"
+import { appName } from "@shared/utils/appName"
 
 export interface StorageServiceDeps {
   readonly settings: StorageSettingsRepository
@@ -196,7 +197,7 @@ export class StorageService {
   }
 
   private assertOpen(): void {
-    if (this.closed) throw new Error("APIWeave is closing")
+    if (this.closed) throw new Error(`${appName()} is closing`)
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {

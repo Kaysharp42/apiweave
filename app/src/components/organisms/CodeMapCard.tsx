@@ -6,6 +6,7 @@ import { Card } from "../molecules/Card";
 import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
 import type { TutorialExample } from "../../types";
 import { pageStorage } from "../../utils/pageStorage";
+import { appName } from "@shared/utils/appName";
 
 const STORAGE_KEY = "apiweave.codeMapCard.dismissed";
 const GRAPHIFY_URL = "https://github.com/Graphify-Labs/graphify";
@@ -66,7 +67,7 @@ export function CodeMapCard() {
         <p className="text-xs text-text-secondary">
           An agent that can query a graph of your repository reads far less than
           one that greps it, which means fewer tokens spent learning the API
-          under test. APIWeave detects a{" "}
+          under test. {appName()} detects a{" "}
           <code className="font-mono">graphify-out/</code> folder in the
           project&apos;s folder and tells launched agents to use it.
         </p>

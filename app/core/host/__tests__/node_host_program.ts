@@ -10,6 +10,11 @@ import { startHost } from "../start_host"
 
 const [dataDir, interfaceDir, gitWorkerFile] = process.argv.slice(2)
 const memoryFile = `${dataDir}.memory.json`
+const logoFile = `${dataDir}.logo.svg`
+// With a script and an outside address, which the walk sees do nothing when the logo is opened by itself.
+const script = '<script>document.documentElement.setAttribute("data-ran", localStorage.getItem("apiweave.session"))</script>'
+const outside = '<image href="http://outside.invalid/x.png" width="1" height="1"/>'
+fs.writeFileSync(logoFile, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">${script}${outside}<circle cx="4" cy="4" r="4"/></svg>`)
 
 void startHost({
   dataDir: dataDir!,
@@ -21,6 +26,7 @@ void startHost({
   signedOutText: "Run the program again.",
   browserOnThisComputer: false,
   openExternal: async () => undefined,
+  brand: { name: "Zed", logo: logoFile },
   memory: {
     read: () => (fs.existsSync(memoryFile) ? fs.readFileSync(memoryFile, "utf8") : undefined),
     write: (text) => fs.writeFileSync(memoryFile, text),

@@ -5,6 +5,7 @@ import { Select } from "../atoms/Select";
 import { FormField } from "../molecules/FormField";
 import { SwitchRow } from "../molecules/SwitchRow";
 import type { GitRepositoryFieldProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /** What the list's first, unchoosable line says: listing, nothing to list, or choose. */
 function placeholder({
@@ -94,7 +95,7 @@ export function GitRepositoryField({
       <SwitchRow
         bare
         title="Show all repositories"
-        description="Off: only repositories that hold an APIWeave workspace, or that APIWeave created for one."
+        description={`Off: only repositories that hold an ${appName()} workspace, or that ${appName()} created for one.`}
         checked={showAll}
         onChange={onToggleShowAll}
         disabled={disabled}

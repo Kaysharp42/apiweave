@@ -1,5 +1,6 @@
 import { dragStyle } from "../../utils/windowDragStyles";
 import type { SidebarHeadProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * The sidebar's top row: the window's drag surface, and the brand when the
@@ -33,7 +34,7 @@ export function SidebarHead({ collapsed }: SidebarHeadProps) {
       />
       {!collapsed && (
         <span className="pointer-events-none font-sans text-heading font-extrabold tracking-tight text-text-primary">
-          APIWeave
+          {appName()}
         </span>
       )}
     </div>

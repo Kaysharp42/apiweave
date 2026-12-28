@@ -5,6 +5,7 @@ import { Card } from "../molecules/Card";
 import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { desktop } from "../../utils/apiweaveClient";
+import { appName } from "@shared/utils/appName";
 
 const isLinux = navigator.userAgent.includes("Linux");
 
@@ -56,7 +57,7 @@ export function BackgroundSettingsPanel() {
             title="Open at login"
             description={
               <>
-                Start APIWeave hidden in the tray when you sign in.
+                Start {appName()} hidden in the tray when you sign in.
                 {isLinux && (
                   <>
                     {" "}

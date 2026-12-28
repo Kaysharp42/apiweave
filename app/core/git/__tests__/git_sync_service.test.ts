@@ -705,7 +705,7 @@ describe("GitSyncService in a repository a newer APIWeave wrote", () => {
 
     const status = await sync.syncNow(workspaceId)
 
-    expect(status).toMatchObject({ state: "error", lastError: { message: expect.stringContaining("written by a newer APIWeave") } })
+    expect(status).toMatchObject({ state: "error", lastError: { message: expect.stringContaining("saved by a newer version") } })
     expect(await git.revParse(dir, "HEAD")).toBe(newer)
     expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Edited in this version")
   })

@@ -4,14 +4,17 @@ import type { AppInfo } from "@shared/types/AppInfo";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
 import { apiweave } from "../../utils/apiweaveClient";
-import { interfaceVersion, isHostInfo, platformLabel } from "../../utils/aboutInfo";
+import { interfaceVersion, isBranded, isHostInfo, platformLabel } from "../../utils/aboutInfo";
 import {
   ABOUT_DOCS_URL,
   ABOUT_LICENCE,
+  ABOUT_LICENCE_URL,
   ABOUT_REPO_URL,
+  builtOn,
 } from "../../constants/AboutLinks";
 import type { AboutContentProps } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 const LINK_CLASS =
   "inline-flex items-center gap-1.5 text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--aw-primary)";
@@ -72,7 +75,7 @@ function AboutHeader({
       <div className="min-w-0">
         {showIdentity && (
           <p className="text-heading font-semibold tracking-[-0.01em] text-text-primary">
-            APIWeave
+            {appName()}
           </p>
         )}
         <p className="text-xs text-text-secondary">
@@ -100,7 +103,7 @@ function AboutDetails({
     <>
       <dl className="space-y-1.5">
         {isHostInfo(info) ? (
-          <InfoRow label="Host version">{info.version}</InfoRow>
+          !isBranded() && <InfoRow label="Host version">{info.version}</InfoRow>
         ) : (
           <>
             <InfoRow label="Electron">{info.electron}</InfoRow>
@@ -109,7 +112,7 @@ function AboutDetails({
         )}
         <InfoRow label="Node">{info.node}</InfoRow>
         <InfoRow label="Platform">{platformLabel(info)}</InfoRow>
-        <InfoRow label="Licence">{ABOUT_LICENCE}</InfoRow>
+        {!isBranded() && <InfoRow label="Licence">{ABOUT_LICENCE}</InfoRow>}
       </dl>
 
       <div>
@@ -176,10 +179,20 @@ function AboutBody({
   return <AboutDetails info={info} copied={copied} onCopy={onCopy} />;
 }
 
-function AboutLinks() {
+/** The links, which are APIWeave's: under a host's name they stand below what says what that is built on. */
+function AboutLinks({ engineVersion }: { readonly engineVersion: string | null }) {
   return (
     <div className="space-y-2 border-t border-border pt-4">
-      <p className={SECTION_LABEL_CLASS}>Links</p>
+      {isBranded() && engineVersion !== null ? (
+        <p>
+          {builtOn(engineVersion)},{" "}
+          <a href={ABOUT_LICENCE_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+            {ABOUT_LICENCE} licence
+          </a>
+        </p>
+      ) : (
+        <p className={SECTION_LABEL_CLASS}>Links</p>
+      )}
       <div className="flex flex-wrap gap-4">
         <a
           href={ABOUT_REPO_URL}
@@ -228,10 +241,11 @@ export function AboutContent({
   onCopy,
   showHeader = true,
 }: AboutContentProps) {
+  const engineVersion = info === null ? null : interfaceVersion(info);
   return (
     <div className="space-y-5 text-body text-text-secondary">
       <AboutHeader
-        version={info === null ? null : interfaceVersion(info)}
+        version={info !== null && isBranded() ? info.version : engineVersion}
         showIdentity={showHeader}
       />
       <AboutBody
@@ -240,7 +254,7 @@ export function AboutContent({
         copied={copied}
         onCopy={onCopy}
       />
-      <AboutLinks />
+      <AboutLinks engineVersion={engineVersion} />
       <AboutCredits isHost={info !== null && isHostInfo(info)} />
     </div>
   );

@@ -211,6 +211,38 @@ describe("a host of the web interface", () => {
     await expect(remember("apiweave.panelTips.seen.d", longest)).rejects.toThrow()
   })
 
+  it("wears the name and the logo its host gives it, in the pages and in what its core says", async () => {
+    fs.writeFileSync(path.join(dir, "index.html"), "<head><title>APIWeave - Visual API Test Workflows</title></head>")
+    const logo = path.join(dir, "logo.svg")
+    fs.writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    const host = await start("branded", { brand: { name: 'Z"$&<co>', logo } })
+    const browser = await signIn(host.signInUrl())
+    const get = (at: string) => send(browser.origin, at, { headers: { Cookie: "" } })
+    const written = "Z&#34;$&#38;&#60;co&#62;"
+
+    const page = (await get("/")).body
+    expect(page).toContain(`<meta name="apiweave-name" content="${written}">`)
+    expect(page).toContain(`<title>${written}</title>`)
+    expect((await get("/signed-out")).body).toContain(`<title>Sign in to ${written}</title>`)
+    for (const at of ["/apiweave.svg", "/apiweave-small.svg", "/apiweave.png", "/favicon.ico"]) {
+      expect(await get(at), at).toMatchObject({
+        body: fs.readFileSync(logo, "utf8"),
+        headers: {
+          "content-type": "image/svg+xml",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          "x-content-type-options": "nosniff",
+        },
+      })
+    }
+    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+    const collection = { requests: [] }
+    await expect(browser.invoke("projects", "previewPostman", { workspaceId, collection })).rejects.toThrow('which Z"$&<co> does not import')
+
+    await Promise.all(hosts.splice(0).map((started) => started.stop()))
+    const plain = await signIn((await start("unbranded")).signInUrl())
+    expect((await send(plain.origin, "/", { headers: { Cookie: "" } })).body).toContain("<title>APIWeave</title>")
+  })
+
   it("registers the calls of this list and refuses any other", async () => {
     const registered = vi.spyOn(PrivilegedCalls.prototype, "handleFrom")
     const host = await start("list")
@@ -263,6 +295,48 @@ describe("a host of the web interface", () => {
       await expect(start("refused", { name, dataDir: path.join(dir, "refused") }), name).rejects.toThrow("cannot be a host name")
     }
     expect(fs.existsSync(path.join(dir, "refused"))).toBe(false)
+  })
+
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+
+  it.each([
+    ["an empty name", "", SVG, "brand.name must be"],
+    ["a name of spaces", "   ", SVG, "brand.name must be"],
+    ["a name with a line break", "Ze\nd", SVG, "brand.name must be"],
+    ["a name of 61 characters", "z".repeat(61), SVG, "brand.name must be"],
+    ["a logo that is not there", "Zed", undefined, "ENOENT"],
+    ["a PNG", "Zed", Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), "brand.logo must be"],
+    ["an empty file", "Zed", "", "brand.logo must be"],
+    ["a logo over 1 MB", "Zed", SVG + " ".repeat(1024 * 1024), "brand.logo must be"],
+  ])("refuses %s before it writes anything", async (_what, name, svg, error) => {
+    const logo = path.join(dir, "refused.svg")
+    fs.rmSync(logo, { force: true })
+    if (svg !== undefined) fs.writeFileSync(logo, svg)
+    await expect(start("no-brand", { brand: { name, logo } })).rejects.toThrow(error)
+    expect(fs.existsSync(path.join(dir, "no-brand"))).toBe(false)
+  })
+
+  it("takes a name of 60 characters", async () => {
+    const logo = path.join(dir, "longest.svg")
+    fs.writeFileSync(logo, SVG)
+    await expect(start("longest", { brand: { name: "\u{1F600}".repeat(60), logo } })).resolves.toBeDefined()
+  })
+
+  it("keeps the name of the host that runs when another is refused", async () => {
+    const logo = path.join(dir, "kept.svg")
+    fs.writeFileSync(logo, SVG)
+    const running = await start("first", { brand: { name: "One", logo } })
+    const second = { brand: { name: "Two", logo } }
+    const named = async () => (await send(new URL(running.signInUrl()).origin, "/signed-out")).body
+
+    // Refused at its folder, then only after everything else is open.
+    fs.writeFileSync(path.join(dir, "a-file"), "")
+    await expect(start("second", { ...second, dataDir: path.join(dir, "a-file") })).rejects.toThrow()
+    expect(await named()).toContain("Sign in to One")
+    fs.mkdirSync(path.join(dir, "late"))
+    fs.writeFileSync(path.join(dir, "late", "keyfile.json"), "damaged")
+    await expect(start("late", second)).rejects.toThrow("corrupt")
+    expect(await named()).toContain("Sign in to One")
   })
 
   it("does not wait for an answer about files when it is stopped", async () => {

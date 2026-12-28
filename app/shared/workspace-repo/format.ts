@@ -1,3 +1,4 @@
+import { appName } from "@shared/utils/appName"
 import { z } from "zod"
 import { slugify } from "../text/slugify"
 import type { CanvasLayout } from "../types/CanvasLayout"
@@ -138,7 +139,8 @@ export const FormatFileSchema = z
   .object({
     format: z.literal(WORKSPACE_FORMAT, { message: "this is not an APIWeave workspace repository" }),
     version: z.number().int().refine((version) => READABLE_FORMAT_VERSIONS.includes(version), {
-      message: `this repository was written by a newer APIWeave (only format versions ${READABLE_FORMAT_VERSIONS.join(", ")} are supported); update APIWeave to open it`,
+      // Made when it is said: a host names the product after this module has loaded.
+      error: () => `This was saved by a newer version. Update ${appName()}.`,
     }),
   })
   .strict()

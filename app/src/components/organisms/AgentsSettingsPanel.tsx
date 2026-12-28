@@ -34,6 +34,7 @@ import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useAgentRosterStore from "../../stores/AgentRosterStore";
 import { agents } from "../../utils/apiweaveClient";
 import type { StatusBadgeProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Availability is encoded three ways at once — badge colour, the badge's own
@@ -270,7 +271,7 @@ export function AgentsSettingsPanel() {
   return (
     <div className="space-y-4">
       <p className="max-w-[64ch] text-body text-text-secondary">
-        Launch a coding agent in a project&apos;s folder. APIWeave runs the CLI
+        Launch a coding agent in a project&apos;s folder. {appName()} runs the CLI
         you already have installed, under your own account — it never proxies or
         logs you in. Set a project&apos;s folder from Projects, or a
         workflow&apos;s from the canvas toolbar.

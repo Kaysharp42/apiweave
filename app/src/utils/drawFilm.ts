@@ -12,6 +12,7 @@ import { sceneTimeOf } from "./filmFootage";
 import { pictureStep } from "./filmScene";
 import { dateText, drawMark, durationText, FILM_HEIGHT, FILM_WIDTH, markColor, MARGIN, panel, roundRect, STAGE, text } from "./filmShapes";
 import { sceneIndexAt } from "./filmTimeline";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Draws a run film's frame for a moment in time. The same time always gives the
@@ -31,7 +32,7 @@ export function drawFilm(ctx: FilmContext, picture: FilmPicture, timeMs: number)
   else if (scene.kind === "closing") drawClosing(ctx, picture, scene, elapsed);
   else drawSteps(ctx, picture, scene, elapsed);
   // Where the video came from, for whoever it is sent to.
-  text(ctx, "APIWeave", FILM_WIDTH - MARGIN, FILM_HEIGHT - 22, { font: `600 15px ${style.sans}`, color: style.muted, align: "right" });
+  text(ctx, appName(), FILM_WIDTH - MARGIN, FILM_HEIGHT - 22, { font: `600 15px ${style.sans}`, color: style.muted, align: "right" });
   ctx.restore();
 }
 

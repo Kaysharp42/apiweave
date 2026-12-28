@@ -18,6 +18,7 @@ import type { ReleaseNotes } from "../types/ReleaseNotes";
 import { parseReleaseNotes, releasesBetween } from "../utils/releaseNotes";
 import { isInReleaseRange } from "../utils/releaseRange";
 import { noDragStyle } from "../utils/windowDragStyles";
+import { appName } from "@shared/utils/appName";
 
 const RELEASES = parseReleaseNotes(changelog);
 const SECURITY = "Security";
@@ -135,7 +136,7 @@ function WhatsNewTitle({
       : "Changes since your previous version";
   return (
     <PageTitle
-      title="What's new in APIWeave"
+      title={`What's new in ${appName()}`}
       subtitle={
         allThrough === null
           ? upgrade

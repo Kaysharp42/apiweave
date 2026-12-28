@@ -6,6 +6,7 @@ import { useAppInfo } from "../../hooks/useAppInfo";
 import { diagnosticsText } from "../../utils/aboutInfo";
 import useAboutStore from "../../stores/AboutStore";
 import { AboutContent } from "./AboutContent";
+import { appName } from "@shared/utils/appName";
 
 type Copied = "diagnostics" | "path" | null;
 
@@ -38,7 +39,7 @@ export function AboutDialog() {
     <Modal
       isOpen={isOpen}
       onClose={close}
-      title="About APIWeave"
+      title={`About ${appName()}`}
       size="md"
       footer={
         <>

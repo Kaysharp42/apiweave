@@ -17,6 +17,7 @@ import type { NetworkSettings } from "@shared/types/NetworkSettings";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
 import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 const MUTUAL_TLS_SENTENCE =
   "Presented to servers that ask for one (mutual TLS). The first entry whose host matches the request is used.";
@@ -277,7 +278,7 @@ export function NetworkSettingsPanel() {
         <div className="divide-y divide-border">
           <SwitchRow
             title="Trust the operating system's certificates"
-            description="Accept servers signed by a CA installed in the system store, such as a corporate root, in addition to the CAs APIWeave ships with."
+            description={`Accept servers signed by a CA installed in the system store, such as a corporate root, in addition to the CAs ${appName()} ships with.`}
             checked={draft.useSystemCa}
             onChange={(next) => update({ useSystemCa: next })}
           />

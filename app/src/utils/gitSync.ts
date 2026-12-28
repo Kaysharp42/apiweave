@@ -12,6 +12,7 @@ import type { GitUntrackLoss } from "@shared/types/GitUntrackLoss";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { GitSyncIntent, GitSyncKind, GitSyncView } from "../types";
 import { describeGitError, remoteHost } from "./gitErrorMessages";
+import { appName } from "@shared/utils/appName";
 
 const READ_ONLY_EXPLANATION =
   "You can't push to this repo — your changes stay on this device. Retry tries the push again; Discard local changes loads the remote's version instead.";
@@ -76,13 +77,13 @@ export function gitSyncPrimaryLabel(status: WorkspaceGitStatus): string {
 
 /** What happens to edits that are waiting, which is the one thing the mode decides; manual mode's button is named for what it does. */
 function whenCommitted(status: WorkspaceGitStatus): string {
-  if (status.mode === "auto") return "APIWeave commits them about 30 seconds after your last edit.";
+  if (status.mode === "auto") return `${appName()} commits them about 30 seconds after your last edit.`;
   return `${status.remoteUrl === null ? "Commit now" : "Sync now"} commits them.`;
 }
 
 /** What happens to commits the remote doesn't have yet. */
 const WHEN_PUSHED: Readonly<Record<WorkspaceGitStatus["mode"], string>> = {
-  auto: "APIWeave pushes them on the next sync.",
+  auto: `${appName()} pushes them on the next sync.`,
   manual: "Sync now pushes them.",
 };
 

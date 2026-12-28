@@ -197,7 +197,7 @@ describe("GitSyncService.connectRemote", () => {
     const remote = await restartedRemote(harness, (files) => files.set(FORMAT_FILE, fileText({ format: WORKSPACE_FORMAT, version: WORKSPACE_FORMAT_VERSION + 1 })))
     const before = binding(harness)
 
-    await expect(harness.sync.connectRemote(harness.workspaceId, remote.url)).rejects.toThrow(/written by a newer APIWeave/)
+    await expect(harness.sync.connectRemote(harness.workspaceId, remote.url)).rejects.toThrow(/saved by a newer version/)
 
     expect(binding(harness)).toEqual(before)
     expect(remotesOf(harness)).toEqual([])

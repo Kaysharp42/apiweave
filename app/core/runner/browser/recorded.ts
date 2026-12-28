@@ -16,6 +16,7 @@ import {
   type RecordingValues,
 } from "./recording_values"
 import { fileBasename, type EventDisposition, type RawActionClass, type RawClickPoint, type RecorderAction } from "./recorder_adapter"
+import { appName } from "@shared/utils/appName"
 
 /** A click position as the browser step stores it. */
 type ClickPosition = NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
@@ -97,8 +98,11 @@ const SUPPORTED_CHECKS: ReadonlySet<string> = new Set(["assertVisible", "assertT
 /** The recorder actions that act on an element. */
 const ON_ELEMENT_ACTIONS: ReadonlySet<string> = new Set(["click", "fill", "check", "uncheck", "hover", "select"])
 
-/** Messages shown once per recording for what it cannot turn into a step. */
-const WARNINGS = {
+/**
+ * Messages shown once per recording for what it cannot turn into a step. Made when one is said:
+ * a host names the product after this module has loaded.
+ */
+const warningTexts = () => ({
   popup: "The page opened a popup or a new tab. Browser steps drive one page, so nothing done there was recorded.",
   check: "Checks of a checkbox's state and of an ARIA snapshot are not supported by browser steps yet, so this one was not recorded. Use a visibility, text or value check instead.",
   passwordCheck: "A check on a password field was not recorded: it would have stored the password.",
@@ -110,21 +114,23 @@ const WARNINGS = {
   imageMap: "Clicks on an image map area are not supported by browser steps yet, so this click needs review.",
   processingError: "A recorded action could not be processed, so it was saved as a Needs review step. Re-record it or replace it before running.",
   unsupportedAction:
-    "A recorded action has no matching step in APIWeave, so it was saved as a Needs review step. Replace it with a step or delete it before running.",
+    `A recorded action has no matching step in ${appName()}, so it was saved as a Needs review step. Replace it with a step or delete it before running.`,
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
   clickRefused: "The canvas click could not be measured. Re-record it before running this workflow.",
   deliveryUnproven:
-    "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.",
+    `The recording ended before ${appName()} could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.`,
   inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
   ambiguousTarget:
-    "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
-} as const
+    `${appName()} could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.`,
+}) as const
+
+type Warning = keyof ReturnType<typeof warningTexts>
 
 type Converted =
   | { readonly kind: "config"; readonly config: BrowserNodeData }
   | { readonly kind: "withheld" }
-  | { readonly kind: "skip"; readonly warning?: keyof typeof WARNINGS }
+  | { readonly kind: "skip"; readonly warning?: Warning }
 
 /** What a config that has been checked comes to: it is sent, or there is a reason it is not. */
 type CheckedResult = Exclude<Converted, { readonly kind: "withheld" }>
@@ -350,7 +356,7 @@ export class RecordingConverter {
   /** The step the last recorder action became, which an `updated` event replaces. Null when it became none. */
   private current: StepState | null = null
   private sawFirstPage: boolean
-  private readonly warned = new Set<keyof typeof WARNINGS>()
+  private readonly warned = new Set<Warning>()
   private unsetCount = 0
   /**
    * An upload was skipped and its `updated` events may still be arriving.
@@ -1009,9 +1015,9 @@ export class RecordingConverter {
     return name
   }
 
-  private warn(kind: keyof typeof WARNINGS, warnings: string[]): void {
+  private warn(kind: Warning, warnings: string[]): void {
     if (this.warned.has(kind)) return
     this.warned.add(kind)
-    warnings.push(WARNINGS[kind])
+    warnings.push(warningTexts()[kind])
   }
 }

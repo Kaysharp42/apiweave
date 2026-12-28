@@ -1,6 +1,7 @@
 import { isDesktopShell } from "../../utils/isDesktopShell";
 import useWindowChromeStore from "../../stores/WindowChromeStore";
 import { dragStyle } from "../../utils/windowDragStyles";
+import { appName } from "@shared/utils/appName";
 
 // Standalone window chrome for the desktop app. The title bar is hidden
 // (`titleBarStyle: "hidden"`/`"hiddenInset"` in electron/main.ts), so this bar
@@ -36,7 +37,7 @@ export function TitleBar() {
         className="h-7 w-7 rounded-(--aw-radius-sm) object-cover pointer-events-none"
       />
       <span className="font-sans text-heading font-extrabold tracking-tight text-text-primary pointer-events-none">
-        APIWeave
+        {appName()}
       </span>
     </div>
   );

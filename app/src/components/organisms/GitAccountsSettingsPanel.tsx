@@ -19,6 +19,7 @@ import {
   groupGitAccountsByHost,
 } from "../../utils/gitAccounts";
 import type { GitHostCliCardProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 type CliCardActionsProps = Pick<
   GitHostCliCardProps,
@@ -187,7 +188,7 @@ export function GitAccountsSettingsPanel() {
   return (
     <div className="space-y-4">
       <p className="max-w-[64ch] text-body text-text-secondary">
-        APIWeave signs in to GitHub and GitLab with their own command-line
+        {appName()} signs in to GitHub and GitLab with their own command-line
         tools, which keep your tokens in the system keychain. A workspace
         connected to a repository on github.com or a GitLab host can sync as any
         of these accounts.

@@ -6,6 +6,7 @@ import { Notice } from "../molecules/Notice";
 import { useAppInfo } from "../../hooks/useAppInfo";
 import { diagnosticsText } from "../../utils/aboutInfo";
 import { AboutContent } from "./AboutContent";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Settings › About: the same self-description the About dialog shows, on a
@@ -25,7 +26,7 @@ export function AboutSettingsPanel() {
 
   return (
     <Card
-      title="APIWeave"
+      title={appName()}
       footer={
         <Button
           variant="secondary"
