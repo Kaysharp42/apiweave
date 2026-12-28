@@ -1,0 +1,196 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { CALLS, ROUTER } from "../../core/host/__tests__/host_calls";
+import { WEB_INVOKE_PATH } from "../../shared/constants/webInterface";
+import { TUTORIAL_LESSONS } from "../../src/constants/tutorials/curriculum";
+import { bundleHost, startHostProgram, type HostProgram } from "../../core/host/__tests__/host_program";
+
+/** The names of controls that lead to what this host does not have. */
+const LEFT_OUT =
+  /^Agents$|Git accounts|Sign in to (GitHub|GitLab)|MCP|^Updates|Check for updates|What.s new|^Install$|^Choose…$|Add CA certificate|Add client certificate|Copy sign-in link|Open in browser|Web interface|^Background|Hand to |Code folder|Choose folder|Create repository/;
+
+const SHOWN_SETTINGS = ["getting-started", "appearance", "browser", "canvas", "network", "storage", "about"];
+const HIDDEN_SETTINGS = ["agents", "background", "git-accounts", "mcp-server", "updates", "web-interface"];
+
+let dir: string;
+let program: HostProgram;
+
+test.beforeAll(async () => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-host-ui-")));
+  await bundleHost(dir);
+  // No Playwright browser is found, so the page has a missing Firefox to speak of on every machine.
+  program = await startHostProgram(dir, path.join(dir, "data"), path.resolve("dist/renderer"), {
+    PLAYWRIGHT_BROWSERS_PATH: path.join(dir, "no-browsers"),
+  });
+});
+
+test.afterAll(async () => {
+  program?.stop();
+  await program?.exited;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** Every call the page makes, the ones this host does not answer, what was refused and what was logged as an error. */
+function watch(page: Page) {
+  const seen = { calls: new Set<string>(), unanswered: new Set<string>(), refused: [] as string[], errors: [] as string[] };
+  const made = (channel: string, answered: boolean): void => {
+    seen.calls.add(channel);
+    if (!answered) seen.unanswered.add(channel);
+  };
+  page.on("console", (message) => message.type() === "error" && seen.errors.push(`${page.url()}: ${message.text()}`));
+  page.on("pageerror", (error) => seen.errors.push(`${page.url()}: ${error}`));
+  // Privileged calls go over the event socket.
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const { channel } = JSON.parse(String(payload)) as { channel?: string };
+      if (channel !== undefined) made(channel, CALLS.includes(channel));
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const answer = JSON.parse(String(payload)) as { ok?: boolean; message?: string };
+      if (answer.ok === false) seen.refused.push(answer.message ?? "");
+    });
+  });
+  // The router's calls are requests.
+  page.on("request", (request) => {
+    if (!request.url().endsWith(WEB_INVOKE_PATH)) return;
+    const { domain, action } = JSON.parse(request.postData() ?? "{}") as { domain: string; action: string };
+    made(`${domain} ${action}`, ROUTER[domain]?.split(" ").includes(action) === true);
+  });
+  page.on("response", async (response) => {
+    if (!response.url().endsWith(WEB_INVOKE_PATH)) return;
+    const answer = (await response.json().catch(() => undefined)) as { ok?: boolean; error?: { message: string } } | undefined;
+    if (!response.ok() || answer?.ok === false) seen.refused.push(`${response.request().postData()}: ${answer?.error?.message}`);
+  });
+  return seen;
+}
+
+async function nothingLeftOut(page: Page, where: string): Promise<void> {
+  for (const role of ["button", "link", "switch", "menuitem", "option", "radio"] as const) {
+    await expect(page.getByRole(role, { name: LEFT_OUT }), `${where}: ${role}`).toHaveCount(0);
+  }
+}
+
+test("a host without the desktop app shows nothing it lacks, and calls nothing it lacks", async ({ page }) => {
+  const seen = watch(page);
+  await page.goto(program.link);
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+
+  // A workspace with a workflow that ran, a project and a version history, made as the page would.
+  const made = await page.evaluate(async () => {
+    const bridge = window as unknown as {
+      __APIWEAVE_IPC__: { invoke(domain: string, action: string, payload?: unknown): Promise<{ ok: boolean; data: never }> };
+      __APIWEAVE_GIT__: { track(workspaceId: string): Promise<unknown> };
+    };
+    const invoke = async <T,>(domain: string, action: string, payload?: unknown): Promise<T> =>
+      (await bridge.__APIWEAVE_IPC__.invoke(domain, action, payload)).data as T;
+    const { workspaceId, slug } = await invoke<{ workspaceId: string; slug: string }>("workspaces", "create", { name: "Team", slug: "team" });
+    const { workflowId } = await invoke<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "Sign in and list",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "wait", type: "delay", position: { x: 260, y: 0 }, config: { duration: 10 } },
+      ],
+      edges: [{ edgeId: "e", source: "start", target: "wait" }],
+    });
+    const { collectionId } = await invoke<{ collectionId: string }>("projects", "create", { workspaceId, name: "Checkout" });
+    await invoke("projects", "addWorkflow", { workspaceId, collectionId, workflowId });
+    const { runId } = await invoke<{ runId: string }>("runs", "create", { workspaceId, workflowId });
+    await invoke("runs", "wait", { workspaceId, runId, waitMs: 10_000 });
+    await bridge.__APIWEAVE_GIT__.track(workspaceId);
+    return { slug, collectionId };
+  });
+  await page.reload();
+  const base = `${new URL(program.link).origin}/#/personal/${made.slug}`;
+  const heading = () => page.getByRole("heading", { level: 1 }).first();
+  const visit = async (at: string): Promise<void> => {
+    await page.goto(`${base}/${at}`);
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    await nothingLeftOut(page, at);
+  };
+
+  await test.step("home, a workflow, a project and the branch review", async () => {
+    await visit("home");
+    await page.getByRole("button", { name: /Checkout/ }).first().click();
+    await page.getByRole("button", { name: /Sign in and list/ }).first().click();
+    await page.getByRole("button", { name: "Open on canvas" }).click();
+    await expect(page.locator(".react-flow__node")).toHaveCount(2);
+    await nothingLeftOut(page, "the canvas");
+    await visit(`projects/${made.collectionId}`);
+    await expect(heading()).toContainText("Checkout");
+    await nothingLeftOut(page, "the project");
+    await visit("review");
+  });
+
+  await test.step("every settings page", async () => {
+    for (const section of [...SHOWN_SETTINGS, "environments", "secrets", "version-history"]) {
+      await visit(`settings/${section}`);
+      await expect(heading(), section).toBeVisible();
+      await nothingLeftOut(page, section);
+      await expect(page).toHaveURL(new RegExp(`settings/${section}$`));
+    }
+    for (const section of HIDDEN_SETTINGS) {
+      await visit(`settings/${section}`);
+      await expect(page, section).toHaveURL(/settings\/environments$/);
+    }
+    await visit("settings/updates/whats-new");
+    await expect(page.getByRole("heading", { name: /What.s new/ })).toHaveCount(0);
+    await visit("settings/browser");
+    await page.getByRole("button", { name: /^Browser:/ }).click();
+    await page.getByRole("option", { name: /Playwright Firefox/ }).click();
+    await expect(page.getByText("Playwright Firefox did not start")).toBeVisible();
+    await nothingLeftOut(page, "a missing Firefox");
+    await page.getByRole("button", { name: /^Browser:/ }).click();
+    await page.getByRole("option", { name: /^Automatic/ }).click();
+  });
+
+  await test.step("every tutorial lesson, and the addresses of the hidden ones", async () => {
+    // Outside a page every feature is offered, so this is the whole curriculum.
+    for (const { id, title, destination } of TUTORIAL_LESSONS) {
+      await visit(`tutorials/${id}`);
+      const hidden = destination !== undefined && HIDDEN_SETTINGS.includes(destination.path);
+      await expect(page.getByRole("heading", { name: title, exact: true }), id).toHaveCount(hidden ? 0 : 1);
+    }
+  });
+
+  await test.step("the palette, the shortcuts and the workspace dialogs", async () => {
+    await visit("workflows");
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
+    await expect(page.getByRole("dialog")).not.toContainText(/agent|MCP|account|update|background|web interface/i);
+    await nothingLeftOut(page, "the palette");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog").getByRole("heading").first()).toBeVisible();
+    await expect(page.getByRole("dialog")).not.toContainText(/agent|update|account/i);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    for (const [item, title] of [["New workspace", "Create workspace"], ["Open from git…", "Open workspace from git"], ["New branch", /New branch/]] as const) {
+      await page.keyboard.press("Control+Shift+b");
+      await page.getByRole("button", { name: item, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog.getByRole("heading").first()).toBeVisible();
+      await nothingLeftOut(page, item);
+      await expect(dialog, item).not.toContainText(/GitHub or GitLab|account|code folder/i);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+    // A switch of branch is where the desktop app looks for an agent at work.
+    await page.keyboard.press("Control+Shift+b");
+    await page.getByRole("button", { name: "New branch", exact: true }).click();
+    await page.getByRole("textbox", { name: "Branch name" }).fill("next");
+    await page.getByRole("button", { name: "Create branch", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Switch workspace: Team, next branch" })).toBeVisible();
+    await nothingLeftOut(page, "after a switch of branch");
+  });
+
+  // The walk was seen on both ways a call can go.
+  expect(seen.calls).toContain("git:status");
+  expect(seen.calls).toContain("workflows listItems");
+  expect([...seen.unanswered]).toEqual([]);
+  expect(seen.refused).toEqual([]);
+  expect(seen.errors).toEqual([]);
+});
