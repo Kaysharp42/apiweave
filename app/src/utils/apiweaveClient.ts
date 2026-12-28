@@ -204,10 +204,12 @@ declare global {
     apiweave?: typeof apiweave;
   }
 
+  interface ImportMetaEnv {
+    readonly VITE_APP_VERSION?: string;
+  }
+
   interface ImportMeta {
-    readonly env: {
-      readonly VITE_APP_VERSION?: string;
-    };
+    readonly env: ImportMetaEnv;
   }
 }
 
