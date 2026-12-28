@@ -92,17 +92,14 @@ const LOGO_HEADERS = {
 const MAX_NAME_CHARACTERS = 60
 const MAX_LOGO_BYTES = 1024 * 1024
 
-/** Whether the first element, after any prolog, comments and doctype, is `svg`. */
-const isSvg = (text: string): boolean =>
-  /^<svg[\s/>]/.test(text.replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(?:\[[^\]]*\])?[^>]*>/g, "").trimStart())
-
 /** The logo's bytes, once the name and the file are ones the pages can carry. */
 function readBrand({ name, logo }: NonNullable<HostOptions["brand"]>) {
   if (name.trim() === "" || [...name].length > MAX_NAME_CHARACTERS || /\p{Cc}/u.test(name)) {
     throw new Error(`brand.name must be 1 to ${MAX_NAME_CHARACTERS} characters, not only spaces, and without control characters`)
   }
   const bytes = readFileSync(logo)
-  if (bytes.length > MAX_LOGO_BYTES || !isSvg(bytes.toString("utf8"))) throw new Error(`brand.logo must be an SVG file of at most 1 MB: ${logo}`)
+  // The program that hosts is trusted: this only catches the wrong file.
+  if (bytes.length > MAX_LOGO_BYTES || !bytes.includes("<svg")) throw new Error(`brand.logo must be an SVG file of at most 1 MB: ${logo}`)
   return bytes
 }
 

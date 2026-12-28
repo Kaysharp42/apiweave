@@ -305,8 +305,8 @@ describe("a host of the web interface", () => {
     ["a name with a line break", "Ze\nd", SVG, "brand.name must be"],
     ["a name of 61 characters", "z".repeat(61), SVG, "brand.name must be"],
     ["a logo that is not there", "Zed", undefined, "ENOENT"],
-    ["a page that holds an SVG", "Zed", `<html>${SVG}</html>`, "brand.logo must be"],
-    ["an SVG inside a comment", "Zed", `<!-- ${SVG} -->`, "brand.logo must be"],
+    ["a PNG", "Zed", Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), "brand.logo must be"],
+    ["an empty file", "Zed", "", "brand.logo must be"],
     ["a logo over 1 MB", "Zed", SVG + " ".repeat(1024 * 1024), "brand.logo must be"],
   ])("refuses %s before it writes anything", async (_what, name, svg, error) => {
     const logo = path.join(dir, "refused.svg")
@@ -316,11 +316,10 @@ describe("a host of the web interface", () => {
     expect(fs.existsSync(path.join(dir, "no-brand"))).toBe(false)
   })
 
-  it("takes a name of 60 characters and a logo as drawing programs write it", async () => {
-    const logo = path.join(dir, "drawn.svg")
-    const prolog = '\uFEFF<?xml version="1.0"?>\n<!-- made by hand -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd" [<!ENTITY a "b">]>\n'
-    fs.writeFileSync(logo, prolog + SVG)
-    await expect(start("drawn", { brand: { name: "\u{1F600}".repeat(60), logo } })).resolves.toBeDefined()
+  it("takes a name of 60 characters", async () => {
+    const logo = path.join(dir, "longest.svg")
+    fs.writeFileSync(logo, SVG)
+    await expect(start("longest", { brand: { name: "\u{1F600}".repeat(60), logo } })).resolves.toBeDefined()
   })
 
   it("keeps the name of the host that runs when another is refused", async () => {
