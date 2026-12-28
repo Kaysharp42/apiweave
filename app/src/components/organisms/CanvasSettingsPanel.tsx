@@ -12,6 +12,7 @@ import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { AppContextType } from "../../types/AppContextType";
 import type { CanvasDragMode } from "../../types/CanvasDragMode";
 import type { SegmentedOption } from "../../types";
+import { offers } from "../../utils/offers";
 
 const DRAG_MODE_OPTIONS: readonly SegmentedOption<CanvasDragMode>[] = [
   { value: "pan", label: "Pan" },
@@ -66,7 +67,7 @@ export function CanvasSettingsPanel() {
         <div className="divide-y divide-border">
           <SettingRow
             title="Default layout"
-            description="Used by the wand, by imports, and by agents that do not choose one."
+            description={offers("agents") ? "Used by the wand, by imports, and by agents that do not choose one." : "Used by the wand and by imports."}
             control={
               <Segmented
                 options={LAYOUT_OPTIONS}

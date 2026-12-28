@@ -9,7 +9,13 @@ import { bundleHost, startHostProgram, type HostProgram } from "../../core/host/
 
 /** The names of controls that lead to what this host does not have. */
 const LEFT_OUT =
-  /^Agents$|Git accounts|Sign in to (GitHub|GitLab)|MCP|^Updates|Check for updates|What.s new|^Install$|^Choose…$|Add CA certificate|Add client certificate|Copy sign-in link|Open in browser|Web interface|^Background|Hand to |Code folder|Choose folder|Create repository/;
+  /^Agents$|Git accounts|Sign in to (GitHub|GitLab)|MCP|^Updates|Check for updates|What.s new|^Install$|^Choose…$|Add CA certificate|Add client certificate|Copy sign-in link|Open in browser|Web interface|^Background|Hand to |Code folder|Choose folder|Create repository|^Reveal$/;
+
+/** What no page of this host may say, lessons aside: a lesson may name a hidden page in passing. */
+const NOT_SAID = /\bagents?\b|\bMCP\b|Electron|desktop app|client certificate/i;
+
+/** What no lesson may tell its reader to do. */
+const NOT_ASKED = /Choose folder…|Add client certificate|Add CA certificate|Open Settings → (Agents|MCP|Updates)|choose the Account|Choose the Account|desktop app (is|and)/;
 
 const SHOWN_SETTINGS = ["getting-started", "appearance", "browser", "canvas", "network", "storage", "about"];
 const HIDDEN_SETTINGS = ["agents", "background", "git-accounts", "mcp-server", "updates", "web-interface"];
@@ -70,6 +76,7 @@ async function nothingLeftOut(page: Page, where: string): Promise<void> {
   for (const role of ["button", "link", "switch", "menuitem", "option", "radio"] as const) {
     await expect(page.getByRole(role, { name: LEFT_OUT }), `${where}: ${role}`).toHaveCount(0);
   }
+  await expect(page.locator("body"), where).not.toContainText(NOT_SAID);
 }
 
 test("a host without the desktop app shows nothing it lacks, and calls nothing it lacks", async ({ page }) => {
@@ -122,6 +129,12 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
     await expect(heading()).toContainText("Checkout");
     await nothingLeftOut(page, "the project");
     await visit("review");
+    await page.goto(`${base}/workflows`);
+    await page.getByRole("button", { name: "Version history", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("heading").first()).toBeVisible();
+    await nothingLeftOut(page, "the versions of a workflow");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   await test.step("every settings page", async () => {
@@ -131,6 +144,12 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
       await nothingLeftOut(page, section);
       await expect(page).toHaveURL(new RegExp(`settings/${section}$`));
     }
+    // The interface and its host have versions of their own, and About says which is which.
+    const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")) as { version: string };
+    await visit("settings/about");
+    await expect(page.getByText(`v${version} · local-first API workflows`)).toBeVisible();
+    await expect(page.getByText("Host version")).toBeVisible();
+    await expect(page.getByText("0.0.0-test", { exact: true })).toBeVisible();
     for (const section of HIDDEN_SETTINGS) {
       await visit(`settings/${section}`);
       await expect(page, section).toHaveURL(/settings\/environments$/);
@@ -148,10 +167,11 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
 
   await test.step("every tutorial lesson, and the addresses of the hidden ones", async () => {
     // Outside a page every feature is offered, so this is the whole curriculum.
-    for (const { id, title, destination } of TUTORIAL_LESSONS) {
-      await visit(`tutorials/${id}`);
-      const hidden = destination !== undefined && HIDDEN_SETTINGS.includes(destination.path);
-      await expect(page.getByRole("heading", { name: title, exact: true }), id).toHaveCount(hidden ? 0 : 1);
+    for (const { id, title, destination, needs } of TUTORIAL_LESSONS) {
+      await page.goto(`${base}/tutorials/${id}`);
+      const hidden = needs !== undefined || (destination !== undefined && HIDDEN_SETTINGS.includes(destination.path));
+      await expect(page.getByRole("heading", { name: hidden ? "Lesson not found" : title, exact: true }), id).toBeVisible();
+      await expect(page.locator("body"), id).not.toContainText(NOT_ASKED);
     }
   });
 

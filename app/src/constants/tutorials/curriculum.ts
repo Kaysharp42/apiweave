@@ -15,6 +15,7 @@ import { versionHistoryChapter } from "./versionHistory";
 import { agentsChapter } from "./agents";
 import { appChapter } from "./app";
 import { isHiddenSettingsSection } from "../appSettingsSections";
+import { offers } from "../../utils/offers";
 
 /**
  * The bundled tutorial curriculum. Chapters are in reading order and lessons
@@ -33,8 +34,9 @@ const ALL_CHAPTERS: readonly TutorialChapter[] = [
   appChapter,
 ];
 
-/** A lesson that ends on a page the host does not have teaches what is not there. */
+/** A lesson that ends on a page the host does not have, or cannot be followed there, teaches what is not there. */
 function isOffered(lesson: TutorialLesson): boolean {
+  if (lesson.needs !== undefined && !offers(lesson.needs)) return false;
   return lesson.destination === undefined || !isHiddenSettingsSection(lesson.destination.path);
 }
 

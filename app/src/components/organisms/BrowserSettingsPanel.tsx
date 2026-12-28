@@ -349,7 +349,7 @@ export function BrowserSettingsPanel() {
 
         <SwitchRow
           title="Show the browser during runs"
-          description="Runs you start from the app open a visible window, so you can watch the steps. Runs an agent starts always stay hidden."
+          description={`Runs you start from the app open a visible window, so you can watch the steps.${offers("agents") ? " Runs an agent starts always stay hidden." : ""}`}
           checked={settings.showBrowser}
           onChange={(next) => save({ ...settings, showBrowser: next })}
         />

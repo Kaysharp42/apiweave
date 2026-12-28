@@ -16,7 +16,6 @@ void startHost({
   name: "node-host",
   signedOutText: "Run the program again.",
   openExternal: async () => undefined,
-  openFolder: async () => undefined,
 }).then((host) => {
   process.stdin.once("data", () => {
     // Nothing here ends the process: it ends when the host has left nothing running.

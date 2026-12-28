@@ -45,7 +45,7 @@ export interface HostOptions {
   /** Opens a web page in the user's browser. */
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
-  readonly openFolder: (folder: string) => Promise<void>
+  readonly openFolder?: (folder: string) => Promise<void>
   /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
   readonly runFiles?: HostRunFiles
 }
@@ -141,7 +141,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
           dataFolder: dataDir,
         },
         revealDataFolder: () => {
-          void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
+          void options.openFolder?.(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
         },
       },
       ipcRouter: router,
@@ -170,7 +170,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
-      offers: offeredBy(calls),
+      offers: offeredBy(calls, options.openFolder !== undefined),
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],
     })

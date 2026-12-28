@@ -12,15 +12,21 @@ export function platformLabel(info: AppInfo): string {
   return `${name} (${info.arch}) · ${info.osVersion}`;
 }
 
+/** A host without the desktop app: it has no Electron, and its version is not the interface's. */
+export const isHostInfo = (info: AppInfo): boolean => info.electron === "unknown";
+
+/** The version of the interface itself, which the sidebar shows too. */
+export const interfaceVersion = (info: AppInfo): string =>
+  isHostInfo(info) ? (import.meta.env.VITE_APP_VERSION ?? info.version) : info.version;
+
 /**
  * The plain-text block Copy diagnostics puts on the clipboard: versions,
  * platform and the data folder, and nothing that could carry a credential.
  */
 export function diagnosticsText(info: AppInfo): string {
   return [
-    `APIWeave ${info.version}`,
-    `Electron ${info.electron}`,
-    `Chromium ${info.chromium}`,
+    `APIWeave ${interfaceVersion(info)}`,
+    ...(isHostInfo(info) ? [`Host ${info.version}`] : [`Electron ${info.electron}`, `Chromium ${info.chromium}`]),
     `Node ${info.node}`,
     `Platform ${platformLabel(info)}`,
     `Data folder ${info.dataFolder}`,

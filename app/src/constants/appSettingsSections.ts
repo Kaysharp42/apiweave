@@ -74,7 +74,7 @@ const ALL_SECTIONS: Readonly<Record<string, AppSettingsSectionMeta>> = {
   network: {
     icon: Network,
     title: "Network",
-    subtitle: "Proxy, trusted certificates and client certificates",
+    subtitle: offers("file-choice") ? "Proxy, trusted certificates and client certificates" : "Proxy and trusted certificates",
   },
   storage: {
     icon: HardDrive,
