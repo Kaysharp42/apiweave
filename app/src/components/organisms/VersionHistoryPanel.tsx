@@ -98,7 +98,7 @@ function RemoteAccount({
   accounts: feed,
 }: RemoteAccountProps) {
   const { accounts, clis, problems, reload } = feed;
-  if (!HTTPS_REMOTE.test(remoteUrl) || !offers("accounts")) return null;
+  if (!HTTPS_REMOTE.test(remoteUrl)) return null;
   return (
     <>
       {(accounts.length > 0 || value !== null) && (
