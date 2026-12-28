@@ -47,15 +47,17 @@ export const versionHistoryChapter: TutorialChapter = {
         },
         {
           title: "Track the workspace",
-          instruction:
-            "Click Track this workspace. The first commit holds the whole workspace.",
+          instruction: offers("auto-commit")
+            ? "Click Track this workspace. The first commit holds the whole workspace."
+            : "Click Track this workspace, then Commit now. The first commit holds the whole workspace.",
           detail:
             "The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\APIWeave on Windows, ~/Library/Application Support/APIWeave on macOS and ~/.config/APIWeave on Linux. It is browsable with any git tool, and only APIWeave should write there.",
         },
         {
           title: "Choose when commits happen",
-          instruction:
-            "Leave Commit automatically on to commit about 30 seconds after your last edit, or turn it off to commit only when you choose.",
+          instruction: offers("auto-commit")
+            ? "Leave Commit automatically on to commit about 30 seconds after your last edit, or turn it off to commit only when you choose."
+            : "Commit now commits what you changed. Turn Commit automatically on to commit about 30 seconds after your last edit.",
         },
         {
           title: "Commit by hand in manual mode",
@@ -469,7 +471,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "The workspace takes the id its workspace.json holds and imports its projects, workflows and environments. If its name's slug is taken, the new one gets -2, then -3.",
           detail:
-            "The clone moves to <userData>/git/<workspace id>/, and the workspace is tracked in auto mode and connected to that URL on the branch the clone is on.",
+            `The clone moves to <userData>/git/<workspace id>/, and the workspace is tracked ${offers("auto-commit") ? "in auto mode" : "with Commit automatically off"} and connected to that URL on the branch the clone is on.`,
         },
         {
           title: "Handle a workspace that is already here",

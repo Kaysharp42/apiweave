@@ -350,6 +350,11 @@ interface MergeComputation {
 }
 
 export interface GitSyncServiceOptions {
+  /**
+   * The mode a workspace starts in, `auto` when absent. By hand, tracking one and
+   * opening one make no commit and no push.
+   */
+  readonly startMode?: WorkspaceGitMode | undefined
   /** Each tracked workspace's repository is `<cloneRoot>/<workspaceId>`; only this service writes there. */
   readonly cloneRoot: string
   readonly git: GitSyncGit
@@ -608,9 +613,14 @@ export class GitSyncService {
       const createdRepository = !(await isRepository(directory))
       // The row goes in first, so an edit made while the first commit is being
       // written schedules a commit of its own instead of going unnoticed.
-      this.repositories.workspaceGit.insert(workspaceId, "auto")
+      this.repositories.workspaceGit.insert(workspaceId, this.startMode)
       try {
-        await this.commitCycle(workspaceId, directory, { message: TRACK_MESSAGE })
+        if (this.startMode === "auto") await this.commitCycle(workspaceId, directory, { message: TRACK_MESSAGE })
+        else {
+          // The first commit is the user's: the repository is made, and the workspace's files wait for it.
+          await this.prepareClone(workspaceId, directory, this.trackedBinding(workspaceId).branch, {})
+          this.writes.set(workspaceId, this.writeCount(workspaceId) + 1)
+        }
       } catch (error) {
         if (error instanceof GitIdentityMissingError) throw error
         this.repositories.workspaceGit.delete(workspaceId)
@@ -2560,7 +2570,7 @@ export class GitSyncService {
       workspaces.transaction(() => {
         workspaces.create({ workspaceId, name, description: snapshot.workspace.description, slug, isPersonal: false })
         warnings = new WorkspaceRepoImporter(workspaces, collections, workflows, environments, presets).apply(workspaceId, snapshot)
-        workspaceGit.insert(workspaceId, "auto")
+        workspaceGit.insert(workspaceId, this.startMode)
         workspaceGit.setRemote(workspaceId, remoteUrl, checkedOut, account)
         workspaceGit.setBaseBranch(workspaceId, baseBranch)
         // The database and the clone hold exactly the remote's tip.
@@ -3421,6 +3431,10 @@ export class GitSyncService {
   }
 
   /** Whether the workspace's repositories announced a write its last commit did not include. */
+  private get startMode(): WorkspaceGitMode {
+    return this.options.startMode ?? "auto"
+  }
+
   private uncommittedWrites(workspaceId: string): boolean {
     return this.writeCount(workspaceId) !== this.committedCount(workspaceId)
   }

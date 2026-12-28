@@ -68,14 +68,23 @@ describe("a host of the web interface", () => {
     }
     fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
 
-    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("run-files")
-    expect(await offered("asks-nothing", {})).toBe("folder-window")
+    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("auto-commit run-files")
+    expect(await offered("asks-nothing", {})).toBe("auto-commit folder-window")
   })
 
   it("refuses to show its data folder when it can show none", async () => {
     const browser = await signIn((await start("no-window", { openFolder: undefined })).signInUrl())
 
     await expect(browser.invoke("app", "revealDataFolder")).rejects.toThrow()
+  })
+
+  it("starts history by hand when told to, and tells the page", async () => {
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
+    const browser = await signIn((await start("by-hand", { gitStart: "manual" })).signInUrl())
+    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+
+    expect(await browser.call("git:track", workspaceId)).toMatchObject({ mode: "manual", uncommitted: true, lastCommit: null })
+    expect((await send(browser.origin, "/")).body).toContain('content="folder-window"')
   })
 
   it("registers the calls of this list and refuses any other", async () => {

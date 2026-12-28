@@ -1,5 +1,6 @@
 // fallow-ignore-file code-duplication -- the privileged calls are a routing table: every row names a channel and forwards to its service, so rows clone each other and those of the other modules that register channels, as in main.ts
 import path from "node:path"
+import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { IpcRouter } from "../ipc/index"
 import { emitRunProgress } from "../ipc/register"
 import type { InterfaceClient } from "../web"
@@ -118,6 +119,8 @@ export interface CoreOptions {
   readonly focusClient: (client: InterfaceClient) => void
   readonly machine: () => WorkflowBrowserSettings
   readonly allowFiles: (workspaces: WorkspaceRepository) => NonNullable<SchedulerDeps["allowFiles"]>
+  /** The mode a workspace's history starts in, `auto` when absent. */
+  readonly gitStart?: WorkspaceGitMode
   /** The user's git accounts. Null: history runs as the user's own git does, and `gh` and `glab` never run. */
   readonly hostCli: HostCliService | null
   /** Aborting cancels every run and any sign-in that is waiting. */
@@ -533,6 +536,7 @@ export function createCore(options: CoreOptions) {
     (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
     secretStore,
     stop,
+    options.gitStart,
   )
   gitSync = sync
 

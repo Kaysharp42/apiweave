@@ -10,6 +10,7 @@ import { AGENT_WRITE_CHANNEL } from "../ipc/channels"
 import { IpcRouter } from "../ipc/router"
 import { getLogger } from "../logging/logger"
 import { AppSettingsRepository } from "../repositories"
+import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import { openKeyfile } from "../secrets/keyfile"
 import { machineBrowserSettings } from "../services/machine_browser_settings"
 import { WebHost, localhostName, type InterfaceClient } from "../web"
@@ -46,6 +47,11 @@ export interface HostOptions {
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
   readonly openFolder?: (folder: string) => Promise<void>
+  /**
+   * `manual`: a workspace starts with **Commit automatically** off, and tracking
+   * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
+   */
+  readonly gitStart?: WorkspaceGitMode
   /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
   readonly runFiles?: HostRunFiles
 }
@@ -158,6 +164,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       },
       allowFiles: () => hostRunFiles(options.runFiles),
       hostCli: null,
+      ...(options.gitStart === undefined ? {} : { gitStart: options.gitStart }),
       stop: stopping.signal,
     })
     if (core === null) throw new Error("the secrets key could not be opened")
@@ -175,6 +182,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       signedOutText: options.signedOutText,
       // What a host registers never varies, so the page's other features are all absent.
       offers: [
+        ...(options.gitStart === "manual" ? [] : (["auto-commit"] as const)),
         ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
         ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
       ],
