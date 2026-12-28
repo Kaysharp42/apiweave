@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import type {
   Implementation,
@@ -13,12 +14,14 @@ import type {
  * on. The app copies the launcher into its user-data folder and leaves these
  * files beside it, so the launcher finds them next to itself: an agent's
  * config names one path and carries no token. Kept free of anything heavier
- * than `node:fs`, because the launcher bundles everything it imports.
+ * than Node's own modules, because the launcher bundles everything it imports.
  */
 
 /** Loopback only — never 0.0.0.0. The whole security model rests on this. */
 export const LOOPBACK_HOST = "127.0.0.1"
 export const MCP_PATH = "/mcp"
+/** Where a client asks the app, without the token, to prove that it knows it (`?nonce=`). */
+export const MCP_PROOF_PATH = "/mcp/proof"
 /** The argument that starts the app in the tray, without a window. */
 export const HIDDEN_ARG = "--hidden"
 
@@ -47,6 +50,25 @@ export interface McpCatalog {
 export interface McpLaunchCommand {
   readonly command: string
   readonly args: readonly string[]
+}
+
+/** The client's end of one connection, as `net.Socket` names it. */
+export interface ClientEnd {
+  readonly address: string
+  readonly port: number
+}
+
+/**
+ * The app's answer to a nonce: that it knows the token, on which port it listens
+ * and whom it is talking to. So an answer fetched over any other connection does
+ * not match. The label keeps the value from standing for anything else.
+ */
+export function mcpProof(token: string, nonce: string, port: number, client: ClientEnd): string {
+  // An IPv6 socket names an IPv4 address in a second way.
+  const address = client.address.replace(/^::ffff:/i, "")
+  // As a JSON list, no two different sets of values give the same bytes.
+  const said = JSON.stringify([nonce, port, address, client.port])
+  return createHmac("sha256", token).update(`apiweave-mcp-proof-v2\n${said}`).digest("hex")
 }
 
 export function readCatalog(filePath: string): McpCatalog | null {

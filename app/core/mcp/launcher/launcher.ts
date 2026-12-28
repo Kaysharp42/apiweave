@@ -20,7 +20,7 @@ import {
   type Result,
 } from "@modelcontextprotocol/sdk/types.js"
 import { promptsForClient } from "../task_words"
-import { loadTokenInfo } from "../token-file"
+import { loadTokenInfo, type McpTokenInfo } from "../token-file"
 import {
   HIDDEN_ARG,
   LOOPBACK_HOST,
@@ -32,6 +32,7 @@ import {
   readLaunchCommand,
   type McpCatalog,
 } from "./contract"
+import { LateProof, provenFetch, Unproven } from "./proven_fetch"
 
 /** The APIWeave agent session that started this process: it says only where to start, never who is calling. */
 function launchedSession(): string {
@@ -48,10 +49,20 @@ interface McpLauncherOptions {
   readonly startApp?: () => void
   readonly startTimeoutMs?: number
   readonly retryIntervalMs?: number
+  /** How long a proof may take before a session is open, and on one that is. */
+  readonly proofTimeoutMs?: number
+  readonly openProofTimeoutMs?: number
+  /** How long the app may take to answer the launcher's own requests. */
+  readonly requestTimeoutMs?: number
 }
 
 const DEFAULT_START_TIMEOUT_MS = 30_000
 const DEFAULT_RETRY_INTERVAL_MS = 250
+/** Short, so that a program that only holds the port does not use up the time there is to start the app. */
+const DEFAULT_PROOF_TIMEOUT_MS = 5_000
+/** Long, so that a busy app does not fail calls: by then only that one call is at stake. */
+const DEFAULT_OPEN_PROOF_TIMEOUT_MS = 30_000
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 
 /** The list requests the catalog can answer, and the catalog field that answers each. */
 const CATALOG_LISTS: ReadonlyMap<string, "tools" | "resources" | "resourceTemplates" | "prompts"> = new Map([
@@ -93,7 +104,9 @@ class NotListening extends Error {}
  * and prompt lists itself, from the catalog the app wrote the last time its
  * server started, and starts the app in the tray at once. Every other message
  * goes to the app's own loopback HTTP server, unchanged, with the agent's own
- * `initialize` (so the app sees the agent's real name).
+ * `initialize` (so the app sees the agent's real name). The token and the
+ * message are sent only to a server that has just proved it knows the token
+ * (`proven_fetch.ts`).
  *
  * Nothing here reads APIWeave's data: the launcher is a pipe to the one
  * process that owns it. A session the app drops — idle eviction, a restart —
@@ -102,6 +115,8 @@ class NotListening extends Error {}
  */
 export class McpLauncher {
   private app: StreamableHTTPClientTransport | null = null
+  /** Where {@link app} was opened. */
+  private appInfo: McpTokenInfo | null = null
   private connecting: Promise<StreamableHTTPClientTransport> | null = null
   private initParams: InitializeRequest["params"] | null = null
   private catalog: McpCatalog | null = null
@@ -112,6 +127,8 @@ export class McpLauncher {
   private readonly ownResponses = new Map<RequestId, JSONRPCMessage>()
   private ownRequestCount = 0
   private startError: Error | null = null
+  /** The port of a server that answered the last attempt without proving who it is. */
+  private unprovenPort: number | null = null
   private closed = false
 
   public constructor(private readonly options: McpLauncherOptions) {}
@@ -134,7 +151,7 @@ export class McpLauncher {
     const app = this.app
     this.app = null
     if (app !== null) {
-      await app.terminateSession().catch(() => undefined)
+      await this.answered(app.terminateSession()).catch(() => undefined)
       await app.close()
     }
     await this.options.agent.close()
@@ -209,7 +226,13 @@ export class McpLauncher {
     try {
       await app.send(request)
     } catch (error) {
-      const failure = sendFailure(error)
+      // Aborted while the launcher is open: another call gave the session up, with this one still on it.
+      const failure = !this.closed && error instanceof Error && error.name === "AbortError" ? "dropped" : sendFailure(error)
+      if (failure === "late") {
+        // The session stays for the calls still running on it, unless the app has since moved.
+        if (this.hasMoved()) this.dropApp(app)
+        throw error
+      }
       if (failure === "other") throw error
       if (failure === "dropped" && !this.safeToRepeat(request)) {
         this.dropApp(app)
@@ -228,6 +251,11 @@ export class McpLauncher {
     const name = request.params?.["name"]
     const tool = this.loadCatalog()?.tools.tools.find((candidate) => candidate.name === name)
     return tool?.annotations?.readOnlyHint === true
+  }
+
+  private hasMoved(): boolean {
+    const now = loadTokenInfo(path.join(this.options.dataDir, MCP_TOKEN_FILE))
+    return now?.port !== this.appInfo?.port || now?.token !== this.appInfo?.token
   }
 
   private trackSubscription(request: JSONRPCRequest): void {
@@ -268,17 +296,27 @@ export class McpLauncher {
       const app = await this.tryOpenSession()
       if (app !== null) return app
     }
+    const late = `APIWeave did not start its MCP server within ${Math.round(timeoutMs / 1000)} seconds. `
     throw new LauncherError(
-      `APIWeave did not start its MCP server within ${Math.round(timeoutMs / 1000)} seconds. ` +
-        "Open APIWeave and check that Settings → MCP server is on.",
+      late +
+        (this.unprovenPort === null
+          ? "Open APIWeave and check that Settings → MCP server is on."
+          : `Something answers on port ${this.unprovenPort} without proving that it is APIWeave, so nothing was sent to it. ` +
+            "The launcher must run on the same computer and network as APIWeave. " +
+            "If APIWeave is running, quit it and open it again, then check that Settings → MCP server is on."),
     )
   }
 
   /** A session, or null when nothing is listening yet. Any other failure is thrown, worded for the user. */
   private async tryOpenSession(): Promise<StreamableHTTPClientTransport | null> {
+    this.unprovenPort = null
     try {
       return await this.openSession()
     } catch (error) {
+      if (error instanceof Unproven) {
+        this.unprovenPort = error.port
+        return null
+      }
       if (error instanceof NotListening || isNetworkFailure(error)) return null
       if (error instanceof LauncherError) throw error
       throw new LauncherError(`APIWeave's MCP server refused the connection: ${errorMessage(error)}`)
@@ -288,8 +326,12 @@ export class McpLauncher {
   private async openSession(): Promise<StreamableHTTPClientTransport> {
     const info = loadTokenInfo(path.join(this.options.dataDir, MCP_TOKEN_FILE))
     if (info === null) throw new NotListening()
-    const app = new StreamableHTTPClientTransport(new URL(`http://${LOOPBACK_HOST}:${info.port}${MCP_PATH}?client=${this.clientId}${launchedSession()}`), {
-      requestInit: { headers: { Authorization: `Bearer ${info.token}` } },
+    const app: StreamableHTTPClientTransport = new StreamableHTTPClientTransport(new URL(`http://${LOOPBACK_HOST}:${info.port}${MCP_PATH}?client=${this.clientId}${launchedSession()}`), {
+      fetch: provenFetch(info.token, () =>
+        this.app === app
+          ? (this.options.openProofTimeoutMs ?? DEFAULT_OPEN_PROOF_TIMEOUT_MS)
+          : (this.options.proofTimeoutMs ?? DEFAULT_PROOF_TIMEOUT_MS),
+      ),
     })
     app.onmessage = (message) => this.fromApp(message)
     // Failures surface through `send`; the transport reports them here as well.
@@ -299,14 +341,7 @@ export class McpLauncher {
     }
     await app.start()
     try {
-      const init = await this.ownRequest<InitializeResult>(app, "initialize", this.initParams ?? {
-        protocolVersion: LATEST_PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: "APIWeave MCP launcher", version: "1" },
-      })
-      app.setProtocolVersion(init.protocolVersion)
-      await app.send({ jsonrpc: "2.0", method: "notifications/initialized" })
-      for (const uri of this.subscriptions) await this.ownRequest(app, "resources/subscribe", { uri })
+      await this.answered(this.handshake(app))
     } catch (error) {
       await app.close()
       throw error
@@ -316,6 +351,7 @@ export class McpLauncher {
       throw new LauncherError("The MCP launcher was closed.")
     }
     this.app = app
+    this.appInfo = info
     // The app rewrote its catalog as its server started; read that one next time.
     this.catalog = null
     if (this.answeredFromCatalog) {
@@ -324,6 +360,31 @@ export class McpLauncher {
       for (const method of LIST_CHANGED_NOTIFICATIONS) void this.options.agent.send({ jsonrpc: "2.0", method })
     }
     return app
+  }
+
+  private async handshake(app: StreamableHTTPClientTransport): Promise<void> {
+    const init = await this.ownRequest<InitializeResult>(app, "initialize", this.initParams ?? {
+      protocolVersion: LATEST_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "APIWeave MCP launcher", version: "1" },
+    })
+    app.setProtocolVersion(init.protocolVersion)
+    await app.send({ jsonrpc: "2.0", method: "notifications/initialized" })
+    for (const uri of this.subscriptions) await this.ownRequest(app, "resources/subscribe", { uri })
+  }
+
+  /** The launcher's own requests have nobody waiting who would give up on them, so they end by themselves. */
+  private async answered(work: Promise<unknown>): Promise<void> {
+    const limitMs = this.options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new LauncherError(`APIWeave did not answer within ${limitMs / 1000} seconds.`)), limitMs)
+    })
+    try {
+      await Promise.race([work, late])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /** A request of the launcher's own; the app answers it inside `send`, since its server replies with JSON. */
@@ -387,7 +448,10 @@ export class McpLauncher {
 
   /** A failed tool call is a tool result the agent shows; anything else is a JSON-RPC error. */
   private replyFailure(request: JSONRPCRequest, error: unknown): void {
-    const text = error instanceof LauncherError ? error.message : `APIWeave did not answer: ${errorMessage(error)}`
+    // Closing gave the call up, and there is nobody left to tell.
+    if (this.closed) return
+    const worded = error instanceof LauncherError || error instanceof LateProof
+    const text = worded ? error.message : `APIWeave did not answer: ${errorMessage(error)}`
     if (request.method === "tools/call") {
       this.reply(request.id, { content: [{ type: "text", text }], isError: true })
       return
@@ -398,11 +462,14 @@ export class McpLauncher {
 
 /**
  * Why a send failed: `unseen` — the app certainly never saw the request (its
- * session was gone, or nothing accepted the connection); `dropped` — the
+ * session was gone, nothing accepted the connection, or what did was not the app);
+ * `late` — it was not sent, as no proof came in time; `dropped` — the
  * connection broke after it was sent, so it may have run; `other` — anything
  * else, reported as it is.
  */
-function sendFailure(error: unknown): "unseen" | "dropped" | "other" {
+function sendFailure(error: unknown): "unseen" | "late" | "dropped" | "other" {
+  if (error instanceof LateProof) return "late"
+  if (error instanceof Unproven) return "unseen"
   if (error instanceof StreamableHTTPError) return error.code === 404 ? "unseen" : "other"
   const code = causeCode(error)
   if (code === "ECONNREFUSED") return "unseen"
