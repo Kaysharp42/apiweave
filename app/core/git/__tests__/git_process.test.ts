@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { assertRefName, assertRevision, assertSafeRemoteUrl } from "../git_arguments"
 import { GitInvalidArgumentError } from "../git_errors"
-import { DEFAULT_TIMEOUTS_MS, awaitWithin, execGit, gitConfigArgs, gitEnvironment, timeoutFor } from "../git_process"
+import { DEFAULT_TIMEOUTS_MS, awaitWithin, descendantsOf, execGit, gitConfigArgs, gitEnvironment, timeoutFor } from "../git_process"
 
 describe("gitConfigArgs", () => {
   it("carries the seven settings, each as its own -c", () => {
@@ -142,6 +142,13 @@ describe("execGit", () => {
       signal: controller.signal,
     })
     expect(outcome.status).toBe("cancelled")
+  })
+})
+
+describe("descendantsOf", () => {
+  it("finds every process under one, from both columns of the list as ps aligns them", () => {
+    const list = "    1     0\n   10     1\n   20    10\n  300    20\n   40     1\n"
+    expect(descendantsOf(list, 10)).toEqual([20, 300])
   })
 })
 
