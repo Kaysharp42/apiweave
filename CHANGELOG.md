@@ -20,6 +20,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **The MCP launcher signs in only to APIWeave itself.** It asks the app for a proof first, so another program on the same port gets nothing.
 - **A workspace saved by a newer version says so in fewer words**, in the app and in `apiweave run`: `This was saved by a newer version. Update APIWeave.` It no longer says `written by a newer APIWeave` or lists the format versions.
 
+### Security
+
+- The updater uses `semver` 7.8.6, which closes a denial-of-service advisory about reading version ranges. The updater only reads and compares version numbers, so it was not open to it.
+
 ## [1.8.0] — 2026-12-28
 
 ### Added
