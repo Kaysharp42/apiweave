@@ -1522,6 +1522,9 @@ export const webInterface = {
   copySignInLink: (): Promise<void> =>
     getWebInterfaceBridge()?.copySignInLink().catch(unwrapRemoteError) ??
     webInterfaceDesktopOnly(),
+  setSignInRequired: (required: boolean): Promise<WebInterfaceStatus> =>
+    getWebInterfaceBridge()?.setSignInRequired(required).catch(unwrapRemoteError) ??
+    webInterfaceDesktopOnly(),
 } as const;
 
 function getBrowserBridge(): BrowserBridge | undefined {

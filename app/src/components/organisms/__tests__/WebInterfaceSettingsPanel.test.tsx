@@ -10,20 +10,35 @@ vi.mock("../../../utils/apiweaveClient", () => ({
     isAvailable: () => true,
     getStatus: vi.fn(),
     setEnabled: vi.fn(),
+    setSignInRequired: vi.fn(),
     openInBrowser: vi.fn().mockResolvedValue(undefined),
     copySignInLink: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
-const OFF = { enabled: false, url: null, previousUrl: null };
+const OFF = { enabled: false, signInRequired: true, url: null, previousUrl: null };
 const MOVED = {
   enabled: true,
+  signInRequired: true,
   url: "http://apiweave.localhost:47280",
   previousUrl: "http://apiweave.localhost",
 };
 
 describe("WebInterfaceSettingsPanel", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("requires confirmation before allowing access by address alone", async () => {
+    vi.mocked(webInterface.getStatus).mockResolvedValue(MOVED);
+    vi.mocked(webInterface.setSignInRequired).mockResolvedValue({ ...MOVED, signInRequired: false });
+    const user = userEvent.setup();
+    render(<WebInterfaceSettingsPanel />);
+    await user.click(await screen.findByRole("switch", { name: "Require sign-in" }));
+    expect(webInterface.setSignInRequired).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Allow without sign-in" }));
+    expect(webInterface.setSignInRequired).toHaveBeenCalledWith(false);
+    expect(await screen.findByText("Sign-in is off")).toBeInTheDocument();
+    expect(screen.queryByText("Copy sign-in link")).toBeNull();
+  });
 
   it("offers a one-time sign-in link separately from the address and default browser", async () => {
     vi.mocked(webInterface.getStatus).mockResolvedValue(MOVED);

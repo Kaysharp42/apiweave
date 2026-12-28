@@ -87,6 +87,7 @@ export class WebHost {
   private readonly sessions: WebSessionStore
   private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
   private readonly tabs = new Map<WebSocket, InterfaceClient>()
+  private readonly temporaryTabs = new Set<WebSocket>()
   /** Asked once, when the connection opens. */
   private readonly ownUser = new WeakMap<Duplex, Promise<boolean>>()
   private listener: LoopbackListener | null = null
@@ -109,6 +110,7 @@ export class WebHost {
 
   /** Closes every connection at once; `signOut` also ends every browser's session. */
   async stop(options: { readonly signOut: boolean }): Promise<void> {
+    this.sessions.setSignInRequired(true)
     if (options.signOut) this.sessions.signOutAll()
     const servers = this.listener?.servers ?? []
     this.listener = null
@@ -131,10 +133,24 @@ export class WebHost {
     return this.previousPort === null ? null : this.originOf(this.previousPort)
   }
 
+  get signInRequired(): boolean {
+    return this.sessions.automaticSession === null
+  }
+
+  setSignInRequired(required: boolean): void {
+    if (this.listener === null) throw new Error("The web interface is not running")
+    if (required === this.signInRequired) return
+    this.sessions.setSignInRequired(required)
+    if (required) {
+      for (const socket of this.temporaryTabs) socket.terminate()
+    }
+  }
+
   /** A link that signs in whichever browser opens it first, for one minute. */
   signInUrl(): string {
     const url = this.url()
     if (url === null) throw new Error("The web interface is not running")
+    if (!this.signInRequired) return url
     return `${url}${SIGN_IN_PATH}?code=${this.sessions.createCode()}`
   }
 
@@ -192,12 +208,20 @@ export class WebHost {
     const url = requestUrl(req)
     if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
     if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText))
-    if (url.pathname === WEB_SESSION_PATH || url.pathname === WEB_INVOKE_PATH) {
-      if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
-      if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
+    if (url.pathname === WEB_SESSION_PATH) {
+      if (!this.sessions.isSignedIn(bearerToken(req))) {
+        const token = this.sessions.automaticSession
+        if (token === null) throw new HttpError(401, "This browser is signed out")
+        if (req.method !== "POST" || !this.isOwnOrigin(req)) throw new HttpError(403, "Requests from other sites are refused")
+        return sendJson(res, 200, { token })
+      }
       res.writeHead(204)
       res.end()
       return
+    }
+    if (url.pathname === WEB_INVOKE_PATH) {
+      if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
+      return this.invoke(req, res)
     }
     // The app's own files, the same in every copy of APIWeave. They hold nothing of the user's.
     if (req.method !== "GET") throw new HttpError(405, "Method not allowed")
@@ -262,6 +286,7 @@ export class WebHost {
       send: (channel, payload) => deliver(socket, JSON.stringify({ channel, payload })),
     }
     this.tabs.set(socket, tab)
+    if (token === this.sessions.automaticSession) this.temporaryTabs.add(socket)
     socket.on("message", (data) => {
       const request = callSchema.safeParse(parseJson(String(data)))
       if (!request.success) {
@@ -282,6 +307,7 @@ export class WebHost {
     })
     socket.on("close", () => {
       this.tabs.delete(socket)
+      this.temporaryTabs.delete(socket)
       this.options.calls.closed(tab)
     })
   }
