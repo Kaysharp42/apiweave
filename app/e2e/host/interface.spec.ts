@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -254,4 +255,43 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
   expect([...seen.unanswered]).toEqual([]);
   expect(seen.refused).toEqual([]);
   expect(seen.errors).toEqual([]);
+});
+
+test("a page that lost a host whose sign-ins end with it sends no sign-in to its port until the person asks", async ({ page }) => {
+  const own = await startHostProgram(dir, path.join(dir, "lost"), path.resolve("dist/renderer"), { HOST_SIGN_INS_END_WITH_HOST: "1" });
+  const reached: string[] = [];
+  // Something else on the port, which notes every request that carries a sign-in. A page may still
+  // ask it for a font or an image, which carry none.
+  const other = http.createServer((request, response) => {
+    if (request.headers.authorization !== undefined) reached.push(`${request.method} ${request.url}`);
+    response.writeHead(503).end();
+  });
+  other.on("upgrade", (request, socket) => {
+    reached.push(`upgrade ${request.url}`);
+    socket.destroy();
+  });
+  try {
+    await page.goto(own.link);
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    // Quiet first: a request already on its way cannot be called back.
+    await page.waitForLoadState("networkidle");
+    own.child.kill("SIGKILL");
+    await own.exited;
+    await new Promise<void>((resolve) => other.listen(Number(new URL(own.link).port), "127.0.0.1", resolve));
+
+    const lost = page.getByText("Changes can't be saved. Run the program again.");
+    await expect(lost).toBeVisible();
+    // Several times as long as a page that retries by itself waits between tries.
+    await page.waitForTimeout(7_000);
+    expect(reached).toEqual([]);
+
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("Still not connected to Zed")).toBeVisible();
+    expect(reached).toEqual(["upgrade /api/events"]);
+    await expect(lost).toBeVisible();
+  } finally {
+    own.child.kill("SIGKILL");
+    other.closeAllConnections();
+    other.close();
+  }
 });

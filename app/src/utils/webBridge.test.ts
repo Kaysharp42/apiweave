@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { WEB_SIGN_INS_END_META } from "@shared/constants/webInterface";
 import { agents, git, onAgentWrite, onRunStarted } from "./apiweaveClient";
 import { installWebBridge } from "./webBridge";
 
@@ -58,6 +60,35 @@ describe("installWebBridge", () => {
     sockets[1]?.onopen?.();
 
     expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
+  });
+
+  it("sends nothing after it lost a host whose sign-ins end with it, until the person asks", async () => {
+    const meta = document.createElement("meta");
+    meta.name = WEB_SIGN_INS_END_META;
+    meta.content = "Run the program again.";
+    document.head.append(meta);
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    const refetch = vi.fn();
+    onAgentWrite(refetch);
+    try {
+      sockets[0]?.onopen?.();
+      sockets[0]?.onclose?.();
+      vi.advanceTimersByTime(60_000);
+      expect(sockets).toHaveLength(1);
+      await expect(window.__APIWEAVE_IPC__?.invoke("workflows", "list", undefined)).rejects.toThrow("not running");
+      expect(fetched).not.toHaveBeenCalled();
+
+      const shown = vi.mocked(toast.error).mock.lastCall?.[1];
+      expect(shown?.description).toContain("Run the program again.");
+      (shown?.action as { onClick(event: { preventDefault(): void }): void }).onClick({ preventDefault: () => undefined });
+      expect(sockets).toHaveLength(2);
+      sockets[1]?.onopen?.();
+      expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
+    } finally {
+      meta.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("sends privileged calls in order once connected, and settles each by its answer", async () => {

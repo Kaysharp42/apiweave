@@ -17,7 +17,7 @@ import {
   UPDATE_STATUS_CHANGED_CHANNEL,
 } from "../../core/ipc/channels";
 import { attachWebOutput, reattachWebOutput } from "./webAgentOutput";
-import { call, connect, emit, NOT_RUNNING, subscribe } from "./webConnection";
+import { call, connect, connectionGivenUp, emit, NOT_RUNNING, subscribe } from "./webConnection";
 import { sessionHeaders } from "./webSession";
 
 /** The lists every page refetches after an agent's write, and so after a gap in events. */
@@ -39,6 +39,7 @@ async function invoke(
   action: string,
   payload: unknown,
 ): Promise<ContractResult<unknown>> {
+  if (connectionGivenUp()) throw new Error(NOT_RUNNING);
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
     headers: { ...sessionHeaders(), "Content-Type": "application/json" },

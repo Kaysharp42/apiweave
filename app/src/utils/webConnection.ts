@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import {
   WEB_EVENTS_PATH,
   WEB_EVENTS_PROTOCOL,
+  WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
 import { offers } from "./offers";
@@ -31,6 +32,10 @@ const waiting: string[] = [];
 let socket: WebSocket | null = null;
 let open = false;
 let lastCall = 0;
+let givenUp = false;
+
+/** The host was lost, and it is one the page asks the person about before it sends anything again. */
+export const connectionGivenUp = (): boolean => givenUp;
 
 export function emit(channel: string, payload: unknown): void {
   for (const listener of [...(listeners.get(channel) ?? [])]) listener(payload);
@@ -88,7 +93,33 @@ function dropCalls(): void {
   }
 }
 
-/** Opens the socket, and opens it again for as long as the page is open. */
+/**
+ * For a host whose sign-ins end with it, what that host says to do to get back.
+ * Such a page does not reconnect by itself: after a lost connection it sends
+ * nothing until the person asks.
+ */
+function toldToReturn(): string | null {
+  return document.querySelector(`meta[name="${WEB_SIGN_INS_END_META}"]`)?.getAttribute("content") ?? null;
+}
+
+function askToConnect(onReconnected: () => void, told: string, retried: boolean): void {
+  toast.error(`${retried ? "Still not" : "Not"} connected to ${appName()}`, {
+    id: CONNECTION_TOAST,
+    description: `Changes can't be saved. ${told || "Open this page from Settings › Web interface in the desktop app."}`,
+    duration: Infinity,
+    dismissible: false,
+    action: {
+      label: "Try again",
+      onClick: (event) => {
+        // The toast stays until a connection opens.
+        event.preventDefault();
+        if (socket === null) connect(onReconnected, true);
+      },
+    },
+  });
+}
+
+/** Opens the socket, and opens it again when it closes: by itself, or for some hosts when the person asks. */
 export function connect(onReconnected: () => void, reconnecting = false): void {
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
@@ -96,6 +127,7 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
   socket = opening;
   opening.onopen = () => {
     open = true;
+    givenUp = false;
     for (const message of waiting.splice(0)) opening.send(message);
     if (!reconnecting) return;
     toast.dismiss(CONNECTION_TOAST);
@@ -109,6 +141,12 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
     open = false;
     socket = null;
     dropCalls();
+    const told = toldToReturn();
+    if (told !== null) {
+      givenUp = true;
+      askToConnect(onReconnected, told, reconnecting && !wasOpen);
+      return;
+    }
     if (wasOpen || !reconnecting) {
       toast.error(`Not connected to ${appName()}`, {
         id: CONNECTION_TOAST,

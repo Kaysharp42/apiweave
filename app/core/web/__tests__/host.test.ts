@@ -134,6 +134,21 @@ beforeEach(async () => {
 afterEach(() => host.stop({ signOut: false }))
 
 describe("WebHost access", () => {
+  it("tells the page that its sign-ins end with the host, whether or not it names what it offers", async () => {
+    const page = async (extra: Partial<WebHostOptions>): Promise<string> => {
+      await host.stop({ signOut: false })
+      host = createHost([], { serveFile: async () => new Response("<head></head>", { headers: { "Content-Type": "text/html" } }), ...extra })
+      await host.start()
+      return (await send("/")).body
+    }
+    const told = '<meta name="apiweave-sign-ins-end" content="Run &#34;it&#34; again.">'
+
+    const own = await page({ signInsEndWithHost: true, signedOutText: 'Run "it" again.' })
+    expect(own).toBe(`<head>${told}</head>`)
+    expect(await page({ signInsEndWithHost: true, signedOutText: 'Run "it" again.', offers: [] })).toContain(told)
+    expect(await page({ offers: [] })).not.toContain("apiweave-sign-ins-end")
+  })
+
   it("tells a browser that is not signed in how to, and gives it nothing of the user's", async () => {
     expect(await session({})).toBe(401)
     expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("Open in browser")

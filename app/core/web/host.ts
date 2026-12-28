@@ -11,6 +11,7 @@ import {
   WEB_NAME_META,
   WEB_OFFERS_META,
   WEB_SESSION_PATH,
+  WEB_SIGN_INS_END_META,
   WEB_SIGNED_OUT_PATH,
   type HostFeature,
 } from "@shared/constants/webInterface"
@@ -276,15 +277,20 @@ export class WebHost {
       if (value !== null) res.setHeader(name, value)
     }
     res.writeHead(file.status)
-    const { offers } = this.options
-    if (offers === undefined || file.headers.get("Content-Type")?.startsWith("text/html") !== true) {
+    const { offers, signInsEndWithHost, signedOutText } = this.options
+    if ((offers === undefined && !signInsEndWithHost) || file.headers.get("Content-Type")?.startsWith("text/html") !== true) {
       res.end(Buffer.from(await file.arrayBuffer()))
       return
     }
-    const name = asText(appName())
-    const metas = `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
-    // Functions, so that a `$` in the name is not read as part of the replacement.
-    res.end((await file.text()).replace("<head>", () => `<head>${metas}`).replace(/<title>[^<]*<\/title>/, () => `<title>${name}</title>`))
+    let text = await file.text()
+    let metas = signInsEndWithHost ? `<meta name="${WEB_SIGN_INS_END_META}" content="${asText(signedOutText ?? "")}">` : ""
+    // Functions, so that a `$` in what the host says is not read as part of the replacement.
+    if (offers !== undefined) {
+      const name = asText(appName())
+      metas += `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
+      text = text.replace(/<title>[^<]*<\/title>/, () => `<title>${name}</title>`)
+    }
+    res.end(text.replace("<head>", () => `<head>${metas}`))
   }
 
   private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
