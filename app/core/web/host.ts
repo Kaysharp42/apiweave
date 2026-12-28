@@ -224,7 +224,7 @@ export class WebHost {
       return
     }
     if (url.pathname === WEB_INVOKE_PATH) {
-      if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
+      this.requireSession(req)
       return this.invoke(req, res)
     }
     // The app's own files, the same in every copy of APIWeave. They hold nothing of the user's.
@@ -244,10 +244,16 @@ export class WebHost {
     sendPage(res, 200, csp, html)
   }
 
+  private requireSession(req: http.IncomingMessage): void {
+    if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
+  }
+
   private async invoke(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     if (req.method !== "POST") throw new HttpError(405, "Method not allowed")
     if (!this.isOwnOrigin(req)) throw new HttpError(403, "Requests from other sites are refused")
     const body = await readBody(req)
+    // The body can take minutes to arrive, and the session can end meanwhile.
+    this.requireSession(req)
     // JSON drops a call's `payload: undefined`, which the schema wants present.
     const request = invokeRequestSchema.safeParse({ payload: undefined, ...(body as object) })
     if (!request.success) throw new HttpError(400, "Malformed request")

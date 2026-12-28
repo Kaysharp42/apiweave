@@ -32,6 +32,8 @@ On a trusted computer, turn off **Require sign-in** in the desktop app and confi
 
 Turn **Require sign-in** back on to disconnect temporary sessions. Quitting APIWeave or stopping the web interface also restores the requirement. Closing the window to the tray leaves access open. Previously signed-in profiles keep their normal sessions until they expire or you turn off the web interface.
 
+What was changed while sign-in was off stays, such as settings, agents or a token for MCP that was read, so look through them if somebody else could have used it.
+
 ## The address
 
 APIWeave takes the first of these it can get, and shows the result under **Address**:
