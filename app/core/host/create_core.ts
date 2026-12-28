@@ -207,7 +207,6 @@ export function createCore(options: CoreOptions) {
     onRunsDeleted: () => publishDataRefresh({ domain: "workflows", action: "clearRunHistory" }),
     log: (message) => bootstrapLog.warn(message),
   })
-  storageService.start()
   const runArtifacts = new RunArtifactRepository(database.kvStore)
   const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
   const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
@@ -236,6 +235,8 @@ export function createCore(options: CoreOptions) {
   // secret is orphaned (intentional — never auto-regenerate).
   const masterKek = openSecretsKey(secretStore)
   if (masterKek === null) return null
+  // Its timers start only once nothing can refuse the start: a host that was refused has nothing to stop them with.
+  storageService.start()
   const secretService = new SecretService(secretStore, scopeResolver, environments, masterKek)
 
   // Runner: in-process scheduler drives the executor.
@@ -531,12 +532,12 @@ export function createCore(options: CoreOptions) {
     },
     (workspaceId) => pendingLayouts?.flush((workflowId) => workflows.getById(workflowId)?.workspaceId === workspaceId),
     secretStore,
+    stop,
   )
   gitSync = sync
 
   return {
-    workspaces, collections, workflows, environments, nodePresets, workspaceGit, agents, agentGuard, agentRunApprovals,
-    scopeResolver, secretStore, secretService, http, clock, runEvents, scheduler, pendingLayouts, browsersDir, browserLaunch,
+    workspaces, collections, workflows, workspaceGit, agents, agentGuard, agentRunApprovals, scopeResolver, clock, runEvents, scheduler, pendingLayouts, browsersDir, browserLaunch,
     networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync,
   }
 }

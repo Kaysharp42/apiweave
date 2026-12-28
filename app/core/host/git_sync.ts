@@ -64,12 +64,13 @@ export function createGitSync(
   busyWith: (workspaceId: string) => string | null,
   settleEdits: (workspaceId: string) => void,
   secrets: SecretRepository,
+  stop: AbortSignal | undefined,
 ): GitSyncService {
   const hooksDir = hooksDirOf(userDataPath)
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
     cloneRoot: path.join(userDataPath, "git"),
-    git: new GitService({ hooksDir }),
+    git: new GitService({ hooksDir, stop }),
     repositories,
     // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
     treeWork: new TreeWorkerClient(() => new Worker(workerFile)),

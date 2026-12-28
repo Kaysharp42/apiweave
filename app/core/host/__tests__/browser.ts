@@ -6,6 +6,7 @@ import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INVOKE_PATH, WEB_SESSION_PATH
 export interface Reply {
   readonly status: number
   readonly body: string
+  readonly headers: http.IncomingHttpHeaders
 }
 
 /** A request as a browser at `origin` sends it. `.localhost` is this computer, which Node does not know. */
@@ -17,7 +18,7 @@ export function send(origin: string, path: string, options: { method?: string; h
       (response) => {
         let body = ""
         response.on("data", (chunk) => (body += String(chunk)))
-        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }))
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body, headers: response.headers }))
       },
     )
     request.on("error", reject)

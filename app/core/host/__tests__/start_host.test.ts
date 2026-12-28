@@ -1,7 +1,12 @@
 import fs from "node:fs"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { GitSyncService } from "../../git/git_sync_service"
+import { BrowserRecordingService, StorageService } from "../../services"
+import { WEB_CONTENT_SECURITY_POLICY } from "../../web/content_security"
+import { WebHost } from "../../web"
 import { PrivilegedCalls } from "../privileged_calls"
 import { startHost, type Host, type HostOptions } from "../start_host"
 import { send, signIn } from "./browser"
@@ -15,6 +20,7 @@ beforeAll(() => {
 })
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.stop()))
+  vi.restoreAllMocks()
 })
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
@@ -149,5 +155,89 @@ describe("a host of the web interface", () => {
     // The word the desktop app has for a run it was quit under.
     const again = await signIn((await start("stopped")).signInUrl())
     expect(await again.invoke("runs", "get", { workspaceId, runId })).toMatchObject({ status: "interrupted" })
+  })
+
+  // Windows has no such modes: a folder under the user's profile is the user's.
+  it.skipIf(process.platform === "win32")("keeps what it stores from the other users of the computer", async () => {
+    const mode = (file: string) => (fs.statSync(file).mode & 0o777).toString(8)
+    const mask = process.umask(0o022)
+    try {
+      const made = path.join(dir, "made")
+      await start("made")
+      expect([mode(made), mode(path.join(made, "apiweave.db")), mode(path.join(made, "apiweave.db-wal"))]).toEqual(["700", "600", "600"])
+
+      // A folder that was there stays as it is, and what holds data in it is private all the same.
+      const there = path.join(dir, "there")
+      fs.mkdirSync(there)
+      await start("there")
+      const held = ["apiweave.db", "apiweave.db-wal", "git", "backups"].map((name) => mode(path.join(there, name)))
+      expect([mode(there), ...held]).toEqual(["755", "600", "600", "700", "700"])
+    } finally {
+      process.umask(mask)
+    }
+  })
+
+  it("sends the page with its policy, and starts version history", async () => {
+    const started = vi.spyOn(GitSyncService.prototype, "start")
+    const host = await start("page")
+    const page = await send(new URL(host.signInUrl()).origin, "/")
+    expect(page.headers["content-security-policy"]).toBe(WEB_CONTENT_SECURITY_POLICY)
+    expect(started).toHaveBeenCalledOnce()
+  })
+
+  it("lets the recording tab answer before it is cut off, and leaves nothing open when it stops", async () => {
+    let tabDuringShutdown: number | undefined
+    const end = BrowserRecordingService.prototype.shutdown
+    const host = await start("ending")
+    const browser = await signIn(host.signInUrl())
+    const recording = vi.spyOn(BrowserRecordingService.prototype, "shutdown").mockImplementation(async function (this: BrowserRecordingService) {
+      tabDuringShutdown = await browser.session()
+      return end.call(this)
+    })
+    const storage = vi.spyOn(StorageService.prototype, "dispose")
+    await host.stop()
+    expect(recording).toHaveBeenCalledOnce()
+    expect(tabDuringShutdown).toBe(204)
+    expect(storage).toHaveBeenCalledOnce()
+    // Closed, not left: SQLite removes its write log with the last connection.
+    expect(fs.existsSync(path.join(dir, "ending", "apiweave.db-wal"))).toBe(false)
+  })
+
+  it("leaves nothing open when it cannot start, so that it can be started again", async () => {
+    const storage = vi.spyOn(StorageService.prototype, "start")
+    const wal = path.join(dir, "broken", "apiweave.db-wal")
+    fs.mkdirSync(path.join(dir, "broken"))
+    fs.writeFileSync(path.join(dir, "broken", "keyfile.json"), "damaged")
+    await expect(start("broken")).rejects.toThrow("corrupt")
+    expect(fs.existsSync(wal)).toBe(false)
+    expect(storage).not.toHaveBeenCalled()
+    fs.rmSync(path.join(dir, "broken", "keyfile.json"))
+
+    // One that fails late, when everything else is running already.
+    const disposed = [vi.spyOn(StorageService.prototype, "dispose"), vi.spyOn(GitSyncService.prototype, "dispose")]
+    vi.spyOn(WebHost.prototype, "start").mockRejectedValueOnce(new Error("no port"))
+    await expect(start("broken")).rejects.toThrow("no port")
+    for (const spy of disposed) expect(spy).toHaveBeenCalledOnce()
+    expect(fs.existsSync(wal)).toBe(false)
+
+    await expect(start("broken")).resolves.toBeDefined()
+  })
+
+  it("ends a sign-in that waits for the browser when it stops", async () => {
+    let opened = ""
+    const host = await start("oauth", { openExternal: async (url) => void (opened = url) })
+    const browser = await signIn(host.signInUrl())
+    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+    const oauth2 = { grantType: "authorization_code", authorizationUrl: "http://127.0.0.1:9/authorize", tokenUrl: "http://127.0.0.1:9/token", clientId: "c", tokenSecret: "{{secrets.TOKEN}}" }
+    void browser.call("oauth:authorize", { workspaceId, environmentId: null, oauth2 }).catch(() => undefined)
+    await vi.waitFor(() => expect(opened).not.toBe(""))
+    const callback = Number(new URL(new URL(opened).searchParams.get("redirect_uri")!).port)
+
+    await host.stop()
+    const refused = await new Promise<string>((resolve) => {
+      const socket = net.connect(callback, "127.0.0.1", () => resolve("still listening"))
+      socket.on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? ""))
+    })
+    expect(refused).toBe("ECONNREFUSED")
   })
 })
