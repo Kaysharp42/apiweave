@@ -103,7 +103,10 @@ The launcher removes that ordering: the agent starts it, so it is always there.
   on the same connection, that it knows the token. Another program on the port
   is sent neither the token nor the call. If the launcher says that what answers
   cannot prove it, quit APIWeave and open it again. A call whose proof does not
-  come in time is not sent either, and the agent is told to try again.
+  come in time is not sent either, and the agent is told to try again. The
+  launcher must run on the same computer and network as APIWeave: behind a port
+  forward, or in a container with a network of its own, the proof does not
+  match.
 - **It reconnects.** A session the app closed, because it was idle or because
   APIWeave restarted, is reopened on the next request, along with the agent's
   resource subscriptions. A read is retried on the new session. A write is not

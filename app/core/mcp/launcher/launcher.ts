@@ -226,7 +226,8 @@ export class McpLauncher {
     try {
       await app.send(request)
     } catch (error) {
-      const failure = sendFailure(error)
+      // Aborted while the launcher is open: another call gave the session up, with this one still on it.
+      const failure = !this.closed && error instanceof Error && error.name === "AbortError" ? "dropped" : sendFailure(error)
       if (failure === "late") {
         // The session stays for the calls still running on it, unless the app has since moved.
         if (this.hasMoved()) this.dropApp(app)
@@ -301,6 +302,7 @@ export class McpLauncher {
         (this.unprovenPort === null
           ? "Open APIWeave and check that Settings → MCP server is on."
           : `Something answers on port ${this.unprovenPort} without proving that it is APIWeave, so nothing was sent to it. ` +
+            "The launcher must run on the same computer and network as APIWeave. " +
             "If APIWeave is running, quit it and open it again, then check that Settings → MCP server is on."),
     )
   }
