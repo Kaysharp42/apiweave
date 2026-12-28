@@ -34,6 +34,12 @@ export const WEB_OFFERS_META = "apiweave-offers"
 export const WEB_NAME_META = "apiweave-name"
 
 /**
+ * The page's `<meta>` from a host whose sign-ins end with it, with what that host says to do to get
+ * back. A page with it sends nothing after it loses its host, until the person asks.
+ */
+export const WEB_SIGN_INS_END_META = "apiweave-sign-ins-end"
+
+/**
  * What a host may do without. The page shows nothing of what its host does not offer.
  * `auto-commit-start` is only how history starts: without it, **Commit automatically** is still there to turn on.
  */

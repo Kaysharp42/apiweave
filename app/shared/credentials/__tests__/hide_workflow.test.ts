@@ -199,9 +199,57 @@ describe("hideWorkflowCredentials", () => {
     config(node)
     expect(performance.now() - started).toBeLessThan(2000)
   })
+
+  const long = "e".repeat(20_000_000)
+  it.each([
+    ["a login", { url: `https://${long}@x.test` }, "https://<R>@x.test"],
+    ["a login inside a text", { body: `see //${long}@x.test` }, "see //<R>@x.test"],
+    ["a value in an address", { url: `https://x.test/?token=${long}` }, "https://x.test/?token=<R>"],
+    ["a value in a text", { body: `see /a?token=${long}` }, "see /a?token=<R>"],
+    ["what is written on to a reference", { body: `{"password": {{a}}${long}}` }, `{"password": "<R>"}`],
+  ])("reads %s of millions of characters", (_, node, expected) => {
+    // Not `toEqual`, which would print the whole text.
+    expect(config(node) === json({ nodes: [{ config: Object.fromEntries(Object.keys(node).map((key) => [key, expected])) }] })).toBe(true)
+  })
 })
 
 describe("hideCredentialShapes", () => {
+  const F = "Nvtd0".repeat(8)
+  const shapes = (text: string): string => hideCredentialShapes(text, "<R>")
+  // Built here, so that no scanner of this repository takes a test for a key.
+  const BEGIN = ["-----BEGIN", "PRIVATE", "KEY-----"]
+
+  it.each([
+    `glpat-${F.slice(0, 20)}`,
+    `npm_${F.slice(0, 36)}`,
+    `AIza${F.slice(0, 35)}`,
+    `ASIA${F.slice(0, 16).toUpperCase()}`,
+    `Bearer abcd/${F}+x~y==`,
+    `Bearer 1abc/${F}`,
+    `eyJ${F}..${F}.${F}.${F}`,
+    `eyJ${F}.${F}.${F}.${F}.${F}`,
+  ])("hides %s whole", (key) => {
+    expect(shapes(`a ${key} b`)).toBe("a <R> b")
+  })
+
+  it.each([
+    "npm_config_user_agent=npm",
+    "ASIAPACIFICOPERATION",
+    "bearer and/or a cookie",
+    `AIza${F}`,
+  ])("keeps %s", (text) => {
+    expect(shapes(text)).toBe(text)
+  })
+
+  it.each([
+    ["in a form body, with +", `key=${BEGIN.join("+")}%0A${F}%2B${F}%3D`],
+    ["in a form body, with %20", `key=${BEGIN.join("%20")}%0A${F}`],
+    ["encrypted, in a form body", `key=${BEGIN.join("+")}%0D%0AProc-Type%3A+4%2CENCRYPTED%0D%0ADEK-Info%3A+AES%2C0F%0D%0A%0D%0A${F}`],
+    ["right behind a certificate", `-----END CERTIFICATE-----${BEGIN.join(" ")}\n${F}`],
+  ])("hides a private key %s", (_, text) => {
+    expect(shapes(text)).not.toContain("Nvtd0")
+  })
+
   it("reads a run of millions of characters, and finds the keys in it and after it", () => {
     const run = "e".repeat(20_000_000)
     expect(hideCredentialShapes(`${run} eyJ${X}.${X}.${X}`, "<R>") === `${run} <R>`).toBe(true)

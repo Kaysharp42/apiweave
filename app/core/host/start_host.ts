@@ -68,6 +68,12 @@ export interface HostOptions {
    */
   readonly memory?: HostMemory
   /**
+   * Sign-ins last only while the host runs: they are held in memory and never written, so each one
+   * ends with the process, however that ends. Absent: a sign-in lasts 30 days, also over a restart
+   * on the same port.
+   */
+  readonly signInsEndWithHost?: boolean
+  /**
    * `manual`: a workspace starts with **Commit automatically** off, and tracking
    * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
    */
@@ -237,6 +243,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
+      signInsEndWithHost: options.signInsEndWithHost === true,
       ...(memory === undefined ? {} : { remembered: memory.all }),
       // What a host registers never varies, so the page's other features are all absent.
       offers: [

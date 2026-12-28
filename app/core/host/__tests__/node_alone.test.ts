@@ -43,13 +43,30 @@ afterAll(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-async function startProgram(data: string) {
-  const host = await startHostProgram(dir, path.join(dir, data), path.join(dir, "interface"))
+async function startProgram(data: string, env: Readonly<Record<string, string>> = {}) {
+  const host = await startHostProgram(dir, path.join(dir, data), path.join(dir, "interface"), env)
   children.push(host.child)
   return host
 }
 
 describe("the web interface hosted by Node.js alone", () => {
+  it("refuses a sign-in after it was killed and started again, when sign-ins end with it", async () => {
+    const env = { HOST_SIGN_INS_END_WITH_HOST: "1" }
+    const first = await startProgram("sign-ins", env)
+    const browser = await signIn(first.link)
+    // Signed in: with a page memory the answer holds it.
+    expect(await browser.session()).toBe(200)
+    first.child.kill("SIGKILL")
+    await first.exited
+
+    const second = await startProgram("sign-ins", env)
+    // The same address, so only the sign-in can be what is refused.
+    expect(new URL(second.link).origin).toBe(browser.origin)
+    expect(await browser.session()).toBe(401)
+    second.stop()
+    await second.exited
+  })
+
   it("creates, changes and runs a workflow, keeps its history, and ends by itself when stopped", async () => {
     const host = await startProgram("data")
 

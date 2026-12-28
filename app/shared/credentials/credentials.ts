@@ -57,26 +57,43 @@ export function isSecretKey(key: string): boolean {
 // Credential shapes that must never leave the machine. Deliberately narrow:
 // request bodies and header values are workflow config, and a broad heuristic
 // (anything containing "token") empties the config it is meant to protect.
-const BEARER_CREDENTIAL_PATTERN = /\bbearer\s+[a-zA-Z0-9_.-]*[0-9_.-][a-zA-Z0-9_.-]*/i
+// A token of `/ + ~ =` too, but only a digit, `_`, `.` or `-` makes it one: "bearer and/or" is prose.
+const BEARER_CREDENTIAL_PATTERN = /\bbearer\s+[a-zA-Z~+/]*[0-9_.-][a-zA-Z0-9_.~+/-]*=*/i
 // Starts only at the head of a run, and only at its first `eyJ`: tried at every
 // `eyJ`, a long run of them takes quadratic time. `$1` is what stands before it.
 // The lookahead finds that `eyJ` and `\1` takes what it saw: a group repeated for
 // each character overflows the stack on a run of millions of them.
-const JWT_CREDENTIAL_PATTERN = /(?<![\w-])(?=([\w-]*?)eyJ)\1eyJ[\w-]+\.[\w-]+\.[\w-]+/
+// Three parts, or five when it is encrypted; the second is empty with `"alg":"dir"`.
+const JWT_CREDENTIAL_PATTERN = /(?<![\w-])(?=([\w-]*?)eyJ)\1eyJ[\w-]+\.[\w-]*\.[\w-]+(?:\.[\w-]+){0,2}/
+/** A space, as it stands in a text and in a form body. */
+const PEM_SPACE = /(?: |\+|%20)/.source
+/** A line break: real, written as `\n`, or percent-encoded as in a form body. */
+const PEM_BREAK = /(?:\\[rn]|%0[ADad]|[\r\n])/.source
 /**
  * A line such as `Proc-Type:` or `Comment:` above the text of a private key,
- * after a line break that is real or written as `\n`. It may hold a `-`.
+ * after a line break. It may hold a `-`.
  */
-const KEY_HEADER_LINE = /(?:[\t ]*(?:\\[rn]|[\r\n])){1,4}[\t ]*[A-Za-z][A-Za-z0-9-]{0,30}:[^\r\n]{0,1000}?(?=\\[rn]|[\r\n]|$)/
+const KEY_HEADER_LINE = `(?:[\\t ]*${PEM_BREAK}){1,4}[\\t ]*[A-Za-z][A-Za-z0-9-]{0,30}(?::|%3[Aa])[^\\r\\n]{0,1000}?(?=${PEM_BREAK}|$)`
 /** A private key in PEM, or a PGP private key block: its first line, its header lines and its text up to the next `-`. */
-const PRIVATE_KEY_PATTERN = new RegExp(`-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----(?:${KEY_HEADER_LINE.source}){0,16}[^-]*`)
+const PRIVATE_KEY_PATTERN = `-----BEGIN${PEM_SPACE}(?:[A-Z]{1,20}${PEM_SPACE}){0,4}PRIVATE${PEM_SPACE}KEY(?:${PEM_SPACE}BLOCK)?-----(?:${KEY_HEADER_LINE}){0,16}[^-]*`
 /**
- * Shapes a service gives only to its own keys, and private keys. Read by the masking, not by exports.
- * `{8}[\w-]*` and not `{8,}`, which overflows the stack on a run of millions.
+ * Prefixes a service gives only to its own keys. `{8}[\w-]*` and not `{8,}`, which
+ * overflows the stack on a run of millions. Where a prefix is also the start of
+ * ordinary names, such as `npm_config_…`, the whole form of the key is asked for.
  */
-const ISSUED_KEY_PATTERN = new RegExp(
-  `(?<![\\w-])()(?:(?:gh[pousr]_|github_pat_|xox[abprs]-|sk-(?:proj|ant)-|sk_test_)[\\w-]{8}[\\w-]*|AKIA[0-9A-Z]{16}(?![0-9A-Z])|${PRIVATE_KEY_PATTERN.source})`,
-)
+const PREFIXED_KEY_PATTERN = [
+  /(?:gh[pousr]_|github_pat_|glpat-|xox[abprs]-|sk-(?:proj|ant)-|sk_test_)[\w-]{8}[\w-]*/,
+  /npm_[A-Za-z0-9]{36}(?![\w-])/,
+  /AIza[\w-]{35}(?![\w-])/,
+  /AKIA[0-9A-Z]{16}(?![0-9A-Z])/,
+  // With a digit: `ASIA` also starts words in capitals.
+  /ASIA(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}(?![0-9A-Z])/,
+].map((pattern) => pattern.source).join("|")
+/**
+ * Keys with such a prefix, and private keys. Read by the masking, not by exports.
+ * A private key may stand right behind the `-----` of a certificate before it.
+ */
+const ISSUED_KEY_PATTERN = new RegExp(`()(?:(?<![\\w-])(?:${PREFIXED_KEY_PATTERN})|${PRIVATE_KEY_PATTERN})`)
 const STRIPE_LIVE_KEY_PATTERN = /\b(?:sk|pk)_live_[A-Za-z0-9_-]+\b/i
 /** True if a string holds a JSON Web Token. */
 export function containsJwt(value: string): boolean {
@@ -85,6 +102,15 @@ export function containsJwt(value: string): boolean {
 
 /** A `{{...}}` reference span. */
 export const REF_SPAN_RE = /\{\{[^{}]*\}\}/g
+
+/**
+ * The source of a pattern: a run of characters that are not in `ends`, in which a
+ * `{{…}}` reference counts as one, whatever it holds. A group is repeated only at
+ * a `{`: repeated for each character, it overflows the stack on a long run.
+ */
+export function runWithReferences(ends: string): string {
+  return `[^${ends}{]*(?:(?:\\{\\{[^{}]*\\}\\}|\\{(?!\\{[^{}]*\\}\\}))[^${ends}{]*)*`
+}
 
 /**
  * True if a string carries credential material once its `{{...}}` references

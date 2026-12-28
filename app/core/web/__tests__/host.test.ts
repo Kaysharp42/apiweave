@@ -22,7 +22,7 @@ let now: number
 const received: unknown[] = []
 const calls = { call: vi.fn<WebHostOptions["calls"]["call"]>(), closed: vi.fn<WebHostOptions["calls"]["closed"]>() }
 
-function createHost(ports: readonly number[] = [], remembered?: WebHostOptions["remembered"]): WebHost {
+function createHost(ports: readonly number[] = [], extra: Partial<WebHostOptions> = {}): WebHost {
   const router = new IpcRouter()
   router.register("secrets", "set", {
     input: z.object({ sealed: z.instanceof(Uint8Array) }),
@@ -51,7 +51,7 @@ function createHost(ports: readonly number[] = [], remembered?: WebHostOptions["
     now: () => now,
     serveFile: async (pathname) => new Response(`file ${pathname}`, { headers: { "Content-Type": "text/html" } }),
     state: { read: () => saved, write: (state) => (saved = state) },
-    ...(remembered === undefined ? {} : { remembered }),
+    ...extra,
   })
 }
 
@@ -134,6 +134,21 @@ beforeEach(async () => {
 afterEach(() => host.stop({ signOut: false }))
 
 describe("WebHost access", () => {
+  it("tells the page that its sign-ins end with the host, whether or not it names what it offers", async () => {
+    const page = async (extra: Partial<WebHostOptions>): Promise<string> => {
+      await host.stop({ signOut: false })
+      host = createHost([], { serveFile: async () => new Response("<head></head>", { headers: { "Content-Type": "text/html" } }), ...extra })
+      await host.start()
+      return (await send("/")).body
+    }
+    const told = '<meta name="apiweave-sign-ins-end" content="Run &#34;it&#34; again.">'
+
+    const own = await page({ signInsEndWithHost: true, signedOutText: 'Run "it" again.' })
+    expect(own).toBe(`<head>${told}</head>`)
+    expect(await page({ signInsEndWithHost: true, signedOutText: 'Run "it" again.', offers: [] })).toContain(told)
+    expect(await page({ offers: [] })).not.toContain("apiweave-sign-ins-end")
+  })
+
   it("tells a browser that is not signed in how to, and gives it nothing of the user's", async () => {
     expect(await session({})).toBe(401)
     expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("Open in browser")
@@ -166,7 +181,7 @@ describe("WebHost access", () => {
 
   it("tells what the host remembers on a signed-in GET only, not with the temporary token", async () => {
     await host.stop({ signOut: false })
-    host = createHost([], () => ({ lastWorkspaceSlug: "team" }))
+    host = createHost([], { remembered: () => ({ lastWorkspaceSlug: "team" }) })
     await host.start()
     host.setSignInRequired(false)
     const asked = (method: string, headers: Record<string, string>) => send(WEB_SESSION_PATH, { method, headers: { Origin: origin(), ...headers } })
@@ -223,6 +238,22 @@ describe("WebHost access", () => {
     host = createHost([stopped])
     await host.start()
     expect(await session({ Authorization: `Bearer ${token}` })).toBe(401)
+  })
+
+  it("writes no sign-in down when sign-ins end with it, and drops those written before", async () => {
+    const earlier = await signIn()
+    const stopped = port()
+    await host.stop({ signOut: false })
+    expect(JSON.parse(saved!).signedIn).toHaveLength(1)
+
+    host = createHost([stopped], { signInsEndWithHost: true })
+    await host.start()
+    expect(JSON.parse(saved!)).toEqual({ port: stopped, signedIn: [] })
+    expect(await session(earlier)).toBe(401)
+    const now = await signIn()
+    expect(await session(now)).toBe(204)
+    expect(JSON.parse(saved!)).toEqual({ port: stopped, signedIn: [] })
+    expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("A sign-in ends when APIWeave stops.")
   })
 
   // On Linux another user can read the sign-in link in the browser's arguments. Here the app is the one that runs as somebody else.
