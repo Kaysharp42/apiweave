@@ -490,16 +490,19 @@ function App() {
                 />
                 {/* The app-scoped settings — one page each, matched after the
                     static workspace-scoped paths above. */}
-                {offers("updates") && (
-                  <Route
-                    path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
-                    element={
+                <Route
+                  path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
+                  element={
+                    offers("updates") ? (
                       <WorkspacePageRoute>
                         <WhatsNewPage />
                       </WorkspacePageRoute>
-                    }
-                  />
-                )}
+                    ) : (
+                      // Its parent page is hidden too, and goes where hidden settings pages go.
+                      <Navigate to=".." relative="path" replace />
+                    )
+                  }
+                />
                 <Route
                   path="/:orgSlug/:workspaceSlug/settings/:section"
                   element={
