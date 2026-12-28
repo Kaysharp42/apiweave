@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setAppName } from "@shared/utils/appName"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { EnvironmentRepository, SecretRepository, WorkspaceRepository } from "../../repositories"
 import { ScopeResolver } from "../scope_resolver"
@@ -79,6 +80,18 @@ describe("authorizeWithPkce", () => {
 
     // One callback, then the listener is gone.
     await expect(fetch(query.get("redirect_uri")!)).rejects.toThrow()
+  })
+
+  it("writes the product's name on its callback page as text", async () => {
+    const browser = fakeBrowser()
+    setAppName("Z</title><b>")
+    try {
+      await authorizeWithPkce(new SafeHttp(), request(), { openExternal: browser.openExternal, now: () => 0 })
+    } finally {
+      setAppName(undefined)
+    }
+    await vi.waitFor(() => expect(browser.pages).toHaveLength(1))
+    expect(browser.pages[0]!.html).toContain("<title>Z&#60;/title&#62;&#60;b&#62;</title>")
   })
 
   it("refuses a callback whose state does not match, without exchanging the code", async () => {

@@ -146,7 +146,7 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
 }
 
 function callbackPage(message: string): string {
-  return `<!doctype html><meta charset="utf-8"><title>${appName()}</title><p>${escapeHtml(message)}</p>`
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(appName())}</title><p>${escapeHtml(message)}</p>`
 }
 
 function escapeHtml(text: string): string {

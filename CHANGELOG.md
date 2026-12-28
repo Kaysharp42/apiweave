@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
+- **A workspace saved by a newer version says so in fewer words**, in the app and in `apiweave run`: `This was saved by a newer version. Update APIWeave.` It no longer says `written by a newer APIWeave` or lists the format versions.
 
 ## [1.8.0] — 2026-12-28
 

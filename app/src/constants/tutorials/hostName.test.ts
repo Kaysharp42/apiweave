@@ -1,8 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-/** Where APIWeave is the name of a format, not of the product a host names. */
-const FORMAT = /APIWeave (workspace repository|workflow|1\.6)|newer APIWeave/g;
-
 // The texts are read when their modules load.
 describe("what a host that names the product shows", () => {
   afterAll(() => {
@@ -25,6 +22,6 @@ describe("what a host that names the product shows", () => {
 
     expect(texts.join("\n")).toContain("Zed");
     // Lower case is the command and the files, which keep their names.
-    expect(texts.filter((text) => /APIWeave/.test(text.replace(FORMAT, "")) || /desktop (app|UI|bundle|window)|%APPDATA%/i.test(text))).toEqual([]);
+    expect(texts.filter((text) => /APIWeave/.test(text) || /desktop (app|UI|bundle|window)|%APPDATA%/i.test(text))).toEqual([]);
   });
 });

@@ -53,7 +53,7 @@ export const versionHistoryChapter: TutorialChapter = {
             : "Click Track this workspace, then Commit now. The first commit holds the whole workspace.",
           detail:
             offers("web-interface")
-              ? `The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\${appName()} on Windows, ~/Library/Application Support/${appName()} on macOS and ~/.config/${appName()} on Linux. It is browsable with any git tool, and only ${appName()} should write there.`
+              ? `The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\APIWeave on Windows, ~/Library/Application Support/APIWeave on macOS and ~/.config/APIWeave on Linux. It is browsable with any git tool, and only ${appName()} should write there.`
               : `The repository is an ordinary git repository in the data folder, at git/<workspace id>/. Settings → About shows that folder. It is browsable with any git tool, and only ${appName()} should write there.`,
         },
         {
@@ -518,7 +518,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "The repository is empty or holds something other than a workspace. Check the URL, and choose the branch that holds the workspace with Choose branch….",
         },
         {
-          title: "Opening says the repository was written by a newer APIWeave",
+          title: "Opening says it was saved by a newer version",
           instruction:
             "It uses a format version this build does not read. Update the app.",
         },
@@ -600,7 +600,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "Stop tracking deletes this device's history, and tracking again starts a new one. Connecting the old repository then merges the two ways instead of refusing it: content the copies share passes silently, what only one copy has is kept, and a place both copies hold with different values is a conflict in this view.",
           detail:
-            "A repository holding a different workspace is still refused, naming it. Ids that differ only in letter case say to rename the workspace in the repository, and a repository a newer APIWeave wrote says to update the app.",
+            "A repository holding a different workspace is still refused, naming it. Ids that differ only in letter case say to rename the workspace in the repository, and one saved by a newer version says to update the app.",
         },
         {
           title: "Read the item list",

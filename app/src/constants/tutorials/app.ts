@@ -165,7 +165,7 @@ export const appChapter: TutorialChapter = {
         {
           title: "Recover from a failed startup",
           instruction:
-            `If startup fails, for example because the database was written by a newer APIWeave build, the app shows an ${appName()} could not start dialog that names the error, the log file and the data folder, then exits. Fix the cause it names, then relaunch the app.`,
+            `If startup fails, for example because the database was written by a newer ${appName()} build, the app shows an ${appName()} could not start dialog that names the error, the log file and the data folder, then exits. Fix the cause it names, then relaunch the app.`,
           detail:
             "The app opens the local database and secrets keyfile before any window appears, so a startup failure never leaves a blank window behind.",
         },
@@ -365,7 +365,7 @@ export const appChapter: TutorialChapter = {
       example: {
         caption: "What Copy diagnostics puts on the clipboard",
         language: "text",
-        code: `${appName()} 1.4.2\nElectron <version>\nChromium <version>\nNode <version>\nPlatform Windows (x64) · <build>\nData folder C:\\Users\\you\\AppData\\Roaming\\${appName()}`,
+        code: `${appName()} 1.4.2\nElectron <version>\nChromium <version>\nNode <version>\nPlatform Windows (x64) · <build>\nData folder C:\\Users\\you\\AppData\\Roaming\\APIWeave`,
       },
       expectedResult:
         `Closing the window leaves ${appName()} running in the tray, a sign-in starts it hidden when you asked for that, and you can quote the exact version, platform and data-folder path from About.`,

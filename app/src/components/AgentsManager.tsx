@@ -19,6 +19,7 @@ import { useAgentDockSelection } from "../hooks/useAgentDockControls";
 import { useKillSessionAction } from "../hooks/useKillSessionAction";
 import { describeError } from "../utils/describeError";
 import { formatTimestamp } from "../utils/formatTimestamp";
+import { appName } from "@shared/utils/appName";
 
 interface AgentsManagerProps {
   readonly className?: string;
@@ -111,8 +112,8 @@ export function AgentsManager({ className }: AgentsManagerProps) {
               strokeWidth={1.5}
             />
           }
-          title="Agents are not available here"
-          description="Coding agents run as local processes, so they are not available here."
+          title="Agents need the desktop app"
+          description={`Coding agents run as local processes, so they are only available in the ${appName()} desktop app.`}
         />
       </div>
     );

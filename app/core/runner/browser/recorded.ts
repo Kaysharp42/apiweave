@@ -98,8 +98,11 @@ const SUPPORTED_CHECKS: ReadonlySet<string> = new Set(["assertVisible", "assertT
 /** The recorder actions that act on an element. */
 const ON_ELEMENT_ACTIONS: ReadonlySet<string> = new Set(["click", "fill", "check", "uncheck", "hover", "select"])
 
-/** Messages shown once per recording for what it cannot turn into a step. */
-const WARNINGS = {
+/**
+ * Messages shown once per recording for what it cannot turn into a step. Made when one is said:
+ * a host names the product after this module has loaded.
+ */
+const warningTexts = () => ({
   popup: "The page opened a popup or a new tab. Browser steps drive one page, so nothing done there was recorded.",
   check: "Checks of a checkbox's state and of an ARIA snapshot are not supported by browser steps yet, so this one was not recorded. Use a visibility, text or value check instead.",
   passwordCheck: "A check on a password field was not recorded: it would have stored the password.",
@@ -120,12 +123,14 @@ const WARNINGS = {
   inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
   ambiguousTarget:
     `${appName()} could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.`,
-} as const
+}) as const
+
+type Warning = keyof ReturnType<typeof warningTexts>
 
 type Converted =
   | { readonly kind: "config"; readonly config: BrowserNodeData }
   | { readonly kind: "withheld" }
-  | { readonly kind: "skip"; readonly warning?: keyof typeof WARNINGS }
+  | { readonly kind: "skip"; readonly warning?: Warning }
 
 /** What a config that has been checked comes to: it is sent, or there is a reason it is not. */
 type CheckedResult = Exclude<Converted, { readonly kind: "withheld" }>
@@ -351,7 +356,7 @@ export class RecordingConverter {
   /** The step the last recorder action became, which an `updated` event replaces. Null when it became none. */
   private current: StepState | null = null
   private sawFirstPage: boolean
-  private readonly warned = new Set<keyof typeof WARNINGS>()
+  private readonly warned = new Set<Warning>()
   private unsetCount = 0
   /**
    * An upload was skipped and its `updated` events may still be arriving.
@@ -1010,9 +1015,9 @@ export class RecordingConverter {
     return name
   }
 
-  private warn(kind: keyof typeof WARNINGS, warnings: string[]): void {
+  private warn(kind: Warning, warnings: string[]): void {
     if (this.warned.has(kind)) return
     this.warned.add(kind)
-    warnings.push(WARNINGS[kind])
+    warnings.push(warningTexts()[kind])
   }
 }

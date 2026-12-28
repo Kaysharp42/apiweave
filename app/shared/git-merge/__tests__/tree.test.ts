@@ -302,7 +302,7 @@ describe("a tree the merge cannot read", () => {
   it("refuses a format the app does not know: a newer version is never merged over", () => {
     const newer = broken(FORMAT_FILE, fileText({ format: WORKSPACE_FORMAT, version: WORKSPACE_FORMAT_VERSION + 1 }))
 
-    expect(() => merge(newer, ourFiles)).toThrow(/newer APIWeave/)
+    expect(() => merge(newer, ourFiles)).toThrow(/newer version/)
   })
 
   it("treats an unreadable ancestor as no ancestor, not as an error", () => {

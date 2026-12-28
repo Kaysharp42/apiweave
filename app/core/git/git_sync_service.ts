@@ -249,7 +249,7 @@ const BRANCH_EDITED_MESSAGE = "The workspace kept changing, so nothing was merge
 const baseDivergedMessage = (base: string): string =>
   `${base} on this computer and on the remote have both changed. Open ${base} and sync it, then try again.`
 const OFFLINE_MESSAGE = "The remote could not be reached. Check the connection and try again."
-const MAIN_UNKNOWN_MESSAGE =
+const mainUnknownMessage = (): string =>
   `${appName()} has not yet been able to ask the remote which branch is this workspace's main one. Check the connection and try again.`
 const AUTHOR_NEEDED_MESSAGE = "Git needs a name and an email address to commit as. Add them, then try again."
 /** Hosts whose provider needs no account to be known. */
@@ -981,7 +981,7 @@ export class GitSyncService {
       if (!(error instanceof GitError)) throw error
       log.warn(`could not ask the remote of workspace ${workspaceId} for its main branch`, error)
     }
-    return this.repositories.workspaceGit.get(workspaceId)?.baseBranchKnown === false ? refuse("offline", MAIN_UNKNOWN_MESSAGE) : null
+    return this.repositories.workspaceGit.get(workspaceId)?.baseBranchKnown === false ? refuse("offline", mainUnknownMessage()) : null
   }
 
   /** Fetch, and give every branch's tips as they are now. */

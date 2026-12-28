@@ -279,7 +279,6 @@ export class WebHost {
       res.end(Buffer.from(await file.arrayBuffer()))
       return
     }
-    // Fixed words only, so there is nothing to escape.
     const name = asText(appName())
     const metas = `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
     // Functions, so that a `$` in the name is not read as part of the replacement.

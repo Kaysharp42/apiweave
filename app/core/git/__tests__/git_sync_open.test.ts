@@ -448,7 +448,7 @@ describe("GitSyncService.openFromGit", () => {
       const target = openHarness()
 
       await expect(target.sync.openFromGit(await publishFiles(target, "newer", files))).rejects.toThrow(
-        /\.apiweave\/format\.json: version: this repository was written by a newer APIWeave/,
+        /\.apiweave\/format\.json: version: This was saved by a newer version/,
       )
 
       expectNothingCreated(target)

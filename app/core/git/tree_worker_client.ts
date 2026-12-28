@@ -8,6 +8,8 @@ export interface TreeWorkerRequest {
   readonly id: number
   readonly op: "serialize" | "parse" | "merge"
   readonly args: readonly unknown[]
+  /** The worker is a thread of its own: it has to be told what the product is called. */
+  readonly name: string
 }
 
 export type TreeWorkerReply =
@@ -67,7 +69,7 @@ export class TreeWorkerClient implements GitTreeWork {
       if (this.disposed) throw new Error(closedMessage())
       const worker = this.worker ?? this.start()
       const id = ++this.lastId
-      worker.postMessage({ id, op, args } satisfies TreeWorkerRequest)
+      worker.postMessage({ id, op, args, name: appName() } satisfies TreeWorkerRequest)
       this.pending.set(id, { resolve, reject })
     })
   }

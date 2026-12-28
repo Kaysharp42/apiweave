@@ -560,7 +560,7 @@ export const organizeChapter: TutorialChapter = {
       summary:
         `Bring a Collection v2.1 and its environment into ${appName()} as a project, preview what becomes what, and create the secrets the import does not carry.`,
       outcome:
-        `You can turn a Postman collection into an ${appName()} project whose requests, folders, variables and checks survived the move.`,
+        `You can turn a Postman collection into a project in ${appName()} whose requests, folders, variables and checks survived the move.`,
       keywords: [
         "postman",
         "collection",
@@ -574,7 +574,7 @@ export const organizeChapter: TutorialChapter = {
       durationMinutes: 6,
       prerequisites: [
         "A collection exported from Postman as Collection v2.1, and optionally its environment.",
-        `An ${appName()} workspace to import into.`,
+        "A workspace to import into.",
       ],
       steps: [
         {

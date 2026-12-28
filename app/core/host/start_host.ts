@@ -73,14 +73,38 @@ export interface HostOptions {
    */
   readonly gitStart?: WorkspaceGitMode
   /**
-   * A name for the product and the path of an SVG file that stands for its logo
-   * and icon. Absent: APIWeave's. The name holds for the whole process.
+   * A name for the product, of at most 60 characters, and the path of an SVG file of at most 1 MB
+   * that stands for its logo and icon. Absent: APIWeave's. The name holds for the whole process,
+   * so one process runs hosts of one brand only.
    */
   readonly brand?: { readonly name: string; readonly logo: string }
 }
 
 /** Where the built interface has its logo and its icon. */
 const LOGO_PATHS: readonly string[] = ["/apiweave.svg", "/apiweave-small.svg", "/apiweave.png", "/favicon.ico"]
+
+const LOGO_HEADERS = {
+  "Content-Type": "image/svg+xml",
+  // Opened by its address the logo is a document of the interface's own origin, where it may do nothing.
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+}
+
+const MAX_NAME_CHARACTERS = 60
+const MAX_LOGO_BYTES = 1024 * 1024
+
+/** Whether the first element, after any prolog, comments and doctype, is `svg`. */
+const isSvg = (text: string): boolean =>
+  /^<svg[\s/>]/.test(text.replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(?:\[[^\]]*\])?[^>]*>/g, "").trimStart())
+
+/** The logo's bytes, once the name and the file are ones the pages can carry. */
+function readBrand({ name, logo }: NonNullable<HostOptions["brand"]>) {
+  if (name.trim() === "" || [...name].length > MAX_NAME_CHARACTERS || /\p{Cc}/u.test(name)) {
+    throw new Error(`brand.name must be 1 to ${MAX_NAME_CHARACTERS} characters, not only spaces, and without control characters`)
+  }
+  const bytes = readFileSync(logo)
+  if (bytes.length > MAX_LOGO_BYTES || !isSvg(bytes.toString("utf8"))) throw new Error(`brand.logo must be an SVG file of at most 1 MB: ${logo}`)
+  return bytes
+}
 
 export interface Host {
   /** A link that signs in whichever browser opens it first, for one minute. */
@@ -120,8 +144,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
   localhostName(options.name)
   // Older ones would start, then leave every network setting unapplied.
   if (!isSupportedNode()) throw new Error(`A host needs ${LOWEST_NODE}; this is Node.js ${process.versions.node}.`)
-  const logo = options.brand === undefined ? undefined : readFileSync(options.brand.logo)
-  setAppName(options.brand?.name)
+  const logo = options.brand === undefined ? undefined : readBrand(options.brand)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
   keepPrivate(dataDir)
@@ -145,6 +168,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
     database.close()
   }
 
+  // Not before the folder is open, so that a start that is refused changes nothing of a host that runs.
+  const nameBefore = setAppName(options.brand?.name)
   try {
     const publish = (channel: string, value: unknown): void => web?.publish(channel, value)
     const router = new IpcRouter({
@@ -210,7 +235,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       calls: { call: (client, channel, args) => calls.call(client, channel, args), closed: () => undefined },
       serveFile: async (pathname) =>
         logo !== undefined && LOGO_PATHS.includes(pathname)
-          ? new Response(logo, { headers: { "Content-Type": "image/svg+xml" } })
+          ? new Response(logo, { headers: LOGO_HEADERS })
           : rendererFile(interfaceDir, pathname, WEB_CONTENT_SECURITY_POLICY, diskFile),
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
@@ -234,6 +259,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     return { router, signInUrl: () => started.signInUrl(), stop: () => (stopped ??= close()) }
   } catch (error) {
     await close()
+    setAppName(nameBefore)
     throw error
   }
 }
