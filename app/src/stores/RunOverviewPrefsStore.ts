@@ -1,7 +1,8 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { RunOverviewPrefsState } from "../types/RunOverviewPrefsState";
 import type { RunOverviewViewPrefs } from "../types/RunOverviewViewPrefs";
+import { pageStorage } from "../utils/pageStorage";
 
 const DEFAULT_PREFS: RunOverviewViewPrefs = { filter: "all", sort: "latest", tab: "workflows", operationsFilter: "all" };
 
@@ -43,7 +44,7 @@ const useRunOverviewPrefsStore = create<RunOverviewPrefsState>()(
           },
         })),
     }),
-    { name: "apiweave:v1:runOverviewPrefs" },
+    { name: "apiweave:v1:runOverviewPrefs", storage: createJSONStorage(() => pageStorage) },
   ),
 );
 

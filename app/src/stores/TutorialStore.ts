@@ -6,7 +6,7 @@ import {
   nextTutorialLesson,
   TUTORIAL_LESSONS,
 } from "../constants/tutorials/curriculum";
-import { createGuardedLocalStorage } from "../utils/guardedStorage";
+import { pageStorage } from "../utils/pageStorage";
 import type {
   TutorialPracticeStep,
   TutorialProgress,
@@ -148,7 +148,7 @@ const useTutorialStore = create<TutorialState>()(
     }),
     {
       name: STORAGE_KEY,
-      storage: createJSONStorage(() => createGuardedLocalStorage()),
+      storage: createJSONStorage(() => pageStorage),
       partialize: (state) => ({
         completedLessonIds: state.completedLessonIds,
         lastLessonId: state.lastLessonId,

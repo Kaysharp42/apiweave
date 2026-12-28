@@ -87,6 +87,38 @@ describe("a host of the web interface", () => {
     expect((await send(browser.origin, "/")).body).toContain('content="folder-window"')
   })
 
+  it("keeps what the page remembers where the host says, and tells it to a signed-in browser only", async () => {
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
+    let stored: string | undefined = JSON.stringify({ defaultEnvironment: "env-1", "web.state": "no", themePreference: 7 })
+    let full = false
+    const memory = {
+      read: () => stored,
+      write: (text: string) => {
+        if (full) throw new Error("disk full")
+        stored = text
+      },
+    }
+    const browser = await signIn((await start("memory", { memory })).signInUrl())
+    const session = (headers: Record<string, string>) => send(browser.origin, "/api/session", { headers })
+    const told = async () => JSON.parse((await session({ Authorization: `Bearer ${browser.token}` })).body) as unknown
+    const remember = (key: string, value: string | null) => browser.invoke("app", "remember", { key, value })
+
+    // What the store holds that is no key of the page's, or no text, is not handed on.
+    expect(await told()).toEqual({ defaultEnvironment: "env-1" })
+    expect((await session({})).status).toBe(401)
+    expect((await send(browser.origin, "/")).body).not.toContain("env-1")
+
+    await remember("apiweave:v1:navigation", "{}")
+    await remember("defaultEnvironment", null)
+    expect(await told()).toEqual({ "apiweave:v1:navigation": "{}" })
+
+    await expect(remember("web.state", "{}")).rejects.toThrow()
+    await expect(remember("defaultEnvironment", "x".repeat(65_537))).rejects.toThrow()
+    full = true
+    await expect(remember("defaultEnvironment", "env-2")).rejects.toThrow()
+    expect(await told()).toEqual({ "apiweave:v1:navigation": "{}" })
+  })
+
   it("registers the calls of this list and refuses any other", async () => {
     const registered = vi.spyOn(PrivilegedCalls.prototype, "handleFrom")
     const host = await start("list")

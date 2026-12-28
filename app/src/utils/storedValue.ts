@@ -1,3 +1,5 @@
+import { pageStorage } from "./pageStorage";
+
 const STORAGE_PREFIX = "apiweave:v1:";
 
 /**
@@ -7,10 +9,10 @@ const STORAGE_PREFIX = "apiweave:v1:";
  */
 export function getStoredValue(key: string): string | null {
   const versionedKey = `${STORAGE_PREFIX}${key}`;
-  return localStorage.getItem(versionedKey) ?? localStorage.getItem(key);
+  return pageStorage.getItem(versionedKey) ?? pageStorage.getItem(key);
 }
 
 export function setStoredValue(key: string, value: string): void {
-  localStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
-  localStorage.setItem(key, value);
+  pageStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
+  pageStorage.setItem(key, value);
 }

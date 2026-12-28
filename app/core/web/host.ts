@@ -56,6 +56,8 @@ export interface WebHostOptions {
   readonly signedOutText?: string
   /** What the page may show. Absent: everything, as for the desktop app's browsers. */
   readonly offers?: readonly HostFeature[]
+  /** What the host remembers for the page, told to a signed-in one as it starts. Absent: the browser keeps it. */
+  readonly remembered?: () => Readonly<Record<string, string>>
 }
 
 /** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
@@ -199,6 +201,7 @@ export class WebHost {
     if (url.pathname === WEB_SESSION_PATH || url.pathname === WEB_INVOKE_PATH) {
       if (!this.sessions.isSignedIn(bearerToken(req))) throw new HttpError(401, "This browser is signed out")
       if (url.pathname === WEB_INVOKE_PATH) return this.invoke(req, res)
+      if (this.options.remembered !== undefined) return sendJson(res, 200, this.options.remembered())
       res.writeHead(204)
       res.end()
       return

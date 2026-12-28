@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { selectCanvasTip } from "../canvas/tips";
 import type { CanvasTipContext } from "../types/CanvasTipContext";
+import { pageStorage } from "../utils/pageStorage";
 
 const STORAGE_PREFIX = "apiweave.canvasTips.dismissed.";
 const SETTLE_MS = 500;
 
 function dismissedTips(): Set<string> {
-  try {
-    return new Set(
-      Object.keys(localStorage)
-        .filter((key) => key.startsWith(STORAGE_PREFIX))
-        .map((key) => key.slice(STORAGE_PREFIX.length)),
-    );
-  } catch {
-    return new Set();
-  }
+  return new Set(
+    pageStorage
+      .keys()
+      .filter((key) => key.startsWith(STORAGE_PREFIX))
+      .map((key) => key.slice(STORAGE_PREFIX.length)),
+  );
 }
 
 /**
@@ -59,11 +57,7 @@ export function useCanvasTip(context: CanvasTipContext) {
   const dismiss = useCallback((id: string) => {
     setDismissed((current) => new Set(current).add(id));
     setActiveTip((current) => (current?.id === id ? null : current));
-    try {
-      localStorage.setItem(`${STORAGE_PREFIX}${id}`, "1");
-    } catch {
-      // Storage being unavailable must not make a dismiss button lie.
-    }
+    pageStorage.setItem(`${STORAGE_PREFIX}${id}`, "1");
   }, []);
 
   return { tip: activeTip, dismiss };

@@ -322,6 +322,9 @@ export const apiweave = {
   app: {
     info: () => invoke<AppInfo>("app", "info", {}),
     revealDataFolder: () => invoke<null>("app", "revealDataFolder", {}),
+    /** Only a host that keeps what the page remembers answers this. */
+    remember: (key: string, value: string | null) =>
+      invoke<null>("app", "remember", { key, value }),
   },
   onboarding: {
     state: () => invoke<OnboardingState>("onboarding", "state", {}),

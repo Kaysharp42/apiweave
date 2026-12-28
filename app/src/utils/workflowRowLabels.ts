@@ -2,6 +2,7 @@ import { getSidebarItemLabel } from "./sidebarItemLabel";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
 import type { WorkflowListItem } from "../types/WorkflowListItem";
 import type { WorkflowRowLabels } from "../types/WorkflowRowLabels";
+import { pageStorage } from "./pageStorage";
 
 /**
  * The two labels a sidebar workflow row shows.
@@ -18,7 +19,7 @@ export function workflowRowLabels(
   workflow: Pick<WorkflowListItem, "workflowId" | "name">,
   environments: readonly ScopedEnvironment[],
 ): WorkflowRowLabels {
-  const environmentId = localStorage.getItem(
+  const environmentId = pageStorage.getItem(
     `selectedEnvironment_${workflow.workflowId}`,
   );
   const environmentName = environmentId

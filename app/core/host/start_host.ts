@@ -17,6 +17,7 @@ import { WebHost, localhostName, type InterfaceClient } from "../web"
 import { WEB_CONTENT_SECURITY_POLICY } from "../web/content_security"
 import { diskFile, rendererFile } from "../web/renderer_files"
 import { INTERRUPTED } from "../runner/scheduler"
+import { pageMemory, type HostMemory } from "./page_memory"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
@@ -47,6 +48,11 @@ export interface HostOptions {
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
   readonly openFolder?: (folder: string) => Promise<void>
+  /**
+   * A place for what the page remembers, such as the chosen environment and the
+   * tips already seen. Absent: the browser keeps it, by host name.
+   */
+  readonly memory?: HostMemory
   /**
    * `manual`: a workspace starts with **Commit automatically** off, and tracking
    * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
@@ -126,6 +132,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     // There is no window: what would be its calls are only a browser's.
     const noWindow: InterfaceClient = { kind: "window", isOpen: () => false, send: () => undefined }
     const calls = new PrivilegedCalls({ handle: () => undefined }, noWindow)
+    const memory = options.memory === undefined ? undefined : pageMemory(options.memory)
     core = createCore({
       database,
       userData: dataDir,
@@ -148,6 +155,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
           osVersion: os.release(),
           dataFolder: dataDir,
         },
+        ...(memory === undefined ? {} : { remember: memory.remember }),
         revealDataFolder: () => {
           if (options.openFolder === undefined) throw new Error("this host cannot show a folder")
           void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
@@ -180,6 +188,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
+      ...(memory === undefined ? {} : { remembered: memory.all }),
       // What a host registers never varies, so the page's other features are all absent.
       offers: [
         ...(options.gitStart === "manual" ? [] : (["auto-commit"] as const)),

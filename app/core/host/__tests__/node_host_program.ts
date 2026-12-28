@@ -2,11 +2,14 @@
 /**
  * A host of the web interface as small as one can be, for `node_alone.test.ts`,
  * which bundles it and runs it with Node.js. It takes its folders as arguments,
- * prints its sign-in link and stops when its input says so, or closes.
+ * prints its sign-in link and stops when its input says so, or closes. It keeps
+ * what its page remembers in a file beside its data folder.
  */
+import fs from "node:fs"
 import { startHost } from "../start_host"
 
 const [dataDir, interfaceDir, gitWorkerFile] = process.argv.slice(2)
+const memoryFile = `${dataDir}.memory.json`
 
 void startHost({
   dataDir: dataDir!,
@@ -17,6 +20,10 @@ void startHost({
   name: "node-host",
   signedOutText: "Run the program again.",
   openExternal: async () => undefined,
+  memory: {
+    read: () => (fs.existsSync(memoryFile) ? fs.readFileSync(memoryFile, "utf8") : undefined),
+    write: (text) => fs.writeFileSync(memoryFile, text),
+  },
 }).then((host) => {
   const stop = (): void => {
     process.stdin.off("data", stop).off("end", stop)

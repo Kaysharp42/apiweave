@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { pageStorage } from "../utils/pageStorage";
 
 const STORAGE_PREFIX = "apiweave.panelTips.seen.";
 
@@ -16,23 +17,14 @@ export function usePanelTips(panelKey: string) {
   const storageKey = `${STORAGE_PREFIX}${panelKey}`;
 
   const [isOpen, setIsOpen] = useState(false);
-  const [hasSeen, setHasSeen] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) === "1";
-    } catch {
-      // Private mode / storage disabled — treat as seen so we don't nag.
-      return true;
-    }
-  });
+  const [hasSeen, setHasSeen] = useState(
+    () => pageStorage.getItem(storageKey) === "1",
+  );
 
   const open = useCallback(() => {
     setIsOpen(true);
     setHasSeen(true);
-    try {
-      localStorage.setItem(storageKey, "1");
-    } catch {
-      // Non-fatal: the dot simply reappears next session.
-    }
+    pageStorage.setItem(storageKey, "1");
   }, [storageKey]);
 
   const close = useCallback(() => setIsOpen(false), []);

@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { CanvasPrefs } from "../types/CanvasPrefs";
+import { pageStorage } from "../utils/pageStorage";
 
 interface CanvasPrefsState extends CanvasPrefs {
   setCanvasPrefs: (patch: Partial<CanvasPrefs>) => void;
@@ -28,6 +29,7 @@ const useCanvasPrefsStore = create<CanvasPrefsState>()(
     }),
     {
       name: "apiweave:v1:canvasPrefs",
+      storage: createJSONStorage(() => pageStorage),
       partialize: ({
         dragMode,
         locked,
