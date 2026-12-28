@@ -512,7 +512,8 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     let picked: PickOutcome
     try {
       const picking = pickElement(outcome.page, { env: {}, secrets: { TEST_PASSWORD: SECRET_PASSWORD } })
-      await outcome.page.waitForTimeout(300)
+      // A click before pick mode is armed is an ordinary click, and nothing is ever picked.
+      await outcome.page.locator('body[data-pw-cursor="pointer"]').waitFor({ state: "attached" })
       const box = await outcome.page.getByRole("button", { name: "Log in" }).boundingBox()
       if (box === null) throw new Error("no Log in button")
       await outcome.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
