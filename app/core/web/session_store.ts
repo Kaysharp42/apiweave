@@ -32,8 +32,11 @@ export class WebSessionStore {
   constructor(
     private readonly storage: WebStateStorage,
     private readonly now: () => number,
+    /** No sign-in is written down, and those that were are dropped. */
+    private readonly inMemory = false,
   ) {
     this.state = readState(storage)
+    if (inMemory && this.state !== null && this.state.signedIn.length > 0) this.save({ ...this.state, signedIn: [] })
   }
 
   /** The port last listened on. */
@@ -95,7 +98,7 @@ export class WebSessionStore {
 
   private save(state: State): void {
     this.state = state
-    this.storage.write(JSON.stringify(state))
+    this.storage.write(JSON.stringify(this.inMemory ? { ...state, signedIn: [] } : state))
   }
 }
 
