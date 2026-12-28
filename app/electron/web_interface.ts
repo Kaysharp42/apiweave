@@ -68,6 +68,13 @@ export class WebInterface {
     })
   }
 
+  setSignInRequired(required: boolean): Promise<WebInterfaceStatus> {
+    return this.enqueue(() => {
+      this.host.setSignInRequired(required)
+      return this.current()
+    })
+  }
+
   isRunning(): boolean {
     return this.host.url() !== null
   }
@@ -97,6 +104,7 @@ export class WebInterface {
   private current(): WebInterfaceStatus {
     return {
       enabled: this.options.settings.getBoolean(ENABLED_SETTING),
+      signInRequired: this.host.signInRequired,
       url: this.host.url(),
       previousUrl: this.host.previousUrl(),
     }
@@ -113,7 +121,7 @@ export class WebInterface {
  * Settings > Web interface. Off the router like mcp:*: no agent may open the
  * app to a browser.
  */
-export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handle">, web: WebInterface): void {
+export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handle" | "handleFrom">, web: WebInterface): void {
   calls.handle(WEB_INTERFACE_CHANNELS.getStatus, () => web.status())
   calls.handle(
     WEB_INTERFACE_CHANNELS.setEnabled,
@@ -121,4 +129,8 @@ export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handl
   )
   calls.handle(WEB_INTERFACE_CHANNELS.openInBrowser, () => web.openInBrowser())
   calls.handle(WEB_INTERFACE_CHANNELS.copySignInLink, () => web.copySignInLink())
+  calls.handleFrom(WEB_INTERFACE_CHANNELS.setSignInRequired, (client, required: unknown) => {
+    if (client.kind !== "window") throw new Error("Change sign-in requirements in the desktop app")
+    return web.setSignInRequired(required !== false)
+  })
 }

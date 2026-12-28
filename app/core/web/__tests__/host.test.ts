@@ -134,6 +134,28 @@ describe("WebHost access", () => {
     expect(received).toEqual([])
   })
 
+  it("grants temporary same-origin access and revokes it without ending normal sign-ins", async () => {
+    const existing = await signIn()
+    const automatic = (Origin: string) => send(WEB_SESSION_PATH, { method: "POST", headers: { Origin } })
+    expect((await automatic(origin())).status).toBe(401)
+    host.setSignInRequired(false)
+    expect(host.signInUrl()).toBe(origin())
+    expect((await automatic("http://evil.test")).status).toBe(403)
+    const { token } = JSON.parse((await automatic(origin())).body) as { token: string }
+    const headers = { Authorization: `Bearer ${token}`, Origin: origin() }
+    expect((await invoke(headers)).status).toBe(200)
+    const socket = await openEvents(headers)
+    const closed = new Promise((resolve) => socket.once("close", resolve))
+    host.setSignInRequired(true)
+    await closed
+    expect(await session(headers)).toBe(401)
+    expect(await session(existing)).toBe(204)
+    host.setSignInRequired(false)
+    expect(await session(headers)).not.toBe(204)
+    await host.stop({ signOut: false })
+    expect(host.signInRequired).toBe(true)
+  })
+
   it("signs a browser in once per link", async () => {
     const path = signInPath()
     expect(await session({ Authorization: `Bearer ${storedToken(await send(path))}` })).toBe(204)

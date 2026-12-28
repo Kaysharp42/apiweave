@@ -8,6 +8,7 @@ export type WebInterfaceBridge = {
   readonly getStatus: () => Promise<WebInterfaceStatus>
   /** Off also signs out every browser. */
   readonly setEnabled: (enabled: boolean) => Promise<WebInterfaceStatus>
+  readonly setSignInRequired: (required: boolean) => Promise<WebInterfaceStatus>
   /** Opens the default browser on a one-time link that signs it in. */
   readonly openInBrowser: () => Promise<void>
   readonly copySignInLink: () => Promise<void>
