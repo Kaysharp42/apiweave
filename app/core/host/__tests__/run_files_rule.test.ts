@@ -9,7 +9,7 @@ import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../../re
 import { DynamicFunctions } from "../../runner/dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/providers"
 import { SafeHttp } from "../../runner/safe_http"
-import { RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
+import { GIT_FILES_ERROR, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
 import { hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
@@ -144,7 +144,7 @@ describe("the files a run of a host may send", () => {
     ask.mockResolvedValue(true)
     fs.symlinkSync(path.join(repository, ".git", "HEAD"), path.join(repository, "head.txt"))
     for (const file of [path.join(repository, ".git", "HEAD"), path.join(repository, "head.txt")]) {
-      expect(await run(sends([file])), file).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+      expect(await run(sends([file])), file).toMatchObject({ status: "failed", error: GIT_FILES_ERROR })
     }
     expect(ask).not.toHaveBeenCalled()
     expect(api.received).toEqual([])

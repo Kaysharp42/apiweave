@@ -57,6 +57,9 @@ export const AGENT_RUN_DENIED_ERROR =
 /** The run error of a run the user did not let read files on this computer. Fixed text, for the same reasons. */
 export const RUN_FILES_DENIED_ERROR = "Not run: it was not allowed to read files on this computer"
 
+/** The run error of a workflow that sends a file inside `.git`: nobody is asked about one. */
+export const GIT_FILES_ERROR = "Not run: files inside .git are never sent."
+
 /** Whether the user's answer stopped a run. */
 export function isDeniedByUser(run: Pick<Run, "error">): boolean {
   return run.error === AGENT_RUN_DENIED_ERROR || run.error === RUN_FILES_DENIED_ERROR
@@ -951,7 +954,7 @@ export class RunScheduler {
       return !denied
     }
     const files = [...new Set(real.values())]
-    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw new RunDenied(files.some(isInGitFolder) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
     return {
       // A path the question resolved must still lead to that very file, not to another the user also allowed.
       readFile: (file) =>
