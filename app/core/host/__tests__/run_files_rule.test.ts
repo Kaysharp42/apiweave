@@ -250,6 +250,23 @@ describe("the files a run of a host may send", () => {
     expect(api.received).toEqual([])
   })
 
+  it.each([
+    ["sends a file of the checkout of its own repository", "completed", (own: string) => path.join(own, "fixture.txt")],
+    ["sends none of another checkout", "failed", (own: string) => path.join(own, "..", "other", "fixture.txt")],
+    ["follows no link from its checkout to the rest of the data folder", "failed", (own: string) => path.join(own, "key")],
+    ["sends nothing git keeps in its checkout", "failed", (own: string) => path.join(own, ".git", "config")],
+  ])("in the data folder, a run %s", async (_what, status, file) => {
+    const own = path.join(data, "git", workspaceId)
+    for (const checkout of [own, path.join(data, "git", "other")]) {
+      fs.mkdirSync(path.join(checkout, ".git"), { recursive: true })
+      for (const name of ["fixture.txt", path.join(".git", "config")]) fs.writeFileSync(path.join(checkout, name), "MARKown")
+    }
+    fs.writeFileSync(path.join(data, "keyfile.json"), "MARKkey")
+    fs.symlinkSync(path.join(data, "keyfile.json"), path.join(own, "key"))
+    ask.mockResolvedValue(true)
+    expect((await run(sends([file(own)]))).status).toBe(status)
+  })
+
   it("refuses every file of a host that answers no questions about files", async () => {
     const refused = await run(sends([path.join(repository, "fixture.txt")]), scheduler(hostRunFiles(undefined, data)))
     expect(refused).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })

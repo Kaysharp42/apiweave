@@ -69,7 +69,7 @@ export function createGitSync(
   const hooksDir = hooksDirOf(userDataPath)
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
-    cloneRoot: path.join(userDataPath, "git"),
+    cloneRoot: cloneRootOf(userDataPath),
     git: new GitService({ hooksDir, stop }),
     repositories,
     // Serializing a large workspace takes long enough to freeze the window, so it happens off the main thread.
@@ -91,6 +91,9 @@ export function createGitSync(
         }),
   })
 }
+
+/** Where the app keeps its checkouts, one folder for each workspace. */
+export const cloneRootOf = (userDataPath: string): string => path.join(userDataPath, "git")
 
 /** Where git calls run with no hooks, and the one that reads a config file runs in no repository. */
 const hooksDirOf = (userDataPath: string): string => path.join(userDataPath, "git-hooks")

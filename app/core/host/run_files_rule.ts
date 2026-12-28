@@ -4,6 +4,7 @@ import { testFiles } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
 import { isNetworkPath } from "../git/code_folder"
 import type { RunFilesQuestion, SchedulerDeps } from "../runner/scheduler"
+import { cloneRootOf } from "./git_sync"
 
 const log = getLogger("run-files")
 
@@ -29,11 +30,12 @@ export interface HostRunFiles {
 
 /**
  * The scheduler's `allowFiles` for a host: its folder first, then its question.
- * A file in `dataDir` is the host's own, its key among them, and is never sent.
+ * A file in `dataDir` is the host's own, its key among them, and is never sent,
+ * unless the run's own repository is checked out there and the file is its.
  */
 export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["allowFiles"]> {
   return async (request, signal) => {
-    if (runFiles === undefined || (await anyIn(dataDir, request.files))) return false
+    if (runFiles === undefined || (await anyKept(dataDir, request.workspaceId, request.files))) return false
     // A folder that cannot be named or read allows nothing unasked.
     const inFolder = await (async () => {
       const folder = runFiles.folder(request.workspaceId)
@@ -46,16 +48,21 @@ export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string
 }
 
 /**
- * Whether one of `files` lies in `folder`, by which folder that is and not by
- * how it is spelled: a filesystem may take two spellings for one. A path to the
- * network is not looked at, which alone would reach out to it.
+ * Whether one of `files` lies in `dataDir`, outside the checkout of the
+ * workspace's repository or in that checkout's `.git`. A folder is recognised by
+ * which it is, not by how it is spelled: a filesystem may take two spellings for
+ * one. A path to the network is not looked at, which alone would reach out to it.
  */
-async function anyIn(folder: string, files: readonly string[]): Promise<boolean> {
-  const kept = await stat(folder, { bigint: true })
+async function anyKept(dataDir: string, workspaceId: string, files: readonly string[]): Promise<boolean> {
+  const which = (at: string) => stat(at, { bigint: true }).then(({ dev, ino }) => `${dev}:${ino}`)
+  const checkout = path.join(cloneRootOf(dataDir), workspaceId)
+  const data = await which(dataDir)
+  const [own, internals] = await Promise.all([checkout, path.join(checkout, ".git")].map((at) => which(at).catch(() => "none")))
   for (const file of files.filter((each) => !isNetworkPath(each))) {
     for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
-      const here = await stat(at, { bigint: true }).catch(() => undefined)
-      if (here?.dev === kept.dev && here.ino === kept.ino) return true
+      const here = await which(at).catch(() => undefined)
+      if (here === data || here === internals) return true
+      if (here === own) break
     }
   }
   return false
