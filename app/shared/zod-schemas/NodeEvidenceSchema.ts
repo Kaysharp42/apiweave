@@ -3,8 +3,19 @@ import { AssertionEvaluationSchema } from "./AssertionEvaluationSchema"
 import { AppliedAriaScopeSchema } from "./AriaScopeSchema"
 import { ExtractorOutcomeSchema } from "./ExtractorOutcomeSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
+import { ScriptOutcomeSchema } from "./ScriptOutcomeSchema"
 import { SentCookieSchema } from "./SentCookieSchema"
 import { TimestampSchema } from "./TimestampSchema"
+
+export const scriptFailureFields = {
+  failedScriptTests: z.number().int().nonnegative().optional(),
+  scriptTests: z.array(z.object({
+    phase: ScriptOutcomeSchema.shape.phase,
+    name: z.string(),
+    passed: z.literal(false),
+    message: z.string().optional(),
+  }).strict()).optional(),
+}
 
 const EvidenceRequestSchema = z
   .object({
@@ -132,6 +143,7 @@ export const NodeEvidenceSchema = z
     unresolvedPlaceholders: z.array(z.string()),
     hasError: z.boolean(),
     error: z.string().nullable().optional(),
+    ...scriptFailureFields,
     assertions: z.array(AssertionEvaluationSchema).nullable().optional(),
     extractorOutcomes: z.array(ExtractorOutcomeSchema).optional(),
     request: EvidenceRequestSchema.optional(),
