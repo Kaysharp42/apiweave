@@ -99,6 +99,20 @@ export function assertWorkspaceRemoteUrl(url: string): string {
   return trimmed
 }
 
+const NETWORK_URL = /^(?:https|ssh):\/\//i
+
+/**
+ * The remote URL of a caller that may not reach this computer's disk: what
+ * {@link assertWorkspaceRemoteUrl} accepts, less whatever git reads there.
+ */
+export function assertNetworkRemoteUrl(url: string): string {
+  const trimmed = url.trim()
+  if (!NETWORK_URL.test(trimmed) && !SCP_LIKE_URL.test(trimmed)) {
+    throw new GitInvalidArgumentError("This host takes a remote URL that is https://…, ssh://… or scp-like user@host:path.")
+  }
+  return assertWorkspaceRemoteUrl(trimmed)
+}
+
 /** A revision, range or `<rev>:<path>`: free-form, but never an option. Revisions cannot follow a `--`, which would make them paths. */
 export function assertRevision(rev: string): void {
   assertPlainText("revision", rev)

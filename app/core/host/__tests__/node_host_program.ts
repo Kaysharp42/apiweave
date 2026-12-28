@@ -16,6 +16,7 @@ void startHost({
   version: "1.2.3",
   name: "node-host",
   signedOutText: "Run the program again.",
+  browserOnThisComputer: false,
   openExternal: async () => undefined,
 }).then((host) => {
   const stop = (): void => {

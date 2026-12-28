@@ -118,6 +118,10 @@ export interface CoreOptions {
   readonly focusClient: (client: InterfaceClient) => void
   readonly machine: () => WorkflowBrowserSettings
   readonly allowFiles: (workspaces: WorkspaceRepository) => NonNullable<SchedulerDeps["allowFiles"]>
+  /** False: an interface may name no certificate file on this computer. */
+  readonly certificatePaths: boolean
+  /** The scheduler's, for a host whose browsers are elsewhere. */
+  readonly mayTellAbout?: NonNullable<SchedulerDeps["mayTellAbout"]>
   /** The user's git accounts. Null: history runs as the user's own git does, and `gh` and `glab` never run. */
   readonly hostCli: HostCliService | null
   /** Aborting cancels every run and any sign-in that is waiting. */
@@ -164,7 +168,7 @@ function applySavedNetwork(
 export function createCore(options: CoreOptions) {
   const {
     database, userData, gitWorkerFile, logsDir, version, isNewProfile, setLogRetentionDays, readStorageUsage, openSecretsKey, appHandlers,
-    ipcRouter, calls, publishToClients, openExternal, focusClient, machine, allowFiles, hostCli, stop, agents: agentHost,
+    ipcRouter, calls, publishToClients, openExternal, focusClient, machine, allowFiles, mayTellAbout, hostCli, stop, agents: agentHost,
   } = options
   const publishDataRefresh = (event: AgentWriteEvent): void => publishToClients(AGENT_WRITE_CHANNEL, event)
   let gitSync: GitSyncService | null = null
@@ -246,7 +250,7 @@ export function createCore(options: CoreOptions) {
   // Settings > Network (proxy, trusted CAs, client certificates). A saved
   // setting that no longer loads (a certificate file moved) leaves the
   // defaults in place; the Network page shows the problem.
-  const networkSettings = new NetworkSettingsService(appSettings, masterKek)
+  const networkSettings = new NetworkSettingsService(appSettings, masterKek, options.certificatePaths)
   // What requests use now, kept for the browser: a page goes through the same
   // proxy and presents the same client certificates.
   let networkConfig: NetworkConfig = {}
@@ -324,6 +328,7 @@ export function createCore(options: CoreOptions) {
     },
     emitProgress: (runId, event) => runEvents.publish(runId, event),
     allowFiles: allowFiles(workspaces),
+    ...(mayTellAbout === undefined ? {} : { mayTellAbout }),
     agentRunApprovals,
     ...(agentHost === undefined ? {} : { approveAgentRun: agentHost.approveRun }),
     ...(stop === undefined ? {} : { stop }),

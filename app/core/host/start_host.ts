@@ -19,7 +19,7 @@ import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
-import { hostRunFiles, type HostRunFiles } from "./run_files_rule"
+import { hostMayTell, hostRunFiles, type HostRunFiles } from "./run_files_rule"
 
 const log = getLogger("host")
 
@@ -46,7 +46,18 @@ export interface HostOptions {
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
   readonly openFolder?: (folder: string) => Promise<void>
-  /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
+  /**
+   * Whether the browsers that open the page run on this computer. Then a user may type the path of a
+   * certificate file under Settings > Network. Otherwise the interface takes no certificate file path
+   * and no git remote URL that is read from this computer's disk, and a run tells nothing of what is
+   * at a path outside the repository folder.
+   */
+  readonly browserOnThisComputer: boolean
+  /**
+   * Which files on this computer a run may send. Absent: nothing is asked and every file is refused.
+   * A file in the data folder is refused whatever this says, unless it belongs to
+   * the checkout of the run's own repository.
+   */
   readonly runFiles?: HostRunFiles
 }
 
@@ -156,13 +167,15 @@ export async function startHost(options: HostOptions): Promise<Host> {
         const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions()
         return machineBrowserSettings([locale], locale, timeZone)
       },
-      allowFiles: () => hostRunFiles(options.runFiles),
+      allowFiles: () => hostRunFiles(options.runFiles, dataDir),
+      certificatePaths: options.browserOnThisComputer,
+      ...(options.browserOnThisComputer ? {} : { mayTellAbout: hostMayTell(options.runFiles, dataDir) }),
       hostCli: null,
       stop: stopping.signal,
     })
     if (core === null) throw new Error("the secrets key could not be opened")
     const { gitSync } = core
-    registerHistoryHandlers(calls, gitSync, options.openExternal, (event) => publish(AGENT_WRITE_CHANNEL, event))
+    registerHistoryHandlers(calls, gitSync, options.openExternal, (event) => publish(AGENT_WRITE_CHANNEL, event), options.browserOnThisComputer)
 
     const settings = new AppSettingsRepository(database.kvStore)
     const interfaceDir = path.resolve(options.interfaceDir)
@@ -177,6 +190,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       offers: [
         ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
         ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
+        ...(options.browserOnThisComputer ? (["local-paths"] as const) : []),
       ],
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],

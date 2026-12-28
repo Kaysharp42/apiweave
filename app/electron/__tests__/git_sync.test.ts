@@ -68,6 +68,14 @@ describe("the git bridge's registration", () => {
   })
 })
 
+describe("a remote on this computer", () => {
+  it("is taken from the app's window", async () => {
+    const listRemoteBranches = vi.fn(async () => ({ branches: [] }))
+    const handler = handlerOf({ listRemoteBranches } as unknown as GitSyncService, GIT_CHANNELS.listRemoteBranches)
+    await expect(handler({} as IpcMainInvokeEvent, "file:///srv/tests.git")).resolves.toEqual({ branches: [] })
+  })
+})
+
 describe("the account a remote is reached as", () => {
   const ACCOUNT = { provider: "github", host: "github.com", login: "octo" }
   const URL = "https://github.com/acme/tests.git"
