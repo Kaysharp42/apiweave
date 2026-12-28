@@ -616,6 +616,13 @@ secret-redaction pass every MCP read gets. Use it to inspect a single node's
 payload without leaving the agent; secret-shaped values still come back
 withheld. A `request` section also carries `sentCookies`: the name of each cookie
 the request carried and whether it came from the jar or the node, never a value.
+
+For a failed `aw.test`, read `workflows_debugContext` evidence or call
+`runs_getNodeResult` with `sections: ["error"]`. Each `scriptTests` entry
+identifies the script phase, test name and failure message. If `failedScriptTests`
+exceeds the number of entries, request one node or lower `maxBytes` to fit
+more checks. `runs_get` reports only the count.
+
 A `browser` node's evidence is its `browser` section: the action,
 page address and title, the expected and actual values, Playwright's message,
 the masked accessibility (ARIA) snapshot as a windowable preview, and
