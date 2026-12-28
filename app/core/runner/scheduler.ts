@@ -937,9 +937,13 @@ export class RunScheduler {
     const allowed = new Set<string>()
     let denied = false
     const question = { ...shown, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId, nodes }
-    const authorize = async (files: readonly string[], destinations: readonly string[]): Promise<boolean> => {
-      const sendings = files.flatMap((file) => destinations.map((destination) => JSON.stringify([file, destination])))
+    /** Every file that a path which was not there at the question has led to when it was read. */
+    const late = new Map<string, Set<string>>()
+    /** `read` pairs each file with the path the workflow names it by: another path to it is asked about again. */
+    const authorize = async (read: readonly (readonly [string, string])[], destinations: readonly string[]): Promise<boolean> => {
+      const sendings = read.flatMap(([named, file]) => destinations.map((destination) => JSON.stringify([named, file, destination])))
       if (sendings.every((sending) => allowed.has(sending))) return true
+      const files = [...new Set(read.map(([, file]) => file))]
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
       denied ||= (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
       if (signal.aborted) throw new Error("cancelled")
@@ -947,14 +951,23 @@ export class RunScheduler {
       return !denied
     }
     const files = [...new Set(real.values())]
-    if (!(await authorize(files, shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
+    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw new RunDenied(RUN_FILES_DENIED_ERROR)
     return {
       // A path the question resolved must still lead to that very file, not to another the user also allowed.
-      readFile: (file) => readRunFile(file, (found) => (real.has(file) ? real.get(file) === found : files.includes(found))),
+      readFile: (file) =>
+        readRunFile(file, (found) => {
+          if (real.has(file)) return real.get(file) === found
+          late.set(file, (late.get(file) ?? new Set()).add(found))
+          return files.includes(found)
+        }),
       beforeSendingFiles: async (named, destination) => {
-        // One that was not there at the question has not been asked about, so it is now.
-        const files = named.map((file) => real.get(file) ?? file)
-        if (!(await authorize(files, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${files.join(", ")} to ${destination}`)
+        // One that was not there at the question has not been asked about, so it is now, as the file that was read.
+        const read = named.flatMap((name) => {
+          const known = real.get(name)
+          return known === undefined ? [...(late.get(name) ?? [name])].map((file) => [name, file] as const) : [[known, known] as const]
+        })
+        const sent = read.map(([, file]) => file).join(", ")
+        if (!(await authorize(read, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${sent} to ${destination}`)
       },
     }
   }

@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import type { ServerResponse } from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -14,6 +15,9 @@ import { hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
 let db: InitializedDatabase
 let api: TestServer
+let elsewhereApi: TestServer
+/** What the server does with a request, when a test gives it something to do. */
+let respond: ((url: string, response: ServerResponse) => unknown) | undefined
 let dir: string
 let repository: string
 let outside: string
@@ -36,7 +40,9 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(repository, "fixture.txt"), "MARKfixture")
   outside = path.join(dir, "private.txt")
   fs.writeFileSync(outside, "MARKprivate")
-  api = await startServer((_request, response) => response.end("{}"))
+  respond = undefined
+  api = await startServer((request, response) => (respond === undefined ? response.end("{}") : respond(request.url ?? "", response)))
+  elsewhereApi = await startServer((_request, response) => response.end("{}"))
   stood = process.cwd()
   ask.mockReset().mockResolvedValue(false)
   folder.mockReset().mockReturnValue(repository)
@@ -45,17 +51,37 @@ beforeEach(async () => {
 afterEach(async () => {
   process.chdir(stood)
   await api.close()
+  await elsewhereApi.close()
   db.close()
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function scheduler(runFiles: HostRunFiles | undefined = { folder, ask }, stop?: AbortSignal): RunScheduler {
+function scheduler(allowFiles = hostRunFiles({ folder, ask }), stop?: AbortSignal): RunScheduler {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
     runs, workflows, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
-    allowFiles: hostRunFiles(runFiles), ...(stop === undefined ? {} : { stop }),
+    allowFiles, ...(stop === undefined ? {} : { stop }),
   })
+}
+
+/** A step that sends these files as a form. */
+function post(nodeId: string, at: string, files: readonly string[], config: object = {}) {
+  return {
+    nodeId, type: "http-request", position: { x: 0, y: 0 },
+    config: { method: "POST", url: `${api.base}${at}`, bodyType: "form-data", formDataEntries: files.map((value, index) => ({ key: `f${index}`, type: "file", value, active: true })), ...config },
+  }
+}
+
+/** A workflow of these steps, each after the one it is paired with. */
+function flow(steps: readonly (readonly [after: string, step: { nodeId: string }])[]): { workspaceId: string; workflowId: string } {
+  const workflowId = workflows.create({
+    workspaceId,
+    name: "flow",
+    nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, ...steps.map(([, step]) => step)] as WorkflowNode[],
+    edges: steps.map(([after, step]) => ({ edgeId: `${after}-${step.nodeId}`, source: after, target: step.nodeId })),
+  }).workflowId
+  return { workspaceId, workflowId }
 }
 
 /** A workflow whose only step sends these files as a form. */
@@ -115,12 +141,71 @@ describe("the files a run of a host may send", () => {
     expect(api.received).toEqual([])
   })
 
-  it("follows a file that appears during the run before it judges or names it", async () => {
-    const rule = hostRunFiles({ folder, ask })
-    const link = path.join(repository, "later.txt")
-    fs.symlinkSync(outside, link)
-    await rule({ files: [link], destinations: ["https://a.test"], workspaceId } as never, new AbortController().signal)
+  it("asks about the file it judged, though its path comes to lead into the folder while it looks", async () => {
+    folder.mockImplementation(() => {
+      fs.renameSync(outside, `${outside}.kept`)
+      fs.symlinkSync(path.join(repository, "fixture.txt"), outside)
+      return repository
+    })
+    expect((await run(sends([outside]))).error).toBe(RUN_FILES_DENIED_ERROR)
     expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything())
+    expect(api.received).toEqual([])
+  })
+
+  it("names a file that appears during the run by what was read, wherever its path leads when it is sent", async () => {
+    const link = path.join(repository, "late.txt")
+    for (const after of ["leads into the folder", "is gone"] as const) {
+      fs.rmSync(link, { force: true })
+      api.received.length = 0
+      // It appears once the first step has sent, and changes once the second has read it.
+      respond = (url, response) => {
+        if (url === "/first") fs.symlinkSync(outside, link)
+        else {
+          fs.rmSync(link)
+          if (after === "leads into the folder") fs.symlinkSync(path.join(repository, "fixture.txt"), link)
+          response.writeHead(307, { Location: `${elsewhereApi.base}/got` })
+        }
+        response.end("{}")
+      }
+      ask.mockReset().mockImplementation(async (question) => question.destinations.join() === api.base)
+      await run(flow([["start", post("first", "/first", [outside])], ["first", post("second", "/second", [link], { followRedirects: true })]]))
+      expect(ask, after).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside], destinations: [elsewhereApi.base] }), expect.anything())
+      expect(elsewhereApi.received, after).toEqual([])
+    }
+  })
+
+  it("names every file that a late path has led to, when two steps read it", async () => {
+    const second = path.join(dir, "second.txt")
+    const link = path.join(repository, "late.txt")
+    fs.writeFileSync(second, "MARKsecond")
+    let held: ServerResponse | undefined
+    let readAgain: () => void = () => undefined
+    const reread = new Promise<void>((resolve) => (readAgain = resolve))
+    respond = (url, response) => {
+      if (url === "/first") fs.symlinkSync(outside, link)
+      if (url === "/redirected") {
+        // The answer waits until the other step has read the path as it leads now.
+        fs.rmSync(link)
+        fs.symlinkSync(second, link)
+        held = response
+        void reread.then(() => held!.writeHead(307, { Location: `${elsewhereApi.base}/got` }).end())
+        return
+      }
+      if (url === "/other") readAgain()
+      response.end("{}")
+    }
+    // Both files may go to the first server, and the second file anywhere.
+    ask.mockImplementation(async (question) => question.destinations.join() === api.base || !question.files.includes(outside))
+    await run(
+      flow([
+        ["start", post("first", "/first", [outside, second])],
+        ["first", post("redirected", "/redirected", [link], { followRedirects: true })],
+        ["first", { nodeId: "wait", type: "delay", position: { x: 0, y: 0 }, config: { duration: 500 } }],
+        ["wait", post("other", "/other", [link])],
+      ]),
+    )
+    expect(elsewhereApi.received.map((request) => request.body).join("")).not.toContain("MARKprivate")
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ files: [outside, second], destinations: [elsewhereApi.base] }), expect.anything())
   })
 
   it("takes a relative path from where the process stands, not from the repository folder", async () => {
@@ -135,26 +220,35 @@ describe("the files a run of a host may send", () => {
     expect(sent()).not.toContain("MARKfixture")
   })
 
-  it("asks about every file when the host names no folder, or one that is not there", async () => {
+  it("asks about every file when the host names no folder, one that is not there, or fails to", async () => {
     const inside = path.join(repository, "fixture.txt")
-    for (const named of [undefined, path.join(dir, "gone")]) {
-      folder.mockReturnValue(named)
+    const unnamed = (): never => {
+      throw new Error("no such workspace")
+    }
+    for (const named of [() => undefined, () => path.join(dir, "gone"), unnamed]) {
+      folder.mockImplementation(named)
       expect((await run(sends([inside]))).error).toBe(RUN_FILES_DENIED_ERROR)
       expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [inside] }), expect.anything())
     }
   })
 
   it("refuses every file of a host that answers no questions about files", async () => {
-    const host = hostRunFiles(undefined)
-    expect((await run(sends([path.join(repository, "fixture.txt")]), scheduler(undefined))).status).toBe("completed")
-    expect(await host({ files: [outside] } as never, new AbortController().signal)).toBe(false)
+    const refused = await run(sends([path.join(repository, "fixture.txt")]), scheduler(hostRunFiles(undefined)))
+    expect(refused).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+    expect(api.received).toEqual([])
   })
 
-  it("takes a question that fails for a no", async () => {
-    ask.mockImplementation(() => {
-      throw new Error("the host is gone")
-    })
-    expect(await run(sends([outside]))).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+  it("takes a question that fails, or is answered by anything but true, for a no", async () => {
+    const answers: HostRunFiles["ask"][] = [
+      () => {
+        throw new Error("the host is gone")
+      },
+      async () => "no" as never,
+    ]
+    for (const answer of answers) {
+      ask.mockImplementation(answer)
+      expect(await run(sends([outside]))).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+    }
     expect(api.received).toEqual([])
   })
 
@@ -163,7 +257,7 @@ describe("the files a run of a host may send", () => {
       const signals: AbortSignal[] = []
       ask.mockImplementation((_question, signal) => new Promise(() => void signals.push(signal)))
       const stopping = new AbortController()
-      const on = scheduler({ folder, ask }, stopping.signal)
+      const on = scheduler(undefined, stopping.signal)
       const runId = on.enqueue(sends([outside]))
       await vi.waitFor(() => expect(signals).toHaveLength(1))
       if (how === "cancel") on.cancel(runId)

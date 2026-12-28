@@ -1,7 +1,5 @@
-import path from "node:path"
 import { testFiles } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
-import { realFile } from "../runner/run_files"
 import type { RunFilesQuestion, SchedulerDeps } from "../runner/scheduler"
 
 const log = getLogger("run-files")
@@ -20,7 +18,8 @@ export interface HostRunFiles {
   /**
    * Whether a run may read `files`, each an absolute path with links followed,
    * and send them to `destinations`. Failing is a no. `signal` aborts when the
-   * run is cancelled, which is a no as well.
+   * run is cancelled, which is a no as well. Runs with the same
+   * `startedTogether` belong to one answer: each of them asks.
    */
   ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean>
 }
@@ -29,12 +28,13 @@ export interface HostRunFiles {
 export function hostRunFiles(runFiles: HostRunFiles | undefined): NonNullable<SchedulerDeps["allowFiles"]> {
   return async (request, signal) => {
     if (runFiles === undefined) return false
-    const folder = runFiles.folder(request.workspaceId)
-    // A folder that cannot be read allows nothing unasked.
-    const inFolder = folder === undefined ? undefined : await testFiles(folder, true, []).catch(() => undefined)
-    // A file that was not there at the first question is named as written: it is judged by where it leads, too.
-    const real = await Promise.all(request.files.map((file) => realFile(file).catch(() => path.resolve(file))))
-    const files = real.filter((file) => inFolder?.(file) !== true)
+    // A folder that cannot be named or read allows nothing unasked.
+    const inFolder = await (async () => {
+      const folder = runFiles.folder(request.workspaceId)
+      return folder === undefined ? undefined : await testFiles(folder, true, [])
+    })().catch(() => undefined)
+    // Already the files that are read, with links followed: a second look could find another.
+    const files = request.files.filter((file) => inFolder?.(file) !== true)
     return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal), signal)
   }
 }
