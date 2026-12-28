@@ -58,18 +58,21 @@ describe("what a host remembers for the page", () => {
     expect(warned).toHaveBeenCalledTimes(1)
   })
 
-  it("writes again only once a page has loaded the store that was repaired", () => {
+  it("writes for no page once one was handed nothing, until the host starts again", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    const { store, memory } = over("{")
-    memory.all()
-    store.text = '{"defaultEnvironment":"env-1"}'
+    const stored = '{"apiweave:v1:tutorialProgress":"far"}'
+    const { store, memory } = over(stored)
+    store.broken = true
+    expect(memory.all(), "the first page").toEqual(OFF)
+    store.broken = false
+    expect(memory.all(), "the second page").toEqual({ "apiweave:v1:tutorialProgress": "far" })
 
-    // The page that is open was handed nothing of it.
-    memory.remember("themePreference", "dark")
-    expect(store.text).toBe('{"defaultEnvironment":"env-1"}')
+    // The first page's progress starts from nothing, and the host cannot tell which page sends it.
+    memory.remember("apiweave:v1:tutorialProgress", "none")
+    expect(store.text).toBe(stored)
 
-    expect(memory.all()).toEqual({ defaultEnvironment: "env-1" })
-    memory.remember("themePreference", "dark")
-    expect(JSON.parse(store.text)).toEqual({ defaultEnvironment: "env-1", themePreference: "dark" })
+    const restarted = over(store.text)
+    restarted.memory.remember("themePreference", "dark")
+    expect(JSON.parse(restarted.store.text!)).toEqual({ "apiweave:v1:tutorialProgress": "far", themePreference: "dark" })
   })
 })

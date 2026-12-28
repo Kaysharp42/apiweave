@@ -53,6 +53,7 @@ describe("requireWebSession", () => {
     it.each([
       ["fails", async () => Promise.reject(new TypeError("Failed to fetch"))],
       ["answers 500", async () => new Response("{}", { status: 500 })],
+      ["answers 403", async () => new Response("{}", { status: 403 })],
       ["answers what cannot be read", async () => new Response("<html>", { status: 200 })],
     ])("never goes on as if the browser kept it when the read %s", async (_what, answer) => {
       const fetched = vi.fn(async (_path: string, init: RequestInit) =>

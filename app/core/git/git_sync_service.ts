@@ -2442,7 +2442,10 @@ export class GitSyncService {
 
   /** A failed fetch's outcome: `diverged` and `merging` keep their state, since a fetch cannot change either; anything else becomes `error`. */
   private recordFetchFailure(workspaceId: string, error: unknown): void {
-    const state = this.repositories.workspaceGit.get(workspaceId)?.state
+    const binding = this.repositories.workspaceGit.get(workspaceId)
+    // That the history was made again is said once, by the start: a remote out of reach must not replace it.
+    if (binding?.lastError?.message === REMADE_MESSAGE) return
+    const state = binding?.state
     this.recordFailure(workspaceId, state === "diverged" || state === "merging" ? state : "error", error)
   }
 
