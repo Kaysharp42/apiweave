@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { CALLS, ROUTER } from "../../core/host/__tests__/host_calls";
 import { WEB_INVOKE_PATH } from "../../shared/constants/webInterface";
+import { APP_SETTINGS_SECTIONS } from "../../src/constants/appSettingsSections";
 import { TUTORIAL_LESSONS } from "../../src/constants/tutorials/curriculum";
 import { bundleHost, startHostProgram, type HostProgram } from "../../core/host/__tests__/host_program";
 
@@ -84,6 +85,10 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
   await page.goto(program.link);
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
+  // What a new host opens on, before anything is made.
+  await expect(page.getByRole("heading", { name: "Welcome to APIWeave" })).toBeVisible();
+  await nothingLeftOut(page, "the first page");
+
   // A workspace with a workflow that ran, a project and a version history, made as the page would.
   const made = await page.evaluate(async () => {
     const bridge = window as unknown as {
@@ -138,6 +143,8 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
   });
 
   await test.step("every settings page", async () => {
+    // Outside a page everything is offered, so these are all the pages there are: a new one needs a decision.
+    expect(Object.keys(APP_SETTINGS_SECTIONS).sort()).toEqual([...SHOWN_SETTINGS, ...HIDDEN_SETTINGS].sort());
     for (const section of [...SHOWN_SETTINGS, "environments", "secrets", "version-history"]) {
       await visit(`settings/${section}`);
       await expect(heading(), section).toBeVisible();
@@ -149,7 +156,7 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
     await visit("settings/about");
     await expect(page.getByText(`v${version} · local-first API workflows`)).toBeVisible();
     await expect(page.getByText("Host version")).toBeVisible();
-    await expect(page.getByText("0.0.0-test", { exact: true })).toBeVisible();
+    await expect(page.getByText("1.2.3", { exact: true })).toBeVisible();
     for (const section of HIDDEN_SETTINGS) {
       await visit(`settings/${section}`);
       await expect(page, section).toHaveURL(/settings\/environments$/);

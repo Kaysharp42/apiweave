@@ -12,7 +12,8 @@ void startHost({
   dataDir: dataDir!,
   interfaceDir: interfaceDir!,
   gitWorkerFile: gitWorkerFile!,
-  version: "0.0.0-test",
+  // A release version, so that a new host opens on the setup steps as a released one would.
+  version: "1.2.3",
   name: "node-host",
   signedOutText: "Run the program again.",
   openExternal: async () => undefined,
