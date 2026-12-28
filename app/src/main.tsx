@@ -18,7 +18,8 @@ import { desktop, git } from "./utils/apiweaveClient";
 import { isDesktopShell } from "./utils/isDesktopShell";
 import { isWebInterface } from "./utils/isWebInterface";
 import { installWebBridge } from "./utils/webBridge";
-import { requireWebSession } from "./utils/webSession";
+// In a browser, loading this signs in, so it is done before the code below runs.
+import "./utils/pageStorage";
 import {
   confirmCloseAll,
   hasUnsavedEdits,
@@ -38,7 +39,6 @@ if (isDesktopShell()) document.documentElement.classList.add("desktop-shell");
 // In a browser there is no preload: the bridge is HTTP, and the browser's own
 // prompt stands in for main's question before a close.
 if (isWebInterface()) {
-  await requireWebSession();
   installWebBridge();
   window.addEventListener("beforeunload", (event) => {
     if (hasUnsavedEdits()) event.preventDefault();

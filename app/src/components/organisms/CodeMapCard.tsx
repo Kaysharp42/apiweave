@@ -5,6 +5,7 @@ import { IconButton } from "../atoms/IconButton";
 import { Card } from "../molecules/Card";
 import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
 import type { TutorialExample } from "../../types";
+import { pageStorage } from "../../utils/pageStorage";
 
 const STORAGE_KEY = "apiweave.codeMapCard.dismissed";
 const GRAPHIFY_URL = "https://github.com/Graphify-Labs/graphify";
@@ -16,23 +17,12 @@ const INSTALL_PROMPT: TutorialExample = {
   code: "Install graphify for this repository: run `uv tool install graphifyy` (or `pipx install graphifyy`), then `graphify install --project`, then build the graph with `/graphify .`. Ask me whether to commit or gitignore `graphify-out/`.",
 };
 
-// Same guarded-storage pattern as `useCanvasTip`: storage being unavailable
-// (private mode, a locked-down profile) must not break the page or make the
-// dismiss button lie — the card just comes back next time.
 function wasDismissed(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return pageStorage.getItem(STORAGE_KEY) === "1";
 }
 
 function persistDismissal(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, "1");
-  } catch {
-    // See above.
-  }
+  pageStorage.setItem(STORAGE_KEY, "1");
 }
 
 function openExternal(url: string): void {

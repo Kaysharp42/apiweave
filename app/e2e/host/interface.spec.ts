@@ -63,7 +63,8 @@ function watch(page: Page) {
   page.on("request", (request) => {
     if (!request.url().endsWith(WEB_INVOKE_PATH)) return;
     const { domain, action } = JSON.parse(request.postData() ?? "{}") as { domain: string; action: string };
-    made(`${domain} ${action}`, ROUTER[domain]?.split(" ").includes(action) === true);
+    // `app remember` is there only for a host that keeps what the page remembers, as this one does.
+    made(`${domain} ${action}`, `${domain} ${action}` === "app remember" || ROUTER[domain]?.split(" ").includes(action) === true);
   });
   page.on("response", async (response) => {
     if (!response.url().endsWith(WEB_INVOKE_PATH)) return;
@@ -212,6 +213,15 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
     await page.getByRole("button", { name: "Create branch", exact: true }).click();
     await expect(page.getByRole("button", { name: "Switch workspace: Team, next branch" })).toBeVisible();
     await nothingLeftOut(page, "after a switch of branch");
+  });
+
+  await test.step("what the page remembers is with the host, also for a store read as the page starts", async () => {
+    await visit("home");
+    await page.getByRole("button", { name: "Collapse navigation" }).click();
+    await expect.poll(() => fs.readFileSync(path.join(dir, "data.memory.json"), "utf8")).toContain('\\"collapseNavBar\\":true');
+    expect(await page.evaluate(() => Object.keys(localStorage))).not.toContain("apiweave:v1:navigation");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Expand navigation" })).toBeVisible();
   });
 
   // The walk was seen on both ways a call can go.

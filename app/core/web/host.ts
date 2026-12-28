@@ -56,6 +56,8 @@ export interface WebHostOptions {
   readonly signedOutText?: string
   /** What the page may show. Absent: everything, as for the desktop app's browsers. */
   readonly offers?: readonly HostFeature[]
+  /** What the host remembers for the page, told to a signed-in one as it starts. Absent: the browser keeps it. */
+  readonly remembered?: () => Readonly<Record<string, string>>
 }
 
 /** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
@@ -219,6 +221,8 @@ export class WebHost {
         if (req.method !== "POST" || !this.isOwnOrigin(req)) throw new HttpError(403, "Requests from other sites are refused")
         return sendJson(res, 200, { token })
       }
+      // A POST is how a page gets in; only a GET from one that is in tells what the host remembers.
+      if (req.method === "GET" && this.options.remembered !== undefined) return sendJson(res, 200, this.options.remembered())
       res.writeHead(204)
       res.end()
       return

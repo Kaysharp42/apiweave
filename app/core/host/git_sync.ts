@@ -14,7 +14,7 @@ import type { GitSignInPrompt } from "@shared/types/GitSignInPrompt"
 import { GitAccountRefSchema, GitHostSchema } from "@shared/zod-schemas/GitAccountRefSchema"
 import { GitCreateRepositoryRequestSchema } from "@shared/zod-schemas/GitCreateRepositoryRequestSchema"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
-import { isWorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
+import { isWorkspaceGitMode, type WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import type { SecretRepository } from "../repositories"
@@ -66,10 +66,12 @@ export function createGitSync(
   settleEdits: (workspaceId: string) => void,
   secrets: SecretRepository,
   stop: AbortSignal | undefined,
+  startMode: WorkspaceGitMode | undefined,
 ): GitSyncService {
   const hooksDir = hooksDirOf(userDataPath)
   mkdirSync(hooksDir, { recursive: true })
   return new GitSyncService({
+    startMode,
     cloneRoot: cloneRootOf(userDataPath),
     git: new GitService({ hooksDir, stop }),
     repositories,

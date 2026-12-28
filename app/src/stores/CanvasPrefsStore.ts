@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { CanvasPrefs } from "../types/CanvasPrefs";
+import { keptAs } from "../utils/pageStorage";
 
 interface CanvasPrefsState extends CanvasPrefs {
   setCanvasPrefs: (patch: Partial<CanvasPrefs>) => void;
@@ -8,7 +9,7 @@ interface CanvasPrefsState extends CanvasPrefs {
 
 /**
  * Canvas interaction preferences are UI taste, so the renderer owns them in
- * localStorage rather than routing them through the main process.
+ * the page's memory rather than routing them through the main process.
  */
 const useCanvasPrefsStore = create<CanvasPrefsState>()(
   persist(
@@ -27,7 +28,7 @@ const useCanvasPrefsStore = create<CanvasPrefsState>()(
       setCanvasPrefs: (patch: Partial<CanvasPrefs>) => set(patch),
     }),
     {
-      name: "apiweave:v1:canvasPrefs",
+      ...keptAs<CanvasPrefs>("apiweave:v1:canvasPrefs"),
       partialize: ({
         dragMode,
         locked,

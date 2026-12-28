@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { AppInfo } from "@shared/types/AppInfo"
 import { AppInfoSchema } from "@shared/zod-schemas"
+import { PAGE_MEMORY_MAX_VALUE, isPageKey } from "@shared/constants/pageMemory"
 import type { IpcRouter } from "../router"
 import { NoInput } from "./common"
 
@@ -12,11 +13,13 @@ export interface AppHandlerDeps {
   readonly info: AppInfo
   /** Open the data folder in the OS file manager. */
   readonly revealDataFolder: () => void
+  /** For a host that keeps what the page remembers. Without it the browser does, and there is no such call. */
+  readonly remember?: (key: string, value: string | null) => void
 }
 
 /**
- * Facts about the running app, plus the one file-manager action About offers.
- * Read-only: it describes this install, it cannot change it.
+ * Facts about the running app, plus the one file-manager action About offers
+ * and, for a host that asks for it, the page's memory.
  */
 export function registerAppHandlers(router: IpcRouter, deps: AppHandlerDeps): void {
   router.register("app", "info", {
@@ -30,6 +33,17 @@ export function registerAppHandlers(router: IpcRouter, deps: AppHandlerDeps): vo
     output: z.null(),
     handle: () => {
       deps.revealDataFolder()
+      return null
+    },
+  })
+
+  const { remember } = deps
+  if (remember === undefined) return
+  router.register("app", "remember", {
+    input: z.object({ key: z.string().refine(isPageKey), value: z.string().max(PAGE_MEMORY_MAX_VALUE).nullable() }).strict(),
+    output: z.null(),
+    handle: ({ key, value }) => {
+      remember(key, value)
       return null
     },
   })

@@ -9,7 +9,6 @@ import type {
   Project,
   ProjectItemProps,
   WorkflowListItem,
-  WorkflowRowLabels,
 } from "../../../../types";
 
 // jsdom has no ResizeObserver, and the anchored Headless UI menu observes its
@@ -57,11 +56,6 @@ const LOOSE_WORKFLOW: WorkflowListItem = {
   collectionId: null,
 };
 
-const LABELS: WorkflowRowLabels = {
-  name: "Place order",
-  environment: null,
-};
-
 function renderProjectItem(
   workflows: WorkflowListItem[] = [],
   handlers: Partial<
@@ -103,7 +97,6 @@ function renderWorkflowItem(
     <WorkflowItem
       workflow={WORKFLOW}
       isActive={isActive}
-      environments={[]}
       onWorkflowClick={noop}
       onExportWorkflow={noop}
       onDeleteWorkflow={noop}
@@ -496,7 +489,7 @@ describe("WorkflowItemBadges", () => {
 
   it("keeps the metadata on one non-wrapping line", () => {
     const { container } = render(
-      <WorkflowItemBadges nodeCount={3} labels={LABELS} />,
+      <WorkflowItemBadges nodeCount={3} />,
     );
 
     const line = container.firstElementChild as HTMLElement;

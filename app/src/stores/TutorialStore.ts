@@ -1,12 +1,12 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import {
   firstIncompleteLesson,
   isTutorialLessonId,
   nextTutorialLesson,
   TUTORIAL_LESSONS,
 } from "../constants/tutorials/curriculum";
-import { createGuardedLocalStorage } from "../utils/guardedStorage";
+import { keptAs } from "../utils/pageStorage";
 import type {
   TutorialPracticeStep,
   TutorialProgress,
@@ -76,6 +76,8 @@ function clampPracticeStep(lessonId: string | null, step: number): number {
   const max = Math.max(lesson.steps.length - 1, 0);
   return Math.min(Math.max(Math.floor(step), 0), max);
 }
+
+type PersistedTutorial = Pick<TutorialState, "completedLessonIds" | "lastLessonId" | "practiceLessonId" | "practiceStep">;
 
 const useTutorialStore = create<TutorialState>()(
   persist(
@@ -147,8 +149,7 @@ const useTutorialStore = create<TutorialState>()(
         }),
     }),
     {
-      name: STORAGE_KEY,
-      storage: createJSONStorage(() => createGuardedLocalStorage()),
+      ...keptAs<PersistedTutorial>(STORAGE_KEY),
       partialize: (state) => ({
         completedLessonIds: state.completedLessonIds,
         lastLessonId: state.lastLessonId,

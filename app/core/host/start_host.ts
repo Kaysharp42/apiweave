@@ -10,12 +10,14 @@ import { AGENT_WRITE_CHANNEL } from "../ipc/channels"
 import { IpcRouter } from "../ipc/router"
 import { getLogger } from "../logging/logger"
 import { AppSettingsRepository } from "../repositories"
+import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import { openKeyfile } from "../secrets/keyfile"
 import { machineBrowserSettings } from "../services/machine_browser_settings"
 import { WebHost, localhostName, type InterfaceClient } from "../web"
 import { WEB_CONTENT_SECURITY_POLICY } from "../web/content_security"
 import { diskFile, rendererFile } from "../web/renderer_files"
 import { INTERRUPTED } from "../runner/scheduler"
+import { pageMemory, type HostMemory } from "./page_memory"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
@@ -59,6 +61,16 @@ export interface HostOptions {
    * the checkout of the run's own repository.
    */
   readonly runFiles?: HostRunFiles
+  /**
+   * A place for what the page remembers, such as the chosen environment and the
+   * tips already seen. Absent: the browser keeps it, by host name.
+   */
+  readonly memory?: HostMemory
+  /**
+   * `manual`: a workspace starts with **Commit automatically** off, and tracking
+   * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
+   */
+  readonly gitStart?: WorkspaceGitMode
 }
 
 export interface Host {
@@ -131,6 +143,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     // There is no window: what would be its calls are only a browser's.
     const noWindow: InterfaceClient = { kind: "window", isOpen: () => false, send: () => undefined }
     const calls = new PrivilegedCalls({ handle: () => undefined }, noWindow)
+    const memory = options.memory === undefined ? undefined : pageMemory(options.memory)
     core = createCore({
       database,
       userData: dataDir,
@@ -153,6 +166,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
           osVersion: os.release(),
           dataFolder: dataDir,
         },
+        ...(memory === undefined ? {} : { remember: memory.remember }),
         revealDataFolder: () => {
           if (options.openFolder === undefined) throw new Error("this host cannot show a folder")
           void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
@@ -171,6 +185,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       certificatePaths: options.browserOnThisComputer,
       ...(options.browserOnThisComputer ? {} : { mayTellAbout: hostMayTell(options.runFiles, dataDir) }),
       hostCli: null,
+      ...(options.gitStart === undefined ? {} : { gitStart: options.gitStart }),
       stop: stopping.signal,
     })
     if (core === null) throw new Error("the secrets key could not be opened")
@@ -186,8 +201,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
+      ...(memory === undefined ? {} : { remembered: memory.all }),
       // What a host registers never varies, so the page's other features are all absent.
       offers: [
+        ...(options.gitStart === "manual" ? [] : (["auto-commit-start"] as const)),
         ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
         ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
         ...(options.browserOnThisComputer ? (["local-paths"] as const) : []),

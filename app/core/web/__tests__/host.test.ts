@@ -22,7 +22,7 @@ let now: number
 const received: unknown[] = []
 const calls = { call: vi.fn<WebHostOptions["calls"]["call"]>(), closed: vi.fn<WebHostOptions["calls"]["closed"]>() }
 
-function createHost(ports: readonly number[] = []): WebHost {
+function createHost(ports: readonly number[] = [], remembered?: WebHostOptions["remembered"]): WebHost {
   const router = new IpcRouter()
   router.register("secrets", "set", {
     input: z.object({ sealed: z.instanceof(Uint8Array) }),
@@ -51,6 +51,7 @@ function createHost(ports: readonly number[] = []): WebHost {
     now: () => now,
     serveFile: async (pathname) => new Response(`file ${pathname}`, { headers: { "Content-Type": "text/html" } }),
     state: { read: () => saved, write: (state) => (saved = state) },
+    ...(remembered === undefined ? {} : { remembered }),
   })
 }
 
@@ -161,6 +162,24 @@ describe("WebHost access", () => {
     expect(await session(headers)).not.toBe(204)
     await host.stop({ signOut: false })
     expect(host.signInRequired).toBe(true)
+  })
+
+  it("tells what the host remembers on a signed-in GET only, not with the temporary token", async () => {
+    await host.stop({ signOut: false })
+    host = createHost([], () => ({ lastWorkspaceSlug: "team" }))
+    await host.start()
+    host.setSignInRequired(false)
+    const asked = (method: string, headers: Record<string, string>) => send(WEB_SESSION_PATH, { method, headers: { Origin: origin(), ...headers } })
+
+    expect((await asked("GET", {})).body).not.toContain("team")
+    const entered = JSON.parse((await asked("POST", {})).body) as { token: string }
+    expect(Object.keys(entered)).toEqual(["token"])
+
+    const headers = { Authorization: `Bearer ${entered.token}` }
+    expect(JSON.parse((await asked("GET", headers)).body)).toEqual({ lastWorkspaceSlug: "team" })
+    expect((await asked("POST", headers)).status).toBe(204)
+    host.setSignInRequired(true)
+    expect((await asked("GET", headers)).status).toBe(401)
   })
 
   it("runs no call whose session ended while its body was on the way", async () => {

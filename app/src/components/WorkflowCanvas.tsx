@@ -608,7 +608,7 @@ function WorkflowCanvas({
   );
   // The environment a save sends, read when it resolves. Re-resolving it from
   // the store there can disagree with this memo (the global default is read
-  // from localStorage, and the memo does not follow the environment list), and
+  // from the page's memory, and the memo does not follow the environment list), and
   // a disagreement would keep the tab dirty after every save.
   const selectedEnvironmentRef = useRef(selectedEnvironment);
   selectedEnvironmentRef.current = selectedEnvironment;

@@ -11,7 +11,6 @@ import type { WorkflowListProps } from "../../../types";
  */
 export function WorkflowList({
   workflows,
-  environments,
   selectedWorkflowId,
   isRefreshing,
   searchQuery,
@@ -69,7 +68,6 @@ export function WorkflowList({
             workflow={workflow}
             isActive={selectedWorkflowId === workflow.workflowId}
             reorder={rowReorder(workflow.workflowId)}
-            environments={environments}
             onWorkflowClick={onWorkflowClick}
             onExportWorkflow={onExportWorkflow}
             onDeleteWorkflow={onDeleteWorkflow}

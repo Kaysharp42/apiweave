@@ -450,7 +450,6 @@ export function Sidebar({
               >
                 <WorkflowList
                   workflows={filteredWorkflows}
-                  environments={environments}
                   selectedWorkflowId={selectedWorkflowId}
                   isRefreshing={isRefreshing}
                   searchQuery={searchQuery}

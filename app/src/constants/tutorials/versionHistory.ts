@@ -47,15 +47,17 @@ export const versionHistoryChapter: TutorialChapter = {
         },
         {
           title: "Track the workspace",
-          instruction:
-            "Click Track this workspace. The first commit holds the whole workspace.",
+          instruction: offers("auto-commit-start")
+            ? "Click Track this workspace. The first commit holds the whole workspace."
+            : "Click Track this workspace, then Commit now. The first commit holds the whole workspace.",
           detail:
             "The repository is an ordinary git repository in the app's data folder at <userData>/git/<workspace id>/, where <userData> is %APPDATA%\\APIWeave on Windows, ~/Library/Application Support/APIWeave on macOS and ~/.config/APIWeave on Linux. It is browsable with any git tool, and only APIWeave should write there.",
         },
         {
           title: "Choose when commits happen",
-          instruction:
-            "Leave Commit automatically on to commit about 30 seconds after your last edit, or turn it off to commit only when you choose.",
+          instruction: offers("auto-commit-start")
+            ? "Leave Commit automatically on to commit about 30 seconds after your last edit, or turn it off to commit only when you choose."
+            : "Commit now commits what you changed. Turn Commit automatically on to commit about 30 seconds after your last edit.",
         },
         {
           title: "Commit by hand in manual mode",
@@ -373,13 +375,17 @@ export const versionHistoryChapter: TutorialChapter = {
         code: `https://host/owner/repo.git        HTTPS\nssh://git@host/owner/repo.git      SSH\ngit@host:owner/repo.git            SSH, scp-like${offers("local-paths") ? "\nfile:///path/to/repo.git           a drive or share" : ""}\n\nRefused: http://, git://, a bare path, a URL with credentials`,
       },
       expectedResult:
-        "The workspace pushes to the remote on its own schedule and brings other machines' commits in, and the sidebar's sync control says what it is doing and what to do when it stops short.",
+        (offers("auto-commit-start")
+          ? "The workspace pushes to the remote on its own schedule and brings other machines' commits in"
+          : "Sync now pushes your commits to the remote and brings other machines' commits in") +
+        ", and the sidebar's sync control says what it is doing and what to do when it stops short.",
       troubleshooting: [
         {
           title:
             "Connecting says Commit the workspace once before connecting a remote",
-          instruction:
-            "The workspace has no commit yet, because git did not know who you are when tracking started. Enter a name and email in the panel, then connect again.",
+          instruction: offers("auto-commit-start")
+            ? "The workspace has no commit yet, because git did not know who you are when tracking started. Enter a name and email in the panel, then connect again."
+            : "The workspace has no commit yet. Click Commit now, then connect again.",
         },
         {
           title: "Connecting fails with an authentication error",
@@ -469,7 +475,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "The workspace takes the id its workspace.json holds and imports its projects, workflows and environments. If its name's slug is taken, the new one gets -2, then -3.",
           detail:
-            "The clone moves to <userData>/git/<workspace id>/, and the workspace is tracked in auto mode and connected to that URL on the branch the clone is on.",
+            `The clone moves to <userData>/git/<workspace id>/, and the workspace is tracked ${offers("auto-commit-start") ? "in auto mode" : "with Commit automatically off"} and connected to that URL on the branch the clone is on.`,
         },
         {
           title: "Handle a workspace that is already here",
@@ -490,14 +496,15 @@ export const versionHistoryChapter: TutorialChapter = {
         },
         {
           title: "Let it sync from then on",
-          instruction:
-            "Treat it as any connected workspace: later cycles push your commits and bring in other people's.",
+          instruction: offers("auto-commit-start")
+            ? "Treat it as any connected workspace: later cycles push your commits and bring in other people's."
+            : "Treat it as any connected workspace: Sync now commits your edits, pushes them and brings in other people's.",
         },
       ],
       example: {
         caption: "What the open gesture is called at each step",
         language: "text",
-        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       " + (offers("accounts") ? "Account, Repository" : "Repository URL") + ", Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
+        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       " + (offers("accounts") ? "Account, Repository" : "Repository URL") + ", Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      " + (offers("auto-commit-start") ? "auto mode" : "Commit automatically off") + ", connected to the URL and its branch\nStarts with  no secrets",
       },
       expectedResult:
         "The repository opens as a new workspace with its projects, workflows and environments in place, syncing with the same remote as the machine that pushed it, and only its secrets left to add.",

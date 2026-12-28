@@ -40,6 +40,7 @@ afterEach(async () => {
 })
 
 export interface HarnessOptions {
+  readonly startMode?: GitSyncServiceOptions["startMode"]
   /** Interpose on the git the service drives. */
   readonly wrap?: (git: GitService) => GitSyncGit
   /** A git whose configuration names no author, as on a machine where nobody ran `git config --global user.name`. */
@@ -81,6 +82,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
   const cloneRoot = path.join(sandbox.root, "clones")
   const start = (): GitSyncService =>
     new GitSyncService({
+      startMode: options.startMode,
       cloneRoot,
       git: options.wrap?.(git) ?? git,
       repositories,

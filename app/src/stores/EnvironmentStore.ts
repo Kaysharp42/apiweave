@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
 import { apiweave } from "../utils/apiweaveClient";
+import { pageStorage } from "../utils/pageStorage";
 
 interface EnvironmentState {
   environments: ScopedEnvironment[];
@@ -99,7 +100,7 @@ const useEnvironmentStore = create<EnvironmentState>()((set, _get) => ({
     })),
 
   setDefaultEnv: (envId: string) => {
-    localStorage.setItem("defaultEnvironment", envId);
+    pageStorage.setItem("defaultEnvironment", envId);
   },
 }));
 
@@ -108,11 +109,11 @@ const useEnvironmentStore = create<EnvironmentState>()((set, _get) => ({
  * Fallback chain:
  * 1. selectedEnvironmentByWorkflow[workflowId] if defined (not undefined)
  * 2. workflowEnvironmentId if provided
- * 3. localStorage.getItem('defaultEnvironment') if it names an environment in
+ * 3. the remembered `defaultEnvironment` if it names an environment in
  *    the current workspace
  * 4. null
  *
- * The localStorage default outlives workspace switches and environment
+ * The remembered default outlives workspace switches and environment
  * deletions, so it is only trusted when the current workspace still has that
  * environment; otherwise a new workflow would save a dangling
  * `selectedEnvironmentId` and be rejected as not_found.
@@ -129,7 +130,7 @@ export function getSelectedEnvironment(
   if (workflowEnvironmentId) {
     return workflowEnvironmentId;
   }
-  const globalDefault = localStorage.getItem("defaultEnvironment");
+  const globalDefault = pageStorage.getItem("defaultEnvironment");
   if (
     globalDefault &&
     state.environments.some((env) => env.environmentId === globalDefault)

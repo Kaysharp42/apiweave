@@ -1,16 +1,21 @@
+import { pageStorage } from "./pageStorage";
+
 const STORAGE_PREFIX = "apiweave:v1:";
+
+/** A preference kept under both its names. */
+type StoredName = "autoSaveEnabled" | "themePreference";
 
 /**
  * Preferences are written to both the versioned key and the bare one: the
  * versioned key is the contract, and the bare key is what an older build (and
  * therefore a downgrade) reads.
  */
-export function getStoredValue(key: string): string | null {
-  const versionedKey = `${STORAGE_PREFIX}${key}`;
-  return localStorage.getItem(versionedKey) ?? localStorage.getItem(key);
+export function getStoredValue(key: StoredName): string | null {
+  const versionedKey = `${STORAGE_PREFIX}${key}` as const;
+  return pageStorage.getItem(versionedKey) ?? pageStorage.getItem(key);
 }
 
-export function setStoredValue(key: string, value: string): void {
-  localStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
-  localStorage.setItem(key, value);
+export function setStoredValue(key: StoredName, value: string): void {
+  pageStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
+  pageStorage.setItem(key, value);
 }
