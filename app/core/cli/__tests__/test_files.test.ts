@@ -68,12 +68,12 @@ it("sends the files of the tests' own checkout, and none that lies or leads outs
   }
 })
 
-it("never sends a file inside .git, also when it is named", async () => {
+it("never sends a file inside a git folder, also when it is named", async () => {
   // CI systems leave the token they cloned with in .git/config.
   for (const options of [[], ["--allow-file", ".git/config"], ["--allow-file", ".git"], ["--allow-file", ".."]]) {
     const refused = await send(".git/config", options)
     expect(refused, options.join(" ")).toMatchObject({ code: EXIT_USAGE, sent: 0 })
-    expect(refused.stderr).toContain("Files inside .git are never sent.")
+    expect(refused.stderr).toContain("Files inside a git folder are never sent.")
     expect(refused.stderr).not.toContain("add:")
   }
 })

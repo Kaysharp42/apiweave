@@ -10,7 +10,9 @@ import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from 
 import { DynamicFunctions } from "../dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { startIterations } from "../iterations"
-import { readRunFile } from "../run_files"
+import { isolatedEnv, rawGit } from "../../git/__tests__/git_test_utils"
+import { testFiles } from "../../cli/test_files"
+import { isInGitFolder, readRunFile } from "../run_files"
 import { SafeHttp } from "../safe_http"
 import { RUN_FILES_DENIED_ERROR, RunScheduler } from "../scheduler"
 import { startServer, type TestServer } from "./auth_test_servers"
@@ -310,5 +312,53 @@ describe("readRunFile", () => {
         for (const folder of [chosen, kept, outside]) fs.rmSync(folder, { recursive: true, force: true })
       }
     }
+  })
+})
+
+describe("a file inside a git folder", () => {
+  let root: string
+  beforeEach(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-gitdir-")))
+  })
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+  it.each([
+    ["sub/.GIT/config", true],
+    [".git/config", true],
+    [".gitignore", false],
+    [".github/x.yml", false],
+    ["foo.git/x", false],
+    ["x.git", false],
+  ])("is told by the whole name of a folder: %s", (name, inside) => {
+    expect(isInGitFolder(path.join(root, name))).toBe(inside)
+  })
+
+  /** A bare repository under another name with a worktree beside it, a git folder kept inside a checkout, and a folder that is only called `objects`. */
+  function makeRepositories(): void {
+    const env = { ...isolatedEnv(root), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" }
+    rawGit(root, env, "init", "--bare", ".bare")
+    const empty = rawGit(root, env, "--git-dir=.bare", "hash-object", "-w", "-t", "tree", "--stdin").trim()
+    const first = rawGit(root, env, "--git-dir=.bare", "commit-tree", "-m", "first", empty).trim()
+    rawGit(root, env, "--git-dir=.bare", "worktree", "add", "-b", "main", "tree", first)
+    rawGit(root, env, "init", "--separate-git-dir", path.join(root, "checkout", "metadata"), "checkout")
+    fs.mkdirSync(path.join(root, "project", "objects"), { recursive: true })
+  }
+
+  it("is told by what a folder holds, whatever its name", async () => {
+    makeRepositories()
+    for (const inside of [".bare/config", ".bare/worktrees/tree/HEAD", "checkout/metadata/config"]) expect(isInGitFolder(path.join(root, inside)), inside).toBe(true)
+    for (const outside of ["tree/fixture.txt", "checkout/fixture.txt", "project/objects/fixture.txt"]) expect(isInGitFolder(path.join(root, outside)), outside).toBe(false)
+    // What was let through is looked at once more where it is opened.
+    await expect(readRunFile(path.join(root, ".bare", "config"), () => true)).rejects.toThrow("may not read")
+  })
+
+  // Elsewhere than on Windows a second slash still names the same local file, which stands in for one on a share.
+  it.skipIf(process.platform === "win32")("looks into a network path only where it may be read", async () => {
+    makeRepositories()
+    // Two slashes make a network path. Nothing has allowed this one, so it is not looked at.
+    expect(isInGitFolder(`/${path.join(root, ".bare", "config")}`)).toBe(false)
+    // In the folder of the tests it may be read, so it is.
+    const mayRead = await testFiles(root, true, [])
+    expect([mayRead(`/${path.join(root, "tree", "fixture.txt")}`), mayRead(`/${path.join(root, ".bare", "config")}`)]).toEqual([true, false])
   })
 })

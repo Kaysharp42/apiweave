@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { isInGitFolder, isInside } from "../runner/run_files"
+import { isInGitFolder, isInside, liesInGitFolder } from "../runner/run_files"
 
 /**
  * Which files the tests may read and send. Nobody can be asked here, and the
@@ -23,7 +23,8 @@ export async function testFiles(target: string, isFolder: boolean, allowed: read
   // The root of the file system is nobody's folder of tests.
   const roots = own.filter((root) => root !== undefined && root !== path.dirname(root)) as string[]
   const named = await Promise.all(allowed.map((file) => fs.realpath(file)))
-  return (file) => !isInGitFolder(file) && [...named, ...roots].some((root) => isInside(root, file))
+  // Allowed first, then the look: a file of these folders is read, on a share too.
+  return (file) => [...named, ...roots].some((root) => isInside(root, file)) && !isInGitFolder(file) && !liesInGitFolder(file)
 }
 
 /** From the user database: CI jobs often point HOME at the checkout. */

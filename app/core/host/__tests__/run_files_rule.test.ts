@@ -11,7 +11,7 @@ import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/p
 import { SafeHttp } from "../../runner/safe_http"
 import { GIT_FILES_ERROR, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
-import { hostRunFiles, type HostRunFiles } from "../run_files_rule"
+import { hostReportsMissing, hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
 let db: InitializedDatabase
 let api: TestServer
@@ -60,12 +60,12 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal): RunScheduler {
+function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal, mayReportMissing?: ReturnType<typeof hostReportsMissing>): RunScheduler {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
     runs, workflows, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
-    allowFiles, ...(stop === undefined ? {} : { stop }),
+    allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayReportMissing === undefined ? {} : { mayReportMissing }),
   })
 }
 
@@ -256,11 +256,12 @@ describe("the files a run of a host may send", () => {
   })
 
   it.each([
-    ["sends a file of the checkout of its own repository", "completed", (own: string) => path.join(own, "fixture.txt")],
-    ["sends none of another checkout", "failed", (own: string) => path.join(own, "..", "other", "fixture.txt")],
-    ["follows no link from its checkout to the rest of the data folder", "failed", (own: string) => path.join(own, "key")],
-    ["sends nothing git keeps in its checkout", "failed", (own: string) => path.join(own, ".git", "config")],
-  ])("in the data folder, a run %s", async (_what, status, file) => {
+    ["sends a file of the checkout of its own repository", "completed", (own: string) => [path.join(own, "fixture.txt")]],
+    ["sends none of another checkout", "failed", (own: string) => [path.join(own, "..", "other", "fixture.txt")]],
+    ["follows no link from its checkout to the rest of the data folder", "failed", (own: string) => [path.join(own, "key")]],
+    ["sends nothing git keeps in its checkout", "failed", (own: string) => [path.join(own, ".git", "config")]],
+    ["sends nothing when the key comes after a file of its checkout", "failed", (own: string) => [path.join(own, "fixture.txt"), path.join(own, "..", "..", "keyfile.json")]],
+  ])("in the data folder, a run %s", async (_what, status, files) => {
     const own = path.join(data, "git", workspaceId)
     for (const checkout of [own, path.join(data, "git", "other")]) {
       fs.mkdirSync(path.join(checkout, ".git"), { recursive: true })
@@ -269,7 +270,37 @@ describe("the files a run of a host may send", () => {
     fs.writeFileSync(path.join(data, "keyfile.json"), "MARKkey")
     fs.symlinkSync(path.join(data, "keyfile.json"), path.join(own, "key"))
     ask.mockResolvedValue(true)
-    expect((await run(sends([file(own)]))).status).toBe(status)
+    expect((await run(sends(files(own)))).status).toBe(status)
+  })
+
+  it("refuses a path to the network, and one it cannot look at, whatever the answer", async () => {
+    ask.mockResolvedValue(true)
+    const rule = hostRunFiles({ folder, ask }, data)
+    const request = (file: string) => rule({ workspaceId, files: [file] } as never, new AbortController().signal)
+
+    expect(await request(outside)).toBe(true)
+    // Another spelling of the same file, which begins with two slashes as a path to another server does.
+    expect(await request(process.platform === "win32" ? `\\\\?\\${outside}` : `/${outside}`)).toBe(false)
+    expect(await request(path.join(dir, "not-there"))).toBe(false)
+  })
+
+  it.each([
+    ["in the repository folder", "fails its step", () => path.join(repository, "gone.txt")],
+    ["elsewhere", RUN_FILES_DENIED_ERROR, () => path.join(dir, "gone.txt")],
+    ["behind a link that leads out of the folder", RUN_FILES_DENIED_ERROR, () => path.join(repository, "out", "gone.txt")],
+    ["named by a link that leads nowhere", RUN_FILES_DENIED_ERROR, () => path.join(repository, "dangling")],
+    ["in the data folder", RUN_FILES_DENIED_ERROR, () => path.join(data, "gone.txt")],
+    ["in a git folder", GIT_FILES_ERROR, () => path.join(repository, ".git", "gone")],
+  ])("where the browsers are elsewhere, answers for a file that is not there %s: %s", async (_where, error, file) => {
+    fs.symlinkSync(dir, path.join(repository, "out"))
+    fs.symlinkSync(path.join(dir, "nothing"), path.join(repository, "dangling"))
+    const on = scheduler(undefined, undefined, hostReportsMissing({ folder, ask }, data))
+    const finished = await run(sends([file()]), on)
+
+    expect(finished.status).toBe("failed")
+    if (error === "fails its step") expect([RUN_FILES_DENIED_ERROR, GIT_FILES_ERROR]).not.toContain(finished.error)
+    else expect(finished.error).toBe(error)
+    expect(api.received).toEqual([])
   })
 
   it("refuses every file of a host that answers no questions about files", async () => {

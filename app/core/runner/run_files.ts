@@ -1,4 +1,4 @@
-import { constants } from "node:fs"
+import { constants, existsSync } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { isNetworkPath, leadsToNetwork } from "../git/code_folder"
@@ -30,8 +30,24 @@ export async function realFile(file: string): Promise<string> {
   return fs.realpath(absolute)
 }
 
-/** Whether a real path is `.git` or lies inside one. Such a file is never sent. */
-export const isInGitFolder = (real: string): boolean => real.split(path.sep).some((part) => part.toLowerCase() === ".git")
+/** What makes a folder a git folder, whatever it is called. */
+const GIT_FOLDER = ["HEAD", "objects", "refs"]
+
+/**
+ * Whether a real path is `.git`, or lies in a folder of that name or in one that
+ * is a git folder. Such a file is never sent. Of a network path only the name is
+ * judged here, since looking at it signs in to the server it names: ask
+ * {@link liesInGitFolder} too once something lets the file be read.
+ */
+export function isInGitFolder(real: string): boolean {
+  return real.split(path.sep).some((part) => part.toLowerCase() === ".git") || (!isNetworkPath(real) && liesInGitFolder(real))
+}
+
+/** Whether a folder on the way to `file` is a git folder, by what it holds. */
+export function liesInGitFolder(file: string): boolean {
+  const folder = path.dirname(file)
+  return folder !== file && (GIT_FOLDER.every((name) => existsSync(path.join(folder, name))) || liesInGitFolder(folder))
+}
 
 /** Whether `file` is `folder` or inside it. Both are real paths. */
 export function isInside(folder: string, file: string): boolean {
@@ -46,7 +62,8 @@ export function isInside(folder: string, file: string): boolean {
  */
 export async function readRunFile(file: string, isAllowed: (real: string) => boolean): Promise<Buffer> {
   const real = await realFile(file)
-  if (!isAllowed(real)) throw new Error(`this run may not read the file ${file}`)
+  // The look into a network path that was put off until now, when it is opened anyway.
+  if (!isAllowed(real) || liesInGitFolder(real)) throw new Error(`this run may not read the file ${file}`)
   // Without O_NONBLOCK, opening a named pipe waits for its writer.
   const handle = await fs.open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
   try {

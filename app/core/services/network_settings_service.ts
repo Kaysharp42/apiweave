@@ -1,3 +1,4 @@
+import path from "node:path"
 import type { NetworkSettings } from "@shared/types/NetworkSettings"
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState"
 import { NetworkSettingsSchema, NetworkSettingsUpdateSchema } from "@shared/zod-schemas/NetworkSettingsSchema"
@@ -9,6 +10,8 @@ import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from ".
 const SETTINGS_KEY = "network.settings"
 const PROXY_PASSWORD_KEY = "network.proxyPassword"
 const PASSPHRASE_PREFIX = "network.passphrase."
+/** Says what is wrong to a caller that is told no path. */
+const STORED_CERTIFICATE_PROBLEM = "A stored certificate no longer loads."
 
 /** Trust the OS store out of the box: a corporate CA installed there then just works. */
 export const DEFAULT_NETWORK_SETTINGS: NetworkSettings = {
@@ -40,19 +43,14 @@ export class NetworkSettingsService {
   public constructor(
     private readonly settings: AppSettingsRepository,
     private readonly masterKek: Uint8Array,
-    /** False: who calls may name no certificate file, and the ones set here are left out of what it reads. */
-    private readonly takesPaths = true,
+    /** False: who calls may name no certificate file, and is told of none that is set here. */
+    private readonly takesPaths: boolean,
   ) {}
 
   public state(): NetworkSettingsState {
     const settings = this.stored()
     const credentials = this.credentials(settings)
-    let problem: string | null = null
-    try {
-      buildNetworkConfig(settings, credentials)
-    } catch (error) {
-      problem = error instanceof Error ? error.message : String(error)
-    }
+    const problem = this.problem(settings, credentials)
     return {
       settings: this.takesPaths ? settings : { ...settings, caCertificateFiles: [], clientCertificates: [] },
       proxyPasswordSet: credentials.proxyPassword !== undefined,
@@ -61,10 +59,10 @@ export class NetworkSettingsService {
     }
   }
 
-  /** The stored settings, loaded. Throws when a file is missing or unusable. */
+  /** The stored settings, loaded. Throws when a file is missing or unusable and the caller may name one. */
   public config(): NetworkConfig {
     const settings = this.stored()
-    return buildNetworkConfig(settings, this.credentials(settings))
+    return this.load(settings, this.credentials(settings))
   }
 
   /**
@@ -73,13 +71,7 @@ export class NetworkSettingsService {
    */
   public save(input: unknown): NetworkConfig {
     const update = NetworkSettingsUpdateSchema.parse(input)
-    let { settings } = update
-    if (!this.takesPaths) {
-      if (namesAFile(settings)) throw new ValidationError("This host takes no certificate file path from a browser.")
-      // What was set on the computer itself stays as it is.
-      const { caCertificateFiles, clientCertificates } = this.stored()
-      settings = { ...settings, caCertificateFiles, clientCertificates }
-    }
+    const settings = this.accepted(update.settings)
     const current = this.credentials(this.stored())
     const passphrases = new Map<string, string>()
     for (const { id } of settings.clientCertificates) {
@@ -96,7 +88,7 @@ export class NetworkSettingsService {
     }
     let config: NetworkConfig
     try {
-      config = buildNetworkConfig(settings, credentials)
+      config = this.load(settings, credentials)
     } catch (error) {
       throw new ValidationError(error instanceof Error ? error.message : String(error))
     }
@@ -108,6 +100,50 @@ export class NetworkSettingsService {
     }
     for (const [id, value] of passphrases) this.writeSealed(PASSPHRASE_PREFIX + id, value)
     return config
+  }
+
+  /** The settings to store for what a caller sent, by whether it may name files. */
+  private accepted(settings: NetworkSettings): NetworkSettings {
+    const named = filesNamed(settings)
+    if (this.takesPaths) {
+      // A relative path is read from wherever the program was started, which changes.
+      if (!named.every((file) => path.isAbsolute(file))) throw new ValidationError("Give the full path of each certificate file.")
+      return settings
+    }
+    if (named.length > 0) throw new ValidationError("This host takes no certificate file path from a browser.")
+    // What was set on the computer itself stays as it is.
+    const { caCertificateFiles, clientCertificates } = this.stored()
+    return { ...settings, caCertificateFiles, clientCertificates }
+  }
+
+  /**
+   * What requests use. A caller that may name no file cannot repair one either,
+   * so for it certificates that no longer load are left out and the rest applies.
+   */
+  private load(settings: NetworkSettings, credentials: Credentials): NetworkConfig {
+    const rest = { ...proxyConfig(settings, credentials.proxyPassword), useSystemCa: settings.useSystemCa }
+    try {
+      return { ...rest, ...certificateConfig(settings, credentials) }
+    } catch (error) {
+      if (this.takesPaths) throw error
+      return { ...rest, ca: [], clientCertificates: [] }
+    }
+  }
+
+  /** Why the stored settings do not load. Only a caller that may name a file is told which one. */
+  private problem(settings: NetworkSettings, credentials: Credentials): string | null {
+    const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+    try {
+      proxyConfig(settings, credentials.proxyPassword)
+    } catch (error) {
+      return messageOf(error)
+    }
+    try {
+      certificateConfig(settings, credentials)
+    } catch (error) {
+      return this.takesPaths ? messageOf(error) : STORED_CERTIFICATE_PROBLEM
+    }
+    return null
   }
 
   private stored(): NetworkSettings {
@@ -147,15 +183,13 @@ export class NetworkSettingsService {
   }
 }
 
-function namesAFile({ caCertificateFiles, clientCertificates }: NetworkSettings): boolean {
-  return caCertificateFiles.length > 0 || clientCertificates.some((entry) => entry.certFile !== "" || entry.keyFile !== "" || entry.pfxFile !== "")
+function filesNamed({ caCertificateFiles, clientCertificates }: NetworkSettings): string[] {
+  return [...caCertificateFiles, ...clientCertificates.flatMap(({ certFile, keyFile, pfxFile }) => [certFile, keyFile, pfxFile])].filter((file) => file !== "")
 }
 
-function buildNetworkConfig(settings: NetworkSettings, credentials: Credentials): NetworkConfig {
+function certificateConfig(settings: NetworkSettings, credentials: Credentials): Pick<NetworkConfig, "ca" | "clientCertificates"> {
   return {
-    ...proxyConfig(settings, credentials.proxyPassword),
     ca: loadCaCertificates(settings.caCertificateFiles),
-    useSystemCa: settings.useSystemCa,
     clientCertificates: settings.clientCertificates.map((entry) => {
       const passphrase = credentials.passphrases.get(entry.id)
       return loadClientCertificate({

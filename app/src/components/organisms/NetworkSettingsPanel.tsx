@@ -15,6 +15,7 @@ import { network } from "../../utils/apiweaveClient";
 import type { ClientCertificateSetting } from "@shared/types/ClientCertificateSetting";
 import type { NetworkSettings } from "@shared/types/NetworkSettings";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
+import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate";
 import { offers } from "../../utils/offers";
 
 const MUTUAL_TLS_SENTENCE =
@@ -22,23 +23,55 @@ const MUTUAL_TLS_SENTENCE =
 
 const TYPED_PATH_HINT = "The full path of the file on this computer.";
 
+/** `files` with `path` in it, once. */
+function withFile(files: string[], path: string): string[] {
+  return path === "" || files.includes(path) ? files : [...files, path];
+}
+
+/** What is typed into fields that are not part of the stored settings. */
+interface Typed {
+  readonly proxyPassword: string;
+  readonly passphrases: Record<string, string>;
+  readonly caFile: string;
+}
+
+const NOTHING_TYPED: Typed = { proxyPassword: "", passphrases: {}, caFile: "" };
+
+/** What Save sends. A path still in the CA field is meant too, and an empty secret field keeps what is stored. */
+function updateOf(draft: NetworkSettings, { proxyPassword, passphrases, caFile }: Typed): NetworkSettingsUpdate {
+  return {
+    settings: { ...draft, caCertificateFiles: withFile(draft.caCertificateFiles, caFile.trim()) },
+    ...(proxyPassword ? { proxyPassword } : {}),
+    passphrases: Object.fromEntries(Object.entries(passphrases).filter(([, value]) => value !== "")),
+  };
+}
+
+interface TypedCaFileProps {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onAdd: () => void;
+}
+
 /** The CA file list's field where no picker can fill it. */
-function TypedCaFile({ onAdd }: { readonly onAdd: (path: string) => void }) {
-  const [value, setValue] = useState("");
-  if (!offers("certificates") || offers("file-choice")) return null;
+function TypedCaFile({ value, onChange, onAdd }: TypedCaFileProps) {
+  if (!offers("local-paths") || offers("file-choice")) return null;
   return (
     <div className="p-4">
       <FormField label="CA certificate file (PEM)" hint={TYPED_PATH_HINT}>
         <div className="flex items-center gap-2">
-          <Input value={value} onChange={(event) => setValue(event.target.value)} className="font-mono" />
+          <Input
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") onAdd();
+            }}
+            className="font-mono"
+          />
           <Button
             size="sm"
             variant="secondary"
             disabled={value.trim() === ""}
-            onClick={() => {
-              onAdd(value.trim());
-              setValue("");
-            }}
+            onClick={onAdd}
           >
             Add
           </Button>
@@ -107,16 +140,14 @@ function FileChooser({ label, value, onChange }: FileChooserProps) {
 export function NetworkSettingsPanel() {
   const [state, setState] = useState<NetworkSettingsState | null>(null);
   const [draft, setDraft] = useState<NetworkSettings | null>(null);
-  const [proxyPassword, setProxyPassword] = useState("");
-  const [passphrases, setPassphrases] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState(NOTHING_TYPED);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = (next: NetworkSettingsState): void => {
     setState(next);
     setDraft(next.settings);
-    setProxyPassword("");
-    setPassphrases({});
+    setTyped(NOTHING_TYPED);
   };
 
   useEffect(() => {
@@ -139,10 +170,9 @@ export function NetworkSettingsPanel() {
 
   const update = (patch: Partial<NetworkSettings>): void =>
     setDraft({ ...draft, ...patch });
-  const addCaFile = (path: string): void => {
-    if (!draft.caCertificateFiles.includes(path)) {
-      update({ caCertificateFiles: [...draft.caCertificateFiles, path] });
-    }
+  const addTypedCaFile = (): void => {
+    update({ caCertificateFiles: withFile(draft.caCertificateFiles, typed.caFile.trim()) });
+    setTyped({ ...typed, caFile: "" });
   };
   const updateCertificate = (
     id: string,
@@ -158,13 +188,7 @@ export function NetworkSettingsPanel() {
     setSaving(true);
     setError(null);
     void network
-      .save({
-        settings: draft,
-        ...(proxyPassword ? { proxyPassword } : {}),
-        passphrases: Object.fromEntries(
-          Object.entries(passphrases).filter(([, value]) => value !== ""),
-        ),
-      })
+      .save(updateOf(draft, typed))
       .then((next) => {
         load(next);
         toast.success("Network settings saved");
@@ -219,8 +243,10 @@ export function NetworkSettingsPanel() {
           >
             <Input
               type="password"
-              value={proxyPassword}
-              onChange={(event) => setProxyPassword(event.target.value)}
+              value={typed.proxyPassword}
+              onChange={(event) =>
+                setTyped({ ...typed, proxyPassword: event.target.value })
+              }
               placeholder={
                 state.proxyPasswordSet ? "Saved — type to replace" : ""
               }
@@ -240,7 +266,7 @@ export function NetworkSettingsPanel() {
             icon={<Plus className="h-3.5 w-3.5" />}
             onClick={() => {
               void network.chooseFile().then((path) => {
-                if (path !== null) addCaFile(path);
+                if (path !== null) update({ caCertificateFiles: withFile(draft.caCertificateFiles, path) });
               });
             }}
           >
@@ -256,7 +282,11 @@ export function NetworkSettingsPanel() {
             onChange={(next) => update({ useSystemCa: next })}
           />
 
-          <TypedCaFile onAdd={addCaFile} />
+          <TypedCaFile
+            value={typed.caFile}
+            onChange={(caFile) => setTyped({ ...typed, caFile })}
+            onAdd={addTypedCaFile}
+          />
 
           {draft.caCertificateFiles.length > 0 && (
             <RowList>
@@ -288,7 +318,7 @@ export function NetworkSettingsPanel() {
       </Card>
 
       {/* A certificate is named by its file, so where none can be named there is none to set. */}
-      {offers("certificates") && <Card
+      {offers("local-paths") && <Card
         title="Client certificates"
         description={MUTUAL_TLS_SENTENCE}
         footer={
@@ -339,11 +369,11 @@ export function NetworkSettingsPanel() {
               >
                 <Input
                   type="password"
-                  value={passphrases[entry.id] ?? ""}
+                  value={typed.passphrases[entry.id] ?? ""}
                   onChange={(event) =>
-                    setPassphrases({
-                      ...passphrases,
-                      [entry.id]: event.target.value,
+                    setTyped({
+                      ...typed,
+                      passphrases: { ...typed.passphrases, [entry.id]: event.target.value },
                     })
                   }
                   placeholder={

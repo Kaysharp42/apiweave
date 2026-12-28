@@ -982,9 +982,11 @@ async function checkFiles(targets: readonly CliTarget[], mayRead: (real: string)
   }
   if (refused.size === 0) return
   const options = [...new Set(refused.values())].filter(Boolean).join(" ")
+  const inGit = [...refused.values()].includes("")
+  const advice = inGit ? "Files inside a git folder are never sent. If you trust these tests with the others" : "If you trust these tests with them"
   throw new UsageError(
-    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in .git:\n${[...refused.keys()].join("\n")}\n` +
-      `Files inside .git are never sent.${options && ` If you trust these tests with the others, add:\n  ${options}`}`,
+    `Run not started, and nothing was sent. These files are outside the tests' own folder and git checkout, or in a git folder:\n${[...refused.keys()].join("\n")}\n` +
+      (options ? `${advice}, add:\n  ${options}` : "Files inside a git folder are never sent."),
   )
 }
 

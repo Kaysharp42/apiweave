@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises"
+import { lstat, realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { testFiles } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
@@ -36,31 +36,62 @@ export interface HostRunFiles {
 export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["allowFiles"]> {
   return async (request, signal) => {
     if (runFiles === undefined || (await anyKept(dataDir, request.workspaceId, request.files))) return false
-    // A folder that cannot be named or read allows nothing unasked.
-    const inFolder = await (async () => {
-      const folder = runFiles.folder(request.workspaceId)
-      return folder === undefined ? undefined : await testFiles(folder, true, [])
-    })().catch(() => undefined)
+    const inFolder = await folderTest(runFiles, request.workspaceId)
     // Already the files that are read, with links followed: a second look could find another.
     const files = request.files.filter((file) => inFolder?.(file) !== true)
     return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal), signal)
   }
 }
 
+/** What is read without a question. A folder that cannot be named or read allows nothing unasked. */
+async function folderTest(runFiles: HostRunFiles, workspaceId: string): Promise<((file: string) => boolean) | undefined> {
+  try {
+    const folder = runFiles.folder(workspaceId)
+    return folder === undefined ? undefined : await testFiles(folder, true, [])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The scheduler's `mayReportMissing` for a host whose browsers are elsewhere:
+ * only for a file that would lie in the repository folder, so that a run tells
+ * nothing about what exists anywhere else.
+ */
+export function hostReportsMissing(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["mayReportMissing"]> {
+  return async (workspaceId, file) => {
+    if (runFiles === undefined || isNetworkPath(file)) return false
+    // Judged by the closest thing on the way to it that is there.
+    for (let at = path.resolve(file); at !== path.dirname(at); at = path.dirname(at)) {
+      const stats = await lstat(at).catch(() => undefined)
+      if (stats === undefined) continue
+      // A link that leads nowhere may be aimed anywhere.
+      if (stats.isSymbolicLink()) return false
+      const real = await realpath(at)
+      return !(await anyKept(dataDir, workspaceId, [real])) && (await folderTest(runFiles, workspaceId))?.(real) === true
+    }
+    return false
+  }
+}
+
 /**
  * Whether one of `files` lies in `dataDir`, outside the checkout of the
- * workspace's repository. A folder is recognised by which it is, not by how it
- * is spelled: a filesystem may take two spellings for one. A path to the network
- * is not looked at, which alone would reach out to it.
+ * workspace's repository, or cannot be judged. A folder is recognised by which
+ * it is, not by how it is spelled: a filesystem may take two spellings for one.
+ * A path to the network cannot be judged: looking at it signs in to the server
+ * it names, and a server answers for its files as it likes. A hard link to a
+ * file of the data folder, and a mount of a part of it, are not recognised; only
+ * somebody with access to the computer can make one.
  */
 async function anyKept(dataDir: string, workspaceId: string, files: readonly string[]): Promise<boolean> {
   const which = (at: string) => stat(at, { bigint: true }).then(({ dev, ino }) => `${dev}:${ino}`)
   const data = await which(dataDir)
   const own = await which(path.join(cloneRootOf(dataDir), workspaceId)).catch(() => "none")
-  for (const file of files.filter((each) => !isNetworkPath(each))) {
+  for (const file of files) {
+    if (isNetworkPath(file)) return true
     for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
       const here = await which(at).catch(() => undefined)
-      if (here === data) return true
+      if (here === undefined || here === data) return true
       if (here === own) break
     }
   }

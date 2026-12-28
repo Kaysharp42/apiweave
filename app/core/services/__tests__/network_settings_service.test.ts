@@ -14,7 +14,7 @@ let service: NetworkSettingsService
 beforeEach(() => {
   database = initDatabase({ databasePath: ":memory:" })
   settings = new AppSettingsRepository(database.kvStore)
-  service = new NetworkSettingsService(settings, randomBytes(32))
+  service = new NetworkSettingsService(settings, randomBytes(32), true)
 })
 
 afterEach(() => database.close())
@@ -67,12 +67,34 @@ describe("NetworkSettingsService", () => {
 
   it("keeps a client certificate set on the computer from a caller that may name no file", () => {
     const kek = randomBytes(32)
-    new NetworkSettingsService(settings, kek).save({ settings: { ...withProxy, clientCertificates: [pfxEntry] }, passphrases: { "cert-1": PFX_PASSPHRASE } })
+    new NetworkSettingsService(settings, kek, true).save({ settings: { ...withProxy, clientCertificates: [pfxEntry] }, passphrases: { "cert-1": PFX_PASSPHRASE } })
     const far = new NetworkSettingsService(settings, kek, false)
 
     expect(far.state()).toMatchObject({ settings: { clientCertificates: [] }, passphraseSet: [] })
     const config = far.save({ settings: withProxy, passphrases: { "cert-1": null } })
     expect(config.clientCertificates?.[0]).toMatchObject({ passphrase: PFX_PASSPHRASE })
+  })
+
+  it("tells a caller that may name no file of no path, and lets it change the proxy though a stored certificate is gone", () => {
+    const gone = fixturePath("gone.pem")
+    settings.set("network.settings", JSON.stringify({ ...DEFAULT_NETWORK_SETTINGS, caCertificateFiles: [gone] }))
+    const far = new NetworkSettingsService(settings, randomBytes(32), false)
+
+    expect(far.state().problem).toBe("A stored certificate no longer loads.")
+    const save = () => far.save({ settings: { ...DEFAULT_NETWORK_SETTINGS, proxyUrl: "http://proxy.corp:3128" } })
+    expect(save).not.toThrow()
+    expect(save()).toMatchObject({ proxy: "http://proxy.corp:3128/", ca: [] })
+    expect(far.config().proxy).toBe("http://proxy.corp:3128/")
+    expect(JSON.stringify(far.state())).not.toContain("gone.pem")
+    expect(() => far.save({ settings: { ...DEFAULT_NETWORK_SETTINGS, proxyUrl: "socks5://proxy:1080" } })).toThrow(/http:\/\/ or https:\/\//)
+    expect(JSON.parse(settings.get("network.settings")!)).toMatchObject({ caCertificateFiles: [gone] })
+  })
+
+  it.each([
+    { caCertificateFiles: ["ca.pem"] },
+    { clientCertificates: [{ ...pfxEntry, pfxFile: "certs/client.pfx" }] },
+  ])("takes no relative certificate path (%#)", (named) => {
+    expect(() => service.save({ settings: { ...DEFAULT_NETWORK_SETTINGS, ...named } })).toThrow("Give the full path")
   })
 
   it.each([

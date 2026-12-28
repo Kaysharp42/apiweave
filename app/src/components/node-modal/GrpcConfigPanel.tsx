@@ -212,7 +212,7 @@ export function GrpcConfigPanel({
           </div>
           <SwitchRow
             title="Use TLS"
-            description={offers("certificates") ? "Uses the CA and client certificate configured in Settings > Network." : "Uses the certificates trusted in Settings > Network."}
+            description={offers("local-paths") ? "Uses the CA and client certificate configured in Settings > Network." : "Uses the certificates trusted in Settings > Network."}
             checked={config.tls}
             onChange={(next) => updateConfig({ tls: next })}
           />

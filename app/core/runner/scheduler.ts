@@ -1,3 +1,4 @@
+import path from "node:path"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import type { RunEvent, RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
@@ -57,8 +58,8 @@ export const AGENT_RUN_DENIED_ERROR =
 /** The run error of a run the user did not let read files on this computer. Fixed text, for the same reasons. */
 export const RUN_FILES_DENIED_ERROR = "Not run: it was not allowed to read files on this computer"
 
-/** The run error of a workflow that sends a file inside `.git`: nobody is asked about one. */
-export const GIT_FILES_ERROR = "Not run: files inside .git are never sent."
+/** The run error of a workflow that sends a file inside a git folder: nobody is asked about one. */
+export const GIT_FILES_ERROR = "Not run: files inside a git folder are never sent."
 
 /** Whether the user's answer stopped a run. */
 export function isDeniedByUser(run: Pick<Run, "error">): boolean {
@@ -164,6 +165,8 @@ export interface SchedulerDeps {
    * file goes to a host that was not in the question. Absent: it may read none.
    */
   readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean>
+  /** Whether a run may say that a file a step names is not there. Absent: it may. Where it may not, it answers as for a file it was not allowed. */
+  readonly mayReportMissing?: (workspaceId: string, file: string) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -934,6 +937,9 @@ export class RunScheduler {
     for (const file of filesSentBy(nodes)) {
       const found = await realFile(file).catch(() => undefined)
       if (found !== undefined) real.set(file, found)
+      else if ((await this.deps.mayReportMissing?.(run.workspaceId, file)) === false) {
+        throw new RunDenied(isInGitFolder(path.resolve(file)) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
+      }
     }
     const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId

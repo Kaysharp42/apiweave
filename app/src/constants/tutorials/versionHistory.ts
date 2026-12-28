@@ -312,7 +312,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "An empty repository receives the workspace's history on the branch chosen — main unless another was picked — and becomes the sync target. One that already holds this workspace's history is joined as it is and syncs both ways. One that holds this same workspace but no commit in common — after Stop tracking, say — starts a two-way merge in the merge view; a repository holding a different workspace is refused, naming it.",
           detail:
-            "A URL took directly must be one of https://host/owner/repo.git, ssh://git@host/owner/repo.git, git@host:owner/repo.git or file:///path/to/repo.git; plain http:// and git://, a bare path, and a URL carrying a user name or password are refused. A refused connection leaves the workspace unconnected and its history untouched.",
+            `A URL took directly must be one of https://host/owner/repo.git, ssh://git@host/owner/repo.git${offers("local-paths") ? ", git@host:owner/repo.git or file:///path/to/repo.git" : " or git@host:owner/repo.git"}; plain http:// and git://, a bare path, and a URL carrying a user name or password are refused. A refused connection leaves the workspace unconnected and its history untouched.`,
         },
 
         {
@@ -370,7 +370,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "Remote URL forms, and the ones that are refused",
         language: "text",
-        code: "https://host/owner/repo.git        HTTPS\nssh://git@host/owner/repo.git      SSH\ngit@host:owner/repo.git            SSH, scp-like\nfile:///path/to/repo.git           a drive or share\n\nRefused: http://, git://, a bare path, a URL with credentials",
+        code: `https://host/owner/repo.git        HTTPS\nssh://git@host/owner/repo.git      SSH\ngit@host:owner/repo.git            SSH, scp-like${offers("local-paths") ? "\nfile:///path/to/repo.git           a drive or share" : ""}\n\nRefused: http://, git://, a bare path, a URL with credentials`,
       },
       expectedResult:
         "The workspace pushes to the remote on its own schedule and brings other machines' commits in, and the sidebar's sync control says what it is doing and what to do when it stops short.",

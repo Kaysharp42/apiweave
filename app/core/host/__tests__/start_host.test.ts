@@ -1,10 +1,13 @@
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import tls from "node:tls"
+import { pathToFileURL } from "node:url"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitSyncService } from "../../git/git_sync_service"
+import { RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { BrowserRecordingService, StorageService } from "../../services"
 import { WEB_CONTENT_SECURITY_POLICY } from "../../web/content_security"
 import { WebHost } from "../../web"
@@ -71,13 +74,17 @@ describe("a host of the web interface", () => {
       const host = await start("certificates", { browserOnThisComputer })
       const browser = await signIn(host.signInUrl())
       const page = await send(browser.origin, "/", { headers: { Cookie: "" } })
-      return { browser, page: page.body }
+      return { browser, offered: /<meta name="apiweave-offers" content="([^"]*)"/.exec(page.body)?.[1] ?? "" }
     }
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
 
     const near = await open(true)
     expect(await near.browser.call("network:save", { settings: { ...settings, caCertificateFiles: [ca] } })).toMatchObject({ settings: { caCertificateFiles: [ca] } })
 
+    expect(near.offered.split(" ")).toContain("local-paths")
+
     const far = await open(false)
+    expect(far.offered.split(" ")).not.toContain("local-paths")
     expect(await far.browser.call("network:get")).toMatchObject({ settings: { caCertificateFiles: [] } })
     for (const named of [
       { caCertificateFiles: [ca] },
@@ -92,6 +99,45 @@ describe("a host of the web interface", () => {
     // The CA set on the computer itself outlasts a save from elsewhere.
     const again = await open(true)
     expect(await again.browser.call("network:get")).toMatchObject({ settings: { proxyUrl: "http://proxy.invalid:3128", caCertificateFiles: [ca] } })
+  })
+
+  it("takes a git address on its own disk only from a browser on this computer", async () => {
+    const remote = path.join(dir, "on-disk.git")
+    execFileSync("git", ["init", "--bare", remote], { stdio: "ignore" })
+    const url = pathToFileURL(remote).href
+    const near = await signIn((await start("git-near", { browserOnThisComputer: true })).signInUrl())
+    expect(await near.call("git:listRemoteBranches", url)).toMatchObject({ branches: [] })
+
+    const far = await signIn((await start("git-far")).signInUrl())
+    const { workspaceId } = await far.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+    for (const call of [["git:listRemoteBranches", url], ["git:openFromGit", url], ["git:connectRemote", workspaceId, url], ["git:openFromGit", remote]] as const) {
+      await expect(far.call(...call), call.join(" ")).rejects.toThrow("This host takes a remote URL")
+    }
+  })
+
+  it("never sends its own key in a run, and where the browser is elsewhere says no more of a file that is not there", async () => {
+    const host = await start("keys", { runFiles: { folder: () => undefined, ask: async () => true } })
+    const browser = await signIn(host.signInUrl())
+    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+    const errorOf = async (file: string): Promise<unknown> => {
+      const { workflowId } = await browser.invoke<{ workflowId: string }>("workflows", "create", {
+        workspaceId,
+        name: file,
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          { nodeId: "send", type: "http-request", position: { x: 0, y: 0 }, config: { method: "POST", url: "http://127.0.0.1:9/", bodyType: "binary", fileUploads: [{ name: "f", type: "path", value: file, fieldName: "f" }] } },
+        ],
+        edges: [{ edgeId: "e", source: "start", target: "send" }],
+      })
+      const { runId } = await browser.invoke<{ runId: string }>("runs", "create", { workspaceId, workflowId })
+      await browser.invoke("runs", "wait", { workspaceId, runId, waitMs: 10_000 })
+      return (await browser.invoke<{ error: unknown }>("runs", "get", { workspaceId, runId })).error
+    }
+
+    const key = path.join(dir, "keys", "keyfile.json")
+    expect(fs.existsSync(key)).toBe(true)
+    expect(await errorOf(key)).toBe(RUN_FILES_DENIED_ERROR)
+    expect(await errorOf(path.join(dir, "not-there.txt"))).toBe(RUN_FILES_DENIED_ERROR)
   })
 
   it("tells the page it sends files by path only when it can be asked about them", async () => {
@@ -186,9 +232,14 @@ describe("a host of the web interface", () => {
     const { runId } = await browser.invoke<{ runId: string }>("runs", "create", { workspaceId, workflowId })
     await vi.waitFor(() => expect(asked).toHaveLength(1))
 
-    const stopping = Date.now()
-    await host.stop()
-    expect(Date.now() - stopping).toBeLessThan(1_500)
+    // With more patience than this test has, a stop returns only if the run really ends.
+    const { shutdown } = RunScheduler.prototype
+    vi.spyOn(RunScheduler.prototype, "shutdown").mockImplementation(function (this: RunScheduler) {
+      return shutdown.call(this, 60_000)
+    })
+    let stopped = false
+    void host.stop().then(() => (stopped = true))
+    await vi.waitFor(() => expect(stopped, "stop waits for the run to end by itself").toBe(true), { timeout: 10_000 })
     expect(asked[0]!.aborted).toBe(true)
     // The word the desktop app has for a run it was quit under.
     const again = await signIn((await start("stopped")).signInUrl())

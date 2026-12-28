@@ -19,7 +19,7 @@ import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
-import { hostRunFiles, type HostRunFiles } from "./run_files_rule"
+import { hostReportsMissing, hostRunFiles, type HostRunFiles } from "./run_files_rule"
 
 const log = getLogger("host")
 
@@ -167,12 +167,13 @@ export async function startHost(options: HostOptions): Promise<Host> {
       },
       allowFiles: () => hostRunFiles(options.runFiles, dataDir),
       certificatePaths: options.browserOnThisComputer,
+      ...(options.browserOnThisComputer ? {} : { mayReportMissing: hostReportsMissing(options.runFiles, dataDir) }),
       hostCli: null,
       stop: stopping.signal,
     })
     if (core === null) throw new Error("the secrets key could not be opened")
     const { gitSync } = core
-    registerHistoryHandlers(calls, gitSync, options.openExternal, (event) => publish(AGENT_WRITE_CHANNEL, event))
+    registerHistoryHandlers(calls, gitSync, options.openExternal, (event) => publish(AGENT_WRITE_CHANNEL, event), options.browserOnThisComputer)
 
     const settings = new AppSettingsRepository(database.kvStore)
     const interfaceDir = path.resolve(options.interfaceDir)
@@ -187,7 +188,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       offers: [
         ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
         ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
-        ...(options.browserOnThisComputer ? (["certificates"] as const) : []),
+        ...(options.browserOnThisComputer ? (["local-paths"] as const) : []),
       ],
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],

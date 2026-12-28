@@ -391,7 +391,7 @@ export const appChapter: TutorialChapter = {
     {
       id: "network",
       // Its steps add certificates by their files.
-      needs: "certificates",
+      needs: "local-paths",
       chapterId: "app",
       title: "Network: proxy, CAs and client certificates",
       summary:
@@ -435,10 +435,7 @@ export const appChapter: TutorialChapter = {
         },
         {
           title: "Trust the certificates you need",
-          instruction:
-            offers("file-choice")
-              ? "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, click Add CA certificate (PEM)… and choose the file."
-              : "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, enter the file's full path under CA certificate file (PEM) and click Add.",
+          instruction: `In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, ${offers("file-choice") ? "click Add CA certificate (PEM)… and choose the file" : "enter the file's full path under CA certificate file (PEM) and click Add"}.`,
           detail:
             "The file is read on Save and again at startup, and one file may hold several certificates. The trash button beside an entry removes it.",
         },

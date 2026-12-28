@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { assertObjectId, assertWorkspaceRemoteUrl } from "../git_arguments"
+import { assertNetworkRemoteUrl, assertObjectId, assertWorkspaceRemoteUrl } from "../git_arguments"
 import { GitInvalidArgumentError } from "../git_errors"
 
 function refusalOf(url: string): unknown {
@@ -119,4 +119,14 @@ describe("assertObjectId", () => {
       expect(() => assertObjectId(oid)).toThrow(GitInvalidArgumentError)
     },
   )
+})
+
+describe("assertNetworkRemoteUrl", () => {
+  it.each(["https://host/o/r.git", "HTTPS://host/o/r.git", "ssh://git@host/o/r.git", "git@host:o/r.git"])("takes %s", (url) => {
+    expect(assertNetworkRemoteUrl(` ${url} `)).toBe(url)
+  })
+
+  it.each(["file:///srv/r.git", "FILE:///srv/r.git", "file://host/r.git", "/srv/r.git", "../r.git", "C:\\r.git", "\\\\server\\share\\r.git", "git://host/r", "http://host/r"])("refuses %s", (url) => {
+    expect(() => assertNetworkRemoteUrl(url)).toThrow("This host takes a remote URL")
+  })
 })
