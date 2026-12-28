@@ -117,6 +117,12 @@ describe("a host of the web interface", () => {
     full = true
     await expect(remember("defaultEnvironment", "env-2")).rejects.toThrow()
     expect(await told()).toEqual({ "apiweave:v1:navigation": "{}" })
+
+    // Three values of the longest fit in the whole, and a fourth does not.
+    full = false
+    const longest = "x".repeat(65_536)
+    for (const tip of ["a", "b", "c"]) await remember(`apiweave.panelTips.seen.${tip}`, longest)
+    await expect(remember("apiweave.panelTips.seen.d", longest)).rejects.toThrow()
   })
 
   it("registers the calls of this list and refuses any other", async () => {
