@@ -42,6 +42,8 @@ export interface AuthorizationCodeOptions {
   readonly signal?: AbortSignal | undefined
 }
 
+const CANCELLED_MESSAGE = "Sign-in was cancelled"
+
 /**
  * Authorization code with PKCE (RFC 7636) over a loopback redirect (RFC 8252):
  * listen on 127.0.0.1 on an ephemeral port, open the authorization URL, take
@@ -56,7 +58,7 @@ export async function authorizeWithPkce(
   http.validateUrl(request.authorizationUrl)
   const verifier = createPkceVerifier()
   const state = randomBytes(16).toString("base64url")
-  options.signal?.throwIfAborted()
+  if (options.signal?.aborted) throw new Error(CANCELLED_MESSAGE)
   const server = createServer()
   const close = (): void => {
     server.close()
@@ -69,7 +71,7 @@ export async function authorizeWithPkce(
   options.signal?.addEventListener("abort", close, { once: true })
   try {
     // Aborted while the port was being taken: the listener above did not hear it.
-    options.signal?.throwIfAborted()
+    if (options.signal?.aborted) throw new Error(CANCELLED_MESSAGE)
     const redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`
     const authorizationUrl = new URL(request.authorizationUrl)
     const query = authorizationUrl.searchParams
@@ -112,7 +114,7 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
     }, timeoutMs)
     server.once("close", () => {
       clearTimeout(timer)
-      reject(new Error("Sign-in was cancelled"))
+      reject(new Error(CANCELLED_MESSAGE))
     })
     let answered = false
     server.on("request", (req, res) => {

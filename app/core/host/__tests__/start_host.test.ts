@@ -139,12 +139,15 @@ describe("a host of the web interface", () => {
       ],
       edges: [{ edgeId: "e", source: "start", target: "send" }],
     })
-    await browser.invoke("runs", "create", { workspaceId, workflowId })
+    const { runId } = await browser.invoke<{ runId: string }>("runs", "create", { workspaceId, workflowId })
     await vi.waitFor(() => expect(asked).toHaveLength(1))
 
     const stopping = Date.now()
     await host.stop()
     expect(Date.now() - stopping).toBeLessThan(1_500)
     expect(asked[0]!.aborted).toBe(true)
+    // The word the desktop app has for a run it was quit under.
+    const again = await signIn((await start("stopped")).signInUrl())
+    expect(await again.invoke("runs", "get", { workspaceId, runId })).toMatchObject({ status: "interrupted" })
   })
 })

@@ -111,6 +111,13 @@ interface AgentRunApprovalAttempt extends AgentRunApprovalRequest {
 /** The most moving pictures one run stores; its later steps show their screenshots in the video. */
 const RUN_FOOTAGE_MAX_BYTES = 50 * 1024 * 1024
 
+/** The reason to abort with when the program ends under a run: it is then `interrupted`, not `cancelled`. */
+export const INTERRUPTED = "interrupted"
+
+function endingOf(signal: AbortSignal): "cancelled" | "interrupted" {
+  return signal.reason === INTERRUPTED ? "interrupted" : "cancelled"
+}
+
 /** The question about files, with what the run read: what a host may tie a kept answer to. */
 export interface RunFilesQuestion extends RunFilesRequest {
   readonly workflowId: string
@@ -169,7 +176,7 @@ export interface SchedulerDeps {
    * Absent: headless, the first installed of Chrome, Edge and Chromium.
    */
   readonly browser?: () => BrowserLaunchSettings
-  /** Once aborted, every run is cancelled, and so is any enqueued later. */
+  /** Once aborted, every run is cancelled, and so is any enqueued later. Aborted with {@link INTERRUPTED}, they end `interrupted`. */
   readonly stop?: AbortSignal
   /** Stores each browser step's screenshot (the run_artifacts table). Absent: screenshots are not kept. */
   readonly saveArtifact?: ExecutorDeps["saveArtifact"]
@@ -281,8 +288,9 @@ export class RunScheduler {
 
   public constructor(private readonly deps: SchedulerDeps) {
     this.cap = deps.concurrencyCap ?? DEFAULT_CONCURRENCY_CAP
-    deps.stop?.addEventListener("abort", () => {
-      for (const runId of [...this.queue, ...this.activeRuns.keys()]) this.cancel(runId)
+    const stop = deps.stop
+    stop?.addEventListener("abort", () => {
+      for (const runId of [...this.queue, ...this.activeRuns.keys()]) this.cancel(runId, endingOf(stop))
     }, { once: true })
   }
 
@@ -355,7 +363,7 @@ export class RunScheduler {
     })
     this.holdInMemory(run.runId, request)
     this.queue.push(run.runId)
-    if (this.deps.stop?.aborted === true) this.cancel(run.runId)
+    if (this.deps.stop?.aborted === true) this.cancel(run.runId, endingOf(this.deps.stop))
     void this.drain()
     return run.runId
   }
@@ -418,10 +426,10 @@ export class RunScheduler {
     this.deps.runs.pruneHistory(workflowId)
   }
 
-  public cancel(runId: string): boolean {
+  public cancel(runId: string, as: "cancelled" | "interrupted" = "cancelled"): boolean {
     const controller = this.activeRuns.get(runId)
     if (controller) {
-      controller.abort()
+      controller.abort(as === "interrupted" ? INTERRUPTED : undefined)
       return true
     }
     const idx = this.queue.indexOf(runId)
@@ -431,10 +439,10 @@ export class RunScheduler {
       this.runData.delete(runId)
       this.runInspections.delete(runId)
       this.runReplays.delete(runId)
-      this.deps.runs.updateStatus(runId, "cancelled")
+      this.deps.runs.updateStatus(runId, as)
       // A queued run never reached executeRun, so nothing else will publish its
       // terminal event — do it here or a subscriber waits forever (Phase 6).
-      this.emitFinished(runId, "cancelled")
+      this.emitFinished(runId, as)
       return true
     }
     return false
@@ -465,8 +473,10 @@ export class RunScheduler {
   }
 
   public async shutdown(graceMs = 2000): Promise<void> {
+    // Runs still queued never start: taken off first, so that a run ending below does not start the next one.
+    for (const runId of [...this.queue]) this.cancel(runId, "interrupted")
     for (const controller of this.activeRuns.values()) {
-      controller.abort()
+      controller.abort(INTERRUPTED)
     }
     const deadline = Date.now() + graceMs
     while (this.activeRuns.size > 0 && Date.now() < deadline) {
@@ -479,13 +489,8 @@ export class RunScheduler {
       // dedups a later duplicate terminal).
       this.emitFinished(runId, "interrupted")
     }
-    // Runs still queued never started; mark and publish a terminal so any
-    // subscriber unwinds rather than hanging on a run that will never run.
-    for (const runId of this.queue) {
-      this.deps.runs.updateStatus(runId, "interrupted")
-      this.emitFinished(runId, "interrupted")
-    }
-    this.queue.length = 0
+    // Anything enqueued while this waited.
+    for (const runId of [...this.queue]) this.cancel(runId, "interrupted")
   }
 
   private async drain(): Promise<void> {
@@ -722,8 +727,8 @@ export class RunScheduler {
             }
           },
           finish: (childRunId, childOutput) => {
-            if (childOutput) this.recordOutcome(childRunId, mask(childOutput))
-            else if (controller.signal.aborted) this.deps.runs.updateStatus(childRunId, "cancelled")
+            if (childOutput) this.recordOutcome(childRunId, mask(childOutput), controller.signal)
+            else if (controller.signal.aborted) this.deps.runs.updateStatus(childRunId, endingOf(controller.signal))
             else this.deps.runs.updateStatus(childRunId, "failed", "Workflow execution failed")
           },
         },
@@ -749,11 +754,11 @@ export class RunScheduler {
         )
       }
 
-      this.emitFinished(runId, this.recordOutcome(runId, mask(output)))
+      this.emitFinished(runId, this.recordOutcome(runId, mask(output), controller.signal))
     } catch (error) {
       if (controller.signal.aborted) {
-        this.deps.runs.updateStatus(runId, "cancelled")
-        this.emitFinished(runId, "cancelled")
+        this.deps.runs.updateStatus(runId, endingOf(controller.signal))
+        this.emitFinished(runId, endingOf(controller.signal))
       } else if (error instanceof RunDenied) {
         this.deps.runs.updateStatus(runId, "failed", error.message)
         this.emitFinished(runId, "failed")
@@ -792,7 +797,7 @@ export class RunScheduler {
    * Persist an executor output as a run's terminal evidence + status. Shared by
    * top-level runs and Call Workflow sub-runs. `output` must already be masked.
    */
-  private recordOutcome(runId: string, output: ExecutorOutput): RunTerminalStatus {
+  private recordOutcome(runId: string, output: ExecutorOutput, signal: AbortSignal): RunTerminalStatus {
     const failureMessage = safeFailureMessage(output.failedNodes)
     this.deps.runs.updateExecutionEvidence(runId, {
       results: sanitizeRunResults(output.results),
@@ -801,7 +806,7 @@ export class RunScheduler {
       failureMessage,
     })
     if (output.status !== "failed") {
-      const status = output.status === "passed" ? "completed" : "cancelled"
+      const status = output.status === "passed" ? "completed" : endingOf(signal)
       this.deps.runs.updateStatus(runId, status)
       return status
     }

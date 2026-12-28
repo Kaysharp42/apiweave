@@ -14,6 +14,7 @@ import { machineBrowserSettings } from "../services/machine_browser_settings"
 import { WebHost, localhostName, type InterfaceClient } from "../web"
 import { WEB_CONTENT_SECURITY_POLICY } from "../web/content_security"
 import { diskFile, rendererFile } from "../web/renderer_files"
+import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
@@ -52,7 +53,7 @@ export interface Host {
   signInUrl(): string
   /** The handlers the interface calls. */
   readonly router: IpcRouter
-  /** Cancels what is running and closes everything. */
+  /** Ends what is running as `interrupted` and closes everything. */
   stop(): Promise<void>
 }
 
@@ -72,7 +73,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
   let web: WebHost | null = null
 
   const close = async (): Promise<void> => {
-    stopping.abort()
+    stopping.abort(INTERRUPTED)
     await web?.stop({ signOut: false })
     if (core !== null) {
       const { scheduler, recordingService, gitSync, pendingLayouts, storageService } = core
