@@ -47,12 +47,24 @@ An agent marked **No** in a column has no way to accept that piece without APIWe
 
 An agent you start from APIWeave runs [the stdio launcher](mcp-integration.md#the-stdio-launcher): what it is given holds no token, and it goes on working when the server moves to another port or the token is regenerated. If you quit APIWeave while an agent in your own terminal is still running, its next call starts APIWeave in the tray.
 
-The agent is given the server's address and token instead where the launcher cannot be used:
+The agent is given the server's address and token instead where the launcher cannot be used, and APIWeave says why, in the window where you started it:
 
-- There is no Node.js 20 or newer on the `PATH`.
-- Your own Codex or OpenCode config has an `apiweave` entry with an address. The session's entry is merged into it, so it has to be of the same kind.
-- On Windows, a Codex launch when the path to Node.js or to the launcher contains one of `& | < > ^ % ! "`, which `cmd.exe` would read something into.
+- There is no Node.js 20 or newer on the `PATH`. Node.js is asked for from your home folder, so a version that a project folder pins does not decide.
+- APIWeave could not install the launcher when it started.
+- The Codex or OpenCode settings in use have an `apiweave` entry with an address. The session's entry is merged into it, so it has to be of the same kind.
+- On Windows, a Codex launch in your own terminal when the path to Node.js or to the launcher contains one of `& | < > ^ % ! "`, which `cmd.exe` would read something into.
 - A custom agent whose own settings name `{url}` or `{token}`.
+
+Where one of these holds and the Codex or OpenCode settings have an `apiweave` entry with a command, that entry is used and nothing is added.
+
+APIWeave asks Codex what its settings hold in the folder and environment of the launch, so a project's settings, another `CODEX_HOME` and a custom copy of the agent count as well. The agent is given no MCP server, and APIWeave says so, where:
+
+- Codex does not answer. Run `codex mcp get apiweave` in the folder to see what stops it.
+- A custom Codex agent's command names a profile (`--profile` or `-p`), because Codex cannot be asked what a profile holds. An entry you connected under **Settings → MCP server** still applies.
+- An OpenCode project has its own `apiweave` entry and the launch would have carried the token.
+- OpenCode's launch would have carried the token and OpenCode does not say what the project's settings hold.
+
+The launch itself goes ahead in all of these cases.
 
 ## Settings → Agents
 

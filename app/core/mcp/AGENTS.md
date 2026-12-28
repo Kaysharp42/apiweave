@@ -9,7 +9,7 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - Read and export tools redact persisted secrets in the response.
 - Layout is mandatory for agents: it runs once after the edits, through `workflows_layout` or `pendingLayouts.ts` two minutes later, and has no opt-out.
 - The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused, and on Linux so is another user's connection (`../web/peer_user.ts`, asked only once the token is right).
-- Agents APIWeave launches are given the stdio launcher, not the token: see `AgentService.sessionMcp` for when they are not.
+- Agents APIWeave launches are given the stdio launcher, not the token: see `../agents/mcp_wiring.ts` for when they are not.
 
 ## Branches
 
@@ -40,7 +40,7 @@ This writes other applications' configs, so it happens only on a click, and only
 - `mcp:listAgentConnections`, `connectAgent` and `disconnectAgent` stay off the router behind `requireTrustedSender`: no MCP client may edit another app's files.
 - Claude Code and Codex are written only through `claude mcp` and `codex mcp`. Read their files, never write them: `~/.claude.json` is live state, and no TOML editor preserves comments.
 - Edit the JSON clients in place with `jsonc-parser`'s `modify`. Re-serializing would destroy the user's comments.
-- Once Codex or OpenCode is connected, `AgentService` launches it without a per-session `apiweave` entry (`hasGlobalMcpEntry`). Both merge a session entry into the user's entry of the same name: Codex rejects `url` on a stdio server, and OpenCode 1.x merges per server.
+- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks them what they would load (`../agents/mcp_ask.ts`) and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild their search for settings files.
 
 ## Checking a change
 

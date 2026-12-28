@@ -143,25 +143,5 @@ describe("Connect your agents — clients with their own CLI", () => {
     mkdirSync(join(root, "codex"))
     writeFileSync(join(root, "codex", "config.toml"), `model = "x"\n\n[mcp_servers.apiweave]\ncommand = 'node'\nargs = ['${launcherPath}']\n`)
     expect(await stateOf("codex")).toBe("connected")
-    expect(service().userEntry("codex")).toBe("stdio")
-  })
-
-  it("tells which kind of entry a launched Codex or OpenCode session would be merged into, never Claude Code's", async () => {
-    expect(service().userEntry("codex")).toBeNull()
-    expect(service().userEntry("opencode")).toBeNull()
-
-    await service().connect("opencode")
-    expect(service().userEntry("opencode")).toBe("stdio")
-
-    mkdirSync(join(root, "codex"))
-    writeFileSync(join(root, "codex", "config.toml"), `[mcp_servers.apiweave]\nurl = "http://127.0.0.1:47271/mcp"\n`)
-    expect(service().userEntry("codex")).toBe("url")
-    writeFileSync(join(root, "codex", "config.toml"), `[mcp_servers.apiweave]\nenabled = false\n`)
-    expect(service().userEntry("codex")).toBeNull()
-
-    mkdirSync(join(root, "claude"))
-    writeFileSync(join(root, "claude", ".claude.json"), JSON.stringify({ mcpServers: { apiweave: { command: "node", args: [launcherPath] } } }))
-    // Claude Code is launched with --strict-mcp-config, so its session config never merges.
-    expect(service().userEntry("claude")).toBeNull()
   })
 })

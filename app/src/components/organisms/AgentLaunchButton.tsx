@@ -20,6 +20,7 @@ import { useWorkspace } from "../../contexts/WorkspaceContext";
 import useAgentRosterStore from "../../stores/AgentRosterStore";
 import { useCloseOnOutsideOrEscape } from "../../hooks/useCloseOnOutsideOrEscape";
 import { agents } from "../../utils/apiweaveClient";
+import { showLaunchNotice } from "../../utils/launchNotice";
 import { AgentLaunchMenu } from "./AgentLaunchMenu";
 
 /**
@@ -252,11 +253,14 @@ export function AgentLaunchButton({
               rows: INITIAL_ROWS,
             })
             .then((session) => {
+              showLaunchNotice(session);
               // Opening the dock for a toolbar that has gone would leave a
               // terminal pinned to a view the user has already left.
               if (mountedRef.current) onEmbeddedSession(session.sessionId);
             })
-        : agents.launchExternal({ workspaceId, agentKey, scope, ...withPrompt });
+        : agents
+            .launchExternal({ workspaceId, agentKey, scope, ...withPrompt })
+            .then(showLaunchNotice);
     void started.catch(fail).finally(settle);
   };
 

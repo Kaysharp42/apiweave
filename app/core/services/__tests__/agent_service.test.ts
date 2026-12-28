@@ -7,6 +7,9 @@ import type { PtyLauncher } from "../../agents/pty_launcher"
 import type { PtySpawnRequest } from "../../agents/pty_protocol"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { AgentRepository, CollectionRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import { mcpEntries, type AgentRun, type McpEntries } from "../../agents/mcp_ask"
+import type { LauncherLookup, OwnEntry } from "../../agents/mcp_wiring"
+import { launchInExternalTerminal } from "../../agents/external_terminal"
 import { AgentService, type AgentEnvironment } from "../agent_service"
 import { ScopeResolver } from "../scope_resolver"
 
@@ -20,6 +23,12 @@ let pickDirectory: ReturnType<typeof vi.fn>
 let pty: FakePtyLauncher
 let tempDir: string
 let agentFilesDir: string
+
+// No terminal is opened by a test; what it would have been given is read instead.
+vi.mock("../../agents/external_terminal", async (original) => ({
+  ...(await original<typeof import("../../agents/external_terminal")>()),
+  launchInExternalTerminal: vi.fn(async () => undefined),
+}))
 
 /**
  * Stands in for `AgentProcessManager`. Records what it was asked to spawn,
@@ -1865,16 +1874,39 @@ describe("AgentService — launcher config carrier", () => {
  * must be written in its own shape (Qwen).
  */
 describe("AgentService — MCP wiring carriers", () => {
-  let ownEntry: "stdio" | "url" | null = null
-  /** The launcher the environment offers; null is a computer without Node.js 20. */
-  let launcher: { command: string; args: string[] } | null = null
+  /** What Codex and the user's OpenCode config say they hold, and whether the project lays over ours. */
+  let codexEntry: OwnEntry = null
+  let openCodeEntry: "stdio" | "url" | null = null
+  let projectEntry: boolean | "unanswered" = false
+  /** The launcher the environment offers. */
+  let launcher: LauncherLookup | null = null
   let asked: string[] = []
+  let codexRuns: AgentRun[] = []
+  let projectAsked = 0
+  let entries: McpEntries | undefined
 
   afterEach(() => {
-    ownEntry = null
+    codexEntry = null
+    openCodeEntry = null
+    projectEntry = false
     launcher = null
     asked = []
+    codexRuns = []
+    projectAsked = 0
+    entries = undefined
   })
+
+  const told: McpEntries = {
+    codex: async (run) => {
+      codexRuns.push(run)
+      return codexEntry
+    },
+    openCodeUser: () => openCodeEntry,
+    openCodeProject: async () => {
+      projectAsked += 1
+      return projectEntry
+    },
+  }
 
   function carrierService(mcpOn: boolean): AgentService {
     return new AgentService(
@@ -1889,7 +1921,7 @@ describe("AgentService — MCP wiring carriers", () => {
         pickDirectory: pickDirectory as unknown as AgentEnvironment["pickDirectory"],
         getMcpConfig: () =>
           mcpOn ? { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 } : null,
-        userMcpEntry: () => ownEntry,
+        mcpEntries: entries ?? told,
         getMcpLauncher: async (cwd) => {
           asked.push(cwd)
           return launcher
@@ -1900,20 +1932,15 @@ describe("AgentService — MCP wiring carriers", () => {
     )
   }
 
-  async function seedAndLaunch(definition: AgentDefinition, mcpOn = true) {
+  async function seedAndLaunch(definition: AgentDefinition, mcpOn = true, mode: "embedded" | "external" = "embedded") {
     const seeded = seed()
     const service = carrierService(mcpOn)
     await service.saveCustomAgent(seeded.workspaceId, definition)
     pickDirectory.mockResolvedValue(tempDir)
     await service.chooseLocalPath(seeded.workspaceId, { kind: "project", id: seeded.projectId })
-    await service.launchEmbedded({
-      workspaceId: seeded.workspaceId,
-      agentKey: definition.agentKey,
-      scope: { kind: "project", id: seeded.projectId },
-      cols: 100,
-      rows: 30,
-    })
-    return { spawned: pty.spawned[0] }
+    const request = { workspaceId: seeded.workspaceId, agentKey: definition.agentKey, scope: { kind: "project" as const, id: seeded.projectId } }
+    const session = await (mode === "external" ? service.launchExternal(request) : service.launchEmbedded({ ...request, cols: 100, rows: 30 }))
+    return { spawned: pty.spawned.at(-1), notice: session.notice }
   }
 
   function mcpConfigFiles(): readonly string[] {
@@ -1950,24 +1977,6 @@ describe("AgentService — MCP wiring carriers", () => {
     expect(spawned?.args.join(" ")).not.toContain("secret-token")
     expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBe("secret-token")
     expect(mcpConfigFiles()).toHaveLength(0)
-  })
-
-  /**
-   * A `-c mcp_servers.apiweave.url=…` override would be merged into the user's
-   * stdio entry, and Codex rejects `url` on a stdio server. So without a
-   * launcher to give, the session relies on the user entry.
-   */
-  it("lays no address over a launcher entry in the agent's own config", async () => {
-    ownEntry = "stdio"
-    const { spawned } = await seedAndLaunch({
-      ...realExecutableAgent(),
-      agentKey: "codex-runner",
-      mcpConfigArgs: ["-c", "mcp_servers.apiweave.url={url}"],
-      mcpConfigEnv: { APIWEAVE_MCP_TOKEN: "{token}" },
-    })
-
-    expect(spawned?.args).toEqual(["--version"])
-    expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
   })
 
   const SCRIPT = "/data dir/apiweave-mcp.cjs"
@@ -2041,28 +2050,147 @@ describe("AgentService — MCP wiring carriers", () => {
     expect(given()).not.toContain("secret-token")
   })
 
-  it.each<["stdio" | "url", string]>([
-    ["stdio", "command="],
-    ["url", "url=http://127.0.0.1:47271/mcp"],
-  ])("follows the kind of entry the user's own config has: %s", async (kind, setting) => {
-    ownEntry = kind
-    launcher = { command: NODE, args: [SCRIPT] }
-    const { spawned } = await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING })
+  const OPENCODE_WIRING = { mcpConfigArgs: [], configEnv: { OPENCODE_CONFIG: "{path}" }, briefingArgs: [] }
+  const codexAgent = { ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING }
+  const openCodeAgent = { ...realExecutableAgent(), agentKey: "opencode-runner", ...OPENCODE_WIRING }
 
-    expect(spawned?.args.join(" ")).toContain(`mcp_servers.apiweave.${setting}`)
+  function briefing(): string {
+    const name = fs.readdirSync(agentFilesDir).find((candidate) => candidate.startsWith("briefing-"))!
+    return fs.readFileSync(path.join(agentFilesDir, name), "utf8")
+  }
+
+  /** An address override would be merged into the user's command entry, and Codex loads neither then. */
+  it("lays no address over a command entry in the agent's own settings", async () => {
+    codexEntry = "stdio"
+    const { spawned, notice } = await seedAndLaunch(codexAgent)
+
+    expect(spawned?.args).toEqual(["--version"])
+    expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
+    expect(notice).toBeUndefined()
   })
 
-  it("keeps the address on Windows where cmd.exe would read something into a path given in argv", async () => {
+  it("follows the kind of entry the agent's own settings have, and says when that costs the launcher", async () => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    codexEntry = "stdio"
+    const command = await seedAndLaunch(codexAgent)
+    expect(command.spawned?.args.join(" ")).toContain("mcp_servers.apiweave.command=")
+    expect(command.notice).toBeUndefined()
+
+    codexEntry = "url"
+    const address = await seedAndLaunch(codexAgent)
+    expect(address.spawned?.args.join(" ")).toContain("mcp_servers.apiweave.url=http://127.0.0.1:47271/mcp")
+    expect(address.notice).toContain("apiweave entry with an address")
+    expect(address.spawned?.env["APIWEAVE_MCP_TOKEN"]).toBe("secret-token")
+  })
+
+  it("gives no entry, and says why, when Codex does not say what it holds", async () => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    codexEntry = "unanswered"
+    const { spawned, notice } = await seedAndLaunch(codexAgent)
+
+    expect(spawned?.args).toEqual(["--version"])
+    expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
+    expect(notice).toContain("did not say what its settings hold")
+  })
+
+  /** The three places an entry can stand that reading ~/.codex by the agent's key would miss. */
+  it.skipIf(process.platform === "win32").each<[string, string, Record<string, string>]>([
+    ["the folder's own settings, not yet trusted", ".codex", {}],
+    ["another CODEX_HOME, set by the agent's own variables", "elsewhere", { CODEX_HOME: "{dir}/elsewhere" }],
+    ["a custom copy of the agent", ".codex", {}],
+  ])("asks Codex itself, in the launch's folder and environment: %s", async (_, holds, env) => {
+    // Stands in for `codex mcp get`: it reads CODEX_HOME, and the folder's file only when that folder is trusted.
+    const codex = path.join(tempDir, "fake-codex")
+    fs.writeFileSync(codex, `#!/bin/sh
+case "$*" in *"mcp get apiweave --json"*) ;; *) exit 0 ;; esac
+for file in "$CODEX_HOME/entry" "$PWD/.codex/entry"; do
+  [ "$file" = "$PWD/.codex/entry" ] && case "$*" in *"\\"$PWD\\"={trust_level"*) ;; *) continue ;; esac
+  [ -f "$file" ] && { printf '{"transport":{"type":"%s"}}' "$(cat "$file")"; exit 0; }
+done
+echo "Error: No MCP server named 'apiweave' found." >&2
+exit 1
+`, { mode: 0o755 })
+    fs.mkdirSync(path.join(tempDir, holds))
+    fs.writeFileSync(path.join(tempDir, holds, "entry"), "streamable_http")
+    entries = mcpEntries
+    launcher = { command: NODE, args: [SCRIPT] }
+
+    const { spawned, notice } = await seedAndLaunch({
+      ...codexAgent,
+      agentKey: "my-own-codex",
+      detectCmd: codex,
+      env: Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.replace("{dir}", tempDir)])),
+    })
+
+    expect(spawned?.args.join(" ")).toContain("mcp_servers.apiweave.url=")
+    expect(notice).toContain("apiweave entry with an address")
+  })
+
+  /** The launcher's path as an argument: cmd.exe reads `&` even inside quotes. */
+  it.each<[NodeJS.Platform, "embedded" | "external", boolean]>([
+    ["win32", "external", false],
+    ["win32", "embedded", true],
+    ["linux", "external", true],
+  ])("keeps the address for a path cmd.exe would read only where it goes through it: %s, %s", async (os, mode, launched) => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!
-    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+    Object.defineProperty(process, "platform", { ...platform, value: os })
+    let notice: string | undefined
     try {
       launcher = { command: NODE, args: ["C:\\Users\\R&D\\apiweave-mcp.cjs"] }
-      await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING })
+      notice = (await seedAndLaunch(codexAgent, true, mode)).notice
     } finally {
       Object.defineProperty(process, "platform", platform)
     }
 
-    expect(pty.spawned[0]?.args.join(" ")).toContain("mcp_servers.apiweave.url=")
+    const args = mode === "external" ? vi.mocked(launchInExternalTerminal).mock.lastCall![0].args : pty.spawned[0]!.args
+    expect(args.join(" ")).toContain(launched ? "mcp_servers.apiweave.command=" : "mcp_servers.apiweave.url=")
+    expect(notice === undefined).toBe(launched)
+  })
+
+  it("gives OpenCode the address and token in place of a missing launcher, and says what is missing", async () => {
+    launcher = { missing: "node" }
+    const { notice } = await seedAndLaunch(openCodeAgent)
+
+    expect((written("opencode-config-") as { mcp: { apiweave: { type: string } } }).mcp.apiweave.type).toBe("remote")
+    expect(notice).toContain("Node.js 20 or newer")
+    expect(projectAsked).toBe(1)
+  })
+
+  it.each<[boolean | "unanswered", string]>([
+    [true, "This project has its own apiweave entry, so APIWeave gave the agent none."],
+    ["unanswered", "OpenCode did not say"],
+  ])("gives no token where OpenCode's project lays over it: %s", async (project, said) => {
+    launcher = { missing: "node" }
+    projectEntry = project
+    const { notice } = await seedAndLaunch(openCodeAgent)
+
+    expect(notice).toContain(said)
+    expect(written("opencode-config-")).not.toHaveProperty("mcp")
+    expect(given()).not.toContain("secret-token")
+  })
+
+  it("does not ask about OpenCode's project when the launch carries no token", async () => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    await seedAndLaunch(openCodeAgent)
+
+    expect(projectAsked).toBe(0)
+  })
+
+  it("briefs an agent as connected when its own entry is what serves", async () => {
+    launcher = { missing: "node" }
+    openCodeEntry = "stdio"
+    await seedAndLaunch(openCodeAgent)
+
+    expect(written("opencode-config-")).not.toHaveProperty("mcp")
+    expect(briefing()).not.toContain("without APIWeave's MCP server")
+  })
+
+  it("briefs an agent that was given no server as one without it", async () => {
+    launcher = { missing: "node" }
+    projectEntry = true
+    await seedAndLaunch(openCodeAgent)
+
+    expect(briefing()).toContain("without APIWeave's MCP server")
   })
 
   it("does not look for Node.js when there is nothing to wire it to", async () => {

@@ -32,6 +32,14 @@ import {
   writeAgentMcpConfig,
   type SessionLauncher,
 } from "../agents/mcp_config"
+import type { AgentRun, McpEntries } from "../agents/mcp_ask"
+import {
+  decideMcpWiring,
+  withProjectEntry,
+  type LauncherLookup,
+  type McpWiring,
+  type OwnEntry,
+} from "../agents/mcp_wiring"
 import {
   BRIEFING_SCRATCH,
   briefingPathFor,
@@ -45,7 +53,9 @@ import type { PtyLauncher } from "../agents/pty_launcher"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import type { AgentRepository, CollectionRepository, WorkflowRepository } from "../repositories"
 import type { ScopeResolver } from "./scope_resolver"
-import type { UserMcpEntry } from "../mcp/connect/connector"
+import { getLogger } from "../logging/logger"
+
+const log = getLogger("agents")
 
 /**
  * Detection shells out once per agent, so the roster is cached briefly. Short
@@ -68,17 +78,10 @@ export interface AgentEnvironment {
   readonly codeFolder?: (workspaceId: string) => string | undefined
   /** Live MCP bridge config, or `null` when the bridge is not running. */
   readonly getMcpConfig: () => McpClientConfig | null
-  /**
-   * How to run APIWeave's stdio launcher for an agent started in `cwd`, or null
-   * where it cannot be run: no launcher, or no Node.js new enough.
-   */
-  readonly getMcpLauncher?: (cwd: string) => Promise<LauncherCommand | null>
-  /**
-   * The kind of `apiweave` entry in this agent's own user config, for the CLIs
-   * that merge a session's entry into it (Codex and OpenCode). The two have to
-   * be of one kind: an entry with both a command and an address is neither.
-   */
-  readonly userMcpEntry?: (agentKey: string) => UserMcpEntry
+  /** How to run APIWeave's stdio launcher for an agent started in `cwd`, or what is missing for it. */
+  readonly getMcpLauncher?: (cwd: string) => Promise<LauncherLookup | null>
+  /** Asks Codex and OpenCode what they would merge a session's `apiweave` entry into. */
+  readonly mcpEntries?: McpEntries
   /** The workspace's open and main branch, or null when it has no version history. */
   readonly openBranches?: (workspaceId: string) => { readonly open: string; readonly main: string } | null
   /** Told the branch a launched session's briefing names, so that the branch guard holds the agent to it. */
@@ -274,7 +277,7 @@ export class AgentService {
    * embedded sessions land in the same list.
    */
   async launchExternal(request: AgentLaunchRequest): Promise<AgentSession> {
-    const prepared = await this.prepareLaunch(request)
+    const prepared = await this.prepareLaunch(request, "external")
     // Refused rather than dropped. `stdin` means "type the prompt into the live
     // terminal once the agent is up", and an external launch hands the process
     // to an emulator APIWeave has no handle on — there is no stdin to write to.
@@ -319,9 +322,10 @@ export class AgentService {
     // still running in the user's terminal and still reading the MCP config
     // file, however terminal the row now looks. Its scratch is reclaimed by the
     // startup sweep, and the launcher script by its own short TTL.
-    return (
+    return noted(
       this.agents.updateSession(session.sessionId, { status: "exited" }) ??
-      { ...session, status: "exited" as const }
+        { ...session, status: "exited" as const },
+      prepared,
     )
   }
 
@@ -338,7 +342,7 @@ export class AgentService {
     if (pty === undefined) {
       throw new ValidationError("The embedded terminal is not available — launch in your own terminal instead")
     }
-    const prepared = await this.prepareLaunch(request)
+    const prepared = await this.prepareLaunch(request, "embedded")
     const identity = this.sessionIdentityFor(prepared.definition)
 
     // Written at insert, not after the spawn. A launch that fails — a missing
@@ -377,9 +381,10 @@ export class AgentService {
       if (prepared.stdinPrompt !== null) {
         pty.write(session.sessionId, `${prepared.stdinPrompt}\n`)
       }
-      return (
+      return noted(
         this.agents.updateSession(session.sessionId, { status: "running", pid }) ??
-        { ...session, status: "running" as const, pid }
+          { ...session, status: "running" as const, pid },
+        prepared,
       )
     } catch (error) {
       const message = describeError(error)
@@ -426,11 +431,10 @@ export class AgentService {
       throw new ValidationError(`${definition.name} does not support resuming a session`)
     }
 
-    const prepared = await this.prepareLaunch({
-      workspaceId: previous.workspaceId,
-      agentKey: previous.agentKey,
-      scope,
-    })
+    const prepared = await this.prepareLaunch(
+      { workspaceId: previous.workspaceId, agentKey: previous.agentKey, scope },
+      "embedded",
+    )
     const command = spawnCommandFor(
       prepared.executablePath,
       this.argsFor(prepared, sessionId, fillTemplate(definition.resumeArgs, ref)),
@@ -454,9 +458,10 @@ export class AgentService {
         // Nothing to look for — the id is the one being handed back.
         sessionIdPattern: null,
       })
-      return (
+      return noted(
         this.agents.updateSession(sessionId, { status: "running", pid }) ??
-        { ...revived, status: "running" as const, pid }
+          { ...revived, status: "running" as const, pid },
+        prepared,
       )
     } catch (error) {
       const message = describeError(error)
@@ -681,7 +686,7 @@ export class AgentService {
    * gone: an agent started in whatever directory happened to be current would
    * read and edit files the user never pointed it at.
    */
-  private async prepareLaunch(request: AgentLaunchRequest): Promise<PreparedLaunch> {
+  private async prepareLaunch(request: AgentLaunchRequest, mode: "external" | "embedded"): Promise<PreparedLaunch> {
     await this.scopeResolver.assertWorkspaceVisible(request.workspaceId)
     this.assertScopeInWorkspace(request.workspaceId, request.scope)
     this.ensureScratchSwept()
@@ -704,26 +709,57 @@ export class AgentService {
     // Read once, before anything is waited for: the briefing and the guard must name the same branch.
     const branches = this.environment.openBranches?.(request.workspaceId) ?? null
 
+    const env = this.launchEnvFor(request, definition)
+    const mcp = await this.wiringFor(definition, { executable: executablePath, argv: definition.argv, cwd, env: { ...process.env, ...env } }, mode)
+
     return {
       definition,
       cwd,
       executablePath,
       promptArgs: promptArgsFor(definition, request.prompt),
       stdinPrompt: stdinPromptFor(definition, request.prompt),
-      env: this.launchEnvFor(request, definition),
-      launcher: await this.launcherCommand(definition, cwd),
-      briefing: await this.briefingFor(request, definition, cwd, branches),
+      env,
+      mcp,
+      briefing: await this.briefingFor(request, definition, cwd, branches, mcp),
       briefedBranch: branches === null ? null : { workspaceId: request.workspaceId, open: branches.open },
     }
   }
 
-  /** Asked for only when something will be wired with it: finding it starts Node. */
-  private async launcherCommand(definition: AgentDefinition, cwd: string): Promise<LauncherCommand | null> {
+  /** How this launch reaches the MCP server. Nothing is asked for an agent that is given nothing. */
+  private async wiringFor(definition: AgentDefinition, run: AgentRun, mode: "external" | "embedded"): Promise<McpWiring> {
     const wired = [definition.mcpConfigArgs, Object.keys(definition.mcpConfigEnv), Object.keys(definition.configEnv)].some(
       (carrier) => carrier.length > 0,
     )
-    if (!wired || this.environment.getMcpConfig() === null) return null
-    return (await this.environment.getMcpLauncher?.(cwd)) ?? null
+    if (!wired || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
+
+    const entries = this.environment.mcpEntries
+    const openCode = Object.keys(definition.configEnv).length > 0
+    let own: OwnEntry = null
+    if (definition.mcpConfigArgs.some((argument) => argument.includes("mcp_servers.apiweave."))) {
+      own = (await entries?.codex(run)) ?? null
+    } else if (openCode) {
+      own = entries?.openCodeUser(run.env) ?? null
+    }
+
+    const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
+    const rewritten = forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, { command: "", args: [], env: {} })
+    let wiring = decideMcpWiring({
+      own,
+      launcher,
+      namesToken: [...rewritten.args, ...Object.values(rewritten.env)].some((value) => /\{url\}|\{token\}/.test(value)),
+      cmdWouldRead:
+        mode === "external" &&
+        process.platform === "win32" &&
+        takesAddressInArgs(definition.mcpConfigArgs) &&
+        launcher !== null &&
+        !("missing" in launcher) &&
+        [launcher.command, ...launcher.args].some(cmdWouldInterpret),
+    })
+    if (openCode && wiring.kind === "token" && entries !== undefined) {
+      wiring = withProjectEntry(wiring, await entries.openCodeProject(run, definition.configEnv, this.environment.agentFilesDir))
+    }
+    if ((wiring.kind === "token" || wiring.kind === "none") && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
+    return wiring
   }
 
   /**
@@ -740,6 +776,7 @@ export class AgentService {
     definition: AgentDefinition,
     cwd: string,
     branches: AgentBriefingContext["branches"] | null,
+    mcp: McpWiring,
   ): Promise<string | null> {
     // Two carriers, not one: argv flags, or a launcher config the launch env
     // points the agent at (OpenCode has flags for neither). An agent with no
@@ -757,17 +794,9 @@ export class AgentService {
       scopeName: this.scopeNameFor(request.workspaceId, request.scope),
       cwd,
       codeMap: detectCodeMap(cwd),
-      // All three halves have to hold: an agent that takes no MCP carrier —
-      // argv flags, config variables, or a launcher config — never gets the
-      // server, and neither does any agent while the bridge is off. Telling an
-      // agent to reach for tools it has not been given is worse than telling
-      // it there are none — it spends the session looking for them.
-      mcpWired:
-        (definition.mcpConfigArgs.length > 0 ||
-          Object.keys(definition.mcpConfigEnv).length > 0 ||
-          Object.keys(definition.configEnv).length > 0 ||
-          (this.environment.userMcpEntry?.(definition.agentKey) ?? null) !== null) &&
-        this.environment.getMcpConfig() !== null,
+      // Telling an agent to reach for tools it was not given is worse than
+      // telling it there are none: it spends the session looking for them.
+      mcpWired: mcp.kind !== "none",
     })
   }
 
@@ -1162,6 +1191,18 @@ export class AgentService {
     }
   }
 
+  /** What one session's entry is written from, or null when it is given none. */
+  private sessionMcp(prepared: PreparedLaunch, sessionId: string): SessionMcp | null {
+    const config = this.environment.getMcpConfig()
+    const wiring = prepared.mcp
+    if (config === null || wiring.kind === "own" || wiring.kind === "none") return null
+    return {
+      // Who the agent is to the branch guard, across the MCP sessions the app drops.
+      config: { ...config, url: `${config.url}?client=${sessionId}` },
+      launcher: wiring.kind === "launcher" ? { ...wiring.launcher, env: { APIWEAVE_SESSION_ID: sessionId } } : null,
+    }
+  }
+
   /**
    * Hand the agent APIWeave's own MCP bridge, so it can read the workflow, run
    * it, and ask for a diagnosis without the user editing a config file first.
@@ -1176,34 +1217,6 @@ export class AgentService {
    * gets no file at all — scratch with no reader is still scratch to keep
    * honest.
    */
-  /**
-   * How this session reaches the bridge: by the launcher, or where that cannot
-   * be run by address and token. Null when the bridge is off, or when the
-   * agent's own user config runs a launcher an address could not be laid over.
-   */
-  private sessionMcp(prepared: PreparedLaunch, sessionId: string): SessionMcp | null {
-    const config = this.environment.getMcpConfig()
-    if (config === null) return null
-    const own = this.environment.userMcpEntry?.(prepared.definition.agentKey) ?? null
-    const launcher = this.launcherFor(prepared, own)
-    // Codex rejects an entry that has both a command and an address.
-    if (launcher === null && own === "stdio") return null
-    return {
-      // Who the agent is to the branch guard, across the MCP sessions the app drops.
-      config: { ...config, url: `${config.url}?client=${sessionId}` },
-      launcher: launcher === null ? null : { ...launcher, env: { APIWEAVE_SESSION_ID: sessionId } },
-    }
-  }
-
-  private launcherFor(prepared: PreparedLaunch, own: UserMcpEntry): LauncherCommand | null {
-    const { launcher, definition } = prepared
-    // The user's own entry has an address: a command beside it would not load.
-    if (launcher === null || own === "url") return null
-    // In argv on Windows, a path cmd.exe would read something into stops the launch in an external terminal.
-    const argv = takesAddressInArgs(definition.mcpConfigArgs) && process.platform === "win32"
-    return argv && [launcher.command, ...launcher.args].some(cmdWouldInterpret) ? null : launcher
-  }
-
   private mcpArgsFor(prepared: PreparedLaunch, sessionId: string): readonly string[] {
     const { definition } = prepared
     if (definition.mcpConfigArgs.length === 0) {
@@ -1273,9 +1286,6 @@ export class AgentService {
   }
 }
 
-/** The launcher's command, before a session is named to it. */
-type LauncherCommand = Pick<SessionLauncher, "command" | "args">
-
 /** What one session is wired with: the launcher to run when there is one, else the address and token. */
 interface SessionMcp {
   readonly config: McpClientConfig
@@ -1310,7 +1320,7 @@ interface PreparedLaunch {
   /** The prompt to type into the PTY, for `promptMode: "stdin"`. */
   readonly stdinPrompt: string | null
   readonly env: Readonly<Record<string, string>>
-  readonly launcher: LauncherCommand | null
+  readonly mcp: McpWiring
   /**
    * The session briefing, or null for an agent with no flag to carry one. The
    * text and not the path: writing the file needs a session id, and the point of
@@ -1319,6 +1329,11 @@ interface PreparedLaunch {
   readonly briefing: string | null
   /** The branch that briefing names; null when it names none. */
   readonly briefedBranch: { readonly workspaceId: string; readonly open: string } | null
+}
+
+/** The session as the launch answers it, with what its person is told. */
+function noted(session: AgentSession, { mcp }: PreparedLaunch): AgentSession {
+  return (mcp.kind === "token" || mcp.kind === "none") && mcp.notice !== null ? { ...session, notice: mcp.notice } : session
 }
 
 function clampDimension(value: number, minimum: number): number {

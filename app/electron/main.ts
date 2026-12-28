@@ -87,7 +87,8 @@ import {
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
 import { devProfile, enterDevProfile, isDevBuild } from "./dev_profile"
-import { findNodeRuntime } from "../core/mcp/connect/node_runtime"
+import { findLaunchNode } from "../core/mcp/connect/node_runtime"
+import { mcpEntries } from "../core/agents/mcp_ask"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
@@ -903,7 +904,7 @@ if (!hasSingleInstanceLock) {
     )
     // Connect your agents: writes the launcher into each MCP client's own user
     // config, only on the user's click. Off the router, like every mcp:* channel.
-    const userMcpEntry = registerAgentConnectionHandlers(calls, mcpLauncherPath)
+    registerAgentConnectionHandlers(calls, mcpLauncherPath)
     // Restore the user's persisted MCP choice on launch.
     if (readMcpEnabled()) {
       mcpHost = new McpHost({
@@ -1104,13 +1105,13 @@ if (!hasSingleInstanceLock) {
       pickDirectory,
       codeFolder: (workspaceId) => workspaces.getCodeFolder(workspaceId),
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
-      userMcpEntry,
+      mcpEntries,
       getMcpLauncher: async (cwd) => {
-        if (mcpLauncherPath === null) return null
-        const node = await findNodeRuntime(process.env, cwd)
+        if (mcpLauncherPath === null) return { missing: "launcher" }
+        const node = await findLaunchNode(cwd)
         if (node.path !== null) return { command: node.path, args: [mcpLauncherPath] }
-        mcpLog.warn(`${node.problem} This agent gets the MCP server's address and token instead.`)
-        return null
+        mcpLog.warn(node.problem ?? "No usable Node.js.")
+        return { missing: "node" }
       },
       openBranches: (workspaceId) => {
         const binding = workspaceGit.get(workspaceId)

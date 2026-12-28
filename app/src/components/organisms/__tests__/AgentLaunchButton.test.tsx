@@ -17,7 +17,7 @@ const { agentsMock } = vi.hoisted(() => ({
   },
 }));
 
-const { toastMock } = vi.hoisted(() => ({ toastMock: { error: vi.fn() } }));
+const { toastMock } = vi.hoisted(() => ({ toastMock: { error: vi.fn(), warning: vi.fn() } }));
 
 vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("../../../utils/apiweaveClient", () => ({ agents: agentsMock }));
@@ -91,6 +91,17 @@ describe("AgentLaunchButton", () => {
    * agent added or made default in Settings → Agents was invisible to this
    * button until the toolbar remounted.
    */
+  it("says what the launch was not given, where the agent was started", async () => {
+    agentsMock.launchExternal.mockResolvedValue({ sessionId: "s1", notice: "No launcher, because of this." });
+    await renderWithFolder();
+
+    await userEvent.click(screen.getByRole("button", { name: /Alpha/ }));
+
+    await waitFor(() =>
+      expect(toastMock.warning).toHaveBeenCalledWith("No launcher, because of this.", expect.anything()),
+    );
+  });
+
   it("re-reads the roster when the store reports a change", async () => {
     await renderWithFolder();
     expect(agentsMock.listRoster).toHaveBeenCalledTimes(1);

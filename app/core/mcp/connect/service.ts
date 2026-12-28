@@ -2,9 +2,8 @@ import { execFile } from "node:child_process"
 import os from "node:os"
 import type { AgentMcpConnection, AgentMcpConnections } from "@shared/types"
 import { resolveExecutable, spawnCommandFor } from "../../agents/executable"
-import { MCP_CLIENT_CONNECTORS, SESSION_MERGING_ENTRIES } from "./clients"
-import type { ConnectorContext, McpClientConnector, UserMcpEntry } from "./connector"
-import { isRecord } from "./json_connector"
+import { MCP_CLIENT_CONNECTORS } from "./clients"
+import type { ConnectorContext, McpClientConnector } from "./connector"
 import { findNodeRuntime } from "./node_runtime"
 
 const CLI_TIMEOUT_MS = 30_000
@@ -58,24 +57,6 @@ export class AgentMcpConnectService {
     const node = await findNodeRuntime(this.env)
     await this.connector(clientId).disconnect(this.context(node.path ?? "node"))
     return this.list()
-  }
-
-  /**
-   * The kind of `apiweave` entry a roster agent APIWeave is launching has in
-   * its own user config, where the session's entry would be merged into it
-   * (see {@link SESSION_MERGING_ENTRIES}).
-   */
-  public userEntry(agentKey: string): UserMcpEntry {
-    let entry: unknown
-    try {
-      entry = SESSION_MERGING_ENTRIES[agentKey]?.(this.context("node"))
-    } catch {
-      // Unreadable to us; the CLI will say so itself.
-      return null
-    }
-    if (!isRecord(entry)) return null
-    if ("url" in entry) return "url"
-    return "command" in entry ? "stdio" : null
   }
 
   private describe(connector: McpClientConnector, context: ConnectorContext): AgentMcpConnection {
