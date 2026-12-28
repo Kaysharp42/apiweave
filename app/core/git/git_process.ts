@@ -242,28 +242,31 @@ function waitForExit(child: ChildProcess): Promise<boolean> {
   })
 }
 
+/** The processes under `pid`, in a list with one `pid ppid` pair on each line. */
+export function descendantsOf(list: string, pid: number): number[] {
+  const children = new Map<number, number[]>()
+  for (const line of list.split("\n")) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number)
+    if (child !== undefined && parent !== undefined) children.set(parent, [...(children.get(parent) ?? []), child])
+  }
+  const found: number[] = []
+  for (const next = [pid]; next.length > 0; ) {
+    for (const child of children.get(next.pop()!) ?? []) {
+      found.push(child)
+      next.push(child)
+    }
+  }
+  return found
+}
+
 /**
- * The processes under `pid`, from the process list. On Linux and macOS a kill
- * does not reach git's children either: `git-remote-https` would stay on its
- * connection. None when the list cannot be read.
+ * On Linux and macOS a kill does not reach git's children either:
+ * `git-remote-https` would stay on its connection. None when the list cannot be read.
  */
 function processesUnder(pid: number): Promise<number[]> {
   return new Promise((resolve) => {
-    execFile("ps", ["-A", "-o", "pid=,ppid="], (error, stdout) => {
-      const children = new Map<number, number[]>()
-      for (const line of error === null ? stdout.split("\n") : []) {
-        const [child, parent] = line.trim().split(/\s+/).map(Number)
-        if (child !== undefined && parent !== undefined) children.set(parent, [...(children.get(parent) ?? []), child])
-      }
-      const found: number[] = []
-      for (const next = [pid]; next.length > 0; ) {
-        for (const child of children.get(next.pop()!) ?? []) {
-          found.push(child)
-          next.push(child)
-        }
-      }
-      resolve(found)
-    })
+    // One `-o` for each column: after `=`, POSIX takes the rest of the argument as the column's header.
+    execFile("ps", ["-A", "-o", "pid=", "-o", "ppid="], (error, stdout) => resolve(error === null ? descendantsOf(stdout, pid) : []))
   })
 }
 
