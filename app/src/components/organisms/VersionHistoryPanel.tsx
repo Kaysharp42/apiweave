@@ -48,6 +48,7 @@ import type {
   VersionHistoryPanelBodyProps,
   WorkflowListItem,
 } from "../../types";
+import { offers } from "../../utils/offers";
 
 interface UntrackedProps {
   readonly busy: boolean;
@@ -97,7 +98,7 @@ function RemoteAccount({
   accounts: feed,
 }: RemoteAccountProps) {
   const { accounts, clis, problems, reload } = feed;
-  if (!HTTPS_REMOTE.test(remoteUrl)) return null;
+  if (!HTTPS_REMOTE.test(remoteUrl) || !offers("accounts")) return null;
   return (
     <>
       {(accounts.length > 0 || value !== null) && (
@@ -349,7 +350,7 @@ function Tracked({
         </div>
       </Card>
       {remote}
-      <CodeFolderCard workspaceId={status.workspaceId} />
+      {offers("accounts") && <CodeFolderCard workspaceId={status.workspaceId} />}
       <Card
         title="Stop tracking"
         // No body: flush keeps the empty body from padding a gap above the footer.

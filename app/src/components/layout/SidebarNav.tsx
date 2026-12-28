@@ -20,6 +20,7 @@ import { isSettingsRoute } from "../../utils/isSettingsRoute";
 import { isTutorialRoute } from "../../utils/isTutorialRoute";
 import { isHomeRoute } from "../../utils/isHomeRoute";
 import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
+import { offers } from "../../utils/offers";
 
 const navItems = [
   {
@@ -50,7 +51,7 @@ const navItems = [
     label: SidebarNavItems.settings!.displayValue,
     icon: Settings,
   },
-] as const;
+].filter((item) => item.id !== "agents" || offers("agents"));
 
 /**
  * What choosing a section does: select it, go where it lives, and in the rail

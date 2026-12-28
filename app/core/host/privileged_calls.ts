@@ -36,6 +36,10 @@ export class PrivilegedCalls {
     })
   }
 
+  has(channel: string): boolean {
+    return this.handlers.has(channel)
+  }
+
   /** A call from a browser tab, which the web interface has already authenticated. */
   async call(client: InterfaceClient, channel: string, args: readonly unknown[]): Promise<unknown> {
     const handler = this.handlers.get(channel)

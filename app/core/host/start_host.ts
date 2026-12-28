@@ -17,6 +17,7 @@ import { diskFile, rendererFile } from "../web/renderer_files"
 import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
+import { offeredBy } from "./offers"
 import { PrivilegedCalls } from "./privileged_calls"
 import { hostRunFiles, type HostRunFiles } from "./run_files_rule"
 
@@ -146,6 +147,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
+      offers: offeredBy(calls),
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: options.ports ?? [],
     })

@@ -15,6 +15,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus";
 import type { SelectOption } from "../../types";
+import { offers } from "../../utils/offers";
 
 const CHANNELS: readonly {
   readonly value: BrowserChannel;
@@ -31,7 +32,7 @@ const NOT_INSTALLED_WARNING =
 const NONE_FOUND_WARNING =
   "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
 const FIREFOX_NOT_INSTALLED_WARNING =
-  "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used. Choose Install, or run the command below and then choose Check again.";
+  "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used.";
 const FIREFOX_INSTALL_DESCRIPTION =
   "Downloads about 120 MB from Playwright's servers and uses about 310 MB of disk. The download tells them your operating system and Playwright version.";
 
@@ -117,7 +118,9 @@ function browserWarning(
   }
   if (installed.includes(settings.channel)) return null;
   if (settings.channel !== "firefox") return NOT_INSTALLED_WARNING;
-  return installing || missingLibraries ? null : FIREFOX_NOT_INSTALLED_WARNING;
+  return installing || missingLibraries
+    ? null
+    : `${FIREFOX_NOT_INSTALLED_WARNING} ${offers("browser-install") ? "Choose Install, or run" : "Run"} the command below and then choose Check again.`;
 }
 
 function FirefoxInstallControls({
@@ -156,9 +159,11 @@ function FirefoxInstallControls({
         </Notice>
       )}
       <div className="flex flex-wrap items-start gap-3">
-        <Button variant="secondary" size="sm" onClick={onInstall}>
-          Install
-        </Button>
+        {offers("browser-install") && (
+          <Button variant="secondary" size="sm" onClick={onInstall}>
+            Install
+          </Button>
+        )}
         {download && (
           <TutorialCodeBlock
             className="min-w-0 flex-1"

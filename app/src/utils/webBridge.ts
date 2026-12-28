@@ -2,6 +2,7 @@ import { WEB_INVOKE_PATH } from "@shared/constants/webInterface";
 import type { ContractResult } from "@shared/contract/errors";
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
 import type { EditsSettleRequest } from "@shared/types/EditsSettleRequest";
+import { offers } from "./offers";
 import {
   parseWithBytes,
   stringifyWithBytes,
@@ -47,7 +48,9 @@ async function invoke(
   });
   if (response.status === 401) {
     throw new Error(
-      "This browser is signed out. In the desktop app, open Settings › Web interface and click Open in browser.",
+      offers("web-interface")
+        ? "This browser is signed out. In the desktop app, open Settings › Web interface and click Open in browser."
+        : "This browser is signed out. Reload the page to see how to sign in.",
     );
   }
   const body = parseWithBytes(await response.text());
@@ -90,10 +93,12 @@ function resync(): void {
     },
     lostAgain,
   );
-  bridges.updates.getStatus().then(
-    (status) => emit(UPDATE_STATUS_CHANGED_CHANNEL, status),
-    lostAgain,
-  );
+  if (offers("updates")) {
+    bridges.updates.getStatus().then(
+      (status) => emit(UPDATE_STATUS_CHANGED_CHANNEL, status),
+      lostAgain,
+    );
+  }
   endMissedRecording().catch(lostAgain);
 }
 
@@ -121,20 +126,22 @@ function followUnfinished(): void {
 export function installWebBridge(): void {
   window.__APIWEAVE_IPC__ = { invoke, ...bridges.events };
   window.__APIWEAVE_DESKTOP__ = {
-    ...bridges.background,
+    ...(offers("background") ? bridges.background : {}),
     // The browser asks before closing a tab itself; see `main.tsx`.
     onCloseRequested: () => () => undefined,
   };
-  window.__APIWEAVE_MCP__ = bridges.mcp;
-  window.__APIWEAVE_UPDATES__ = bridges.updates;
-  window.__APIWEAVE_AGENTS__ = {
-    ...bridges.agents,
-    attachOutput: attachWebOutput,
-  };
+  if (offers("agents")) {
+    window.__APIWEAVE_MCP__ = bridges.mcp;
+    window.__APIWEAVE_AGENTS__ = {
+      ...bridges.agents,
+      attachOutput: attachWebOutput,
+    };
+  }
+  if (offers("updates")) window.__APIWEAVE_UPDATES__ = bridges.updates;
   window.__APIWEAVE_OAUTH__ = bridges.oauth;
   window.__APIWEAVE_NETWORK__ = bridges.network;
   window.__APIWEAVE_STORAGE__ = bridges.storage;
-  window.__APIWEAVE_WEB__ = bridges.web;
+  if (offers("web-interface")) window.__APIWEAVE_WEB__ = bridges.web;
   window.__APIWEAVE_BROWSER__ = bridges.browser;
   window.__APIWEAVE_GIT__ = bridges.git;
   followUnfinished();

@@ -23,6 +23,7 @@ import type {
   GitAccountsMenuPanelProps,
   GitAccountsMenuProps,
 } from "../../types";
+import { offers } from "../../utils/offers";
 
 /**
  * What the panel lists: read when it opens, so a sign-in made in a terminal
@@ -171,7 +172,7 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
   const { currentOrg, currentWorkspace } = useWorkspace();
   const [signingIn, setSigningIn] = useState<GitProvider | null>(null);
   const titleId = useId();
-  if (!git.isAvailable()) return null;
+  if (!git.isAvailable() || !offers("accounts")) return null;
 
   const account = status?.account ?? null;
   const settingsBase = `/${currentOrg?.slug ?? "personal"}/${currentWorkspace?.slug ?? "personal"}/settings`;

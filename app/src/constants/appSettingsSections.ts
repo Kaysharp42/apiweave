@@ -13,6 +13,7 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
+import { offers } from "../utils/offers";
 import type { AppSettingsSectionMeta } from "../types/AppSettingsSectionMeta";
 
 /**
@@ -25,9 +26,7 @@ import type { AppSettingsSectionMeta } from "../types/AppSettingsSectionMeta";
  *
  * Every page shares one centred 880px column; a section never sets its own.
  */
-export const APP_SETTINGS_SECTIONS: Readonly<
-  Record<string, AppSettingsSectionMeta>
-> = {
+const ALL_SECTIONS: Readonly<Record<string, AppSettingsSectionMeta>> = {
   "getting-started": {
     icon: ListChecks,
     title: "Getting started",
@@ -35,6 +34,7 @@ export const APP_SETTINGS_SECTIONS: Readonly<
   },
   agents: {
     icon: Bot,
+    needs: "agents",
     title: "Agents",
     subtitle: "Launch a coding agent in your project folder",
   },
@@ -45,6 +45,7 @@ export const APP_SETTINGS_SECTIONS: Readonly<
   },
   background: {
     icon: AppWindow,
+    needs: "background",
     title: "Background",
     subtitle: "Tray and start at login",
   },
@@ -60,11 +61,13 @@ export const APP_SETTINGS_SECTIONS: Readonly<
   },
   "git-accounts": {
     icon: UserRound,
+    needs: "accounts",
     title: "Git accounts",
     subtitle: "GitHub and GitLab accounts your workspaces sync as",
   },
   "mcp-server": {
     icon: Plug,
+    needs: "agents",
     title: "MCP server",
     subtitle: "Let agents drive your workflows",
   },
@@ -80,11 +83,13 @@ export const APP_SETTINGS_SECTIONS: Readonly<
   },
   updates: {
     icon: RefreshCw,
+    needs: "updates",
     title: "Updates",
     subtitle: "Check for and install new versions",
   },
   "web-interface": {
     icon: MonitorSmartphone,
+    needs: "web-interface",
     title: "Web interface",
     subtitle: "Use APIWeave in your browser",
   },
@@ -94,3 +99,17 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     subtitle: "Version, platform and where your data lives",
   },
 };
+
+/** The pages this interface has: a host may lack what some of them are for. */
+export const APP_SETTINGS_SECTIONS: Readonly<
+  Record<string, AppSettingsSectionMeta>
+> = Object.fromEntries(
+  Object.entries(ALL_SECTIONS).filter(
+    ([, section]) => section.needs === undefined || offers(section.needs),
+  ),
+);
+
+/** A settings page left out because the host lacks what it is for. */
+export function isHiddenSettingsSection(slug: string): boolean {
+  return ALL_SECTIONS[slug] !== undefined && APP_SETTINGS_SECTIONS[slug] === undefined;
+}

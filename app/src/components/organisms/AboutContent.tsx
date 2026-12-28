@@ -98,8 +98,9 @@ function AboutDetails({
   return (
     <>
       <dl className="space-y-1.5">
-        <InfoRow label="Electron">{info.electron}</InfoRow>
-        <InfoRow label="Chromium">{info.chromium}</InfoRow>
+        {/* A host without the desktop app has neither. */}
+        {info.electron !== "unknown" && <InfoRow label="Electron">{info.electron}</InfoRow>}
+        {info.chromium !== "unknown" && <InfoRow label="Chromium">{info.chromium}</InfoRow>}
         <InfoRow label="Node">{info.node}</InfoRow>
         <InfoRow label="Platform">{platformLabel(info)}</InfoRow>
         <InfoRow label="Licence">{ABOUT_LICENCE}</InfoRow>

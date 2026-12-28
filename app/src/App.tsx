@@ -34,6 +34,7 @@ import { interfaceThemeFor } from "./constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
 import { PageRouteFrame } from "./components/layout/PageRouteFrame";
+import { offers } from "./utils/offers";
 
 // The settings and tutorial screens are their own chunks: the canvas is the
 // app's steady state, and a session that never opens Settings should not parse
@@ -489,14 +490,16 @@ function App() {
                 />
                 {/* The app-scoped settings — one page each, matched after the
                     static workspace-scoped paths above. */}
-                <Route
-                  path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
-                  element={
-                    <WorkspacePageRoute>
-                      <WhatsNewPage />
-                    </WorkspacePageRoute>
-                  }
-                />
+                {offers("updates") && (
+                  <Route
+                    path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
+                    element={
+                      <WorkspacePageRoute>
+                        <WhatsNewPage />
+                      </WorkspacePageRoute>
+                    }
+                  />
+                )}
                 <Route
                   path="/:orgSlug/:workspaceSlug/settings/:section"
                   element={

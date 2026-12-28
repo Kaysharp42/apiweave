@@ -4,6 +4,7 @@ import {
   WEB_EVENTS_PROTOCOL,
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
+import { offers } from "./offers";
 
 type Listener = (payload: unknown) => void;
 
@@ -110,8 +111,9 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
     if (wasOpen || !reconnecting) {
       toast.error("Not connected to APIWeave", {
         id: CONNECTION_TOAST,
-        description:
-          "Changes can't be saved until it is running again. If it is running, open this page from Settings › Web interface in the desktop app.",
+        description: offers("web-interface")
+          ? "Changes can't be saved until it is running again. If it is running, open this page from Settings › Web interface in the desktop app."
+          : "Changes can't be saved until it is running again. If it is running, reload this page.",
         duration: Infinity,
       });
     }

@@ -8,8 +8,10 @@ import {
   WEB_EVENTS_PROTOCOL,
   WEB_INTERFACE_HOST,
   WEB_INVOKE_PATH,
+  WEB_OFFERS_META,
   WEB_SESSION_PATH,
   WEB_SIGNED_OUT_PATH,
+  type HostFeature,
 } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { invokeRequestSchema } from "../ipc/register"
@@ -52,6 +54,8 @@ export interface WebHostOptions {
   readonly name?: string
   /** What a browser that is not signed in is told to do, as plain text. Absent: the desktop app's instructions. */
   readonly signedOutText?: string
+  /** What the page may show. Absent: everything, as for the desktop app's browsers. */
+  readonly offers?: readonly HostFeature[]
 }
 
 /** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
@@ -234,7 +238,13 @@ export class WebHost {
       if (value !== null) res.setHeader(name, value)
     }
     res.writeHead(file.status)
-    res.end(Buffer.from(await file.arrayBuffer()))
+    const { offers } = this.options
+    if (offers === undefined || file.headers.get("Content-Type")?.startsWith("text/html") !== true) {
+      res.end(Buffer.from(await file.arrayBuffer()))
+      return
+    }
+    // Fixed words only, so there is nothing to escape.
+    res.end((await file.text()).replace("<head>", `<head><meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}">`))
   }
 
   private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {

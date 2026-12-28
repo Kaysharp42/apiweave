@@ -26,3 +26,9 @@ export const WEB_SESSION_STORAGE_KEY = "apiweave.session"
 
 /** The event socket's subprotocol. The sign-in follows it in the list: a page cannot set a socket's headers. */
 export const WEB_EVENTS_PROTOCOL = "apiweave"
+
+/** The page's `<meta>` that lists what its host offers. A page without it, as in the desktop app, has everything. */
+export const WEB_OFFERS_META = "apiweave-offers"
+
+/** What a host may do without. The page shows nothing of what its host does not offer. */
+export type HostFeature = "agents" | "updates" | "accounts" | "background" | "web-interface" | "browser-install" | "file-choice"

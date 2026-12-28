@@ -4,6 +4,7 @@ import type { CodeFolder } from "@shared/types/CodeFolder";
 import useCodeFolderStore from "../../stores/CodeFolderStore";
 import { errorText } from "../../utils/gitRemote";
 import { Button } from "../atoms/Button";
+import { offers } from "../../utils/offers";
 
 interface CodeFolderHintProps {
   readonly workspaceId: string;
@@ -19,6 +20,7 @@ export function CodeFolderHint({
   folder,
   matches,
 }: CodeFolderHintProps) {
+  if (!offers("accounts")) return null;
   if (folder === null)
     return (
       <p className="flex flex-wrap items-center gap-x-2 text-xs text-text-secondary">
