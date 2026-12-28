@@ -4,9 +4,10 @@ import {
   WEB_SIGNED_OUT_PATH,
 } from "@shared/constants/webInterface";
 
-/** This browser's sign-in, put there by the link the desktop app opens. */
+let temporaryToken: string | undefined;
+
 export function sessionToken(): string {
-  return window.localStorage.getItem(WEB_SESSION_STORAGE_KEY) ?? "none";
+  return temporaryToken ?? window.localStorage.getItem(WEB_SESSION_STORAGE_KEY) ?? "none";
 }
 
 export function sessionHeaders(): Record<string, string> {
@@ -23,12 +24,18 @@ export async function requireWebSession(): Promise<Record<
   string
 > | null> {
   const answer = await fetch(WEB_SESSION_PATH, {
+    method: "POST",
     headers: sessionHeaders(),
   }).catch(() => undefined);
-  if (answer?.status === 401) {
+  if (answer?.status === 200) {
+    temporaryToken = ((await answer.json()) as { token: string }).token;
+  } else if (answer?.status === 401) {
     window.location.replace(WEB_SIGNED_OUT_PATH);
     await new Promise<never>(() => undefined);
   }
-  if (answer?.status !== 200) return null;
-  return (await answer.json().catch(() => ({}))) as Record<string, string>;
+  const told = await fetch(WEB_SESSION_PATH, {
+    headers: sessionHeaders(),
+  }).catch(() => undefined);
+  if (told?.status !== 200) return null;
+  return (await told.json().catch(() => ({}))) as Record<string, string>;
 }

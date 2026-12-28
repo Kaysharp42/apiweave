@@ -129,7 +129,7 @@ describe("a host of the web interface", () => {
     expect(calls).toEqual(CALLS)
 
     const browser = await signIn(host.signInUrl())
-    for (const channel of ["updates:check", "agents:launchEmbedded", "mcp:enable", "git:listAccounts", "git:signIn", "web:setEnabled"]) {
+    for (const channel of ["updates:check", "agents:launchEmbedded", "mcp:enable", "git:listAccounts", "git:signIn", "web:setEnabled", "web:setSignInRequired"]) {
       await expect(browser.call(channel), channel).rejects.toThrow("only available in the desktop app")
     }
     await expect(browser.invoke("branches", "status", { workspaceId: "any" })).rejects.toThrow("branches.status")

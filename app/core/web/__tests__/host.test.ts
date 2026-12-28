@@ -21,7 +21,7 @@ let now: number
 const received: unknown[] = []
 const calls = { call: vi.fn<WebHostOptions["calls"]["call"]>(), closed: vi.fn<WebHostOptions["calls"]["closed"]>() }
 
-function createHost(ports: readonly number[] = []): WebHost {
+function createHost(ports: readonly number[] = [], remembered?: WebHostOptions["remembered"]): WebHost {
   const router = new IpcRouter()
   router.register("secrets", "set", {
     input: z.object({ sealed: z.instanceof(Uint8Array) }),
@@ -50,6 +50,7 @@ function createHost(ports: readonly number[] = []): WebHost {
     now: () => now,
     serveFile: async (pathname) => new Response(`file ${pathname}`, { headers: { "Content-Type": "text/html" } }),
     state: { read: () => saved, write: (state) => (saved = state) },
+    ...(remembered === undefined ? {} : { remembered }),
   })
 }
 
@@ -132,6 +133,46 @@ describe("WebHost access", () => {
     expect((await invoke({ Origin: origin() })).status).toBe(401)
     await expect(openEvents({ Origin: origin() })).rejects.toThrow("403")
     expect(received).toEqual([])
+  })
+
+  it("grants temporary same-origin access and revokes it without ending normal sign-ins", async () => {
+    const existing = await signIn()
+    const automatic = (Origin: string) => send(WEB_SESSION_PATH, { method: "POST", headers: { Origin } })
+    expect((await automatic(origin())).status).toBe(401)
+    host.setSignInRequired(false)
+    expect(host.signInUrl()).toBe(origin())
+    expect((await automatic("http://evil.test")).status).toBe(403)
+    const { token } = JSON.parse((await automatic(origin())).body) as { token: string }
+    const headers = { Authorization: `Bearer ${token}`, Origin: origin() }
+    expect((await invoke(headers)).status).toBe(200)
+    const socket = await openEvents(headers)
+    const closed = new Promise((resolve) => socket.once("close", resolve))
+    host.setSignInRequired(true)
+    await closed
+    expect(await session(headers)).toBe(401)
+    expect(await session(existing)).toBe(204)
+    host.setSignInRequired(false)
+    expect(await session(headers)).not.toBe(204)
+    await host.stop({ signOut: false })
+    expect(host.signInRequired).toBe(true)
+  })
+
+  it("tells what the host remembers on a signed-in GET only, not with the temporary token", async () => {
+    await host.stop()
+    host = createHost([], () => ({ lastWorkspaceSlug: "team" }))
+    await host.start()
+    host.setSignInRequired(false)
+    const asked = (method: string, headers: Record<string, string>) => send(WEB_SESSION_PATH, { method, headers: { Origin: origin(), ...headers } })
+
+    expect((await asked("GET", {})).body).not.toContain("team")
+    const entered = JSON.parse((await asked("POST", {})).body) as { token: string }
+    expect(Object.keys(entered)).toEqual(["token"])
+
+    const headers = { Authorization: `Bearer ${entered.token}` }
+    expect(JSON.parse((await asked("GET", headers)).body)).toEqual({ lastWorkspaceSlug: "team" })
+    expect((await asked("POST", headers)).status).toBe(204)
+    host.setSignInRequired(true)
+    expect((await asked("GET", headers)).status).toBe(401)
   })
 
   it("signs a browser in once per link", async () => {
