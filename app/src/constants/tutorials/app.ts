@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { offers } from "../../utils/offers";
 
 /**
  * Chapter 9 — App. Settings, and updates/startup.
@@ -35,7 +36,7 @@ export const appChapter: TutorialChapter = {
         {
           title: "Find the two settings groups",
           instruction:
-            "Open Settings from the sidebar's navigation rows. The sidebar then lists Workspace (Projects, Environments, Secrets, Version history (git)) and App (Agents, Appearance, Background, Browser, Canvas, Git accounts, MCP server, Network, Updates, About).",
+            `Open Settings from the sidebar's navigation rows. The sidebar then lists Workspace (Projects, Environments, Secrets, Version history (git)) and App (${offers("agents") ? "Agents, Appearance, Background, Browser, Canvas, Git accounts, MCP server, Network, Updates, About" : "Getting started, Appearance, Browser, Canvas, Network, Storage, About"}).`,
           detail:
             "Workspace settings are scoped to the workspace you are in; app settings are per-machine. In the collapsed sidebar, Settings is an icon-only row with a tooltip.",
         },
@@ -68,16 +69,22 @@ export const appChapter: TutorialChapter = {
           instruction:
             "Use Settings → Environments and Settings → Secrets for the resources scoped to the current workspace, and the Projects row to switch the sidebar to the projects list.",
         },
-        {
-          title: "Reach the app-scoped panels",
-          instruction:
-            "Open Settings → Agents, MCP server and Updates for the per-machine configuration covered in their own lessons.",
-        },
+        ...(offers("agents")
+          ? [
+              {
+                title: "Reach the app-scoped panels",
+                instruction:
+                  "Open Settings → Agents, MCP server and Updates for the per-machine configuration covered in their own lessons.",
+              },
+            ]
+          : []),
       ],
       example: {
         caption: "What lives where",
         language: "text",
-        code: "Workspace                   App (per machine)\n  Projects                    Agents\n  Environments                Appearance\n  Secrets                     Background\n  Version history (git)       Browser\n                              Canvas\n                              Git accounts\n                              MCP server\n                              Network\n                              Updates\n                              About",
+        code: offers("agents")
+          ? "Workspace                   App (per machine)\n  Projects                    Agents\n  Environments                Appearance\n  Secrets                     Background\n  Version history (git)       Browser\n                              Canvas\n                              Git accounts\n                              MCP server\n                              Network\n                              Updates\n                              About"
+          : "Workspace                   App (per machine)\n  Projects                    Getting started\n  Environments                Appearance\n  Secrets                     Browser\n  Version history (git)       Canvas\n                              Network\n                              Storage\n                              About",
       },
       expectedResult:
         "Canvas interaction feels the way you configured it, and you can tell a per-machine preference from a per-workspace resource at a glance.",
@@ -217,8 +224,7 @@ export const appChapter: TutorialChapter = {
           title: "Open the appearance gallery",
           instruction:
             "Open Settings from the sidebar, then Appearance under the App group. The page has one card, Theme, holding eight tiles.",
-          detail:
-            "The App group also holds Background, Browser, Canvas, Git accounts, MCP server, Network, Updates and About; Appearance is the only page that changes how the whole app looks.",
+          detail: `The App group also holds ${offers("agents") ? "Background, Browser, Canvas, Git accounts, MCP server, Network, Updates and About" : "Getting started, Browser, Canvas, Network, Storage and About"}; Appearance is the only page that changes how the whole app looks.`,
         },
         {
           title: "Compare the eight tiles",
@@ -384,6 +390,8 @@ export const appChapter: TutorialChapter = {
     },
     {
       id: "network",
+      // Its steps add certificates by choosing their files.
+      needs: "file-choice",
       chapterId: "app",
       title: "Network: proxy, CAs and client certificates",
       summary:

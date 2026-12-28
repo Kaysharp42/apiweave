@@ -1417,7 +1417,7 @@ export class GitSyncService {
       if (remoteUrl === null) return refuse("no_remote", "Connect this workspace to a remote to open a pull request.")
       const repository = await this.pullRequestHost(remoteUrl, account)
       if (repository === undefined) {
-        return refuse("unknown_host", "APIWeave does not know this host's pull request page. Sign in to it with gh or glab, or open the page yourself.")
+        return unknownPullRequestHost(this.options.providerOf !== undefined)
       }
       this.options.settleEdits?.(workspaceId)
       await this.syncCycle(workspaceId, directory, { identity: request.identity }, true)
@@ -4066,6 +4066,12 @@ function recordIdsOf(snapshot: WorkspaceSnapshot): string[] {
 
 function refuse(code: GitBranchRefusalCode, message: string, details?: string): GitBranchRefusal {
   return details === undefined ? { ok: false, code, message } : { ok: false, code, message, details }
+}
+
+/** Without accounts no `gh` or `glab` is ever asked, so signing in would change nothing. */
+function unknownPullRequestHost(hasAccounts: boolean): GitBranchRefusal {
+  const how = hasAccounts ? "Sign in to it with gh or glab, or open the page yourself." : "Open the page yourself."
+  return refuse("unknown_host", `APIWeave does not know this host's pull request page. ${how}`)
 }
 
 /** A push the host turned down, as a refusal the caller can act on; anything else is thrown as it is. */

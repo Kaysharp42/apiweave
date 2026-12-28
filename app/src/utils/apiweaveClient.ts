@@ -128,6 +128,7 @@ import type { SecretPublicKey } from "../types/SecretPublicKey";
 import type { SecretScopeType } from "../types/SecretScopeType";
 import type { Workflow } from "../types/Workflow";
 import type { Workspace } from "../types/Workspace";
+import { offers } from "./offers";
 
 type Environment = ScopedEnvironment;
 type JsonValue = unknown;
@@ -1553,9 +1554,13 @@ export const browser = {
   cancelFirefoxInstall: (): Promise<void> =>
     getBrowserBridge()?.cancelFirefoxInstall().catch(unwrapRemoteError) ??
     browserDesktopOnly(),
-  firefoxInstallStatus: (): Promise<FirefoxInstallStatus> =>
-    getBrowserBridge()?.firefoxInstallStatus().catch(unwrapRemoteError) ??
-    browserDesktopOnly(),
+  firefoxInstallStatus: (): Promise<FirefoxInstallStatus> => {
+    if (!offers("browser-install")) return Promise.resolve({ state: "idle" });
+    return (
+      getBrowserBridge()?.firefoxInstallStatus().catch(unwrapRemoteError) ??
+      browserDesktopOnly()
+    );
+  },
   onFirefoxInstallStatus: (
     callback: (status: FirefoxInstallStatus) => void,
   ): (() => void) =>
@@ -1762,9 +1767,13 @@ export const git = {
   ): Promise<WorkspaceGitStatus> =>
     getGitBridge()?.switchBranch(workspaceId, branch).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
-  listAccounts: (): Promise<GitAccountList> =>
-    getGitBridge()?.listAccounts().catch(unwrapRemoteError) ??
-    gitDesktopOnly(),
+  listAccounts: (): Promise<GitAccountList> => {
+    if (!offers("accounts")) return Promise.resolve({ accounts: [], clis: [] });
+    return (
+      getGitBridge()?.listAccounts().catch(unwrapRemoteError) ??
+      gitDesktopOnly()
+    );
+  },
   signIn: (provider: GitProvider, host: string): Promise<GitAccountRef> =>
     getGitBridge()?.signIn(provider, host).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
@@ -1794,21 +1803,31 @@ export const git = {
     getGitBridge()?.listTaggedWorkspaces(account).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   /** The folder of the user's code a workspace follows; null with none linked. */
-  codeFolder: (workspaceId: string): Promise<CodeFolder | null> =>
-    getGitBridge()?.codeFolder(workspaceId).catch(unwrapRemoteError) ??
-    Promise.resolve(null),
+  codeFolder: (workspaceId: string): Promise<CodeFolder | null> => {
+    if (!offers("accounts")) return Promise.resolve(null);
+    return (
+      getGitBridge()?.codeFolder(workspaceId).catch(unwrapRemoteError) ??
+      Promise.resolve(null)
+    );
+  },
   chooseCodeFolder: (workspaceId: string): Promise<CodeFolder | null> =>
     getGitBridge()?.chooseCodeFolder(workspaceId).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   clearCodeFolder: (workspaceId: string): Promise<void> =>
     getGitBridge()?.clearCodeFolder(workspaceId).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
-  codePullRequest: (workspaceId: string): Promise<CodePullRequest | null> =>
-    getGitBridge()?.codePullRequest(workspaceId).catch(unwrapRemoteError) ??
-    Promise.resolve(null),
+  codePullRequest: (workspaceId: string): Promise<CodePullRequest | null> => {
+    if (!offers("accounts")) return Promise.resolve(null);
+    return (
+      getGitBridge()?.codePullRequest(workspaceId).catch(unwrapRemoteError) ??
+      Promise.resolve(null)
+    );
+  },
   // Never holds up a switch: no bridge, a refusal or silence all read as nobody.
-  agentAtWork: (workspaceId: string): Promise<AgentAtWork | null> =>
-    getGitBridge()?.agentAtWork(workspaceId) ?? Promise.resolve(null),
+  agentAtWork: (workspaceId: string): Promise<AgentAtWork | null> => {
+    if (!offers("agents")) return Promise.resolve(null);
+    return getGitBridge()?.agentAtWork(workspaceId) ?? Promise.resolve(null);
+  },
   onAgentBranch: (
     callback: (change: AgentBranchChange) => void,
   ): (() => void) =>

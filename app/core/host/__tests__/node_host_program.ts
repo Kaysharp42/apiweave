@@ -2,7 +2,7 @@
 /**
  * A host of the web interface as small as one can be, for `node_alone.test.ts`,
  * which bundles it and runs it with Node.js. It takes its folders as arguments,
- * prints its sign-in link and stops when its input says so.
+ * prints its sign-in link and stops when its input says so, or closes.
  */
 import { startHost } from "../start_host"
 
@@ -12,16 +12,19 @@ void startHost({
   dataDir: dataDir!,
   interfaceDir: interfaceDir!,
   gitWorkerFile: gitWorkerFile!,
-  version: "0.0.0-test",
+  // A release version, so that a new host opens on the setup steps as a released one would.
+  version: "1.2.3",
   name: "node-host",
   signedOutText: "Run the program again.",
   openExternal: async () => undefined,
-  openFolder: async () => undefined,
 }).then((host) => {
-  process.stdin.once("data", () => {
+  const stop = (): void => {
+    process.stdin.off("data", stop).off("end", stop)
     // Nothing here ends the process: it ends when the host has left nothing running.
     process.stdin.destroy()
     void host.stop().then(() => process.stdout.write("STOPPED\n"))
-  })
+  }
+  // A test that fails, or is killed, never asks: its end closes the input.
+  process.stdin.once("data", stop).once("end", stop)
   process.stdout.write(`SIGN_IN ${host.signInUrl()}\n`)
 })

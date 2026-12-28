@@ -16,6 +16,7 @@ import type {
   OpenWorkspaceFromGitModalProps,
   OpenWorkspaceOutcome,
 } from "../../types";
+import { offers } from "../../utils/offers";
 
 const FORM_ID = "open-workspace-from-git-form";
 
@@ -173,7 +174,7 @@ export function OpenWorkspaceFromGitModal({
           <form id={FORM_ID} onSubmit={handleSubmit} className="space-y-4">
             <p className="text-body text-text-secondary">
               The workspace and its API tests are cloned from the repository
-              into this app, and sync with it as the account you choose.
+              into this app, and sync with it{offers("accounts") ? " as the account you choose" : ""}.
             </p>
 
             {/* Back from a duplicate remounts the picker on what was chosen. */}

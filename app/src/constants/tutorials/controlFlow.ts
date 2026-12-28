@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { offers } from "../../utils/offers";
 
 /**
  * Chapter 3 — Control flow. Assertions, snapshot and contract checks, delay
@@ -498,7 +499,7 @@ export const controlFlowChapter: TutorialChapter = {
           instruction:
             "Drag gRPC call from the gRPC palette section. On the Endpoint tab set Target to host:port, choose Schema source (Server reflection or Proto files), and click Discover. Pick a Service and a Method; the Message tab is filled with a skeleton of the request.",
           detail:
-            "Proto files are stored inside the workflow, so they travel in exports and git; reflection needs the server to be reachable. Use TLS takes its CA and client certificate from Settings → Network.",
+            `Proto files are stored inside the workflow, so they travel in exports and git; reflection needs the server to be reachable. Use TLS ${offers("file-choice") ? "takes its CA and client certificate from" : "uses the certificates trusted in"} Settings → Network.`,
         },
         {
           title: "Check the gRPC status",

@@ -79,7 +79,7 @@ export function AppSettingsPage() {
     section: string;
   }>();
   const entry: AppSettingsSectionMeta | undefined =
-    section === undefined ? undefined : APP_SETTINGS_SECTIONS[section];
+    section === undefined || !Object.hasOwn(APP_SETTINGS_SECTIONS, section) ? undefined : APP_SETTINGS_SECTIONS[section];
   const Panel = section === undefined ? undefined : APP_SETTING_PANELS[section];
 
   // An unknown /settings/* segment lands on the first settings page rather than

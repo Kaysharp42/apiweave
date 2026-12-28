@@ -42,6 +42,7 @@
     "audit:types": "node scripts/audit-types.mjs",
     "doctor": "react-doctor",
     "qa:ui": "playwright test",
+    "qa:host": "playwright test -c playwright.host.config.ts",
     "mcp:baseline": "tsx --tsconfig tsconfig.desktop.json core/mcp/harness/run-baseline.cts"
   },
   "dependencies": {

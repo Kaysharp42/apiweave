@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { offers } from "../../utils/offers";
 
 /**
  * Chapter 7 — Version history and sync. Keeping a workspace in git: tracking
@@ -298,9 +299,13 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Pick a repository, or create one",
           instruction:
-            "In Version history (git), choose the Account to connect as, then the Repository from its list, choose a Branch with Choose branch… if the workspace lives on another one, and click Connect to remote.",
+            offers("accounts")
+              ? "In Version history (git), choose the Account to connect as, then the Repository from its list, choose a Branch with Choose branch… if the workspace lives on another one, and click Connect to remote."
+              : "In Version history (git), enter the Repository URL under Remote and click Connect to remote.",
           detail:
-            "The list holds the account's repositories that have a workspace in them or that APIWeave created, and Show all repositories adds the rest. Connecting one with commits follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and This workspace's branch keeps the one its history is on. Create repository… makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.",
+            offers("accounts")
+              ? "The list holds the account's repositories that have a workspace in them or that APIWeave created, and Show all repositories adds the rest. Connecting one with commits follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and This workspace's branch keeps the one its history is on. Create repository… makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone."
+              : "Git signs in with the credential manager or SSH key of the computer that runs APIWeave.",
         },
         {
           title: "Know what the connect does",
@@ -338,11 +343,15 @@ export const versionHistoryChapter: TutorialChapter = {
           detail:
             "Retry still attempts the push, in either mode. Only a push that sends commits and succeeds clears Read-only; one that sends nothing proves nothing, so the flag stays.",
         },
-        {
-          title: "Follow your code's branch",
-          instruction:
-            "In Version history (git), under Code folder, click Choose folder… and pick the folder of the code you are testing. When the code is on another branch, a notice offers to switch to or create the matching one. APIWeave only reads the folder's branch and never switches by itself. An agent you launch from a workflow or project with no folder of its own starts in this one.",
-        },
+        ...(offers("accounts")
+          ? [
+              {
+                title: "Follow your code's branch",
+                instruction:
+                  "In Version history (git), under Code folder, click Choose folder… and pick the folder of the code you are testing. When the code is on another branch, a notice offers to switch to or create the matching one. APIWeave only reads the folder's branch and never switches by itself. An agent you launch from a workflow or project with no folder of its own starts in this one.",
+              },
+            ]
+          : []),
         {
           title: "Switch to another branch",
           instruction:
@@ -438,11 +447,15 @@ export const versionHistoryChapter: TutorialChapter = {
             "Open the workspace switcher at the top of the sidebar and choose Open from git…. Home offers the same button.",
         },
         {
-          title: "Pick the repository",
+          title: offers("accounts") ? "Pick the repository" : "Enter the repository",
           instruction:
-            "Choose the Account to open it as, then the Repository from its list, choose a Branch with Choose branch… if the workspace is on another one, and click Open workspace.",
+            offers("accounts")
+              ? "Choose the Account to open it as, then the Repository from its list, choose a Branch with Choose branch… if the workspace is on another one, and click Open workspace."
+              : "Enter the Repository URL and click Open workspace.",
           detail:
-            "The list holds the account's repositories that have a workspace on their default branch, or that APIWeave created; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on.",
+            offers("accounts")
+              ? "The list holds the account's repositories that have a workspace on their default branch, or that APIWeave created; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on."
+              : "Git signs in with the credential manager or SSH key of the computer that runs APIWeave.",
         },
         {
           title: "Know what is checked first",
@@ -484,7 +497,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "What the open gesture is called at each step",
         language: "text",
-        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       Account, Repository, Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
+        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       " + (offers("accounts") ? "Account, Repository" : "Repository URL") + ", Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
       },
       expectedResult:
         "The repository opens as a new workspace with its projects, workflows and environments in place, syncing with the same remote as the machine that pushed it, and only its secrets left to add.",

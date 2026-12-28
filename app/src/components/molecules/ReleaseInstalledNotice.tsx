@@ -5,6 +5,7 @@ import useOnboardingStore from "../../stores/OnboardingStore";
 import { isInReleaseRange } from "../../utils/releaseRange";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
+import { offers } from "../../utils/offers";
 
 interface ReleaseInstalledNoticeProps {
   /** After the close button removed the notice, for the page to place focus. */
@@ -19,7 +20,7 @@ export function ReleaseInstalledNotice({
   const dismiss = useOnboardingStore((state) => state.dismissReleaseNotice);
   const navigate = useNavigate();
   const { orgSlug = "personal", workspaceSlug = "personal" } = useParams();
-  if (!release?.noticeVisible) return null;
+  if (!release?.noticeVisible || !offers("updates")) return null;
   // After a downgrade the notice waits for the version it names to return.
   const running = import.meta.env.VITE_APP_VERSION;
   if (running !== undefined && release.to !== running) return null;

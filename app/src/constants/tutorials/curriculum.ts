@@ -14,13 +14,15 @@ import { organizeChapter } from "./organize";
 import { versionHistoryChapter } from "./versionHistory";
 import { agentsChapter } from "./agents";
 import { appChapter } from "./app";
+import { isHiddenSettingsSection } from "../appSettingsSections";
+import { offers } from "../../utils/offers";
 
 /**
  * The bundled tutorial curriculum. Chapters are in reading order and lessons
  * are in the order they should be presented; the library renders this order
  * directly.
  */
-export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
+const ALL_CHAPTERS: readonly TutorialChapter[] = [
   firstStepsChapter,
   requestsAndDataChapter,
   controlFlowChapter,
@@ -31,6 +33,23 @@ export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
   agentsChapter,
   appChapter,
 ];
+
+/** A lesson that ends on a page the host does not have, or cannot be followed there, teaches what is not there. */
+function isOffered(lesson: TutorialLesson): boolean {
+  if (lesson.needs !== undefined && !offers(lesson.needs)) return false;
+  return lesson.destination === undefined || !isHiddenSettingsSection(lesson.destination.path);
+}
+
+const OFFERED_IDS: ReadonlySet<string> = new Set(
+  ALL_CHAPTERS.flatMap((chapter) => chapter.lessons.filter(isOffered).map((lesson) => lesson.id)),
+);
+
+export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = ALL_CHAPTERS.map((chapter) => ({
+  ...chapter,
+  lessons: chapter.lessons
+    .filter(isOffered)
+    .map((lesson) => ({ ...lesson, relatedLessonIds: lesson.relatedLessonIds.filter((id) => OFFERED_IDS.has(id)) })),
+})).filter((chapter) => chapter.lessons.length > 0);
 
 /** Every lesson across all chapters, in curriculum order. */
 export const TUTORIAL_LESSONS: readonly TutorialLesson[] =

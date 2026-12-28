@@ -9,6 +9,7 @@ import type { RunPassRate } from "../types/RunPassRate";
 import type { RunStatusTone } from "../types/RunStatusTone";
 import { formatRunDuration } from "./formatRunTime";
 import { RUN_STATUS_BADGE } from "../constants/runStatus";
+import { offers } from "./offers";
 
 /** A workflow's newest mark that is a run of its own: a project run that skipped it is not one. */
 export function latestRunMark(workflow: RunOverviewWorkflow): RunOverviewMark | null {
@@ -128,7 +129,7 @@ export function describeRunOverview(overview: RunOverview, environmentName?: str
     return {
       tone: "empty",
       title: `Nothing has run${where} yet`,
-      detail: "Runs show up here as they happen, newest first, whoever starts them: you on the canvas, a project run, or an agent.",
+      detail: `Runs show up here as they happen, newest first, whoever starts them: ${offers("agents") ? "you on the canvas, a project run, or an agent" : "you on the canvas or a project run"}.`,
     };
   }
 

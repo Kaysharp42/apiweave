@@ -15,6 +15,7 @@ import { network } from "../../utils/apiweaveClient";
 import type { ClientCertificateSetting } from "@shared/types/ClientCertificateSetting";
 import type { NetworkSettings } from "@shared/types/NetworkSettings";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
+import { offers } from "../../utils/offers";
 
 const MUTUAL_TLS_SENTENCE =
   "Presented to servers that ask for one (mutual TLS). The first entry whose host matches the request is used.";
@@ -190,7 +191,7 @@ export function NetworkSettingsPanel() {
         title="Certificate authorities"
         flush
         footer={
-          <Button
+          offers("file-choice") && <Button
             size="sm"
             variant="secondary"
             icon={<Plus className="h-3.5 w-3.5" />}
@@ -245,7 +246,8 @@ export function NetworkSettingsPanel() {
         </div>
       </Card>
 
-      <Card
+      {/* A certificate is named by choosing its file, so without a picker there is none to set. */}
+      {offers("file-choice") && <Card
         title="Client certificates"
         description={MUTUAL_TLS_SENTENCE}
         footer={
@@ -348,7 +350,7 @@ export function NetworkSettingsPanel() {
             </div>
           ))}
         </div>
-      </Card>
+      </Card>}
 
       {problem && <Notice tone="error">{problem}</Notice>}
 

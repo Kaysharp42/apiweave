@@ -71,7 +71,7 @@ describe("AppSettingsPage", () => {
     expect(await screen.findByText(panel)).toBeInTheDocument();
   });
 
-  it.each(["nope", "private-networks"])(
+  it.each(["nope", "private-networks", "constructor"])(
     "sends the removed or unknown %s section to Environments",
     (section) => {
       renderAt(`/personal/personal/settings/${section}`);

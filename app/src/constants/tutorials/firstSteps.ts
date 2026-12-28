@@ -1,4 +1,5 @@
 import type { TutorialChapter } from "../../types";
+import { offers } from "../../utils/offers";
 
 /**
  * Chapter 1 — First steps. Gets a reader from a blank canvas to a passing run
@@ -30,7 +31,7 @@ export const firstStepsChapter: TutorialChapter = {
       durationMinutes: 6,
       requiresNetwork: true,
       prerequisites: [
-        "The APIWeave desktop app is installed and open.",
+        offers("web-interface") ? "The APIWeave desktop app is installed and open." : "APIWeave is open.",
         "A network connection, because this exercise calls a public test endpoint.",
       ],
       steps: [

@@ -6,6 +6,7 @@ import { GitSignInDialog } from "./GitSignInDialog";
 import { GIT_PROVIDERS } from "../../utils/gitAccounts";
 import { bothClisMissing, cliMissing } from "../../utils/gitCli";
 import type { GitSignInButtonsProps } from "../../types";
+import { offers } from "../../utils/offers";
 
 const defaultHost = (provider: GitProvider): string =>
   GIT_PROVIDERS[provider].defaultHost;
@@ -29,6 +30,7 @@ export function GitSignInButtons({
     : ((["github", "gitlab"] as const).find((provider) =>
         cliMissing(clis, GIT_PROVIDERS[provider].command),
       ) ?? null);
+  if (!offers("accounts")) return null;
   return (
     <>
       <div className="flex flex-wrap gap-2">

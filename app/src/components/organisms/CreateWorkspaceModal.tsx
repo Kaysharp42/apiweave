@@ -17,6 +17,7 @@ import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { useWorkspaceSync } from "../../hooks/useWorkspaceSync";
 import { apiweave, git } from "../../utils/apiweaveClient";
 import type { CreateWorkspaceModalProps } from "../../types";
+import { offers } from "../../utils/offers";
 
 // Workspace slugs use lowercase letters, numbers, and hyphens.
 function toWorkspaceSlug(value: string): string {
@@ -51,8 +52,9 @@ export function CreateWorkspaceModal({
   // The repository is named after the slug until its name is edited.
   const workspaceSync = useWorkspaceSync(trimmedSlug);
   const { draft, awaitingAuthor, unfinished, reset } = workspaceSync;
+  const canSync = git.isAvailable() && offers("accounts");
   const sync =
-    git.isAvailable() &&
+    canSync &&
     (syncChoice ?? (accounts.loaded && accounts.accounts.length > 0));
 
   useEffect(() => {
@@ -216,7 +218,7 @@ export function CreateWorkspaceModal({
           />
         </FormField>
 
-        {git.isAvailable() && (
+        {canSync && (
           <div className="space-y-3 border-t border-border pt-4">
             <SwitchRow
               bare

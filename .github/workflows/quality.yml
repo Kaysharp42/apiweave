@@ -180,6 +180,9 @@ jobs:
         run: npm run qa:ui
       - name: Build
         run: npm run build:renderer
+      # The built interface, served by a host on Node.js alone.
+      - name: Run the interface against a Node.js host
+        run: npm run qa:host
 
   # The browser suites in Firefox, on the same runner type and in parallel
   # with the tests job (which runs the browser tests on the runner's installed

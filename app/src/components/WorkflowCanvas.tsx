@@ -197,6 +197,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { CanvasNodeTemplate } from "../types/CanvasNodeTemplate";
 import type { CanvasNodeContextMenuState } from "../types/CanvasNodeContextMenuState";
 import { buildNodeMenuItems } from "../utils/nodeMenuItems";
+import { offers } from "../utils/offers";
 
 // Everything that opens over the canvas is loaded when it opens. The node
 // editor alone pulls in every node-type panel, and the JSON, import and
@@ -1716,7 +1717,7 @@ function WorkflowCanvas({
             // (still unsaved), and the user picks.
             canvasLog.warn("workflow-save-conflict", { workflowId });
             toast.warning(
-              "This workflow was changed elsewhere — by an agent or another device — so your edits are not saved.",
+              `This workflow was changed elsewhere${offers("agents") ? " — by an agent or another device —" : ","} so your edits are not saved.`,
               {
                 id: `workflow-save-error-${workflowId}`,
                 duration: Infinity,

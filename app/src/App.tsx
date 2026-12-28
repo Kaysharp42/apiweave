@@ -34,6 +34,7 @@ import { interfaceThemeFor } from "./constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
 import { PageRouteFrame } from "./components/layout/PageRouteFrame";
+import { offers } from "./utils/offers";
 
 // The settings and tutorial screens are their own chunks: the canvas is the
 // app's steady state, and a session that never opens Settings should not parse
@@ -492,9 +493,14 @@ function App() {
                 <Route
                   path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
                   element={
-                    <WorkspacePageRoute>
-                      <WhatsNewPage />
-                    </WorkspacePageRoute>
+                    offers("updates") ? (
+                      <WorkspacePageRoute>
+                        <WhatsNewPage />
+                      </WorkspacePageRoute>
+                    ) : (
+                      // Its parent page is hidden too, and goes where hidden settings pages go.
+                      <Navigate to=".." relative="path" replace />
+                    )
                   }
                 />
                 <Route

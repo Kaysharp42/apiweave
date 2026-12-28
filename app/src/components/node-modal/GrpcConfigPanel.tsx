@@ -34,6 +34,7 @@ import type {
   NodeModalGrpcConfig,
   SelectOption,
 } from "../../types";
+import { offers } from "../../utils/offers";
 
 const WaypointsCardIcon = createCardIcon(Waypoints);
 const FileCardIcon = createCardIcon(FileText);
@@ -211,7 +212,7 @@ export function GrpcConfigPanel({
           </div>
           <SwitchRow
             title="Use TLS"
-            description="Uses the CA and client certificate configured in Settings > Network."
+            description={offers("file-choice") ? "Uses the CA and client certificate configured in Settings > Network." : "Uses the certificates trusted in Settings > Network."}
             checked={config.tls}
             onChange={(next) => updateConfig({ tls: next })}
           />

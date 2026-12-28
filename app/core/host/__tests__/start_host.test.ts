@@ -11,6 +11,7 @@ import { WebHost } from "../../web"
 import { PrivilegedCalls } from "../privileged_calls"
 import { startHost, type Host, type HostOptions } from "../start_host"
 import { send, signIn } from "./browser"
+import { CALLS, callsOfTheInterface, LEFT_OUT, ROUTER } from "./host_calls"
 
 let dir: string
 const hosts: Host[] = []
@@ -41,38 +42,6 @@ async function start(name: string, options: Partial<HostOptions> = {}): Promise<
   return host
 }
 
-/**
- * Everything a host without the desktop app answers. A call added here is one
- * every host has, with no coding agent, update or git account behind it.
- */
-const ROUTER: Readonly<Record<string, string>> = {
-  app: "info revealDataFolder",
-  assertions: "apply suggest validate",
-  browser: "inspect",
-  canvasSettings: "get set",
-  environments: "create delete deleteVariable duplicate get list moveToWorkspace setDefault setVariable update",
-  grpc: "discover",
-  nodePresets: "create delete list update",
-  onboarding: "clearSavedSetting dismissReleaseNotice finishSetup saveSettingForLater state",
-  projects: "addWorkflow cancelRun create delete dryRun export get getRun import importPostman list listRuns listWorkflows moveToWorkspace previewPostman reorder reorderWorkflows run runFilm runReport update",
-  runs: "acceptSnapshot cancel checkInputs clearHistory create createIterations createLoad delete film get getArtifact getLatest getLatestFailed getNodeResult getSnapshot history listByWorkflow listByWorkspace loadReport loadResult operations overview report wait workflowDetail",
-  secrets: "delete duplicate list moveToScope publicKey resolve set",
-  workflows: "attachToCollection create debugContext delete diagnose dryRun duplicate export get getRevision import importCurl importHar importOpenapi importOpenapiUrl importWsdl layout list listItems listRevisions moveToWorkspace nodeSchema patch reorder restoreRevision saveTemplates search searchNodes setEnvironment update",
-  workspaces: "create delete get list map update",
-}
-
-const CALLS = [
-  "browser:ackRecording", "browser:discardRecording", "browser:getSettings", "browser:listInstalled", "browser:recordAfter",
-  "browser:recordingStatus", "browser:repickElement", "browser:rerecordFrom", "browser:setSettings", "browser:startRecording", "browser:stopRecording",
-  "git:abandonMerge", "git:branchReview", "git:connectRemote", "git:createBranch", "git:deleteBranch", "git:discardLocalChanges",
-  "git:disconnectRemote", "git:listBranches", "git:listRemoteBranches", "git:mergeIntoBase", "git:mergeRecordCommits", "git:mergeState",
-  "git:openFromGit", "git:pendingChanges", "git:pullRequestPage", "git:resolveMerge", "git:saveMergePicks", "git:setMode", "git:status",
-  "git:statusAll", "git:switchBranch", "git:syncNow", "git:track", "git:untrack", "git:untrackLoss", "git:updateFromBase",
-  "network:get", "network:save",
-  "oauth:authorize", "oauth:clear", "oauth:status",
-  "storage:compact", "storage:getSettings", "storage:preview", "storage:purge", "storage:saveSettings", "storage:usage",
-]
-
 describe("a host of the web interface", () => {
   it("does not start on a Node.js that cannot trust a CA, and makes no folder", async () => {
     const dataDir = path.join(dir, "old-node")
@@ -84,6 +53,29 @@ describe("a host of the web interface", () => {
       tls.getCACertificates = getCACertificates
     }
     expect(fs.existsSync(dataDir)).toBe(false)
+  })
+
+  it("has a decision for every call the interface can make: a host answers it, or its page leaves the feature out", () => {
+    const leftOut = Object.values(LEFT_OUT).flat()
+    expect(leftOut.filter((channel) => CALLS.includes(channel))).toEqual([])
+    expect(callsOfTheInterface().filter((channel) => !CALLS.includes(channel) && !leftOut.includes(channel))).toEqual([])
+  })
+
+  it("tells the page it sends files by path only when it can be asked about them", async () => {
+    const offered = async (name: string, options: Partial<HostOptions>) => {
+      const { origin } = await signIn((await start(name, options)).signInUrl())
+      return /<meta name="apiweave-offers" content="([^"]*)"/.exec((await send(origin, "/")).body)?.[1]
+    }
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
+
+    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("run-files")
+    expect(await offered("asks-nothing", {})).toBe("folder-window")
+  })
+
+  it("refuses to show its data folder when it can show none", async () => {
+    const browser = await signIn((await start("no-window", { openFolder: undefined })).signInUrl())
+
+    await expect(browser.invoke("app", "revealDataFolder")).rejects.toThrow()
   })
 
   it("registers the calls of this list and refuses any other", async () => {

@@ -4,13 +4,14 @@ import type { AppInfo } from "@shared/types/AppInfo";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
 import { apiweave } from "../../utils/apiweaveClient";
-import { platformLabel } from "../../utils/aboutInfo";
+import { interfaceVersion, isHostInfo, platformLabel } from "../../utils/aboutInfo";
 import {
   ABOUT_DOCS_URL,
   ABOUT_LICENCE,
   ABOUT_REPO_URL,
 } from "../../constants/AboutLinks";
 import type { AboutContentProps } from "../../types";
+import { offers } from "../../utils/offers";
 
 const LINK_CLASS =
   "inline-flex items-center gap-1.5 text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--aw-primary)";
@@ -98,8 +99,14 @@ function AboutDetails({
   return (
     <>
       <dl className="space-y-1.5">
-        <InfoRow label="Electron">{info.electron}</InfoRow>
-        <InfoRow label="Chromium">{info.chromium}</InfoRow>
+        {isHostInfo(info) ? (
+          <InfoRow label="Host version">{info.version}</InfoRow>
+        ) : (
+          <>
+            <InfoRow label="Electron">{info.electron}</InfoRow>
+            <InfoRow label="Chromium">{info.chromium}</InfoRow>
+          </>
+        )}
         <InfoRow label="Node">{info.node}</InfoRow>
         <InfoRow label="Platform">{platformLabel(info)}</InfoRow>
         <InfoRow label="Licence">{ABOUT_LICENCE}</InfoRow>
@@ -111,16 +118,18 @@ function AboutDetails({
           <code className="min-w-0 flex-1 truncate rounded-(--aw-radius-md) bg-well px-2 py-1 font-mono text-xs text-text-primary shadow-inset">
             {info.dataFolder}
           </code>
-          <Button
-            variant="secondary"
-            size="xs"
-            icon={<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-            onClick={() => {
-              void apiweave.app.revealDataFolder().catch(() => undefined);
-            }}
-          >
-            Reveal
-          </Button>
+          {offers("folder-window") && (
+            <Button
+              variant="secondary"
+              size="xs"
+              icon={<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => {
+                void apiweave.app.revealDataFolder().catch(() => undefined);
+              }}
+            >
+              Reveal
+            </Button>
+          )}
           <Button
             variant="secondary"
             size="xs"
@@ -195,12 +204,12 @@ function AboutLinks() {
   );
 }
 
-function AboutCredits() {
+function AboutCredits({ isHost }: { readonly isHost: boolean }) {
   return (
     <div className="border-t border-border pt-4 text-xs text-text-secondary">
       <p className="font-semibold">Acknowledgements</p>
       <p className="mt-1">
-        Built with Electron, React and React Flow. React Flow is © its
+        Built with {isHost ? "" : "Electron, "}React and React Flow. React Flow is © its
         contributors and used under the MIT licence.
       </p>
     </div>
@@ -222,7 +231,7 @@ export function AboutContent({
   return (
     <div className="space-y-5 text-body text-text-secondary">
       <AboutHeader
-        version={info?.version ?? null}
+        version={info === null ? null : interfaceVersion(info)}
         showIdentity={showHeader}
       />
       <AboutBody
@@ -232,7 +241,7 @@ export function AboutContent({
         onCopy={onCopy}
       />
       <AboutLinks />
-      <AboutCredits />
+      <AboutCredits isHost={info !== null && isHostInfo(info)} />
     </div>
   );
 }

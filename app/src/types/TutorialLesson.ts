@@ -3,6 +3,7 @@ import type { TutorialDestination } from "./TutorialDestination";
 import type { TutorialExample } from "./TutorialExample";
 import type { TutorialLessonId } from "./TutorialLessonId";
 import type { TutorialStep } from "./TutorialStep";
+import type { HostFeature } from "@shared/constants/webInterface";
 
 /**
  * One bundled tutorial lesson. Every field is authored content that ships in
@@ -24,6 +25,8 @@ export interface TutorialLesson {
   readonly expectedResult: string;
   readonly troubleshooting: readonly TutorialStep[];
   readonly relatedLessonIds: readonly TutorialLessonId[];
+  /** A feature the steps cannot do without: a host that lacks it does not show the lesson. */
+  readonly needs?: HostFeature;
   /** A verified in-app surface this lesson points at. */
   readonly destination?: TutorialDestination;
   /** True when the exercise sends a request to a public host. */

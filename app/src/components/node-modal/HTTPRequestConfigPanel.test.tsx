@@ -439,3 +439,23 @@ describe("HTTPRequestConfigPanel missing values", () => {
     expect(screen.queryByText("When a value is missing")).toBeNull();
   });
 });
+
+describe("HTTPRequestConfigPanel on a host that sends no file by path", () => {
+  const row = (type: "text" | "file") => ({ key: "f", value: "v", type, active: true });
+
+  test.each([
+    ["offers no path or File switch for a step without a file", "text", false],
+    ["keeps both for a step that already sends one", "file", true],
+  ] as const)("%s", async (_what, type, there) => {
+    document.head.innerHTML = '<meta name="apiweave-offers" content="">';
+    const form = render(<Harness activeTab="body" initialConfig={{ ...config, bodyType: "form-data", formDataEntries: [row(type)] }} />);
+    expect(screen.queryByRole("switch", { name: "Value type, row 1" }) !== null).toBe(there);
+    form.unmount();
+
+    const uploads = type === "file" ? [{ name: "f", type: "path" as const, value: "/tmp/f", fieldName: "f", mimeType: "text/plain", description: "" }] : [];
+    render(<Harness activeTab="body" initialConfig={{ ...config, bodyType: "binary", fileUploads: uploads }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Add( another)? file/ }));
+    expect(screen.queryByRole("option", { name: "Local file path" }) !== null).toBe(there);
+    document.head.innerHTML = "";
+  });
+});

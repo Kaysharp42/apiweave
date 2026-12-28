@@ -6,8 +6,9 @@ import type { SettingsReturn } from "../../types/SettingsReturn";
 import { GIT_SYNC_INTENT_TEXT } from "../../utils/gitSync";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
+import { isHiddenSettingsSection } from "../../constants/appSettingsSections";
 
-const STEPS = [
+const ALL_STEPS = [
   {
     section: "appearance",
     title: "Choose a theme",
@@ -33,6 +34,8 @@ const STEPS = [
     destination: "Version history",
   },
 ] as const;
+
+const STEPS = ALL_STEPS.filter((step) => !isHiddenSettingsSection(step.section));
 
 interface SetupChecklistProps {
   /** The level of each step's heading: one under whatever heads the list. */

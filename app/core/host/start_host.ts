@@ -45,7 +45,7 @@ export interface HostOptions {
   /** Opens a web page in the user's browser. */
   readonly openExternal: (url: string) => Promise<void>
   /** Shows a folder to the user. */
-  readonly openFolder: (folder: string) => Promise<void>
+  readonly openFolder?: (folder: string) => Promise<void>
   /** Which files on this computer a run may send. Absent: nothing is asked and every file is refused. */
   readonly runFiles?: HostRunFiles
 }
@@ -143,6 +143,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
           dataFolder: dataDir,
         },
         revealDataFolder: () => {
+          if (options.openFolder === undefined) throw new Error("this host cannot show a folder")
           void options.openFolder(dataDir).catch((error: unknown) => log.warn("could not show the data folder", error))
         },
       },
@@ -172,6 +173,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
+      // What a host registers never varies, so the page's other features are all absent.
+      offers: [
+        ...(options.openFolder === undefined ? [] : (["folder-window"] as const)),
+        ...(options.runFiles === undefined ? [] : (["run-files"] as const)),
+      ],
       // No port of its own: 80 and 47280 are the desktop app's, and its browsers are signed out when its port changes.
       ports: [],
     })
