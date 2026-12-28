@@ -10,6 +10,7 @@ import { EmptyState } from "./molecules/EmptyState";
 import { FormField } from "./molecules/FormField";
 import type { FileUpload } from "../types/FileUpload";
 import type { FileUploadSectionProps } from "../types";
+import { offers } from "../utils/offers";
 
 const EMPTY_FILE_UPLOADS: FileUpload[] = [];
 const EMPTY_VARIABLES: Record<string, unknown> = {};
@@ -32,6 +33,20 @@ const defaultFormData: FormData = {
   description: "",
 };
 
+/** A host may send no file by its path. A step that already names one keeps the choice. */
+function pathChoice(fileUploads: readonly FileUpload[]) {
+  return offers("run-files") || fileUploads.some((file) => file.type === "path")
+    ? {
+        description:
+          "Attach embedded content, a local path, or a workflow variable.",
+        option: <option value="path">Local file path</option>,
+      }
+    : {
+        description: "Attach embedded content or a workflow variable.",
+        option: null,
+      };
+}
+
 export default function FileUploadSection({
   fileUploads = EMPTY_FILE_UPLOADS,
   onUpdate,
@@ -40,6 +55,7 @@ export default function FileUploadSection({
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState<FormData>(defaultFormData);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const byPath = pathChoice(fileUploads);
 
   const handleFileSelect = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -142,7 +158,7 @@ export default function FileUploadSection({
             />
           }
           title="No binary file"
-          description="Attach embedded content, a local path, or a workflow variable."
+          description={byPath.description}
           action={
             <Button
               size="sm"
@@ -193,7 +209,7 @@ export default function FileUploadSection({
                 className="cursor-pointer"
               >
                 <option value="base64">Embedded base64</option>
-                <option value="path">Local file path</option>
+                {byPath.option}
                 <option value="variable">Variable reference</option>
               </Select>
             </FormField>

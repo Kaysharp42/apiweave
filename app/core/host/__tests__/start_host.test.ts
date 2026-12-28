@@ -61,6 +61,17 @@ describe("a host of the web interface", () => {
     expect(callsOfTheInterface().filter((channel) => !CALLS.includes(channel) && !leftOut.includes(channel))).toEqual([])
   })
 
+  it("tells the page it sends files by path only when it can be asked about them", async () => {
+    const offered = async (name: string, options: Partial<HostOptions>) => {
+      const { origin } = await signIn((await start(name, options)).signInUrl())
+      return /<meta name="apiweave-offers" content="([^"]*)"/.exec((await send(origin, "/")).body)?.[1]
+    }
+    fs.writeFileSync(path.join(dir, "index.html"), "<head></head>")
+
+    expect(await offered("asks", { openFolder: undefined, runFiles: { folder: () => undefined, ask: async () => false } })).toBe("run-files")
+    expect(await offered("asks-nothing", {})).toBe("folder-window")
+  })
+
   it("registers the calls of this list and refuses any other", async () => {
     const registered = vi.spyOn(PrivilegedCalls.prototype, "handleFrom")
     const host = await start("list")

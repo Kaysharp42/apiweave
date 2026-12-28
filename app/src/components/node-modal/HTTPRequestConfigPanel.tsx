@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { resolveExtractorPath } from "@shared/extractors/extractorPath";
 import ButtonSelect from "../ButtonSelect";
 import FileUploadSection from "../FileUploadSection";
+import { offers } from "../../utils/offers";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
@@ -1250,7 +1251,11 @@ function FormDataRows({
               />
             }
             title="No form-data rows"
-            description="Add a text field or file reference to the multipart request."
+            description={
+              offers("run-files")
+                ? "Add a text field or file reference to the multipart request."
+                : "Add a text field to the multipart request."
+            }
             className="py-6"
           />
         )}
@@ -1277,17 +1282,22 @@ function FormDataRows({
               aria-label={`Field value ${index + 1}`}
               className="font-mono"
             />
-            <IconSwitch
-              checked={entry.type === "file"}
-              onCheckedChange={(checked) =>
-                updateEntry(index, { type: checked ? "file" : "text" })
-              }
-              aria-label={`Value type, row ${index + 1}`}
-              checkedIcon={<File className="h-3 w-3" />}
-              uncheckedIcon={<Type className="h-3 w-3" />}
-              checkedLabel="File"
-              uncheckedLabel="Text"
-            />
+            {/* A host may send no file by its path. A row that already is one can be turned back. */}
+            {!offers("run-files") && entry.type !== "file" ? (
+              <span />
+            ) : (
+              <IconSwitch
+                checked={entry.type === "file"}
+                onCheckedChange={(checked) =>
+                  updateEntry(index, { type: checked ? "file" : "text" })
+                }
+                aria-label={`Value type, row ${index + 1}`}
+                checkedIcon={<File className="h-3 w-3" />}
+                uncheckedIcon={<Type className="h-3 w-3" />}
+                checkedLabel="File"
+                uncheckedLabel="Text"
+              />
+            )}
             <Toggle
               label="Include"
               aria-label={`Include row ${index + 1}`}

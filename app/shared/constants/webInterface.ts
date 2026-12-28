@@ -31,4 +31,4 @@ export const WEB_EVENTS_PROTOCOL = "apiweave"
 export const WEB_OFFERS_META = "apiweave-offers"
 
 /** What a host may do without. The page shows nothing of what its host does not offer. */
-export type HostFeature = "agents" | "updates" | "accounts" | "background" | "web-interface" | "browser-install" | "file-choice" | "folder-window"
+export type HostFeature = "agents" | "updates" | "accounts" | "background" | "web-interface" | "browser-install" | "file-choice" | "folder-window" | "run-files"
