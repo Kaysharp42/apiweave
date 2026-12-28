@@ -56,6 +56,12 @@ jobs:
         working-directory: app
         run: npm ci
 
+      # The web interface's host on Node.js alone, on a second system: the tests job runs it on Linux.
+      - name: Check a Node.js host on macOS
+        if: runner.os == 'macOS'
+        working-directory: app
+        run: npx vitest run core/host/__tests__/node_alone.test.ts
+
       - name: Build renderer and main process
         working-directory: app
         run: npm run build:app:release
