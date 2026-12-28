@@ -32,6 +32,7 @@ import {
   readLaunchCommand,
   type McpCatalog,
 } from "./contract"
+import { provenFetch, Unproven } from "./proven_fetch"
 
 /** The APIWeave agent session that started this process: it says only where to start, never who is calling. */
 function launchedSession(): string {
@@ -93,7 +94,9 @@ class NotListening extends Error {}
  * and prompt lists itself, from the catalog the app wrote the last time its
  * server started, and starts the app in the tray at once. Every other message
  * goes to the app's own loopback HTTP server, unchanged, with the agent's own
- * `initialize` (so the app sees the agent's real name).
+ * `initialize` (so the app sees the agent's real name). The token and the
+ * message are sent only to a server that has just proved it knows the token
+ * (`proven_fetch.ts`).
  *
  * Nothing here reads APIWeave's data: the launcher is a pipe to the one
  * process that owns it. A session the app drops — idle eviction, a restart —
@@ -112,6 +115,8 @@ export class McpLauncher {
   private readonly ownResponses = new Map<RequestId, JSONRPCMessage>()
   private ownRequestCount = 0
   private startError: Error | null = null
+  /** The port of a server that answered the last attempt without proving who it is. */
+  private unprovenPort: number | null = null
   private closed = false
 
   public constructor(private readonly options: McpLauncherOptions) {}
@@ -268,17 +273,26 @@ export class McpLauncher {
       const app = await this.tryOpenSession()
       if (app !== null) return app
     }
+    const late = `APIWeave did not start its MCP server within ${Math.round(timeoutMs / 1000)} seconds. `
     throw new LauncherError(
-      `APIWeave did not start its MCP server within ${Math.round(timeoutMs / 1000)} seconds. ` +
-        "Open APIWeave and check that Settings → MCP server is on.",
+      late +
+        (this.unprovenPort === null
+          ? "Open APIWeave and check that Settings → MCP server is on."
+          : `Something answers on port ${this.unprovenPort} without proving that it is APIWeave, so nothing was sent to it. ` +
+            "If APIWeave is running, quit it and open it again, then check that Settings → MCP server is on."),
     )
   }
 
   /** A session, or null when nothing is listening yet. Any other failure is thrown, worded for the user. */
   private async tryOpenSession(): Promise<StreamableHTTPClientTransport | null> {
+    this.unprovenPort = null
     try {
       return await this.openSession()
     } catch (error) {
+      if (error instanceof Unproven) {
+        this.unprovenPort = error.port
+        return null
+      }
       if (error instanceof NotListening || isNetworkFailure(error)) return null
       if (error instanceof LauncherError) throw error
       throw new LauncherError(`APIWeave's MCP server refused the connection: ${errorMessage(error)}`)
@@ -289,7 +303,7 @@ export class McpLauncher {
     const info = loadTokenInfo(path.join(this.options.dataDir, MCP_TOKEN_FILE))
     if (info === null) throw new NotListening()
     const app = new StreamableHTTPClientTransport(new URL(`http://${LOOPBACK_HOST}:${info.port}${MCP_PATH}?client=${this.clientId}${launchedSession()}`), {
-      requestInit: { headers: { Authorization: `Bearer ${info.token}` } },
+      fetch: provenFetch(info.token),
     })
     app.onmessage = (message) => this.fromApp(message)
     // Failures surface through `send`; the transport reports them here as well.
@@ -398,11 +412,12 @@ export class McpLauncher {
 
 /**
  * Why a send failed: `unseen` — the app certainly never saw the request (its
- * session was gone, or nothing accepted the connection); `dropped` — the
+ * session was gone, nothing accepted the connection, or what did was not the app); `dropped` — the
  * connection broke after it was sent, so it may have run; `other` — anything
  * else, reported as it is.
  */
 function sendFailure(error: unknown): "unseen" | "dropped" | "other" {
+  if (error instanceof Unproven) return "unseen"
   if (error instanceof StreamableHTTPError) return error.code === 404 ? "unseen" : "other"
   const code = causeCode(error)
   if (code === "ECONNREFUSED") return "unseen"

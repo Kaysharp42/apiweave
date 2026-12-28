@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import type {
   Implementation,
@@ -13,12 +14,14 @@ import type {
  * on. The app copies the launcher into its user-data folder and leaves these
  * files beside it, so the launcher finds them next to itself: an agent's
  * config names one path and carries no token. Kept free of anything heavier
- * than `node:fs`, because the launcher bundles everything it imports.
+ * than Node's own modules, because the launcher bundles everything it imports.
  */
 
 /** Loopback only — never 0.0.0.0. The whole security model rests on this. */
 export const LOOPBACK_HOST = "127.0.0.1"
 export const MCP_PATH = "/mcp"
+/** Where a client asks the app, without the token, to prove that it knows it (`?nonce=`). */
+export const MCP_PROOF_PATH = "/mcp/proof"
 /** The argument that starts the app in the tray, without a window. */
 export const HIDDEN_ARG = "--hidden"
 
@@ -47,6 +50,15 @@ export interface McpCatalog {
 export interface McpLaunchCommand {
   readonly command: string
   readonly args: readonly string[]
+}
+
+/**
+ * The app's answer to a nonce: that it knows the token, and on which port it
+ * listens, so an answer passed on from another port does not match. The label
+ * keeps the value from standing for anything else.
+ */
+export function mcpProof(token: string, nonce: string, port: number): string {
+  return createHmac("sha256", token).update(`apiweave-mcp-proof-v1\n${nonce}\n${port}`).digest("hex")
 }
 
 export function readCatalog(filePath: string): McpCatalog | null {

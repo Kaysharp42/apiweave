@@ -29,6 +29,7 @@ It builds `apiweave-mcp.cjs`, which an agent runs with its own Node.js (20+). It
 - Main copies it into userData on every launch so its path never moves. An AppImage's mount and an install folder both do.
 - It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP.
 - It starts the app with `--hidden`. `second-instance` ignores that flag, so a running app's window never pops up.
+- It sends the token, and anything else from the agent, only over a connection whose server has just proved that it knows the token (`proven_fetch.ts`, `mcpProof` in `contract.ts`). Give the SDK transport `provenFetch`, never an `Authorization` header of its own.
 - After a dropped connection it retries a tool call only if the catalog marks the tool `readOnlyHint`, because a write may already have run.
 
 ## Connecting external agents (`connect/`)

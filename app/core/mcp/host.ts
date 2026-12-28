@@ -9,7 +9,7 @@ import type { RunEventBroker } from "../runner/run_event_broker"
 import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import type { AgentBranchGuard } from "./agent_branch_guard"
 import { buildMcpCatalog } from "./catalog"
-import { LOOPBACK_HOST, MCP_PATH, writeJsonFile } from "./launcher/contract"
+import { LOOPBACK_HOST, MCP_PATH, MCP_PROOF_PATH, mcpProof, writeJsonFile } from "./launcher/contract"
 import { createMcpServer } from "./server"
 import { generateToken, loadToken, saveTokenInfo, type McpTokenInfo } from "./token-file"
 
@@ -30,6 +30,9 @@ interface Session {
   /** Who the branch guard takes this session's caller for; see {@link clientKey}. */
   clientKey: () => string | undefined
 }
+
+/** What a client asks to have proved: 32 random bytes in hex, and nothing longer. */
+const PROOF_NONCE = /^[0-9a-f]{64}$/
 
 /** An agent's own id for itself across sessions, in the MCP URL's `client` parameter. */
 const CLIENT_ID = /^[A-Za-z0-9-]{8,64}$/
@@ -60,7 +63,8 @@ export interface McpHostOptions {
 /**
  * The opt-in loopback MCP server. Off until `start()`. Binds `127.0.0.1` only,
  * requires the per-install bearer token on every request (rotated on demand by
- * {@link McpHost.regenerateToken}).
+ * {@link McpHost.regenerateToken}) but one: a client may first ask it to prove
+ * that it knows the token.
  *
  * Two transport modes coexist (Phase 6):
  * - Stateless one-shot: a sessionless, non-initialize POST gets a fresh MCP
@@ -210,7 +214,7 @@ export class McpHost {
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`)
-    if (url.pathname !== MCP_PATH) {
+    if (url.pathname !== MCP_PATH && url.pathname !== MCP_PROOF_PATH) {
       return json(res, 404, { error: "not_found" })
     }
     // DNS rebinding: a hostile page can point its own name at 127.0.0.1, and
@@ -223,6 +227,7 @@ export class McpHost {
     if (!isAllowedOrigin(req.headers["origin"])) {
       return json(res, 403, { error: "forbidden_origin" })
     }
+    if (url.pathname === MCP_PROOF_PATH) return this.prove(req, res, url)
     // Bearer auth is enforced on every method (POST/GET/DELETE) before any routing.
     if (!this.authorized(req)) {
       return json(res, 401, { error: "unauthorized" })
@@ -269,6 +274,16 @@ export class McpHost {
       return
     }
     await this.handleStateless(req, res, body)
+  }
+
+  /** Needs no token and tells nothing: the answer is of use only to whoever holds the token already. */
+  private prove(req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
+    if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" })
+    const nonce = url.searchParams.get("nonce")
+    if (nonce === null || !PROOF_NONCE.test(nonce)) return json(res, 400, { error: "invalid_nonce" })
+    if (this.info === null) return json(res, 503, { error: "stopping" })
+    // The port this server listens on, never one the request names.
+    json(res, 200, { proof: mcpProof(this.info.token, nonce, this.info.port) })
   }
 
   /**

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createHmac, randomBytes } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -12,8 +15,8 @@ import type { McpBenchmarkRuntime } from "../harness/types"
 import { AgentBranchGuard } from "../agent_branch_guard"
 import { McpHost } from "../host"
 import { McpLauncher } from "../launcher/launcher"
-import { saveTokenInfo } from "../token-file"
-import { MCP_CATALOG_FILE, MCP_TOKEN_FILE, readCatalog } from "../launcher/contract"
+import { loadToken, saveTokenInfo } from "../token-file"
+import { MCP_CATALOG_FILE, MCP_TOKEN_FILE, mcpProof, readCatalog } from "../launcher/contract"
 
 let dataDir: string
 let runtime: McpBenchmarkRuntime
@@ -21,6 +24,7 @@ let host: McpHost
 let router: IpcRouter
 let agent: Client | null = null
 let launcher: McpLauncher | null = null
+const others: http.Server[] = []
 
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), "apiweave-mcp-launcher-"))
@@ -42,6 +46,10 @@ afterEach(async () => {
   agent = null
   launcher = null
   await host.stop()
+  for (const server of others.splice(0)) {
+    server.closeAllConnections()
+    server.close()
+  }
   runtime.db.close()
   rmSync(dataDir, { recursive: true, force: true })
 })
@@ -182,5 +190,115 @@ describe("McpLauncher", () => {
 
     expect(result.isError).toBe(true)
     expect(text(result)).toMatch(/has not been opened on this computer yet/)
+  })
+})
+
+function savedToken(): string {
+  return loadToken(join(dataDir, MCP_TOKEN_FILE))!
+}
+
+/** Another program listening where the token file points, keeping every byte it is sent. */
+async function otherProgram(answer: http.RequestListener, port = 0): Promise<{ port: number; received: () => string }> {
+  const server = http.createServer(answer)
+  others.push(server)
+  let received = ""
+  server.on("connection", (socket) => socket.on("data", (chunk) => (received += String(chunk))))
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve))
+  const at = (server.address() as AddressInfo).port
+  saveTokenInfo(join(dataDir, MCP_TOKEN_FILE), { token: savedToken(), port: at })
+  return { port: at, received: () => received }
+}
+
+/** It was asked for a proof, and got neither the token nor anything the agent said. */
+function expectNothingGiven(received: string): void {
+  expect(received).toContain("GET /mcp/proof?nonce=")
+  expect(received).not.toContain(savedToken())
+  expect(received).not.toMatch(/authorization|server_info|clientInfo/i)
+}
+
+/** What the app itself would answer on this port, so a test fails only by the one thing its answer gets wrong. */
+function rightProof(req: http.IncomingMessage): string {
+  const nonce = new URL(req.url!, "http://app").searchParams.get("nonce")!
+  return JSON.stringify({ proof: mcpProof(savedToken(), nonce, req.socket.localPort!) })
+}
+
+describe("McpLauncher and what listens on the app's port", () => {
+  it.each<[string, http.RequestListener]>([
+    ["no proof", (_, res) => res.end("{}")],
+    ["a wrong proof", (_, res) => res.end(JSON.stringify({ proof: "0".repeat(64) }))],
+    ["a redirect", (req, res) => res.writeHead(302, { location: "/mcp" }).end(rightProof(req))],
+    ["too long an answer", (req, res) => res.end(rightProof(req) + " ".repeat(2000))],
+    ["an answer that comes too late", (req, res) => void setTimeout(() => res.end(rightProof(req)), 6_000)],
+    ["the 404 of an app that cannot give one", (_, res) => res.writeHead(404).end(JSON.stringify({ error: "not_found" }))],
+  ])("gives nothing to a program that answers with %s, and starts the app", async (_, answer) => {
+    await appRanBefore()
+    const other = await otherProgram(answer)
+    // The app finds its port taken, picks another and records it.
+    host = new McpHost({ router, tokenFilePath: join(dataDir, MCP_TOKEN_FILE), version: "test", preferredPort: other.port })
+    const client = await connectAgent({ startApp: () => void host.start() })
+
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(host.getConfig()!.port).not.toBe(other.port)
+    expectNothingGiven(other.received())
+  })
+
+  it("gives nothing to a program that passes the question on to the app on another port", async () => {
+    await host.start()
+    const appPort = host.getConfig()!.port
+    const other = await otherProgram((req, res) => {
+      http.get(`http://127.0.0.1:${appPort}${req.url}`, (answer) => answer.pipe(res.writeHead(answer.statusCode!)))
+    })
+    const client = await connectAgent({ startApp: () => undefined, startTimeoutMs: 200 })
+
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+
+    expect(text(result)).toContain(`Something answers on port ${other.port} without proving that it is APIWeave`)
+    expect(text(result)).toContain("quit it and open it again")
+    expectNothingGiven(other.received())
+  })
+
+  it("asks again on an open session, so what takes the port after the app gets nothing", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => void host.start() })
+    await client.callTool({ name: "server_info", arguments: {} })
+    const { port } = host.getConfig()!
+    await host.stop()
+    const other = await otherProgram((_, res) => res.end("{}"), port)
+    // The open session's event stream reconnects by itself.
+    await expect.poll(() => other.received(), { timeout: 10_000 }).toContain("GET /mcp/proof")
+
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+
+    expect(result.isError, text(result)).toBeFalsy()
+    expectNothingGiven(other.received())
+  })
+})
+
+describe("McpHost's proof", () => {
+  async function ask(port: number, nonce: string, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
+    return new Promise((resolve, reject) => {
+      http
+        .get(`http://127.0.0.1:${port}/mcp/proof?nonce=${nonce}`, { headers }, (res) => {
+          let body = ""
+          res.on("data", (chunk) => (body += String(chunk)))
+          res.on("end", () => resolve({ status: res.statusCode!, body: JSON.parse(body) }))
+        })
+        .on("error", reject)
+    })
+  }
+
+  it("needs no token, covers the port it listens on, and answers only this computer's own names", async () => {
+    const { token, port } = await host.start()
+    const nonce = randomBytes(32).toString("hex")
+    const proof = createHmac("sha256", token).update(`apiweave-mcp-proof-v1\n${nonce}\n${port}`).digest("hex")
+
+    expect(await ask(port, nonce)).toEqual({ status: 200, body: { proof } })
+    expect((await ask(port, nonce, { host: "elsewhere.example" })).status).toBe(403)
+    expect((await ask(port, nonce, { origin: "http://elsewhere.example" })).status).toBe(403)
+    for (const wrong of ["", nonce.slice(2), `${nonce}00`, nonce.repeat(100), "z".repeat(64)]) {
+      expect((await ask(port, wrong)).status, `${wrong.length} characters`).toBe(400)
+    }
   })
 })
