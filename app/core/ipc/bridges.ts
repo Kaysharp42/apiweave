@@ -177,6 +177,7 @@ export function createBridges({ call, subscribe }: BridgeTransport): Bridges {
     setEnabled: forward(WEB_INTERFACE_CHANNELS.setEnabled),
     openInBrowser: forward(WEB_INTERFACE_CHANNELS.openInBrowser),
     copySignInLink: forward(WEB_INTERFACE_CHANNELS.copySignInLink),
+    setSignInRequired: forward(WEB_INTERFACE_CHANNELS.setSignInRequired),
   }
   const browser: BrowserBridge = {
     getSettings: forward(BROWSER_CHANNELS.getSettings),

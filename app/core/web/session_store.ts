@@ -27,6 +27,7 @@ const newToken = (): string => randomBytes(32).toString("base64url")
 export class WebSessionStore {
   private state: State | null
   private readonly codes = new Map<string, number>()
+  private temporaryToken: string | null = null
 
   constructor(
     private readonly storage: WebStateStorage,
@@ -54,6 +55,16 @@ export class WebSessionStore {
     if (this.state !== null) this.save({ ...this.state, signedIn: [] })
   }
 
+  /** Automatic access lasts only while sign-in is off. Never persist it. */
+  get automaticSession(): string | null {
+    return this.temporaryToken
+  }
+
+  setSignInRequired(required: boolean): void {
+    this.codes.clear()
+    this.temporaryToken = required ? null : newToken()
+  }
+
   /** A single-use code for the link the desktop app opens. */
   createCode(): string {
     const code = newToken()
@@ -77,6 +88,7 @@ export class WebSessionStore {
 
   isSignedIn(token: string | undefined): boolean {
     if (token === undefined || this.state === null) return false
+    if (token === this.temporaryToken) return true
     const hash = hashOf(token)
     return this.state.signedIn.some((session) => session.hash === hash && session.expiresAt > this.now())
   }

@@ -26,6 +26,12 @@ While the interface is on, the tray menu has **Open in browser** too.
 
 To sign in to another browser or profile on this computer, click **Copy sign-in link** and paste it into that browser’s address bar within one minute. Keep the link private. It works once and signs that profile in for 30 days. **Copy address** copies only the address for browsers already signed in.
 
+### Skip sign-in temporarily
+
+On a trusted computer, turn off **Require sign-in** in the desktop app and confirm **Allow without sign-in**. Open the address directly in any local browser. Other local programs can also use the full app, including running commands as you. On Windows and macOS this includes other users of the computer.
+
+Turn **Require sign-in** back on to disconnect temporary sessions. Quitting APIWeave or stopping the web interface also restores the requirement. Closing the window to the tray leaves access open. Previously signed-in profiles keep their normal sessions until they expire or you turn off the web interface.
+
 ## The address
 
 APIWeave takes the first of these it can get, and shows the result under **Address**:
@@ -60,11 +66,11 @@ A few things differ, because the page is in a browser:
 - **Your user only, on Linux.** Other users of the computer can read the sign-in link in the process list while the browser starts, so APIWeave answers only programs that run as you (or as root). It asks the system who is at the other end of each connection.
 - **No such check on macOS and Windows.** There APIWeave does not look at which user is connecting. What protects you is the sign-in: another user of the computer who gets hold of the link in its one minute, before your browser uses it, is signed in. If you share the computer with people you do not trust, leave the web interface off.
 - **Close its tabs before you quit APIWeave on a shared computer.** A tab that is still open keeps trying to reach the port. If another program has taken the port meanwhile, the tab sends it the sign-in, which may still be good when APIWeave starts again.
-- **Signed-in browsers only.** A browser that was not opened from the desktop app gets the app's own files and a message, and none of your data. The database keeps a hash of each sign-in, never the sign-in itself.
+- **Sign-in is required by default.** The database keeps a hash of each sign-in, never the sign-in itself. When you allow access without sign-in, temporary sessions stay in memory.
 - **The sign-in stays at this address.** The browser keeps it in the page's own storage, which other ports of `apiweave.localhost` cannot read, not in a cookie, which it would send to them. Clearing the site's data in the browser signs it out.
 - **Other websites are refused.** Requests must carry the interface's own address as their host and origin.
 - **Secret values are never shown**, as in the desktop app.
-- **Agents cannot use it.** Connecting an agent over MCP gives it no access to git accounts, terminals or settings.
+- **MCP access alone** gives agents no access to git accounts, terminals or settings. With sign-in off, any program that can reach the local interface can use those features directly.
 - **Turning it off** closes every connection and signs out every browser.
 
 Anyone who can use your signed-in browser profile can do everything you can in the app: run workflows that send your secrets, push to your git repositories, change settings, and start agents, which run commands on this computer. Browser extensions that can read every site can do the same.
