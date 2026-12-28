@@ -221,7 +221,7 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     if (typeof value === "number") return data && numbers.has(value) ? SECRET_PLACEHOLDER : value
     if (Array.isArray(value)) return value.map((entry) => mask(entry, data))
     if (value === null || typeof value !== "object") return value
-    const names = new Set<string>()
+    const names = new Map<string, number>()
     return Object.fromEntries(
       // `request.body` is what a step sent, as text or form fields: its numbers are file sizes, not data.
       Object.entries(value).map(([key, entry]) => [freeName(maskString(key), names), mask(entry, data || (DATA_KEYS.has(key) && !(under === "request" && key === "body")), key)]),
@@ -232,11 +232,21 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
   return masker
 }
 
-/** Keys that differ only in a secret mask to one name: number the later ones, so no value is lost. */
-function freeName(name: string, taken: Set<string>): string {
-  let free = name
-  for (let n = 2; taken.has(free); n++) free = `${name} ${n}`
-  taken.add(free)
+/**
+ * Keys that differ only in a secret mask to one name: number the later ones, so no value is lost.
+ * `taken` keeps the last number of each name: counted from 2 each time, many such names take
+ * quadratic time.
+ */
+function freeName(name: string, taken: Map<string, number>): string {
+  let count = taken.get(name)
+  if (count === undefined) {
+    taken.set(name, 1)
+    return name
+  }
+  let free: string
+  do free = `${name} ${++count}`
+  while (taken.has(free))
+  taken.set(name, count).set(free, 1)
   return free
 }
 

@@ -1,4 +1,4 @@
-import { isSentSensitiveName, isTokenCount } from "./credentials"
+import { isSentSensitiveName, isTokenCount, runWithReferences } from "./credentials"
 
 /*
  * Hides, inside a text such as a request body, every value whose name says it is a
@@ -47,7 +47,7 @@ const GRAPHQL_TYPE_PLACE = /\$\w+[ \t]*:[ \t]+\[*$/
 const FORM_TEXT = /^[\w.[\]%+-]+=/
 const FIELD_END = /[&\r\n]/g
 /** What is written on to a `{{…}}` and belongs to the same value. */
-const AFTER_REFERENCE = /(?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^\s,;}\])&"'<\\])*/y
+const AFTER_REFERENCE = new RegExp(runWithReferences(`\\s,;}\\])&"'<\\\\`), "y")
 /** `"name": "password", "value"`, with up to four short members between the two. */
 const PAIR_VALUE =
   /(?:[ \t\r\n]*,[ \t\r\n]*\\*["']?(?!value\b)[\w-]{1,40}\\*["']?[ \t\r\n]*:[ \t\r\n]*(?:\\*"[^"\\\r\n]{0,200}\\*"|[\w.-]{1,40})){0,4}[ \t\r\n]*,[ \t\r\n]*\\*["']?value\b/y

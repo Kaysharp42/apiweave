@@ -6,6 +6,7 @@ import {
   isSentSensitiveName,
   isTokenCount,
   REF_SPAN_RE,
+  runWithReferences,
 } from "./credentials"
 import { decodeName, hideNamedValues } from "./hide_named_values"
 
@@ -34,11 +35,11 @@ const SCHEME_WORD_RE = /^(?:bearer|basic|token|apikey|api-key|digest|jwt|sso|oau
 const ADDRESS_TEXT_RE = /^\s*(?:[a-z][a-z0-9+.-]*:|\{\{[^{}]*\}\}:?)\/\/[^\r\n]*$/i
 // In all four, a `{` is read one way only, or a long run of references backtracks for ever.
 /** `//login@`: in an address everything before the `@` is the login, in a text a space or a quote ends it. */
-const ADDRESS_LOGIN_RE = /\/\/((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^/?#])+)@/g
-const TEXT_LOGIN_RE = /\/\/((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^/?#\s"])+)@/g
+const ADDRESS_LOGIN_RE = new RegExp(`//(?=[^/?#])(${runWithReferences("/?#")})@`, "g")
+const TEXT_LOGIN_RE = new RegExp(`//(?=[^/?#\\s"])(${runWithReferences('/?#\\s"')})@`, "g")
 /** `?name=value` in a query or a fragment: in an address the value runs to the next parameter. */
-const ADDRESS_PARAMETER_RE = /([?&#])([^=&#?\s"'<>]+)=((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^&#])+)/g
-const TEXT_PARAMETER_RE = /([?&#])([^=&#?\s"'<>]+)=(?!=)((?:\{\{[^{}]*\}\}|(?!\{\{[^{}]*\}\})[^&#\s"'<>\\])+)/g
+const ADDRESS_PARAMETER_RE = new RegExp(`([?&#])([^=&#?\\s"'<>]+)=(?=[^&#])(${runWithReferences("&#")})`, "g")
+const TEXT_PARAMETER_RE = new RegExp(`([?&#])([^=&#?\\s"'<>]+)=(?!=)(?=[^&#\\s"'<>\\\\])(${runWithReferences('&#\\s"\'<>\\\\')})`, "g")
 
 /** An address that stops inside `user:password`: the `#` after it was part of the password. */
 const OPEN_LOGIN_RE = /\/\/[^/?]*:[^/?]*$/

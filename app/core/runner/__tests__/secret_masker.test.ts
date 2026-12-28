@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createSecretMasker, withoutCutSecret } from "../secret_masker"
 
 describe("createSecretMasker", () => {
@@ -37,6 +37,20 @@ describe("createSecretMasker", () => {
   it("keeps both values of keys that mask to one name", () => {
     const mask = createSecretMasker(["Hunter2-key"])
     expect(mask({ "Hunter2-key": 1, "HUNTER2-KEY": 2, "hunter2-key": 3 })).toEqual({ "<SECRET>": 1, "<SECRET> 2": 2, "<SECRET> 3": 3 })
+  })
+
+  it("numbers many names that mask to one without looking through those before", () => {
+    // Every mix of capitals of one secret.
+    const name = (mix: number): string => `${[..."abcdefghij"].map((letter, at) => ((mix >> at) & 1 ? letter.toUpperCase() : letter)).join("")}-1`
+    const mask = createSecretMasker([name(0)])
+    const many = Object.fromEntries(Array.from({ length: 1000 }, (_, mix) => [name(mix), mix]))
+    // Counted, not timed: a few lookups for each name, and hundreds when the numbers start at 2 again.
+    const lookups = [vi.spyOn(Map.prototype, "has"), vi.spyOn(Map.prototype, "get"), vi.spyOn(Set.prototype, "has")]
+    const masked = mask(many)
+    const count = lookups.reduce((sum, spy) => sum + spy.mock.calls.length, 0)
+    vi.restoreAllMocks()
+    expect(Object.keys(masked)).toHaveLength(1000)
+    expect(count).toBeLessThan(20_000)
   })
 
   it("masks the longest overlapping value whole", () => {
