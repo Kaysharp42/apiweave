@@ -1,10 +1,11 @@
 import http from "node:http"
-import type { AddressInfo } from "node:net"
+import type { AddressInfo, Socket } from "node:net"
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
 import type { IpcRouter } from "../ipc/router"
+import { isOwnUser } from "../web/peer_user"
 import type { RunEventBroker } from "../runner/run_event_broker"
 import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import type { AgentBranchGuard } from "./agent_branch_guard"
@@ -64,7 +65,8 @@ export interface McpHostOptions {
  * The opt-in loopback MCP server. Off until `start()`. Binds `127.0.0.1` only,
  * requires the per-install bearer token on every request (rotated on demand by
  * {@link McpHost.regenerateToken}) but one: a client may first ask it to prove
- * that it knows the token.
+ * that it knows the token. On Linux the token is of use only to the user the app
+ * runs as, and to root.
  *
  * Two transport modes coexist (Phase 6):
  * - Stateless one-shot: a sessionless, non-initialize POST gets a fresh MCP
@@ -91,6 +93,7 @@ export class McpHost {
   private token: string | null = null
   private info: McpTokenInfo | null = null
   private readonly sessions = new Map<string, Session>()
+  private readonly ownUser = new WeakMap<Socket, Promise<boolean>>()
   // Serializes start()/stop() through a single-flight promise chain so a
   // concurrent start can't create a second server before `httpServer` is
   // assigned, and stop() always closes the server the in-flight start (if
@@ -141,9 +144,9 @@ export class McpHost {
    * Replace the bearer token, for when the old one may have leaked. The new
    * one is persisted before it takes effect, and every open session — each
    * authenticated with the old token — is closed, so an SSE stream opened
-   * with the leaked token stops too. Clients reconnect with the new token;
-   * an embedded agent launched before this keeps the old one in its config and
-   * has to be relaunched.
+   * with the leaked token stops too. The launcher reads the new token by
+   * itself; a client that was given the old one, a launched agent included, has
+   * to be given the new one.
    */
   async regenerateToken(): Promise<McpTokenInfo> {
     return this.runExclusive(async () => {
@@ -213,7 +216,8 @@ export class McpHost {
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`)
+    const url = URL.parse(req.url ?? "/", `http://${LOOPBACK_HOST}`)
+    if (url === null) return json(res, 400, { error: "malformed_address" })
     if (url.pathname !== MCP_PATH && url.pathname !== MCP_PROOF_PATH) {
       return json(res, 404, { error: "not_found" })
     }
@@ -231,6 +235,11 @@ export class McpHost {
     // Bearer auth is enforced on every method (POST/GET/DELETE) before any routing.
     if (!this.authorized(req)) {
       return json(res, 401, { error: "unauthorized" })
+    }
+    // Asked only of a caller that has the token: the lookup is not free, and without
+    // the token there is nothing to refuse.
+    if (!(await this.isOwnUserConnection(req.socket))) {
+      return json(res, 403, { error: "forbidden_user" })
     }
 
     const sessionId = headerValue(req.headers[SESSION_HEADER])
@@ -445,6 +454,13 @@ export class McpHost {
     if (host === undefined || this.info === null) return false
     const port = this.info.port
     return host === `${LOOPBACK_HOST}:${port}` || host === `localhost:${port}`
+  }
+
+  /** Asked once for each connection. */
+  private isOwnUserConnection(socket: Socket): Promise<boolean> {
+    let verdict = this.ownUser.get(socket)
+    if (verdict === undefined) this.ownUser.set(socket, (verdict = isOwnUser(socket)))
+    return verdict
   }
 
   private authorized(req: http.IncomingMessage): boolean {

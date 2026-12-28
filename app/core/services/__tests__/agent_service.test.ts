@@ -1865,7 +1865,16 @@ describe("AgentService — launcher config carrier", () => {
  * must be written in its own shape (Qwen).
  */
 describe("AgentService — MCP wiring carriers", () => {
-  let globallyConnected: ReadonlySet<string> = new Set()
+  let ownEntry: "stdio" | "url" | null = null
+  /** The launcher the environment offers; null is a computer without Node.js 20. */
+  let launcher: { command: string; args: string[] } | null = null
+  let asked: string[] = []
+
+  afterEach(() => {
+    ownEntry = null
+    launcher = null
+    asked = []
+  })
 
   function carrierService(mcpOn: boolean): AgentService {
     return new AgentService(
@@ -1880,7 +1889,11 @@ describe("AgentService — MCP wiring carriers", () => {
         pickDirectory: pickDirectory as unknown as AgentEnvironment["pickDirectory"],
         getMcpConfig: () =>
           mcpOn ? { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 } : null,
-        hasGlobalMcpEntry: (agentKey) => globallyConnected.has(agentKey),
+        userMcpEntry: () => ownEntry,
+        getMcpLauncher: async (cwd) => {
+          asked.push(cwd)
+          return launcher
+        },
         agentFilesDir,
         pty,
       },
@@ -1940,26 +1953,123 @@ describe("AgentService — MCP wiring carriers", () => {
   })
 
   /**
-   * Once Connect your agents has put the launcher in Codex's own config, a
-   * `-c mcp_servers.apiweave.url=…` override would be merged into that stdio
-   * entry, and Codex rejects `url` on a stdio server. So the session carries
-   * no MCP wiring and relies on the user entry.
+   * A `-c mcp_servers.apiweave.url=…` override would be merged into the user's
+   * stdio entry, and Codex rejects `url` on a stdio server. So without a
+   * launcher to give, the session relies on the user entry.
    */
-  it("adds no per-session MCP wiring when the agent's own config already runs the launcher", async () => {
-    globallyConnected = new Set(["codex-runner"])
-    try {
-      const { spawned } = await seedAndLaunch({
-        ...realExecutableAgent(),
-        agentKey: "codex-runner",
-        mcpConfigArgs: ["-c", "mcp_servers.apiweave.url={url}"],
-        mcpConfigEnv: { APIWEAVE_MCP_TOKEN: "{token}" },
-      })
+  it("lays no address over a launcher entry in the agent's own config", async () => {
+    ownEntry = "stdio"
+    const { spawned } = await seedAndLaunch({
+      ...realExecutableAgent(),
+      agentKey: "codex-runner",
+      mcpConfigArgs: ["-c", "mcp_servers.apiweave.url={url}"],
+      mcpConfigEnv: { APIWEAVE_MCP_TOKEN: "{token}" },
+    })
 
-      expect(spawned?.args).toEqual(["--version"])
-      expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
+    expect(spawned?.args).toEqual(["--version"])
+    expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
+  })
+
+  const SCRIPT = "/data dir/apiweave-mcp.cjs"
+  const NODE = "/opt/node/bin/node"
+  const CODEX_WIRING = {
+    mcpConfigArgs: ["-c", "mcp_servers.apiweave.url={url}", "-c", "mcp_servers.apiweave.bearer_token_env_var=APIWEAVE_MCP_TOKEN"],
+    mcpConfigEnv: { APIWEAVE_MCP_TOKEN: "{token}" },
+  }
+
+  /** Every byte the launched process was given, files included. */
+  function given(): string {
+    const [spawned] = pty.spawned
+    const files = fs.existsSync(agentFilesDir)
+      ? fs.readdirSync(agentFilesDir).map((name) => fs.readFileSync(path.join(agentFilesDir, name), "utf8"))
+      : []
+    return JSON.stringify([spawned?.args, spawned?.env, files])
+  }
+
+  function written(prefix: string): unknown {
+    const name = fs.readdirSync(agentFilesDir).find((candidate) => candidate.startsWith(prefix))!
+    return JSON.parse(fs.readFileSync(path.join(agentFilesDir, name), "utf8"))
+  }
+
+  it.each<[string, Partial<AgentDefinition>]>([
+    ["a config file named in argv", { mcpConfigArgs: ["--mcp-config", "{path}"] }],
+    ["a config file named by a variable", { mcpConfigArgs: [], mcpConfigEnv: { SETTINGS: "{path}" } }],
+    ["a file in qwen's shape", { mcpConfigArgs: ["--mcp-config", "{path}"], mcpConfigFormat: "qwen" }],
+  ])("gives the launcher, and no token or address, in %s", async (_, wiring) => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    const { spawned } = await seedAndLaunch({ ...realExecutableAgent(), agentKey: "runner", ...wiring })
+
+    expect(written("apiweave-mcp-")).toEqual({
+      mcpServers: { apiweave: { command: NODE, args: [SCRIPT], env: { APIWEAVE_SESSION_ID: spawned?.sessionId } } },
+    })
+    expect(given()).not.toContain("secret-token")
+    expect(given()).not.toContain("127.0.0.1")
+    // Where the Node.js version is asked for.
+    expect(asked).toEqual([tempDir])
+  })
+
+  it("gives OpenCode's config the launcher as a local server", async () => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    const { spawned } = await seedAndLaunch({
+      ...realExecutableAgent(),
+      agentKey: "opencode-runner",
+      mcpConfigArgs: [],
+      configEnv: { OPENCODE_CONFIG: "{path}" },
+    })
+
+    expect((written("opencode-config-") as { mcp: unknown }).mcp).toEqual({
+      apiweave: { enabled: true, type: "local", command: [NODE, SCRIPT], environment: { APIWEAVE_SESSION_ID: spawned?.sessionId } },
+    })
+    expect(given()).not.toContain("secret-token")
+  })
+
+  it("rewrites Codex's address settings into the launcher's, and sets no token variable", async () => {
+    launcher = { command: NODE, args: [SCRIPT] }
+    // A stored copy of the built-in row carries these same templates.
+    const { spawned } = await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING })
+
+    expect(spawned?.args).toEqual([
+      "--version",
+      "-c",
+      `mcp_servers.apiweave.command=${NODE}`,
+      "-c",
+      `mcp_servers.apiweave.args=['''${SCRIPT}''']`,
+      "-c",
+      `mcp_servers.apiweave.env.APIWEAVE_SESSION_ID=${spawned?.sessionId}`,
+    ])
+    expect(spawned?.env["APIWEAVE_MCP_TOKEN"]).toBeUndefined()
+    expect(given()).not.toContain("secret-token")
+  })
+
+  it.each<["stdio" | "url", string]>([
+    ["stdio", "command="],
+    ["url", "url=http://127.0.0.1:47271/mcp"],
+  ])("follows the kind of entry the user's own config has: %s", async (kind, setting) => {
+    ownEntry = kind
+    launcher = { command: NODE, args: [SCRIPT] }
+    const { spawned } = await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING })
+
+    expect(spawned?.args.join(" ")).toContain(`mcp_servers.apiweave.${setting}`)
+  })
+
+  it("keeps the address on Windows where cmd.exe would read something into a path given in argv", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+    try {
+      launcher = { command: NODE, args: ["C:\\Users\\R&D\\apiweave-mcp.cjs"] }
+      await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING })
     } finally {
-      globallyConnected = new Set()
+      Object.defineProperty(process, "platform", platform)
     }
+
+    expect(pty.spawned[0]?.args.join(" ")).toContain("mcp_servers.apiweave.url=")
+  })
+
+  it("does not look for Node.js when there is nothing to wire it to", async () => {
+    await seedAndLaunch({ ...realExecutableAgent(), agentKey: "bare-runner", mcpConfigArgs: [] })
+    await seedAndLaunch({ ...realExecutableAgent(), agentKey: "codex-runner", ...CODEX_WIRING }, false)
+
+    expect(asked).toEqual([])
   })
 
   /**

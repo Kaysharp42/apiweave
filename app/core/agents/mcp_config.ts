@@ -18,6 +18,17 @@ import { scratchFileKind, writeScratchFile } from "./scratch_files"
  */
 export const MCP_CONFIG_SCRATCH = scratchFileKind("apiweave-mcp-", ".json")
 
+/**
+ * The stdio launcher a launched agent is given in place of the address and token: it finds the
+ * server itself, and signs in only to the app. `env` names the session, for the branch guard;
+ * several CLIs pass a stdio server none of their own environment, so it travels in the entry.
+ */
+export interface SessionLauncher {
+  readonly command: string
+  readonly args: readonly string[]
+  readonly env: Readonly<Record<string, string>>
+}
+
 /** The JSON shapes `writeAgentMcpConfig` can emit; see the schema's field. */
 export type McpConfigFormat = NonNullable<AgentDefinition["mcpConfigFormat"]>
 
@@ -39,9 +50,13 @@ export function writeAgentMcpConfig(
   config: McpClientConfig,
   sessionId: string,
   format: McpConfigFormat = "claude",
+  launcher: SessionLauncher | null = null,
 ): string {
   const server =
-    format === "qwen"
+    launcher !== null
+      ? // Every shape takes a stdio server this way.
+        launcher
+      : format === "qwen"
       ? // Qwen's `--mcp-config` takes field-based transport keys: `httpUrl` is
         // the streamable-HTTP one, and a bare `url` there means SSE. Its Claude
         // normalization is applied to `.mcp.json` files only, not to this flag,
@@ -55,6 +70,46 @@ export function writeAgentMcpConfig(
     `${JSON.stringify(contents, null, 2)}\n`,
     0o600,
   )
+}
+
+const CODEX_URL = "mcp_servers.apiweave.url={url}"
+const CODEX_TOKEN_VARIABLE = "mcp_servers.apiweave.bearer_token_env_var="
+
+/**
+ * Codex takes its server as settings in argv, so its templates name the address. Given a launcher,
+ * those settings become the launcher's and the token variable goes. A stored copy of the templates
+ * is rewritten the same way; any other template is the user's own and is left as it is.
+ */
+export function forLauncher(
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+  launcher: SessionLauncher,
+): { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> } {
+  if (!takesAddressInArgs(args)) return { args, env }
+  const settings = [
+    `command=${launcher.command}`,
+    // TOML literal strings, so that a Windows path keeps its backslashes.
+    `args=[${launcher.args.map((argument) => `'''${argument}'''`).join(",")}]`,
+    ...Object.entries(launcher.env).map(([name, value]) => `env.${name}=${value}`),
+  ].flatMap((setting) => ["-c", `mcp_servers.apiweave.${setting}`])
+  const rewritten: string[] = []
+  let tokenVariable: string | undefined
+  for (let at = 0; at < args.length; at += 1) {
+    const value = args[at] === "-c" ? (args[at + 1] ?? "") : ""
+    if (value === CODEX_URL) rewritten.push(...settings)
+    else if (value.startsWith(CODEX_TOKEN_VARIABLE)) tokenVariable = value.slice(CODEX_TOKEN_VARIABLE.length)
+    else {
+      rewritten.push(args[at]!)
+      continue
+    }
+    at += 1
+  }
+  return { args: rewritten, env: Object.fromEntries(Object.entries(env).filter(([name]) => name !== tokenVariable)) }
+}
+
+/** Whether these templates put the server's address in argv, which {@link forLauncher} rewrites. */
+export function takesAddressInArgs(args: readonly string[]): boolean {
+  return args.includes(CODEX_URL)
 }
 
 /**

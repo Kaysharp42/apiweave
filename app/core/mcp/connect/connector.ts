@@ -39,5 +39,8 @@ export interface McpClientConnector {
   disconnect(context: ConnectorContext): Promise<void>
 }
 
+/** How an `apiweave` entry in a user's own config reaches a server: by a command, by an address, or there is none. */
+export type UserMcpEntry = "stdio" | "url" | null
+
 /** The registered server name, in every client. */
 export const SERVER_NAME = "apiweave"

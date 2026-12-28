@@ -43,6 +43,17 @@ The roster ships with ten agents. What each one gets depends on what its CLI can
 
 An agent marked **No** in a column has no way to accept that piece without APIWeave writing into your repository or into a configuration file shared by every session on the machine, and APIWeave does neither. For those agents, add the MCP server yourself with the templates in [MCP Integration](mcp-integration.md).
 
+## How a launched agent reaches the MCP server
+
+An agent you start from APIWeave runs [the stdio launcher](mcp-integration.md#the-stdio-launcher): what it is given holds no token, and it goes on working when the server moves to another port or the token is regenerated. If you quit APIWeave while an agent in your own terminal is still running, its next call starts APIWeave in the tray.
+
+The agent is given the server's address and token instead where the launcher cannot be used:
+
+- There is no Node.js 20 or newer on the `PATH`.
+- Your own Codex or OpenCode config has an `apiweave` entry with an address. The session's entry is merged into it, so it has to be of the same kind.
+- On Windows, a Codex launch when the path to Node.js or to the launcher contains one of `& | < > ^ % ! "`, which `cmd.exe` would read something into.
+- A custom agent whose own settings name `{url}` or `{token}`.
+
 ## Settings → Agents
 
 Open **Settings → Agents** to see the roster. Each row carries a status badge:
@@ -195,7 +206,7 @@ An opening prompt is passed to an external launch as an argument; an agent confi
 
 ## Scratch Files
 
-To connect an agent and brief it, APIWeave writes small per-session files: the MCP config (which holds the server's bearer token), the briefing, and on Linux and macOS a launcher script for external terminals. They live in the `agent-files` folder of APIWeave's user data folder, never in your repository:
+To connect an agent and brief it, APIWeave writes small per-session files: the MCP config (which holds the server's bearer token only in the cases [above](#how-a-launched-agent-reaches-the-mcp-server)), the briefing, and on Linux and macOS a launcher script for external terminals. They live in the `agent-files` folder of APIWeave's user data folder, never in your repository:
 
 ```text
 Windows   %APPDATA%\APIWeave\agent-files\

@@ -1,11 +1,12 @@
 import type { McpClientConfig } from "@shared/types/McpClientConfig"
+import type { SessionLauncher } from "./mcp_config"
 import { scratchFileKind, writeScratchFile } from "./scratch_files"
 
 /**
  * The launcher-config scratch kind. Same lifetime rules as the MCP config and
  * the briefing beside it: one file per session, named for its session, dropped
- * by the terminal transition and reclaimed by the startup sweep. Unlike the
- * MCP config it holds the bearer token only until the session ends — same
+ * by the terminal transition and reclaimed by the startup sweep. Like the MCP
+ * config it holds the bearer token when the launcher cannot be given — same
  * `0o600`, same reasons.
  */
 export const OPENCODE_CONFIG_SCRATCH = scratchFileKind("opencode-config-", ".json")
@@ -22,11 +23,11 @@ export const OPENCODE_CONFIG_SCRATCH = scratchFileKind("opencode-config-", ".jso
  *   OpenCode resolves a *relative* instruction path against the project
  *   directory (the user's repository, where no briefing lives), not against
  *   the config file that names it.
- * - `mcp.apiweave` — the bridge, as a remote server with a bearer header. The
- *   same URL and token the Claude-format MCP config carries.
+ * - `mcp.apiweave` — the bridge: the launcher as a local server, or where it
+ *   cannot be run a remote server with a bearer header.
  *
- * OpenCode deep-merges config layers per server entry, so `enabled`, `url` and
- * `headers` are all written explicitly: a key left unset would leak in from
+ * OpenCode deep-merges config layers per server entry, so every key of the
+ * entry is written explicitly, `enabled` included: a key left unset would leak in from
  * whatever `apiweave` entry the user's own config holds — most likely a stale
  * one from before this wiring existed, whose token died with the run that
  * wrote it. Set keys win; only harmless siblings survive the merge.
@@ -41,6 +42,7 @@ export function writeOpenCodeSessionConfig(
   sessionId: string,
   briefingPath: string | null,
   mcp: McpClientConfig | null,
+  launcher: SessionLauncher | null = null,
 ): string {
   const contents: Record<string, unknown> = {
     $schema: "https://opencode.ai/config.json",
@@ -49,12 +51,10 @@ export function writeOpenCodeSessionConfig(
       ? {}
       : {
           mcp: {
-            apiweave: {
-              enabled: true,
-              type: "remote",
-              url: mcp.url,
-              headers: { Authorization: `Bearer ${mcp.token}` },
-            },
+            apiweave:
+              launcher === null
+                ? { enabled: true, type: "remote", url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` } }
+                : { enabled: true, type: "local", command: [launcher.command, ...launcher.args], environment: launcher.env },
           },
         }),
   }

@@ -177,6 +177,12 @@ export class McpLauncher {
       this.connectInBackground()
       return
     }
+    // Newer clients ask this before `initialize`, to learn which protocol to speak. Passed on, it would
+    // open the app session before the agent has said who it is, under the launcher's name.
+    if (request.method === "server/discover") {
+      void this.options.agent.send({ jsonrpc: "2.0", id: request.id, error: { code: ErrorCode.MethodNotFound, message: "Method not found" } })
+      return
+    }
     if (request.method === "ping") {
       this.reply(request.id, {})
       return

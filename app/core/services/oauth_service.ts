@@ -119,8 +119,9 @@ function waitForCallback(server: Server, state: string, timeoutMs: number): Prom
     })
     let answered = false
     server.on("request", (req, res) => {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1")
-      if (url.pathname !== "/callback" || answered) {
+      // `//` is no address; a throw here would go uncaught.
+      const url = URL.parse(req.url ?? "/", "http://127.0.0.1")
+      if (url?.pathname !== "/callback" || answered) {
         res.writeHead(404).end()
         return
       }

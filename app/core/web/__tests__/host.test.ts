@@ -253,6 +253,10 @@ describe("WebHost access", () => {
     expect(received).toEqual([])
   })
 
+  it("answers an address that is none with 400", async () => {
+    expect((await send("//")).status).toBe(400)
+  })
+
   it("stores no token a browser could sign in with", async () => {
     const token = (await signIn()).Authorization.slice("Bearer ".length)
     expect(token).not.toBe("")

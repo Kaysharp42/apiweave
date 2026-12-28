@@ -87,6 +87,7 @@ import {
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
 import { devProfile, enterDevProfile, isDevBuild } from "./dev_profile"
+import { findNodeRuntime } from "../core/mcp/connect/node_runtime"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
@@ -902,7 +903,7 @@ if (!hasSingleInstanceLock) {
     )
     // Connect your agents: writes the launcher into each MCP client's own user
     // config, only on the user's click. Off the router, like every mcp:* channel.
-    const hasGlobalMcpEntry = registerAgentConnectionHandlers(calls, mcpLauncherPath)
+    const userMcpEntry = registerAgentConnectionHandlers(calls, mcpLauncherPath)
     // Restore the user's persisted MCP choice on launch.
     if (readMcpEnabled()) {
       mcpHost = new McpHost({
@@ -1103,7 +1104,14 @@ if (!hasSingleInstanceLock) {
       pickDirectory,
       codeFolder: (workspaceId) => workspaces.getCodeFolder(workspaceId),
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
-      hasGlobalMcpEntry,
+      userMcpEntry,
+      getMcpLauncher: async (cwd) => {
+        if (mcpLauncherPath === null) return null
+        const node = await findNodeRuntime(process.env, cwd)
+        if (node.path !== null) return { command: node.path, args: [mcpLauncherPath] }
+        mcpLog.warn(`${node.problem} This agent gets the MCP server's address and token instead.`)
+        return null
+      },
       openBranches: (workspaceId) => {
         const binding = workspaceGit.get(workspaceId)
         return binding === undefined ? null : { open: binding.branch, main: binding.baseBranch }

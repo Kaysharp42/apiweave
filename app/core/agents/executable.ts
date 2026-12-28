@@ -171,6 +171,11 @@ function escapeCmdArgument(arg: string): string {
   return quoted.replace(CMD_METACHARACTERS, "^$1").replace(CMD_METACHARACTERS, "^$1")
 }
 
+/** Whether an argument means something to cmd.exe even inside quotes. */
+export function cmdWouldInterpret(arg: string): boolean {
+  return /[&|<>^%!"\r\n]/.test(arg)
+}
+
 /**
  * For a launch that hands an argv to another program which then runs it
  * through cmd.exe — `start`, or a terminal emulator starting a `.cmd` shim.
@@ -178,7 +183,7 @@ function escapeCmdArgument(arg: string): string {
  * an argument cmd.exe would interpret is refused instead.
  */
 export function assertNoCmdMetacharacters(executablePath: string, args: readonly string[]): void {
-  const unsafe = args.find((arg) => /[&|<>^%!"\r\n]/.test(arg))
+  const unsafe = args.find(cmdWouldInterpret)
   if (unsafe !== undefined) {
     throw new Error(
       `${path.basename(executablePath)} would be started through cmd.exe, which interprets & | < > ^ % ! " and line breaks — remove them from the prompt, or launch in the embedded terminal`,

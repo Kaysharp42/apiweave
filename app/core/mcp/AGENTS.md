@@ -8,7 +8,8 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - `tools.ts` is an explicit whitelist: a new handler reaches agents only once it is added there. Tests assert that the exclusions stay excluded.
 - Read and export tools redact persisted secrets in the response.
 - Layout is mandatory for agents: it runs once after the edits, through `workflows_layout` or `pendingLayouts.ts` two minutes later, and has no opt-out.
-- The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused.
+- The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused, and on Linux so is another user's connection (`../web/peer_user.ts`, asked only once the token is right).
+- Agents APIWeave launches are given the stdio launcher, not the token: see `AgentService.sessionMcp` for when they are not.
 
 ## Branches
 
@@ -27,7 +28,7 @@ It builds `apiweave-mcp.cjs`, which an agent runs with its own Node.js (20+). It
 - It must never open SQLite or call a service, because a second process would then own the data.
 - It must not import Electron, and it bundles every dependency, because it runs from userData with no `node_modules`.
 - Main copies it into userData on every launch so its path never moves. An AppImage's mount and an install folder both do.
-- It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP.
+- It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP. `server/discover` it answers itself with "method not found": passed on, it would open the app session before the agent has said who it is.
 - It starts the app with `--hidden`. `second-instance` ignores that flag, so a running app's window never pops up.
 - It sends the token, and anything else from the agent, only over a connection whose server has just proved that it knows the token (`proven_fetch.ts`, `mcpProof` in `contract.ts`). Give the SDK transport `provenFetch`, never an `Authorization` header of its own.
 - After a dropped connection it retries a tool call only if the catalog marks the tool `readOnlyHint`, because a write may already have run.

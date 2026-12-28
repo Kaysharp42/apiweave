@@ -12,6 +12,10 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
 - It binds only to `127.0.0.1`; it is never exposed on a LAN or public address.
 - Every request requires the per-install MCP access token, except the one that
   asks the app for its proof.
+- On Linux the server takes the token only from programs of the user APIWeave
+  runs as, and of root. Another user of the computer, or a container that shares
+  the host's network and runs as another user, is refused. macOS and Windows
+  have no such check.
 - Requests must name the server by its own address: a `Host` header other than
   `127.0.0.1:<port>` or `localhost:<port>` is refused, and browser-originated
   requests are accepted only from APIWeave or a loopback origin. Together these
@@ -162,9 +166,9 @@ app's user-data directory as `mcp-token`. Re-enabling the bridge reuses that
 token. If it may have leaked, choose **Regenerate token…** in the MCP settings:
 the old token stops working at once and open MCP sessions are closed. A client
 configured with the stdio launcher reads the new token from the user-data folder
-when it reconnects. A direct HTTP config embeds the old one and must be updated,
-and an agent launched from APIWeave keeps the old token in its per-session
-config, so relaunch it.
+when it reconnects, and so does an agent launched from APIWeave. A direct HTTP
+config embeds the old one and must be updated, as does a launched agent that was
+[given the token itself](coding-agents.md#how-a-launched-agent-reaches-the-mcp-server).
 
 ## Authoring Guides
 

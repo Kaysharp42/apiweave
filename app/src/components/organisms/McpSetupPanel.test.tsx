@@ -182,8 +182,15 @@ describe("McpSetupPanel client configs", () => {
     });
     expect(launcher).not.toContain("token-1");
     expect(screen.getByText(/Node\.js 20 or newer/)).toBeTruthy();
-    // The direct HTTP config stays, for clients that cannot run a command.
-    expect(screen.getByText(/Bearer token-1/)).toBeTruthy();
+    // The direct HTTP config stays, below, for clients that cannot run a command, and says what it gives.
+    const direct = screen.getByText(/Bearer token-1/);
+    expect(
+      screen.getByText(/"command": "node"/).compareDocumentPosition(direct) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/This gives the agent the token itself\. Use the launcher where your agent can start a program\./),
+    ).toBeTruthy();
   });
 });
 

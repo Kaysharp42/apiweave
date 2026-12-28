@@ -2,8 +2,9 @@ import { execFile } from "node:child_process"
 import os from "node:os"
 import type { AgentMcpConnection, AgentMcpConnections } from "@shared/types"
 import { resolveExecutable, spawnCommandFor } from "../../agents/executable"
-import { MCP_CLIENT_CONNECTORS, SESSION_MERGING_CLIENTS } from "./clients"
-import type { ConnectorContext, McpClientConnector } from "./connector"
+import { MCP_CLIENT_CONNECTORS, SESSION_MERGING_ENTRIES } from "./clients"
+import type { ConnectorContext, McpClientConnector, UserMcpEntry } from "./connector"
+import { isRecord } from "./json_connector"
 import { findNodeRuntime } from "./node_runtime"
 
 const CLI_TIMEOUT_MS = 30_000
@@ -60,24 +61,21 @@ export class AgentMcpConnectService {
   }
 
   /**
-   * Whether a roster agent APIWeave is launching already reaches the bridge
-   * through its own user config — and so must not be given a per-session
-   * `apiweave` entry that it would merge into that one (see
-   * {@link SESSION_MERGING_CLIENTS}).
+   * The kind of `apiweave` entry a roster agent APIWeave is launching has in
+   * its own user config, where the session's entry would be merged into it
+   * (see {@link SESSION_MERGING_ENTRIES}).
    */
-  public coversSession(agentKey: string): boolean {
-    const clientId = SESSION_MERGING_CLIENTS[agentKey]
-    return clientId !== undefined && this.isConnected(clientId)
-  }
-
-  private isConnected(clientId: string): boolean {
-    const connector = this.connectors.find((candidate) => candidate.clientId === clientId)
-    if (connector === undefined) return false
+  public userEntry(agentKey: string): UserMcpEntry {
+    let entry: unknown
     try {
-      return connector.read(this.context("node")).state === "connected"
+      entry = SESSION_MERGING_ENTRIES[agentKey]?.(this.context("node"))
     } catch {
-      return false
+      // Unreadable to us; the CLI will say so itself.
+      return null
     }
+    if (!isRecord(entry)) return null
+    if ("url" in entry) return "url"
+    return "command" in entry ? "stdio" : null
   }
 
   private describe(connector: McpClientConnector, context: ConnectorContext): AgentMcpConnection {
