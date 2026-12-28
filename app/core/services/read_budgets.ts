@@ -115,7 +115,7 @@ export const BROWSER_INSPECT_SNAPSHOT_MAX_BYTES = 24 * 1024
  */
 export function truncateUtf8Marked(text: string, maxBytes: number): string {
   if (Buffer.byteLength(text, "utf8") <= maxBytes) return text
-  const marker = "…"
+  const marker = maxBytes < 3 ? ".".repeat(maxBytes) : "…"
   return `${truncateUtf8(text, Math.max(0, maxBytes - Buffer.byteLength(marker, "utf8")))}${marker}`
 }
 

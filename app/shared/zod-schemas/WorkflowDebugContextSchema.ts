@@ -2,7 +2,7 @@ import { z } from "zod"
 import { AppliedAriaScopeSchema } from "./AriaScopeSchema"
 import { JsonValueSchema } from "./JsonValueSchema"
 import { McpWorkflowDiagnosisSchema } from "./McpWorkflowDiagnosisSchema"
-import { EvidenceCallSchema } from "./NodeEvidenceSchema"
+import { EvidenceCallSchema, scriptFailureFields } from "./NodeEvidenceSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
 import { TimestampSchema } from "./TimestampSchema"
@@ -112,6 +112,7 @@ const DebugEvidenceSchema = z
     status: RunnerNodeStatusSchema,
     hasError: z.boolean(),
     errorPreview: z.string().optional(),
+    ...scriptFailureFields,
     errorTruncated: z.boolean(),
     errorBytes: z.number().int().nonnegative(),
     expectedStatus: z.union([z.number(), z.array(z.number())]).optional(),
