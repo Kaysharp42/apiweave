@@ -53,10 +53,15 @@ export function useSidebarPeek(railed: boolean): SidebarPeek {
     const isInside = (event: Event): boolean =>
       event.target instanceof Node &&
       dockRef.current?.contains(event.target) === true;
+    let dragging = false;
+    const listening = new AbortController();
 
     const onMove = (event: PointerEvent): void => {
+      // A native drag sends no pointer moves, so one says that it is over.
+      if (event.type === "pointermove") dragging = false;
       const dock = dockRef.current;
       if (
+        dragging ||
         isInside(event) ||
         event.buttons !== 0 ||
         hasOpenLayer(dock) ||
@@ -66,6 +71,24 @@ export function useSidebarPeek(railed: boolean): SidebarPeek {
       } else {
         closeTimer ??= setTimeout(close, CLOSE_DELAY_MS);
       }
+    };
+    const onDragEnd = (event: Event): void => {
+      dragging = false;
+      const { clientX, clientY } = event as DragEvent;
+      const box = dockRef.current?.getBoundingClientRect();
+      // A drag released outside the window is followed by no pointer move.
+      if (box && (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom)) {
+        closeTimer ??= setTimeout(close, CLOSE_DELAY_MS);
+      }
+    };
+    // A starting native drag sends `pointerleave` for the page with no button
+    // down, which is not the pointer leaving.
+    const onDragStart = (event: DragEvent): void => {
+      if (!isInside(event)) return;
+      dragging = true;
+      stay();
+      // On the row itself: a drop can take it out of the page before this fires.
+      event.target?.addEventListener("dragend", onDragEnd, { once: true, signal: listening.signal });
     };
     const onDown = (event: PointerEvent): void => {
       if (!isInside(event) && !hasOpenLayer(dockRef.current)) close();
@@ -79,10 +102,12 @@ export function useSidebarPeek(railed: boolean): SidebarPeek {
     document.addEventListener("pointermove", onMove, true);
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("dragstart", onDragStart, { capture: true, signal: listening.signal });
     // Leaving the window over its left edge moves over nothing else in the page.
     document.documentElement.addEventListener("pointerleave", onMove);
     return () => {
       stay();
+      listening.abort();
       document.removeEventListener("pointermove", onMove, true);
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
