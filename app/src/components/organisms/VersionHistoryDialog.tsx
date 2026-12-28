@@ -13,6 +13,9 @@ import { Notice } from "../molecules/Notice";
 import type { VersionHistoryDialogProps } from "../../types/VersionHistoryDialogProps";
 import { offers } from "../../utils/offers";
 
+/** What a version is kept before, named for the writers this host has. */
+const REPLACED_BY = offers("agents") ? "agent, import or sync" : "import or sync";
+
 /**
  * A workflow's earlier versions — each the workflow just before a write
  * replaced it — with what restoring one would change, and the restore itself.
@@ -119,7 +122,7 @@ export function VersionHistoryDialog({
           <FileClock className="mb-3 h-10 w-10 text-text-muted" aria-hidden="true" />
           <p className="text-body text-text-secondary">No earlier versions yet</p>
           <p className="text-xs text-text-secondary">
-            A version is kept every few minutes while you edit, and before any {offers("agents") ? "agent, " : ""}import or sync change.
+            A version is kept every few minutes while you edit, and before any {REPLACED_BY} change.
           </p>
         </div>
       ) : (
