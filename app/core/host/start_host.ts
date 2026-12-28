@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { isSupportedNode, LOWEST_NODE } from "../cli/node_version"
@@ -11,6 +11,7 @@ import { IpcRouter } from "../ipc/router"
 import { getLogger } from "../logging/logger"
 import { AppSettingsRepository } from "../repositories"
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
+import { setAppName } from "@shared/utils/appName"
 import { openKeyfile } from "../secrets/keyfile"
 import { machineBrowserSettings } from "../services/machine_browser_settings"
 import { WebHost, localhostName, type InterfaceClient } from "../web"
@@ -71,6 +72,35 @@ export interface HostOptions {
    * or opening one makes no commit and no push. Absent: `auto`, as in the desktop app.
    */
   readonly gitStart?: WorkspaceGitMode
+  /**
+   * A name for the product, of at most 60 characters, and the path of an SVG file of at most 1 MB
+   * that stands for its logo and icon. Absent: APIWeave's. The name holds for the whole process,
+   * so one process runs hosts of one brand only.
+   */
+  readonly brand?: { readonly name: string; readonly logo: string }
+}
+
+/** Where the built interface has its logo and its icon. */
+const LOGO_PATHS: readonly string[] = ["/apiweave.svg", "/apiweave-small.svg", "/apiweave.png", "/favicon.ico"]
+
+const LOGO_HEADERS = {
+  "Content-Type": "image/svg+xml",
+  // Opened by its address the logo is a document of the interface's own origin, where it may do nothing.
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+}
+
+const MAX_NAME_CHARACTERS = 60
+const MAX_LOGO_BYTES = 1024 * 1024
+
+/** The logo's bytes, once the name and the file are ones the pages can carry. */
+function readBrand({ name, logo }: NonNullable<HostOptions["brand"]>) {
+  if (name.trim() === "" || [...name].length > MAX_NAME_CHARACTERS || /\p{Cc}/u.test(name)) {
+    throw new Error(`brand.name must be 1 to ${MAX_NAME_CHARACTERS} characters, not only spaces, and without control characters`)
+  }
+  const bytes = readFileSync(logo)
+  // The program that hosts is trusted: this only catches the wrong file.
+  if (bytes.length > MAX_LOGO_BYTES || !bytes.includes("<svg")) throw new Error(`brand.logo must be an SVG file of at most 1 MB: ${logo}`)
+  return bytes
 }
 
 export interface Host {
@@ -111,6 +141,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
   localhostName(options.name)
   // Older ones would start, then leave every network setting unapplied.
   if (!isSupportedNode()) throw new Error(`A host needs ${LOWEST_NODE}; this is Node.js ${process.versions.node}.`)
+  const logo = options.brand === undefined ? undefined : readBrand(options.brand)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
   keepPrivate(dataDir)
@@ -134,6 +165,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
     database.close()
   }
 
+  // Not before the folder is open, so that a start that is refused changes nothing of a host that runs.
+  const nameBefore = setAppName(options.brand?.name)
   try {
     const publish = (channel: string, value: unknown): void => web?.publish(channel, value)
     const router = new IpcRouter({
@@ -197,7 +230,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
     web = new WebHost({
       router,
       calls: { call: (client, channel, args) => calls.call(client, channel, args), closed: () => undefined },
-      serveFile: (pathname) => rendererFile(interfaceDir, pathname, WEB_CONTENT_SECURITY_POLICY, diskFile),
+      serveFile: async (pathname) =>
+        logo !== undefined && LOGO_PATHS.includes(pathname)
+          ? new Response(logo, { headers: LOGO_HEADERS })
+          : rendererFile(interfaceDir, pathname, WEB_CONTENT_SECURITY_POLICY, diskFile),
       state: { read: () => settings.get(STATE_SETTING), write: (state) => settings.set(STATE_SETTING, state) },
       name: options.name,
       signedOutText: options.signedOutText,
@@ -220,6 +256,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     return { router, signInUrl: () => started.signInUrl(), stop: () => (stopped ??= close()) }
   } catch (error) {
     await close()
+    setAppName(nameBefore)
     throw error
   }
 }

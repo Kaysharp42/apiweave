@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { hideCredentialShapes } from "../credentials"
 import { findMarkedPlaces, hideWorkflowCredentials } from "../hide_workflow"
 
 const X = "Zq7hunter2Wx"
@@ -70,6 +71,8 @@ describe("hideWorkflowCredentials", () => {
     ["a matchesSchema enum under a token path", { assertions: [{ path: "response.body.token", operator: "matchesSchema", expectedValue: { enum: [X] } }] }],
     ["a checked text", { action: "expect-text", locator: { kind: "testId", value: "api-token" }, text: X }],
     ["a PEM key", { body: json({ cert: `-----BEGIN PRIVATE KEY-----\nMIIE${X}\n-----END PRIVATE KEY-----` }) }],
+    ["a PEM key with header lines", { body: `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0F\n\nMIIE${X}\n-----END RSA PRIVATE KEY-----` }],
+    ["a PGP private key block in a JSON body", { body: json({ key: `-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: made-up test key\n\nlQOY${X}\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----` }) }],
     ...["ghp_", "xoxb-", "sk-proj-"].map((shape): [string, { body: string }] => [`a ${shape} key`, { body: json({ note: `${shape}${X}` }) }]),
     ["an AWS access key id", { body: json({ note: "AKIAIOSFODNN7EXAMPLE" }) }],
     ["a query row that only an address names", { queryParams: [{ key: "code", value: X }] }],
@@ -195,5 +198,13 @@ describe("hideWorkflowCredentials", () => {
     const started = performance.now()
     config(node)
     expect(performance.now() - started).toBeLessThan(2000)
+  })
+})
+
+describe("hideCredentialShapes", () => {
+  it("reads a run of millions of characters, and finds the keys in it and after it", () => {
+    const run = "e".repeat(20_000_000)
+    expect(hideCredentialShapes(`${run} eyJ${X}.${X}.${X}`, "<R>") === `${run} <R>`).toBe(true)
+    expect(hideCredentialShapes(`ghp_${run}`, "<R>")).toBe("<R>")
   })
 })

@@ -60,10 +60,23 @@ export function isSecretKey(key: string): boolean {
 const BEARER_CREDENTIAL_PATTERN = /\bbearer\s+[a-zA-Z0-9_.-]*[0-9_.-][a-zA-Z0-9_.-]*/i
 // Starts only at the head of a run, and only at its first `eyJ`: tried at every
 // `eyJ`, a long run of them takes quadratic time. `$1` is what stands before it.
-const JWT_CREDENTIAL_PATTERN = /(?<![\w-])((?:(?!eyJ)[\w-])*)eyJ[\w-]+\.[\w-]+\.[\w-]+/
-/** Shapes a service gives only to its own keys. Read by the masking, not by exports. */
-const ISSUED_KEY_PATTERN =
-  /(?<![\w-])()(?:(?:gh[pousr]_|github_pat_|xox[abprs]-|sk-(?:proj|ant)-|sk_test_)[\w-]{8,}|AKIA[0-9A-Z]{16}(?![0-9A-Z])|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^-]*)/
+// The lookahead finds that `eyJ` and `\1` takes what it saw: a group repeated for
+// each character overflows the stack on a run of millions of them.
+const JWT_CREDENTIAL_PATTERN = /(?<![\w-])(?=([\w-]*?)eyJ)\1eyJ[\w-]+\.[\w-]+\.[\w-]+/
+/**
+ * A line such as `Proc-Type:` or `Comment:` above the text of a private key,
+ * after a line break that is real or written as `\n`. It may hold a `-`.
+ */
+const KEY_HEADER_LINE = /(?:[\t ]*(?:\\[rn]|[\r\n])){1,4}[\t ]*[A-Za-z][A-Za-z0-9-]{0,30}:[^\r\n]{0,1000}?(?=\\[rn]|[\r\n]|$)/
+/** A private key in PEM, or a PGP private key block: its first line, its header lines and its text up to the next `-`. */
+const PRIVATE_KEY_PATTERN = new RegExp(`-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----(?:${KEY_HEADER_LINE.source}){0,16}[^-]*`)
+/**
+ * Shapes a service gives only to its own keys, and private keys. Read by the masking, not by exports.
+ * `{8}[\w-]*` and not `{8,}`, which overflows the stack on a run of millions.
+ */
+const ISSUED_KEY_PATTERN = new RegExp(
+  `(?<![\\w-])()(?:(?:gh[pousr]_|github_pat_|xox[abprs]-|sk-(?:proj|ant)-|sk_test_)[\\w-]{8}[\\w-]*|AKIA[0-9A-Z]{16}(?![0-9A-Z])|${PRIVATE_KEY_PATTERN.source})`,
+)
 const STRIPE_LIVE_KEY_PATTERN = /\b(?:sk|pk)_live_[A-Za-z0-9_-]+\b/i
 /** True if a string holds a JSON Web Token. */
 export function containsJwt(value: string): boolean {

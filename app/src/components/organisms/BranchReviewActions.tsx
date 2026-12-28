@@ -13,6 +13,7 @@ import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { BranchAction } from "../../types/BranchAction";
 import type { BranchOutcome } from "../../types/BranchOutcome";
 import type { BranchReviewFeed } from "../../types/BranchReviewFeed";
+import { appName } from "@shared/utils/appName";
 
 const RUNNING: Record<BranchActionKind, string> = {
   merge: "Merging…",
@@ -96,7 +97,7 @@ function StaleNotice({
     >
       {changed === "entries"
         ? "This branch changed while you were looking. Look at it again before going on."
-        : "Something changed that APIWeave can't point to. Check the list again."}
+        : `Something changed that ${appName()} can't point to. Check the list again.`}
     </Notice>
   );
 }

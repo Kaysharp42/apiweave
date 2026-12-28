@@ -129,6 +129,7 @@ import type { SecretScopeType } from "../types/SecretScopeType";
 import type { Workflow } from "../types/Workflow";
 import type { Workspace } from "../types/Workspace";
 import { offers } from "./offers";
+import { appName } from "@shared/utils/appName";
 
 type Environment = ScopedEnvironment;
 type JsonValue = unknown;
@@ -203,10 +204,12 @@ declare global {
     apiweave?: typeof apiweave;
   }
 
+  interface ImportMetaEnv {
+    readonly VITE_APP_VERSION?: string;
+  }
+
   interface ImportMeta {
-    readonly env: {
-      readonly VITE_APP_VERSION?: string;
-    };
+    readonly env: ImportMetaEnv;
   }
 }
 
@@ -286,7 +289,7 @@ function getIpcBridge(): IpcBridge {
   const bridge =
     globalThis.window?.__APIWEAVE_IPC__ ?? globalApiweave.__APIWEAVE_IPC__;
   if (!bridge) {
-    throw new IpcError("denied", "APIWeave IPC bridge is not available");
+    throw new IpcError("denied", `${appName()} IPC bridge is not available`);
   }
   return bridge;
 }

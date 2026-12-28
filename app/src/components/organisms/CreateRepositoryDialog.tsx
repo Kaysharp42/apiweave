@@ -8,6 +8,7 @@ import { CreateRepositorySection } from "./CreateRepositorySection";
 import { git } from "../../utils/apiweaveClient";
 import { gitAccountRef } from "../../utils/gitAccounts";
 import type { CreateRepositoryDialogProps, GitRepositoryDraft } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Create a repository on GitHub or GitLab for this workspace: empty, private
@@ -59,7 +60,7 @@ export function CreateRepositoryDialog({ onClose, defaultName, defaultAccount, a
     >
       <form id="create-repository-form" onSubmit={(event) => void submit(event)} className="space-y-4 p-5">
         <p className="text-body text-text-secondary">
-          APIWeave creates an empty repository and connects this workspace to it. APIWeave marks it with the topic
+          {appName()} creates an empty repository and connects this workspace to it. {appName()} marks it with the topic
           apiweave-workspace so it can find it later. A name that is already taken is refused, never reused.
         </p>
         {error !== null && <Notice tone="error">{error}</Notice>}

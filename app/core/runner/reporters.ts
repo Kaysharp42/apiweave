@@ -13,6 +13,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { LoadRun } from "@shared/types/LoadRun"
 import { logSafeValues, type LogText } from "./log_text"
 import { errorKind } from "./stored_error"
+import { appName } from "@shared/utils/appName"
 
 /**
  * JUnit XML and HTML reports of a finished workflow run or project run.
@@ -906,7 +907,7 @@ function htmlNotRun(notRun: readonly WorkflowNotRun[]): string {
 export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLookup, { origin = {}, notRun = [], ranWith = [] }: ReportFrame = {}): string {
   const report = toReport(input, evidence)
   const all = counts(report.suites.flatMap((suite) => suite.cases))
-  const title = `${report.title} — APIWeave run report`
+  const title = `${report.title} — ${appName()} run report`
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

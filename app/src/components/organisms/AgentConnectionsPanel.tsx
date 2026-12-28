@@ -14,6 +14,7 @@ import type {
   AgentMcpConnections,
   AgentMcpConnectionState,
 } from "@shared/types";
+import { appName } from "@shared/utils/appName";
 
 const STATE_LABEL: Record<AgentMcpConnectionState, string> = {
   connected: "Connected",
@@ -90,8 +91,8 @@ export function AgentConnectionsPanel() {
         title="Connect your agents"
         description={
           <>
-            Adds APIWeave to each agent&apos;s own user settings, so it connects
-            even when APIWeave is closed. Only the{" "}
+            Adds {appName()} to each agent&apos;s own user settings, so it connects
+            even when {appName()} is closed. Only the{" "}
             <code className="font-mono">apiweave</code> entry is changed, and
             only when you click. Restart the agent afterwards.
           </>

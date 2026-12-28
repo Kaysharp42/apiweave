@@ -1,6 +1,7 @@
 import path from "node:path"
 import { Worker } from "node:worker_threads"
 import { afterEach, describe, expect, it } from "vitest"
+import { setAppName } from "@shared/utils/appName"
 import { ValidationError } from "../../ipc/errors"
 import { inProcessTreeWork } from "../git_tree_work"
 import { TreeWorkerClient } from "../tree_worker_client"
@@ -42,6 +43,18 @@ describe("TreeWorkerClient", () => {
     const refused = await work.parse(new Map()).catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(ValidationError)
     expect(refused).toMatchObject(await inProcessTreeWork.parse(new Map()).catch(({ code, message }: ValidationError) => ({ code, message })))
+  }, 30_000)
+
+  it("says the name the product has by now in what the worker refuses", async () => {
+    const work = client(realWorker)
+    const files = await work.serialize(RECORDS)
+    const newer = new Map(files).set(".apiweave/format.json", files.get(".apiweave/format.json")!.replace(/"version": \d+/, '"version": 999'))
+    setAppName("Zed")
+    try {
+      await expect(work.parse(newer)).rejects.toThrow("This was saved by a newer version. Update Zed.")
+    } finally {
+      setAppName(undefined)
+    }
   }, 30_000)
 
   it("fails the call of a worker that dies, and starts another for the next", async () => {

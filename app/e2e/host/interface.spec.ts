@@ -15,6 +15,9 @@ const LEFT_OUT =
 /** What no page of this host may say, lessons aside: a lesson may name a hidden page in passing. */
 const NOT_SAID = /\bagents?\b|\bMCP\b|Electron|desktop app|client certificate/i;
 
+/** The name the host gives the product is the only one said. The formats it reads and writes keep theirs. */
+const OTHER_NAME = /(?<!Built on )APIWeave/;
+
 /** What no lesson may tell its reader to do. */
 const NOT_ASKED = /Choose folder…|Add client certificate|Add CA certificate|Open Settings → (Agents|MCP|Updates)|choose the Account|Choose the Account|desktop app (is|and)/;
 
@@ -79,6 +82,8 @@ async function nothingLeftOut(page: Page, where: string): Promise<void> {
     await expect(page.getByRole(role, { name: LEFT_OUT }), `${where}: ${role}`).toHaveCount(0);
   }
   await expect(page.locator("body"), where).not.toContainText(NOT_SAID);
+  await expect(page.locator("body"), where).not.toContainText(OTHER_NAME);
+  await expect(page, where).not.toHaveTitle(OTHER_NAME);
 }
 
 test("a host without the desktop app shows nothing it lacks, and calls nothing it lacks", async ({ page }) => {
@@ -87,7 +92,7 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
   // What a new host opens on, before anything is made.
-  await expect(page.getByRole("heading", { name: "Welcome to APIWeave" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Zed" })).toBeVisible();
   await nothingLeftOut(page, "the first page");
 
   // A workspace with a workflow that ran, a project and a version history, made as the page would.
@@ -152,12 +157,12 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
       await nothingLeftOut(page, section);
       await expect(page).toHaveURL(new RegExp(`settings/${section}$`));
     }
-    // The interface and its host have versions of their own, and About says which is which.
+    // Under a name of its own the host's version comes first, and what it is built on stays said, with its licence.
     const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")) as { version: string };
     await visit("settings/about");
-    await expect(page.getByText(`v${version} · local-first API workflows`)).toBeVisible();
-    await expect(page.getByText("Host version")).toBeVisible();
-    await expect(page.getByText("1.2.3", { exact: true })).toBeVisible();
+    await expect(page.getByText("v1.2.3 · local-first API workflows")).toBeVisible();
+    await expect(page.getByText(`Built on APIWeave ${version}, MIT licence`)).toBeVisible();
+    await expect(page.getByRole("link", { name: "MIT licence" })).toBeVisible();
     for (const section of HIDDEN_SETTINGS) {
       await visit(`settings/${section}`);
       await expect(page, section).toHaveURL(/settings\/environments$/);
@@ -225,6 +230,22 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
     expect(await page.evaluate(() => Object.keys(localStorage))).not.toContain("apiweave:v1:navigation");
     await page.reload();
     await expect(page.getByRole("button", { name: "Expand navigation" })).toBeVisible();
+  });
+
+  await test.step("the logo, opened by its address, runs and asks nothing", async () => {
+    // A tab of its own: what its policy refuses is logged as an error.
+    const logo = await page.context().newPage();
+    // What the policy blocks never gets as far as a route.
+    let reached = 0;
+    await logo.route("http://outside.invalid/**", (route) => {
+      reached += 1;
+      return route.fulfill({ body: "" });
+    });
+    await logo.goto(`${new URL(program.link).origin}/apiweave.svg`, { waitUntil: "load" });
+    await expect(logo.locator("circle")).toHaveCount(1);
+    expect(await logo.evaluate(() => document.documentElement.getAttribute("data-ran"))).toBeNull();
+    expect(reached).toBe(0);
+    await logo.close();
   });
 
   // The walk was seen on both ways a call can go.

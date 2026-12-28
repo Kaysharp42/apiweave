@@ -11,6 +11,7 @@ import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { webInterface } from "../../utils/apiweaveClient";
 import { isWebInterface } from "../../utils/isWebInterface";
+import { appName } from "@shared/utils/appName";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -104,7 +105,7 @@ function RunningDetails({ url, previousUrl, signInRequired }: RunningDetailsProp
         ) : (
           <Notice tone="warning" title="Sign-in is off">
             Open the address directly in any browser on this computer. Local
-            programs can also access APIWeave and run commands.
+            programs can also access {appName()} and run commands.
           </Notice>
         )}
       </div>
@@ -160,7 +161,7 @@ export function WebInterfaceSettingsPanel() {
         title="Enable the web interface"
         description={
           "Opens this same app in your browser, from this computer only. " +
-          "APIWeave must be running. Turning this off signs out every browser."
+          `${appName()} must be running. Turning this off signs out every browser.`
         }
         checked={status?.url != null}
         disabled={status === null || busy}
@@ -196,7 +197,7 @@ export function WebInterfaceSettingsPanel() {
           {!isWebInterface() && (
             <SwitchRow
               title="Require sign-in"
-              description="Turning this back on disconnects browsers that skipped sign-in. Sign-in is required again when you quit APIWeave or stop the web interface."
+              description={`Turning this back on disconnects browsers that skipped sign-in. Sign-in is required again when you quit ${appName()} or stop the web interface.`}
               checked={status.signInRequired}
               disabled={busy}
               onChange={(required) => {

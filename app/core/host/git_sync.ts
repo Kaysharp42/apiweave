@@ -32,6 +32,7 @@ import { GIT_CHANNELS, GIT_SIGN_IN_PROMPT_CHANNEL } from "../ipc/channels"
 import { getLogger } from "../logging/logger"
 import type { InterfaceClient } from "../web"
 import type { PrivilegedCalls } from "./privileged_calls"
+import { appName } from "@shared/utils/appName"
 
 const log = getLogger("git-sign-in")
 
@@ -167,14 +168,14 @@ function accountOf(value: unknown): GitAccountRef | null {
 /** The account a host's API is called as, checked: one of `listAccounts`', naming nothing more. */
 function requiredAccountOf(value: unknown): GitAccountRef {
   const checked = GitAccountRefSchema.safeParse(value)
-  if (!checked.success) throw new Error("That is not an account APIWeave can sign in as.")
+  if (!checked.success) throw new Error(`That is not an account ${appName()} can sign in as.`)
   return checked.data
 }
 
 /** A repository to create, checked; a plain sentence for the dialog when it is not one, never a zod error's JSON. */
 function createRepositoryRequestOf(value: unknown): GitCreateRepositoryRequest {
   const checked = GitCreateRepositoryRequestSchema.safeParse(value)
-  if (!checked.success) throw new Error(`That is not a repository APIWeave can create: ${checked.error.issues[0]?.message ?? "invalid"}.`)
+  if (!checked.success) throw new Error(`That is not a repository ${appName()} can create: ${checked.error.issues[0]?.message ?? "invalid"}.`)
   return checked.data
 }
 
@@ -198,7 +199,7 @@ function mergePicksOf(value: unknown): readonly GitMergePick[] {
   const checked = MergePicksSchema.safeParse(value)
   if (!checked.success) {
     throw new Error(
-      "That is not a merge decision APIWeave can read: each decision names a record, a path in it, and either the copy to keep or a value of your own.",
+      `That is not a merge decision ${appName()} can read: each decision names a record, a path in it, and either the copy to keep or a value of your own.`,
     )
   }
   return checked.data
@@ -382,9 +383,9 @@ function registerAccountHandlers(
     GIT_CHANNELS.signIn,
     (client, provider: unknown, host: unknown) => {
       const checkedProvider = GitAccountRefSchema.shape.provider.safeParse(provider)
-      if (!checkedProvider.success) throw new Error("APIWeave signs in to GitHub or GitLab only.")
+      if (!checkedProvider.success) throw new Error(`${appName()} signs in to GitHub or GitLab only.`)
       const checkedHost = GitHostSchema.safeParse(host)
-      if (!checkedHost.success) throw new Error("That is not a host name APIWeave can sign in to, such as github.com or gitlab.example.com.")
+      if (!checkedHost.success) throw new Error(`That is not a host name ${appName()} can sign in to, such as github.com or gitlab.example.com.`)
       return signIns.signIn(checkedProvider.data, checkedHost.data, client)
     },
   )

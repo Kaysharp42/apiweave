@@ -557,7 +557,7 @@ describe("reading a workspace repository", () => {
     }))).toThrow(/\.apiweave\/format\.json: format: this is not an APIWeave workspace repository/)
     expect(() => parseWorkspace(editJson(tree(), ".apiweave/format.json", (doc) => {
       doc["version"] = 4
-    }))).toThrow(/written by a newer APIWeave .*update APIWeave/)
+    }))).toThrow(/saved by a newer version\. Update APIWeave\./)
   })
 
   it("reads a version-1 environment file as extending no base, and writes the current version", () => {

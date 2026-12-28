@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Button } from "../atoms/Button";
 import { PageTitle } from "../layout/PageTitle";
 import { SetupChecklist } from "./SetupChecklist";
+import { appName } from "@shared/utils/appName";
 
 interface HomeWelcomeProps {
   /** The ways to a first workflow, the primary one last. */
@@ -13,7 +14,7 @@ interface HomeWelcomeProps {
 export function HomeWelcome({ actions, onSkip }: HomeWelcomeProps) {
   return (
     <>
-      <PageTitle title="Welcome to APIWeave" subtitle="Build and run API tests locally. No account required." />
+      <PageTitle title={`Welcome to ${appName()}`} subtitle="Build and run API tests locally. No account required." />
       <div className="mb-8 mt-8 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-heading font-semibold text-text-primary">Your first workflow</h2>
         <div className="flex flex-wrap items-center gap-2">{actions}</div>

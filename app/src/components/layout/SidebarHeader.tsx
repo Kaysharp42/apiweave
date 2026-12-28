@@ -14,6 +14,7 @@ import { OrgWorkspaceSwitcher } from "../organisms/OrgWorkspaceSwitcher";
 import useSidebarStore from "../../stores/SidebarStore";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import type { SidebarHeaderProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 type LucideIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
 
@@ -132,7 +133,7 @@ export function SidebarHeader({
       case "settings":
         return "Settings";
       default:
-        return "APIWeave";
+        return appName();
     }
   };
 

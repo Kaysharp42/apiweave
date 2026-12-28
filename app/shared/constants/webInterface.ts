@@ -30,6 +30,9 @@ export const WEB_EVENTS_PROTOCOL = "apiweave"
 /** The page's `<meta>` that lists what its host offers. A page without it, as in the desktop app, has everything. */
 export const WEB_OFFERS_META = "apiweave-offers"
 
+/** The page's `<meta>` with the product's name, from a host. A page without it says APIWeave. */
+export const WEB_NAME_META = "apiweave-name"
+
 /**
  * What a host may do without. The page shows nothing of what its host does not offer.
  * `auto-commit-start` is only how history starts: without it, **Commit automatically** is still there to turn on.

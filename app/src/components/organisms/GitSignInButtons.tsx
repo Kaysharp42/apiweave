@@ -7,6 +7,7 @@ import { GIT_PROVIDERS } from "../../utils/gitAccounts";
 import { bothClisMissing, cliMissing } from "../../utils/gitCli";
 import type { GitSignInButtonsProps } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 const defaultHost = (provider: GitProvider): string =>
   GIT_PROVIDERS[provider].defaultHost;
@@ -51,13 +52,13 @@ export function GitSignInButtons({
       {noneInstalled && (
         <p className="text-xs text-text-secondary">
           Signing in needs the GitHub CLI (gh) and the GitLab CLI (glab): install them from{" "}
-          <GitCliInstallLink provider="github" /> and <GitCliInstallLink provider="gitlab" />, then restart APIWeave.
+          <GitCliInstallLink provider="github" /> and <GitCliInstallLink provider="gitlab" />, then restart {appName()}.
         </p>
       )}
       {missing !== null && (
         <p className="text-xs text-text-secondary">
           Signing in to {GIT_PROVIDERS[missing].name} needs the {GIT_PROVIDERS[missing].cliName}: install it from{" "}
-          <GitCliInstallLink provider={missing} />, then restart APIWeave. Until then, connect a remote by its URL.
+          <GitCliInstallLink provider={missing} />, then restart {appName()}. Until then, connect a remote by its URL.
         </p>
       )}
       {signingIn !== null && (

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { offers } from "../utils/offers";
 import type { AppSettingsSectionMeta } from "../types/AppSettingsSectionMeta";
+import { appName } from "@shared/utils/appName";
 
 /**
  * The app-scoped settings, keyed by the last URL segment.
@@ -91,7 +92,7 @@ const ALL_SECTIONS: Readonly<Record<string, AppSettingsSectionMeta>> = {
     icon: MonitorSmartphone,
     needs: "web-interface",
     title: "Web interface",
-    subtitle: "Use APIWeave in your browser",
+    subtitle: `Use ${appName()} in your browser`,
   },
   about: {
     icon: Info,

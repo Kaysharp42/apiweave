@@ -22,6 +22,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
 import { DEK_SIZE } from "./crypto"
+import { appName } from "@shared/utils/appName"
 
 /** Plaintext KEK — written only when no {@link KeyProtector} is available. */
 const PLAIN_VERSION = 1
@@ -62,7 +63,7 @@ export class KeyfileLocked extends Error {
   constructor(path: string, reason: string) {
     super(
       `The secrets key in ${path} is protected by your operating system's keychain, which could not open it (${reason}). ` +
-        "Unlock the keychain (on Linux, start GNOME Keyring or KWallet) and restart APIWeave. Do not delete the file — every stored secret depends on it.",
+        `Unlock the keychain (on Linux, start GNOME Keyring or KWallet) and restart ${appName()}. Do not delete the file — every stored secret depends on it.`,
     )
     this.name = "KeyfileLocked"
   }
@@ -149,7 +150,7 @@ export function openKeyfile(path: string, protector: KeyProtector | null, sealed
     throw new KeyfileMissing(
       path,
       `The database holds ${sealedSecretCount} encrypted secret(s) that only that keyfile can open — it was probably left behind when the database was restored or copied. ` +
-        "Copy keyfile.json from the same backup or installation into the data folder and restart APIWeave.",
+        `Copy keyfile.json from the same backup or installation into the data folder and restart ${appName()}.`,
     )
   }
   return createKeyfile(path, protector)

@@ -1,5 +1,6 @@
 import type { TutorialChapter } from "../../types";
 import { offers } from "../../utils/offers";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Chapter 1 — First steps. Gets a reader from a blank canvas to a passing run
@@ -31,7 +32,7 @@ export const firstStepsChapter: TutorialChapter = {
       durationMinutes: 6,
       requiresNetwork: true,
       prerequisites: [
-        offers("web-interface") ? "The APIWeave desktop app is installed and open." : "APIWeave is open.",
+        offers("web-interface") ? `The ${appName()} desktop app is installed and open.` : `${appName()} is open.`,
         "A network connection, because this exercise calls a public test endpoint.",
       ],
       steps: [
@@ -327,7 +328,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Open the command palette",
           instruction:
-            "Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include Save workflow, Run workflow, Show runs, Auto-layout canvas, Arrange in rows, Arrange as a map, Arrange in one line, Open JSON editor, Import nodes, Undo, Redo, Group selected nodes, Ungroup selected nodes, Close all chapters (on a map), Lock camera, Enable snap to grid, Edit selected node, Open tutorials, About APIWeave and Keyboard shortcuts, plus adding each node kind.",
+            `Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include Save workflow, Run workflow, Show runs, Auto-layout canvas, Arrange in rows, Arrange as a map, Arrange in one line, Open JSON editor, Import nodes, Undo, Redo, Group selected nodes, Ungroup selected nodes, Close all chapters (on a map), Lock camera, Enable snap to grid, Edit selected node, Open tutorials, About ${appName()} and Keyboard shortcuts, plus adding each node kind.`,
           detail:
             "Type two characters or more and the palette also searches this workspace, listing matching workflows and nodes beside the commands.",
         },

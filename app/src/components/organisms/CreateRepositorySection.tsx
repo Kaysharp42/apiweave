@@ -4,6 +4,7 @@ import { CreateRepositoryFields } from "./CreateRepositoryFields";
 import { GitSignInButtons } from "./GitSignInButtons";
 import { gitAccountKey, sameGitAccount } from "../../utils/gitAccounts";
 import type { CreateRepositorySectionProps } from "../../types";
+import { appName } from "@shared/utils/appName";
 
 /**
  * Everything a new repository needs from the user, with the accounts it can
@@ -36,7 +37,7 @@ export function CreateRepositorySection({ value, onChange, defaultAccount, accou
       <GitAccountsNotice
         loaded={loaded}
         empty={accounts.length === 0}
-        emptyText="Sign in to GitHub or GitLab first: APIWeave creates the repository as one of your accounts."
+        emptyText={`Sign in to GitHub or GitLab first: ${appName()} creates the repository as one of your accounts.`}
         problems={problems}
       />
       {loaded && accounts.length > 0 && <CreateRepositoryFields value={value} onChange={onChange} accounts={accounts} disabled={disabled} />}

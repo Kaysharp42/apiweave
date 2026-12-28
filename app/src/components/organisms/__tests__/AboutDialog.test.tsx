@@ -64,6 +64,29 @@ describe("AboutDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("puts a host's name and version first, then what it is built on and that licence", async () => {
+    const host = { ...INFO, electron: "unknown", version: "3.2.1" };
+    appBridge.info.mockResolvedValue(host);
+    vi.stubEnv("VITE_APP_VERSION", "1.8.0");
+    document.head.innerHTML = '<meta name="apiweave-name" content="Zed">';
+    try {
+      render(<AboutDialog />);
+
+      const licence = await screen.findByRole("link", { name: "MIT licence" });
+      expect(licence).toHaveAttribute("href", "https://github.com/Kaysharp42/apiweave/blob/main/LICENSE");
+      expect(licence.parentElement).toHaveTextContent("Built on APIWeave 1.8.0, MIT licence");
+      expect(screen.getByText(/v3\.2\.1/)).toBeInTheDocument();
+      expect(screen.queryByText("Host version")).not.toBeInTheDocument();
+      expect(diagnosticsText(host).split("\n").slice(0, 2)).toEqual([
+        "Zed 3.2.1",
+        "Built on APIWeave 1.8.0, MIT licence: https://github.com/Kaysharp42/apiweave/blob/main/LICENSE",
+      ]);
+    } finally {
+      document.head.innerHTML = "";
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("copies a diagnostics block with no secret material", async () => {
     const user = userEvent.setup();
     render(<AboutDialog />);
