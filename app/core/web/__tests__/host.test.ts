@@ -158,7 +158,7 @@ describe("WebHost access", () => {
   })
 
   it("tells what the host remembers on a signed-in GET only, not with the temporary token", async () => {
-    await host.stop()
+    await host.stop({ signOut: false })
     host = createHost([], () => ({ lastWorkspaceSlug: "team" }))
     await host.start()
     host.setSignInRequired(false)

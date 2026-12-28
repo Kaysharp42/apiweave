@@ -38,7 +38,7 @@ function browserKept(): PageStorage {
     ...createGuardedLocalStorage(),
     keys: () => {
       try {
-        return Object.keys(localStorage);
+        return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!);
       } catch {
         return [];
       }
