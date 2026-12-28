@@ -21,7 +21,8 @@ export const SIGNED_OUT_PAGE = `<!DOCTYPE html>
   <body>
     <main>
       <h1>This browser is not signed in</h1>
-      <p>In the APIWeave desktop app, go to <strong>Settings › Web interface</strong> and click <strong>Open in browser</strong>.</p>
+      <p>In the APIWeave desktop app, go to <strong>Settings › Web interface</strong> and click <strong>Copy sign-in link</strong>. Paste it into this browser’s address bar within 1 minute.</p>
+      <p>For your default browser, click <strong>Open in browser</strong>.</p>
       <p>A sign-in ends after 30 days, when the address changes, and with some updates. <a href="/">Try again</a></p>
     </main>
   </body>

@@ -47,7 +47,7 @@ async function invoke(
   });
   if (response.status === 401) {
     throw new Error(
-      "This browser is signed out. In the desktop app, open Settings › Web interface and click Open in browser.",
+      "This browser is signed out. In the desktop app, go to Settings › Web interface, click Copy sign-in link and paste it into this browser’s address bar.",
     );
   }
   const body = parseWithBytes(await response.text());
