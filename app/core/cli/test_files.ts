@@ -2,14 +2,14 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { isInside } from "../runner/run_files"
+import { isInGitFolder, isInside } from "../runner/run_files"
 
 /**
  * Which files the tests may read and send. Nobody can be asked here, and the
  * tests may be somebody else's: the ones beside them, in their folder or its
  * git checkout, and what `--allow-file` names.
  *
- * Not what git keeps in `.git`, where CI systems leave the token they cloned
+ * Never what git keeps in `.git`, where CI systems leave the token they cloned
  * with. And no folder that holds a home folder is taken for the tests' own: a
  * file run from there, or dotfiles kept in git, would open all of it.
  */
@@ -23,9 +23,7 @@ export async function testFiles(target: string, isFolder: boolean, allowed: read
   // The root of the file system is nobody's folder of tests.
   const roots = own.filter((root) => root !== undefined && root !== path.dirname(root)) as string[]
   const named = await Promise.all(allowed.map((file) => fs.realpath(file)))
-  return (file) =>
-    named.some((root) => isInside(root, file)) ||
-    roots.some((root) => isInside(root, file) && !path.relative(root, file).split(path.sep).some((part) => part.toLowerCase() === ".git"))
+  return (file) => !isInGitFolder(file) && [...named, ...roots].some((root) => isInside(root, file))
 }
 
 /** From the user database: CI jobs often point HOME at the checkout. */

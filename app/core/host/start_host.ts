@@ -54,7 +54,7 @@ export interface HostOptions {
   /**
    * Which files on this computer a run may send. Absent: nothing is asked and every file is refused.
    * A file in the data folder is refused whatever this says, unless it belongs to
-   * the checkout of the run's own repository, outside its `.git`.
+   * the checkout of the run's own repository.
    */
   readonly runFiles?: HostRunFiles
 }

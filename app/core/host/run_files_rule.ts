@@ -49,19 +49,18 @@ export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string
 
 /**
  * Whether one of `files` lies in `dataDir`, outside the checkout of the
- * workspace's repository or in that checkout's `.git`. A folder is recognised by
- * which it is, not by how it is spelled: a filesystem may take two spellings for
- * one. A path to the network is not looked at, which alone would reach out to it.
+ * workspace's repository. A folder is recognised by which it is, not by how it
+ * is spelled: a filesystem may take two spellings for one. A path to the network
+ * is not looked at, which alone would reach out to it.
  */
 async function anyKept(dataDir: string, workspaceId: string, files: readonly string[]): Promise<boolean> {
   const which = (at: string) => stat(at, { bigint: true }).then(({ dev, ino }) => `${dev}:${ino}`)
-  const checkout = path.join(cloneRootOf(dataDir), workspaceId)
   const data = await which(dataDir)
-  const [own, internals] = await Promise.all([checkout, path.join(checkout, ".git")].map((at) => which(at).catch(() => "none")))
+  const own = await which(path.join(cloneRootOf(dataDir), workspaceId)).catch(() => "none")
   for (const file of files.filter((each) => !isNetworkPath(each))) {
     for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
       const here = await which(at).catch(() => undefined)
-      if (here === data || here === internals) return true
+      if (here === data) return true
       if (here === own) break
     }
   }

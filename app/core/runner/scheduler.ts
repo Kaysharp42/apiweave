@@ -32,7 +32,7 @@ import { BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
 import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
 import { reachableWorkflows } from "./reachable_workflows"
-import { filesSentBy, readRunFile, realFile } from "./run_files"
+import { filesSentBy, isInGitFolder, readRunFile, realFile } from "./run_files"
 import type { RunFilesRequest } from "../services/run_file_permissions"
 import { resolveWorkflowBrowser } from "@shared/browser/resolve_workflow_browser"
 
@@ -945,7 +945,7 @@ export class RunScheduler {
       if (sendings.every((sending) => allowed.has(sending))) return true
       const files = [...new Set(read.map(([, file]) => file))]
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
-      denied ||= (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
+      denied ||= files.some(isInGitFolder) || (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
       if (signal.aborted) throw new Error("cancelled")
       if (!denied) for (const sending of sendings) allowed.add(sending)
       return !denied

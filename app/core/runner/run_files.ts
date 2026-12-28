@@ -30,6 +30,9 @@ export async function realFile(file: string): Promise<string> {
   return fs.realpath(absolute)
 }
 
+/** Whether a real path is `.git` or lies inside one. Such a file is never sent. */
+export const isInGitFolder = (real: string): boolean => real.split(path.sep).some((part) => part.toLowerCase() === ".git")
+
 /** Whether `file` is `folder` or inside it. Both are real paths. */
 export function isInside(folder: string, file: string): boolean {
   const relative = path.relative(folder, file)

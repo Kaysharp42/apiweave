@@ -133,15 +133,20 @@ describe("the files a run of a host may send", () => {
     expect(sent()).toContain("MARKprivate")
   })
 
-  it("asks with the real path for a link in the folder that leads out, and for what git keeps in .git", async () => {
+  it("asks with the real path for a link in the folder that leads out", async () => {
     fs.symlinkSync(outside, path.join(repository, "link.txt"))
-    for (const [file, real] of [
-      [path.join(repository, "link.txt"), outside],
-      [path.join(repository, ".git", "HEAD"), path.join(repository, ".git", "HEAD")],
-    ] as const) {
+    expect(await run(sends([path.join(repository, "link.txt")]))).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything())
+    expect(api.received).toEqual([])
+  })
+
+  it("never sends a file inside .git, whatever the answer would be, and does not ask", async () => {
+    ask.mockResolvedValue(true)
+    fs.symlinkSync(path.join(repository, ".git", "HEAD"), path.join(repository, "head.txt"))
+    for (const file of [path.join(repository, ".git", "HEAD"), path.join(repository, "head.txt")]) {
       expect(await run(sends([file])), file).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
-      expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [real] }), expect.anything())
     }
+    expect(ask).not.toHaveBeenCalled()
     expect(api.received).toEqual([])
   })
 
