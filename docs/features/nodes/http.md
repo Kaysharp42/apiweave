@@ -167,7 +167,7 @@ The **Body** tab's **Body type** picker offers **None**, **JSON**, **Raw**, **Fo
 
 A **Form-data** row of type **File**, and a **Binary** body of type **Local file path**, hold the path of a file on this computer. The file is read when the workflow runs.
 
-A file inside a git folder (`.git`, or any folder that holds `HEAD`, `objects` and `refs`) is never sent: APIWeave does not ask about it, and the run does not start.
+A file inside a git folder (`.git`, or any folder that holds `HEAD`, `objects` and `refs`) is never sent: APIWeave does not ask about it, and the run does not start. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it.
 
 A workflow can come from somebody else, through git or an import, so APIWeave asks before a run reads such a file. The dialog names every file the paths really lead to, and every host they go to, with `http` or `https` and the port. It also asks when an agent started the run.
 

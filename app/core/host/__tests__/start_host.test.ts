@@ -115,11 +115,14 @@ describe("a host of the web interface", () => {
     }
   })
 
-  it("never sends its own key in a run, and where the browser is elsewhere says no more of a file that is not there", async () => {
-    const host = await start("keys", { runFiles: { folder: () => undefined, ask: async () => true } })
-    const browser = await signIn(host.signInUrl())
-    const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
-    const errorOf = async (file: string): Promise<unknown> => {
+  it("never sends its own key in a run, and lets a file that is not there fail its step only for a browser on this computer", async () => {
+    const runFiles = { folder: () => undefined, ask: async () => true }
+    const open = async (name: string, browserOnThisComputer: boolean) => {
+      const browser = await signIn((await start(name, { browserOnThisComputer, runFiles })).signInUrl())
+      const { workspaceId } = await browser.invoke<{ workspaceId: string }>("workspaces", "create", { name: "Team", slug: "team" })
+      return { browser, workspaceId }
+    }
+    const errorOf = async (file: string, { browser, workspaceId }: Awaited<ReturnType<typeof open>>): Promise<unknown> => {
       const { workflowId } = await browser.invoke<{ workflowId: string }>("workflows", "create", {
         workspaceId,
         name: file,
@@ -131,13 +134,17 @@ describe("a host of the web interface", () => {
       })
       const { runId } = await browser.invoke<{ runId: string }>("runs", "create", { workspaceId, workflowId })
       await browser.invoke("runs", "wait", { workspaceId, runId, waitMs: 10_000 })
-      return (await browser.invoke<{ error: unknown }>("runs", "get", { workspaceId, runId })).error
+      const { error, results } = await browser.invoke<{ error: unknown; results: { nodeId: string; error?: unknown }[] }>("runs", "get", { workspaceId, runId })
+      // A run that was refused says why on itself; one whose step failed, on the step.
+      return results.find((result) => result.nodeId === "send")?.error ?? error
     }
 
+    const far = await open("keys", false)
     const key = path.join(dir, "keys", "keyfile.json")
     expect(fs.existsSync(key)).toBe(true)
-    expect(await errorOf(key)).toBe(RUN_FILES_DENIED_ERROR)
-    expect(await errorOf(path.join(dir, "not-there.txt"))).toBe(RUN_FILES_DENIED_ERROR)
+    expect(await errorOf(key, far)).toBe(RUN_FILES_DENIED_ERROR)
+    expect(await errorOf(path.join(dir, "not-there.txt"), far)).toBe(RUN_FILES_DENIED_ERROR)
+    expect(await errorOf(path.join(dir, "not-there.txt"), await open("keys-near", true))).toBe("Request configuration invalid")
   })
 
   it("tells the page it sends files by path only when it can be asked about them", async () => {

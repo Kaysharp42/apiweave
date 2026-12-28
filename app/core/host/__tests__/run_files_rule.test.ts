@@ -11,7 +11,7 @@ import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/p
 import { SafeHttp } from "../../runner/safe_http"
 import { GIT_FILES_ERROR, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
-import { hostReportsMissing, hostRunFiles, type HostRunFiles } from "../run_files_rule"
+import { hostMayTell, hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
 let db: InitializedDatabase
 let api: TestServer
@@ -60,12 +60,12 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal, mayReportMissing?: ReturnType<typeof hostReportsMissing>): RunScheduler {
+function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal, mayTellAbout?: ReturnType<typeof hostMayTell>): RunScheduler {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
     runs, workflows, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
-    allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayReportMissing === undefined ? {} : { mayReportMissing }),
+    allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayTellAbout === undefined ? {} : { mayTellAbout }),
   })
 }
 
@@ -291,15 +291,40 @@ describe("the files a run of a host may send", () => {
     ["named by a link that leads nowhere", RUN_FILES_DENIED_ERROR, () => path.join(repository, "dangling")],
     ["in the data folder", RUN_FILES_DENIED_ERROR, () => path.join(data, "gone.txt")],
     ["in a git folder", GIT_FILES_ERROR, () => path.join(repository, ".git", "gone")],
+    // Two slashes, as a path to another server begins: on Windows another spelling of the same file.
+    ["named as a path on a server", RUN_FILES_DENIED_ERROR, () => (process.platform === "win32" ? `\\\\?\\${path.join(repository, "gone.txt")}` : `/${path.join(repository, "gone.txt")}`)],
   ])("where the browsers are elsewhere, answers for a file that is not there %s: %s", async (_where, error, file) => {
     fs.symlinkSync(dir, path.join(repository, "out"))
     fs.symlinkSync(path.join(dir, "nothing"), path.join(repository, "dangling"))
-    const on = scheduler(undefined, undefined, hostReportsMissing({ folder, ask }, data))
+    const on = scheduler(undefined, undefined, hostMayTell({ folder, ask }, data))
     const finished = await run(sends([file()]), on)
 
     expect(finished.status).toBe("failed")
     if (error === "fails its step") expect([RUN_FILES_DENIED_ERROR, GIT_FILES_ERROR]).not.toContain(finished.error)
     else expect(finished.error).toBe(error)
+    expect(api.received).toEqual([])
+  })
+
+  it("says one sentence of every file elsewhere, whatever is there, and of git folders only when all the files are in the repository folder", async () => {
+    const bare = path.join(dir, "priv.git")
+    for (const folder of ["objects", "refs"]) fs.mkdirSync(path.join(bare, folder), { recursive: true })
+    fs.writeFileSync(path.join(bare, "HEAD"), "ref: refs/heads/main\n")
+    fs.symlinkSync(bare, path.join(repository, "link"))
+    const on = scheduler(undefined, undefined, hostMayTell({ folder, ask }, data))
+    const errorOf = async (...files: string[]) => (await run(sends(files), on)).error
+    const kept = path.join(repository, ".git", "HEAD")
+
+    for (const files of [
+      [path.join(bare, "HEAD")],
+      [path.join(bare, "gone")],
+      [path.join(repository, "link", "HEAD")],
+      [path.join(dir, "priw.git", "gone")],
+      // Beside a file the run may tell about, one elsewhere must not show whether it is there.
+      [kept, outside],
+      [kept, path.join(dir, "gone.txt")],
+      [path.join(repository, ".git", "gone"), outside],
+    ]) expect(await errorOf(...files), files.join(" ")).toBe(RUN_FILES_DENIED_ERROR)
+    expect(await errorOf(kept, path.join(repository, "fixture.txt"))).toBe(GIT_FILES_ERROR)
     expect(api.received).toEqual([])
   })
 

@@ -1,6 +1,6 @@
 import { lstat, realpath, stat } from "node:fs/promises"
 import path from "node:path"
-import { testFiles } from "../cli/test_files"
+import { testFiles, testFolders } from "../cli/test_files"
 import { getLogger } from "../logging/logger"
 import { isNetworkPath } from "../git/code_folder"
 import type { RunFilesQuestion, SchedulerDeps } from "../runner/scheduler"
@@ -44,31 +44,29 @@ export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string
 }
 
 /** What is read without a question. A folder that cannot be named or read allows nothing unasked. */
-async function folderTest(runFiles: HostRunFiles, workspaceId: string): Promise<((file: string) => boolean) | undefined> {
+async function folderTest(runFiles: HostRunFiles, workspaceId: string, test = testFiles): Promise<((file: string) => boolean) | undefined> {
   try {
     const folder = runFiles.folder(workspaceId)
-    return folder === undefined ? undefined : await testFiles(folder, true, [])
+    return folder === undefined ? undefined : await test(folder, true, [])
   } catch {
     return undefined
   }
 }
 
 /**
- * The scheduler's `mayReportMissing` for a host whose browsers are elsewhere:
- * only for a file that would lie in the repository folder, so that a run tells
- * nothing about what exists anywhere else.
+ * The scheduler's `mayTellAbout` for a host whose browsers are elsewhere: only
+ * of a path that lies in the repository folder, so that a run tells nothing
+ * about what is anywhere else.
  */
-export function hostReportsMissing(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["mayReportMissing"]> {
+export function hostMayTell(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["mayTellAbout"]> {
   return async (workspaceId, file) => {
     if (runFiles === undefined || isNetworkPath(file)) return false
     // Judged by the closest thing on the way to it that is there.
     for (let at = path.resolve(file); at !== path.dirname(at); at = path.dirname(at)) {
-      const stats = await lstat(at).catch(() => undefined)
-      if (stats === undefined) continue
+      if ((await lstat(at).catch(() => undefined)) === undefined) continue
       // A link that leads nowhere may be aimed anywhere.
-      if (stats.isSymbolicLink()) return false
-      const real = await realpath(at)
-      return !(await anyKept(dataDir, workspaceId, [real])) && (await folderTest(runFiles, workspaceId))?.(real) === true
+      const real = await realpath(at).catch(() => undefined)
+      return real !== undefined && !(await anyKept(dataDir, workspaceId, [real])) && (await folderTest(runFiles, workspaceId, testFolders))?.(real) === true
     }
     return false
   }

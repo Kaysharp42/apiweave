@@ -19,7 +19,7 @@ import { INTERRUPTED } from "../runner/scheduler"
 import { createCore, type Core } from "./create_core"
 import { registerHistoryHandlers } from "./git_sync"
 import { PrivilegedCalls } from "./privileged_calls"
-import { hostReportsMissing, hostRunFiles, type HostRunFiles } from "./run_files_rule"
+import { hostMayTell, hostRunFiles, type HostRunFiles } from "./run_files_rule"
 
 const log = getLogger("host")
 
@@ -48,7 +48,9 @@ export interface HostOptions {
   readonly openFolder?: (folder: string) => Promise<void>
   /**
    * Whether the browsers that open the page run on this computer. Then a user may type the path of a
-   * certificate file under Settings > Network. Otherwise no file path is taken from a browser.
+   * certificate file under Settings > Network. Otherwise the interface takes no certificate file path
+   * and no git remote URL that is read from this computer's disk, and a run tells nothing of what is
+   * at a path outside the repository folder.
    */
   readonly browserOnThisComputer: boolean
   /**
@@ -167,7 +169,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       },
       allowFiles: () => hostRunFiles(options.runFiles, dataDir),
       certificatePaths: options.browserOnThisComputer,
-      ...(options.browserOnThisComputer ? {} : { mayReportMissing: hostReportsMissing(options.runFiles, dataDir) }),
+      ...(options.browserOnThisComputer ? {} : { mayTellAbout: hostMayTell(options.runFiles, dataDir) }),
       hostCli: null,
       stop: stopping.signal,
     })

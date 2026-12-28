@@ -1,5 +1,6 @@
+import fs from "node:fs"
 import { randomBytes } from "node:crypto"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { AppSettingsRepository } from "../../repositories"
 import { ValidationError } from "../../ipc/errors"
@@ -88,6 +89,18 @@ describe("NetworkSettingsService", () => {
     expect(JSON.stringify(far.state())).not.toContain("gone.pem")
     expect(() => far.save({ settings: { ...DEFAULT_NETWORK_SETTINGS, proxyUrl: "socks5://proxy:1080" } })).toThrow(/http:\/\/ or https:\/\//)
     expect(JSON.parse(settings.get("network.settings")!)).toMatchObject({ caCertificateFiles: [gone] })
+  })
+
+  it("leaves out only the certificate that is gone, and logs it once for whoever runs the host", () => {
+    const files = [fixturePath("gone.pem"), fixturePath("ca.pem")]
+    settings.set("network.settings", JSON.stringify({ ...DEFAULT_NETWORK_SETTINGS, caCertificateFiles: files, clientCertificates: [{ ...pfxEntry, pfxFile: fixturePath("gone.pfx") }] }))
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const config = new NetworkSettingsService(settings, randomBytes(32), false).config()
+
+    expect(config.ca).toEqual([fs.readFileSync(fixturePath("ca.pem"), "utf8")])
+    expect(config.clientCertificates).toEqual([])
+    expect(warned.mock.calls).toEqual([[expect.stringMatching(/stored certificates left out: .*gone\.pem.*gone\.pfx/)]])
+    warned.mockRestore()
   })
 
   it.each([

@@ -5,7 +5,10 @@ import { NetworkSettingsSchema, NetworkSettingsUpdateSchema } from "@shared/zod-
 import type { AppSettingsRepository } from "../repositories"
 import { decrypt, encrypt } from "../secrets/crypto"
 import { ValidationError } from "../ipc/errors"
+import { getLogger } from "../logging/logger"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
+
+const log = getLogger("network-settings")
 
 const SETTINGS_KEY = "network.settings"
 const PROXY_PASSWORD_KEY = "network.proxyPassword"
@@ -118,16 +121,16 @@ export class NetworkSettingsService {
 
   /**
    * What requests use. A caller that may name no file cannot repair one either,
-   * so for it certificates that no longer load are left out and the rest applies.
+   * so for it a certificate that no longer loads is left out and the rest applies.
    */
   private load(settings: NetworkSettings, credentials: Credentials): NetworkConfig {
     const rest = { ...proxyConfig(settings, credentials.proxyPassword), useSystemCa: settings.useSystemCa }
-    try {
-      return { ...rest, ...certificateConfig(settings, credentials) }
-    } catch (error) {
-      if (this.takesPaths) throw error
-      return { ...rest, ca: [], clientCertificates: [] }
-    }
+    if (this.takesPaths) return { ...rest, ...certificateConfig(settings, credentials) }
+    const left: string[] = []
+    const certificates = certificateConfig(settings, credentials, (why) => left.push(why))
+    // For whoever runs the host: the caller is told no file.
+    if (left.length > 0) log.warn(`stored certificates left out: ${left.join("; ")}`)
+    return { ...rest, ...certificates }
   }
 
   /** Why the stored settings do not load. Only a caller that may name a file is told which one. */
@@ -187,18 +190,34 @@ function filesNamed({ caCertificateFiles, clientCertificates }: NetworkSettings)
   return [...caCertificateFiles, ...clientCertificates.flatMap(({ certFile, keyFile, pfxFile }) => [certFile, keyFile, pfxFile])].filter((file) => file !== "")
 }
 
-function certificateConfig(settings: NetworkSettings, credentials: Credentials): Pick<NetworkConfig, "ca" | "clientCertificates"> {
+/** `leaveOut` hears why a certificate does not load, and it is left out. Without it, that throws. */
+function certificateConfig(
+  settings: NetworkSettings,
+  credentials: Credentials,
+  leaveOut?: (why: string) => void,
+): Pick<NetworkConfig, "ca" | "clientCertificates"> {
+  const loaded = <T>(load: () => T): T[] => {
+    try {
+      return [load()]
+    } catch (error) {
+      if (leaveOut === undefined) throw error
+      leaveOut(error instanceof Error ? error.message : String(error))
+      return []
+    }
+  }
   return {
-    ca: loadCaCertificates(settings.caCertificateFiles),
-    clientCertificates: settings.clientCertificates.map((entry) => {
+    ca: settings.caCertificateFiles.flatMap((file) => loaded(() => loadCaCertificates([file])[0]!)),
+    clientCertificates: settings.clientCertificates.flatMap((entry) => {
       const passphrase = credentials.passphrases.get(entry.id)
-      return loadClientCertificate({
-        host: entry.host,
-        ...(entry.pfxFile ? { pfxFile: entry.pfxFile } : {}),
-        ...(entry.certFile ? { certFile: entry.certFile } : {}),
-        ...(entry.keyFile ? { keyFile: entry.keyFile } : {}),
-        ...(passphrase === undefined ? {} : { passphrase }),
-      })
+      return loaded(() =>
+        loadClientCertificate({
+          host: entry.host,
+          ...(entry.pfxFile ? { pfxFile: entry.pfxFile } : {}),
+          ...(entry.certFile ? { certFile: entry.certFile } : {}),
+          ...(entry.keyFile ? { keyFile: entry.keyFile } : {}),
+          ...(passphrase === undefined ? {} : { passphrase }),
+        }),
+      )
     }),
   }
 }

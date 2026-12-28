@@ -26,7 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
+- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
 - **Building and testing APIWeave from source needs Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer).** The test tools do not run on older ones. The desktop app you install is not affected.
 - **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
 - **An agent changing branch now also waits for unsaved edits in open browser tabs**, not only in the desktop window.

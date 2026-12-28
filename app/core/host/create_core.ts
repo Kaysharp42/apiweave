@@ -121,7 +121,7 @@ export interface CoreOptions {
   /** False: an interface may name no certificate file on this computer. */
   readonly certificatePaths: boolean
   /** The scheduler's, for a host whose browsers are elsewhere. */
-  readonly mayReportMissing?: NonNullable<SchedulerDeps["mayReportMissing"]>
+  readonly mayTellAbout?: NonNullable<SchedulerDeps["mayTellAbout"]>
   /** The user's git accounts. Null: history runs as the user's own git does, and `gh` and `glab` never run. */
   readonly hostCli: HostCliService | null
   /** Aborting cancels every run and any sign-in that is waiting. */
@@ -168,7 +168,7 @@ function applySavedNetwork(
 export function createCore(options: CoreOptions) {
   const {
     database, userData, gitWorkerFile, logsDir, version, isNewProfile, setLogRetentionDays, readStorageUsage, openSecretsKey, appHandlers,
-    ipcRouter, calls, publishToClients, openExternal, focusClient, machine, allowFiles, mayReportMissing, hostCli, stop, agents: agentHost,
+    ipcRouter, calls, publishToClients, openExternal, focusClient, machine, allowFiles, mayTellAbout, hostCli, stop, agents: agentHost,
   } = options
   const publishDataRefresh = (event: AgentWriteEvent): void => publishToClients(AGENT_WRITE_CHANNEL, event)
   let gitSync: GitSyncService | null = null
@@ -328,7 +328,7 @@ export function createCore(options: CoreOptions) {
     },
     emitProgress: (runId, event) => runEvents.publish(runId, event),
     allowFiles: allowFiles(workspaces),
-    ...(mayReportMissing === undefined ? {} : { mayReportMissing }),
+    ...(mayTellAbout === undefined ? {} : { mayTellAbout }),
     agentRunApprovals,
     ...(agentHost === undefined ? {} : { approveAgentRun: agentHost.approveRun }),
     ...(stop === undefined ? {} : { stop }),

@@ -165,8 +165,11 @@ export interface SchedulerDeps {
    * file goes to a host that was not in the question. Absent: it may read none.
    */
   readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean>
-  /** Whether a run may say that a file a step names is not there. Absent: it may. Where it may not, it answers as for a file it was not allowed. */
-  readonly mayReportMissing?: (workspaceId: string, file: string) => Promise<boolean>
+  /**
+   * Whether a run may tell what is at a path: that nothing is there, or that it is inside a git folder.
+   * Absent: it may. Where it may not, it answers as for a file it was not allowed.
+   */
+  readonly mayTellAbout?: (workspaceId: string, file: string) => Promise<boolean>
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
   /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
@@ -922,6 +925,25 @@ export class RunScheduler {
   }
 
   /**
+   * The real path of each of the `named` files that is there, and the error that refuses files of this run.
+   * Throws it for a file that is not there and may not be left to fail its step.
+   */
+  private async lookAtFiles(workspaceId: string, named: readonly string[]) {
+    const real = new Map<string, string>()
+    const untold = new Set<string>()
+    for (const file of named) {
+      const found = await realFile(file).catch(() => undefined)
+      if (found !== undefined) real.set(file, found)
+      if ((await this.deps.mayTellAbout?.(workspaceId, found ?? file)) === false) untold.add(file)
+    }
+    // One untold file, and the refusal is one sentence whatever is at any of them: another would tell that it is there.
+    const refusal = (files: readonly string[]) => new RunDenied(untold.size === 0 && files.some(isInGitFolder) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
+    const refused = named.find((file) => this.deps.mayTellAbout !== undefined && !real.has(file) && (untold.has(file) || isInGitFolder(path.resolve(file))))
+    if (refused !== undefined) throw refusal([path.resolve(refused)])
+    return { real, refusal }
+  }
+
+  /**
    * How the run reads and sends the files its steps name, once they are
    * allowed. A file that is not there is not asked about: its step fails, as
    * any missing file's. A script, an extractor or a redirect can still change
@@ -933,14 +955,7 @@ export class RunScheduler {
     shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
     signal: AbortSignal,
   ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {
-    const real = new Map<string, string>()
-    for (const file of filesSentBy(nodes)) {
-      const found = await realFile(file).catch(() => undefined)
-      if (found !== undefined) real.set(file, found)
-      else if ((await this.deps.mayReportMissing?.(run.workspaceId, file)) === false) {
-        throw new RunDenied(isInGitFolder(path.resolve(file)) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
-      }
-    }
+    const { real, refusal } = await this.lookAtFiles(run.workspaceId, filesSentBy(nodes))
     const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
@@ -960,7 +975,7 @@ export class RunScheduler {
       return !denied
     }
     const files = [...new Set(real.values())]
-    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw new RunDenied(files.some(isInGitFolder) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
+    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw refusal(files)
     return {
       // A path the question resolved must still lead to that very file, not to another the user also allowed.
       readFile: (file) =>

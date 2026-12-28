@@ -43,10 +43,14 @@ export function isInGitFolder(real: string): boolean {
   return real.split(path.sep).some((part) => part.toLowerCase() === ".git") || (!isNetworkPath(real) && liesInGitFolder(real))
 }
 
-/** Whether a folder on the way to `file` is a git folder, by what it holds. */
+/**
+ * Whether a folder on the way to `file` is a git folder, by what it holds. The
+ * search ends at a checkout: a worktree inside a bare clone is not the clone's.
+ */
 export function liesInGitFolder(file: string): boolean {
   const folder = path.dirname(file)
-  return folder !== file && (GIT_FOLDER.every((name) => existsSync(path.join(folder, name))) || liesInGitFolder(folder))
+  if (folder === file || existsSync(path.join(folder, ".git"))) return false
+  return GIT_FOLDER.every((name) => existsSync(path.join(folder, name))) || liesInGitFolder(folder)
 }
 
 /** Whether `file` is `folder` or inside it. Both are real paths. */
