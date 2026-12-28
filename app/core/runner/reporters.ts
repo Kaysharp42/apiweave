@@ -478,7 +478,7 @@ const GRPC_KIND: Readonly<Record<string, FailureKind>> = { UNAVAILABLE: "no_answ
 export function failureKind(result: RunResult | undefined): FailureKind {
   if (!result?.error && result?.assertions?.some((rule) => rule.outcome === "fail")) return "check"
   if (unexpectedStatus(result) !== undefined) return "status"
-  const kind = result?.error ? errorKind(result.error) : "other"
+  const kind = result?.errorKind ?? (result?.error ? errorKind(result.error) : "other")
   if (kind !== "other") return kind
   // A gRPC answer names its status.
   const grpc = field(result?.response, "status")

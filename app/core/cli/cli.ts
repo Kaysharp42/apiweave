@@ -56,6 +56,8 @@ import { formatThreshold, parseThreshold, type Threshold } from "../runner/thres
 import { MAX_LOAD_ITERATIONS, assertLoadable, buildLoadRun, startLoadRun } from "../runner/load"
 import { generateId } from "../id"
 import { createSecretMasker } from "../runner/secret_masker"
+import { maskOwn, ReportFrameShape, ReportInputShape, StoredRunShape } from "../runner/run_mask"
+import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
@@ -620,11 +622,19 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       workflowId: targets.find((target) => target.kind === "workflow")?.workflowId,
       bail: options.bail,
     }, repos)
-    const frameOf = (plan: readonly PlannedWorkflow[]): ReportFrame => mask({
+    // What a report is made from keeps its field names, fixed words and ids: the reporters read it.
+    let ids: ReadonlySet<string> | undefined
+    // Asked for once the runs are over, and read once: the evidence writer masks run by run.
+    const knownIds = (): ReadonlySet<string> => new Set([
+      ...repos.workflows.listByWorkspace(workspaceId, true).items.flatMap((workflow) => [workflow.workflowId, ...workflow.nodes.map((node) => node.nodeId)]),
+      ...repos.runs.listByWorkspace(workspaceId).items.map((run) => run.runId),
+    ])
+    const own = <T>(value: T, shape: Parameters<typeof maskOwn>[2]): T => maskOwn({ mask, ids: (ids ??= knownIds()) }, value, shape)
+    const frameOf = (plan: readonly PlannedWorkflow[]): ReportFrame => own<ReportFrame>({
       origin,
       notRun: workflowsNotRun(plan, repos.collections),
       ranWith: [`${program.title ?? program.name} ${program.version}`, `Node.js ${process.versions.node}`, `${os.type()} ${os.release()} ${os.arch()}`, ...browsers.keys()],
-    })
+    }, ReportFrameShape)
     /** Writes the reports, then the output: a report that cannot be written does not cost the output. */
     const finish = async (input: ReportInput, plan: readonly PlannedWorkflow[], passed: boolean, report: () => void): Promise<number> => {
       try {
@@ -655,7 +665,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     if (load !== undefined) {
       const input = await runLoad(runScheduler, options, load, workspaceId, environmentId, repos)
       const plan = planOf(input)
-      return await finish(input, plan, input.loadRun.status === "completed", () => writeReports(mask(input), options, io, frameOf(plan)))
+      return await finish(input, plan, input.loadRun.status === "completed", () => writeReports(own<ReportInput>(input, ReportInputShape), options, io, frameOf(plan)))
     }
     const { input, passed } = imported.title === undefined
       ? await runIterations((data) => runTarget(targets[0]!, data), rows, options.bail)
@@ -667,15 +677,15 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       // Mask the report's input, not its output: node labels and names can hold
       // a secret the run never masked, and the formats escape `<SECRET>` only if
       // it is there before they are built.
-      const masked = mask(input)
+      const masked = own(input, ReportInputShape)
       const evidence =
         options.evidenceDir === undefined || evidenceFiles === undefined
           ? undefined
           : writeEvidence(options.evidenceDir, masked, {
               artifact: (id) => evidenceFiles.get(id),
               // Masked like the report input: a called workflow's name and labels reach the reports as step names.
-              loadRun: (runId) => mask(repos.runs.getById(runId)),
-              loadWorkflow: (workflowId) => mask(repos.workflows.getById(workflowId)),
+              loadRun: (runId) => own(repos.runs.getById(runId), StoredRunShape),
+              loadWorkflow: (workflowId) => own(repos.workflows.getById(workflowId), WorkflowSchema),
             })
       writeReports(masked, options, io, frameOf(plan), evidence)
       if (evidence !== undefined && evidence.missingScreenshots > 0) {

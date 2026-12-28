@@ -28,6 +28,7 @@ import { NotFoundError, ValidationError } from "../ipc/errors"
 import { downstreamOf, maskedVariablesRead, resumeEntries, seedResults, seedVariables, withBrowserChainStart, type ResumeSeed } from "./resume"
 import { extractSecretRefsFromString, redactUrlForRunHistory, sanitizeVariablesForExport } from "../services/secret_utils"
 import { createSecretMasker } from "./secret_masker"
+import { ExecutorOutputShape, maskOwn, ProgressEventShape } from "./run_mask"
 import type { OAuthTokenCache } from "./oauth"
 import { BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
@@ -660,7 +661,10 @@ export class RunScheduler {
       // Tokens the run fetches itself (OAuth 2.0) join the set as they arrive.
       const maskedValues = new Set(Object.values(secretResolution.secrets ?? {}))
       const masker = createSecretMasker(maskedValues)
-      const mask = <T>(value: T): T => masker(value)
+      // What the program built keeps its own field names, fixed words and ids.
+      const own = { mask: masker, ids: new Set([runId, ...reachable.workflows.keys(), ...reachable.nodes.map((node) => node.nodeId)]) }
+      const maskEvent = (event: ExecutorProgressEvent): ExecutorProgressEvent => maskOwn(own, event, ProgressEventShape)
+      const maskOutput = (output: ExecutorOutput): ExecutorOutput => maskOwn(own, output, ExecutorOutputShape)
       const maskValue = (value: string): void => {
         if (maskedValues.has(value)) return
         maskedValues.add(value)
@@ -703,7 +707,7 @@ export class RunScheduler {
               },
             }
           : {}),
-        emitProgress: (event) => this.handleProgress(runId, mask(event)),
+        emitProgress: (event) => this.handleProgress(runId, maskEvent(event)),
         resolveWorkflow: (workflowId): ResolvedSubWorkflow | undefined => reachable.workflows.get(workflowId),
         // A Call Workflow node's sub-execution is a run of the *target*
         // workflow, so it gets its own row in that workflow's history (same
@@ -723,6 +727,7 @@ export class RunScheduler {
               workflowRev: reachable.revisions.get(workflowId) ?? null,
             })
             this.deps.runs.updateStatus(child.runId, "running")
+            own.ids.add(child.runId)
             return {
               runId: child.runId,
               // Spreading `executorDeps` carries `subRun` itself down, so a
@@ -731,12 +736,12 @@ export class RunScheduler {
                 ...executorDeps,
                 // The child run's baselines belong to the workflow it runs, not the caller's.
                 workflowId,
-                emitProgress: (event) => this.handleProgress(child.runId, mask(event)),
+                emitProgress: (event) => this.handleProgress(child.runId, maskEvent(event)),
               },
             }
           },
           finish: (childRunId, childOutput) => {
-            if (childOutput) this.recordOutcome(childRunId, mask(childOutput), controller.signal)
+            if (childOutput) this.recordOutcome(childRunId, maskOutput(childOutput), controller.signal)
             else if (controller.signal.aborted) this.deps.runs.updateStatus(childRunId, endingOf(controller.signal))
             else this.deps.runs.updateStatus(childRunId, "failed", "Workflow execution failed")
           },
@@ -759,11 +764,11 @@ export class RunScheduler {
         inspection.done(
           page === null
             ? null
-            : await inspectPage(page, { mask, sensitiveValues: [...maskedValues], screenshot: inspection.screenshot }),
+            : await inspectPage(page, { mask: masker, sensitiveValues: [...maskedValues], screenshot: inspection.screenshot }),
         )
       }
 
-      this.emitFinished(runId, this.recordOutcome(runId, mask(output), controller.signal))
+      this.emitFinished(runId, this.recordOutcome(runId, maskOutput(output), controller.signal))
     } catch (error) {
       if (controller.signal.aborted) {
         this.deps.runs.updateStatus(runId, endingOf(controller.signal))

@@ -5,6 +5,7 @@ import { TimestampSchema } from "./TimestampSchema"
 import { AssertionEvaluationSchema } from "./AssertionEvaluationSchema"
 import { BrowserStepResultSchema } from "./BrowserStepResultSchema"
 import { ExtractorOutcomeSchema } from "./ExtractorOutcomeSchema"
+import { FailureKindSchema } from "./FailureKindSchema"
 import { HttpAttemptSchema } from "./HttpAttemptSchema"
 import { ScriptOutcomeSchema } from "./ScriptOutcomeSchema"
 import { SentCookieSchema } from "./SentCookieSchema"
@@ -37,6 +38,8 @@ export const RunResultSchema = z
     request: RunJsonValueSchema.nullable().optional(),
     response: RunJsonValueSchema.nullable().optional(),
     error: z.string().nullable().optional(),
+    // Only where masking a secret changed words of `error` that its kind is read from.
+    errorKind: FailureKindSchema.optional(),
     // Configured `expectedStatus` (http-request), echoed back so a matched
     // negative test (e.g. a passed node showing a 409) is legible without
     // cross-referencing the node's config.
