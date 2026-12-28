@@ -341,8 +341,11 @@ describe("McpLauncher and what listens on the app's port", () => {
 
   it("asks again on an open session, so what takes the port after the app gets nothing", async () => {
     await host.start()
+    const streams = vi.spyOn(host as unknown as { handleSessionStream: (id: string, req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> }, "handleSessionStream")
     const client = await connectAgent({ startApp: () => void host.start() })
     await client.callTool({ name: "server_info", arguments: {} })
+    // Stopped while the stream is still being opened, the session never tries it again.
+    await expect.poll(() => streams.mock.calls.some(([, req, res]) => req.method === "GET" && res.headersSent)).toBe(true)
     const { port } = host.getConfig()!
     await host.stop()
     const other = await otherProgram((_, res) => res.end("{}"), port)
@@ -370,6 +373,20 @@ function holdCalls(domain: string): { reached: () => number; release: () => void
     return dispatch(request, options)
   })
   return { reached: () => reached, release }
+}
+
+/** Keeps the app's next proof back until `answer` is called. */
+function holdNextProof(): { asked: Promise<void>; answer: () => void } {
+  const hosted = host as unknown as { prove: (...args: unknown[]) => void }
+  const prove = hosted.prove.bind(host)
+  let answer = (): void => undefined
+  const asked = new Promise<void>((resolve) => {
+    vi.spyOn(hosted, "prove").mockImplementationOnce((...args) => {
+      answer = () => prove(...args)
+      resolve()
+    })
+  })
+  return { asked, answer: () => answer() }
 }
 
 /** The app's next proof is given only after `ms`. */
@@ -400,6 +417,48 @@ describe("McpLauncher and an app that is slow, or a call given up", () => {
     expect(text(late)).toMatch(/did not answer on port \d+ within 0\.2 seconds, so this call was not sent/)
     expect(sessions).not.toHaveBeenCalled()
     expect(written.isError, text(written)).toBeFalsy()
+  })
+
+  it("allows 30 seconds for a proof on an open session", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => undefined })
+    const call = (): Promise<unknown> => client.callTool({ name: "server_info", arguments: {} })
+    await call()
+    // Made-up time for the timers only; the connections stay real.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const slow = holdNextProof()
+      const answered = call()
+      await slow.asked
+      await vi.advanceTimersByTimeAsync(29_000)
+      slow.answer()
+      expect(await answered).not.toMatchObject({ isError: true })
+
+      const never = holdNextProof()
+      const failed = call()
+      await never.asked
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(text(await failed)).toContain("within 30 seconds")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the warning on a write whose session another call gave up", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => undefined })
+    const made = await client.callTool({ name: "workspaces_create", arguments: { name: "Shop" } })
+    const { workspaceId } = JSON.parse(text(made)) as { workspaceId: string }
+    const write = holdCalls("projects")
+    const running = client.callTool({ name: "projects_create", arguments: { workspaceId, name: "Held" } })
+    await expect.poll(write.reached).toBe(1)
+
+    await host.regenerateToken()
+    await client.callTool({ name: "workspaces_list", arguments: {} })
+    const written = await running
+    write.release()
+
+    expect(text(written)).toContain("it may or may not have run")
   })
 
   it("leaves a session whose proof is late once the app has moved", async () => {
