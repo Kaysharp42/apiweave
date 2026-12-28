@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createHmac, randomBytes } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import http from "node:http"
-import type { AddressInfo } from "node:net"
+import net, { type AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -55,7 +55,9 @@ afterEach(async () => {
 })
 
 /** An agent connected to a launcher over an in-memory pair, as an agent is over stdio. */
-async function connectAgent(options: { startApp?: () => void; startTimeoutMs?: number; name?: string } = {}): Promise<Client> {
+async function connectAgent(
+  options: Partial<Omit<ConstructorParameters<typeof McpLauncher>[0], "agent" | "dataDir">> & { name?: string } = {},
+): Promise<Client> {
   const { name = "launcher-test-agent", ...launcherOptions } = options
   const [agentSide, launcherSide] = InMemoryTransport.createLinkedPair()
   launcher = new McpLauncher({ agent: launcherSide as never, dataDir, retryIntervalMs: 20, ...launcherOptions })
@@ -179,7 +181,7 @@ describe("McpLauncher", () => {
     const result = await client.callTool({ name: "server_info", arguments: {} })
 
     expect(result.isError).toBe(true)
-    expect(text(result)).toMatch(/did not start its MCP server.*Settings → MCP server is on/)
+    expect(text(result)).toMatch(/did not start its MCP server.*Open APIWeave and check that Settings → MCP server is on/)
   })
 
   it("says the app has to be opened once when it has never recorded how to start", async () => {
@@ -216,11 +218,20 @@ function expectNothingGiven(received: string): void {
   expect(received).not.toMatch(/authorization|server_info|clientInfo/i)
 }
 
-/** What the app itself would answer on this port, so a test fails only by the one thing its answer gets wrong. */
+/** What the app itself would answer here, so a test fails only by the one thing its answer gets wrong. */
 function rightProof(req: http.IncomingMessage): string {
   const nonce = new URL(req.url!, "http://app").searchParams.get("nonce")!
-  return JSON.stringify({ proof: mcpProof(savedToken(), nonce, req.socket.localPort!) })
+  const { localPort, remoteAddress, remotePort } = req.socket
+  return JSON.stringify({ proof: mcpProof(savedToken(), nonce, localPort!, { address: remoteAddress!, port: remotePort! }) })
 }
+
+describe("mcpProof", () => {
+  it("names a client on IPv4 the same whichever way its address is written", () => {
+    const proof = (address: string): string => mcpProof("token", "nonce", 1, { address, port: 2 })
+    expect(proof("::ffff:127.0.0.1")).toBe(proof("127.0.0.1"))
+    expect(proof("127.0.0.2")).not.toBe(proof("127.0.0.1"))
+  })
+})
 
 describe("McpLauncher and what listens on the app's port", () => {
   it.each<[string, http.RequestListener]>([
@@ -228,7 +239,11 @@ describe("McpLauncher and what listens on the app's port", () => {
     ["a wrong proof", (_, res) => res.end(JSON.stringify({ proof: "0".repeat(64) }))],
     ["a redirect", (req, res) => res.writeHead(302, { location: "/mcp" }).end(rightProof(req))],
     ["too long an answer", (req, res) => res.end(rightProof(req) + " ".repeat(2000))],
-    ["an answer that comes too late", (req, res) => void setTimeout(() => res.end(rightProof(req)), 6_000)],
+    ["an answer that comes too late", (req, res) => {
+      // Made while the connection is still there to be named.
+      const proof = rightProof(req)
+      setTimeout(() => res.end(proof), 6_000)
+    }],
     ["the 404 of an app that cannot give one", (_, res) => res.writeHead(404).end(JSON.stringify({ error: "not_found" }))],
   ])("gives nothing to a program that answers with %s, and starts the app", async (_, answer) => {
     await appRanBefore()
@@ -259,6 +274,48 @@ describe("McpLauncher and what listens on the app's port", () => {
     expectNothingGiven(other.received())
   })
 
+  it.each<[string, (launcher: net.Socket) => { localAddress: string; localPort: number } | object]>([
+    ["from a port of its own", () => ({})],
+    // Only Linux lets a program use every 127.x address without setting it up.
+    ...(process.platform === "linux"
+      ? [["from another address under the launcher's port number", (socket: net.Socket) => ({ localAddress: "127.0.0.2", localPort: socket.remotePort! })] as const]
+      : []),
+  ])("gives nothing to a program that keeps the connection, leaves the port and asks the app on it %s", async (_, from) => {
+    await appRanBefore()
+    let received = ""
+    let connection: net.Socket | undefined
+    const holder = net.createServer((socket) => {
+      connection = socket
+      socket.on("error", () => undefined)
+      socket.on("data", async (chunk) => {
+        const first = received === ""
+        received += String(chunk)
+        if (!first) return
+        const path = received.split(" ")[1]!
+        // Stops listening at once; this connection stays, and the port is the app's to take.
+        holder.close()
+        host = new McpHost({ router, tokenFilePath: join(dataDir, MCP_TOKEN_FILE), version: "test", preferredPort: port })
+        await host.start()
+        http.get({ host: "127.0.0.1", port, path, agent: false, ...from(socket) }, (answer) => {
+          let body = ""
+          answer.on("data", (part) => (body += String(part)))
+          answer.on("end", () => socket.write(`HTTP/1.1 200 OK\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`))
+        })
+      })
+    })
+    await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve))
+    const port = (holder.address() as AddressInfo).port
+    saveTokenInfo(join(dataDir, MCP_TOKEN_FILE), { token: savedToken(), port })
+    const client = await connectAgent({ startApp: () => undefined })
+
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+    connection?.destroy()
+
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(host.getConfig()!.port).toBe(port)
+    expectNothingGiven(received)
+  })
+
   it("asks again on an open session, so what takes the port after the app gets nothing", async () => {
     await host.start()
     const client = await connectAgent({ startApp: () => void host.start() })
@@ -276,25 +333,138 @@ describe("McpLauncher and what listens on the app's port", () => {
   })
 })
 
+/** Holds back every answer to the calls of one domain until released. */
+function holdCalls(domain: string): { reached: () => number; release: () => void } {
+  const dispatch = router.dispatch.bind(router)
+  let reached = 0
+  let release = (): void => undefined
+  const released = new Promise<void>((resolve) => (release = resolve))
+  vi.spyOn(router, "dispatch").mockImplementation(async (request, options) => {
+    if (request.domain === domain) {
+      reached += 1
+      await released
+    }
+    return dispatch(request, options)
+  })
+  return { reached: () => reached, release }
+}
+
+/** The app's next proof is given only after `ms`. */
+function slowNextProof(ms: number): void {
+  const hosted = host as unknown as { prove: (...args: unknown[]) => void }
+  const prove = hosted.prove.bind(host)
+  vi.spyOn(hosted, "prove").mockImplementationOnce((...args) => void setTimeout(() => prove(...args), ms))
+}
+
+describe("McpLauncher and an app that is slow, or a call given up", () => {
+  it("fails only the call whose proof is late, and leaves the write that is running", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => undefined, openProofTimeoutMs: 200 })
+    await client.callTool({ name: "server_info", arguments: {} })
+    const made = await client.callTool({ name: "workspaces_create", arguments: { name: "Shop" } })
+    const { workspaceId } = JSON.parse(text(made)) as { workspaceId: string }
+    const write = holdCalls("projects")
+    const running = client.callTool({ name: "projects_create", arguments: { workspaceId, name: "Held" } })
+    await expect.poll(write.reached).toBe(1)
+    const sessions = vi.spyOn(host as unknown as { handleSessionRequest: () => void }, "handleSessionRequest")
+    slowNextProof(600)
+
+    const late = await client.callTool({ name: "workspaces_list", arguments: {} })
+    write.release()
+    const written = await running
+
+    expect(late.isError).toBe(true)
+    expect(text(late)).toMatch(/did not answer on port \d+ within 0\.2 seconds, so this call was not sent/)
+    expect(sessions).not.toHaveBeenCalled()
+    expect(written.isError, text(written)).toBeFalsy()
+  })
+
+  it("leaves a session whose proof is late once the app has moved", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => undefined, openProofTimeoutMs: 200 })
+    await client.callTool({ name: "server_info", arguments: {} })
+    const { port } = host.getConfig()!
+    await host.stop()
+    await otherProgram(() => undefined, port)
+    // The app finds its port taken, picks another and records it.
+    await host.start()
+
+    await client.callTool({ name: "server_info", arguments: {} })
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(host.getConfig()!.port).not.toBe(port)
+  })
+
+  it("does not begin again for a read it gave up on closing", async () => {
+    await host.start()
+    const startApp = vi.fn()
+    const client = await connectAgent({ startApp })
+    await client.callTool({ name: "server_info", arguments: {} })
+    const sessions = vi.spyOn(host as unknown as { handleInitialize: () => void }, "handleInitialize")
+    const read = holdCalls("workspaces")
+    void client.callTool({ name: "workspaces_list", arguments: {} }).catch(() => undefined)
+    await expect.poll(read.reached).toBe(1)
+
+    await launcher!.close()
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    read.release()
+
+    expect(sessions).not.toHaveBeenCalled()
+    expect(host.getSessionCount()).toBe(0)
+    expect(startApp).not.toHaveBeenCalled()
+  })
+
+  it("gives up on an app that never answers its initialize", async () => {
+    await appRanBefore()
+    await otherProgram((req, res) => void (req.url!.startsWith("/mcp/proof") ? res.end(rightProof(req)) : undefined))
+    const client = await connectAgent({ startApp: () => undefined, requestTimeoutMs: 200 })
+
+    const result = await client.callTool({ name: "server_info", arguments: {} })
+
+    expect(text(result)).toBe("APIWeave did not answer within 0.2 seconds.")
+  })
+
+  it("closes although the app never answers the goodbye", async () => {
+    await host.start()
+    const client = await connectAgent({ startApp: () => undefined, requestTimeoutMs: 200 })
+    await client.callTool({ name: "server_info", arguments: {} })
+    vi.spyOn(host as unknown as { handleSessionStream: () => Promise<void> }, "handleSessionStream").mockImplementation(
+      () => new Promise(() => undefined),
+    )
+
+    await expect(launcher!.close()).resolves.toBeUndefined()
+  })
+})
+
 describe("McpHost's proof", () => {
-  async function ask(port: number, nonce: string, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
+  interface Answer {
+    status: number
+    body: unknown
+    /** The port the question was asked from. */
+    from: number
+  }
+
+  async function ask(port: number, nonce: string, headers: Record<string, string> = {}): Promise<Answer> {
     return new Promise((resolve, reject) => {
       http
-        .get(`http://127.0.0.1:${port}/mcp/proof?nonce=${nonce}`, { headers }, (res) => {
+        .get(`http://127.0.0.1:${port}/mcp/proof?nonce=${nonce}`, { headers, agent: false }, (res) => {
+          const from = res.socket.localPort!
           let body = ""
           res.on("data", (chunk) => (body += String(chunk)))
-          res.on("end", () => resolve({ status: res.statusCode!, body: JSON.parse(body) }))
+          res.on("end", () => resolve({ status: res.statusCode!, body: JSON.parse(body), from }))
         })
         .on("error", reject)
     })
   }
 
-  it("needs no token, covers the port it listens on, and answers only this computer's own names", async () => {
+  it("needs no token, covers both ends of the connection, and answers only this computer's own names", async () => {
     const { token, port } = await host.start()
     const nonce = randomBytes(32).toString("hex")
-    const proof = createHmac("sha256", token).update(`apiweave-mcp-proof-v1\n${nonce}\n${port}`).digest("hex")
 
-    expect(await ask(port, nonce)).toEqual({ status: 200, body: { proof } })
+    const { status, body, from } = await ask(port, nonce)
+    const said = `apiweave-mcp-proof-v2\n["${nonce}",${port},"127.0.0.1",${from}]`
+    expect({ status, body }).toEqual({ status: 200, body: { proof: createHmac("sha256", token).update(said).digest("hex") } })
     expect((await ask(port, nonce, { host: "elsewhere.example" })).status).toBe(403)
     expect((await ask(port, nonce, { origin: "http://elsewhere.example" })).status).toBe(403)
     for (const wrong of ["", nonce.slice(2), `${nonce}00`, nonce.repeat(100), "z".repeat(64)]) {

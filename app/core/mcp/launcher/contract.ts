@@ -52,13 +52,23 @@ export interface McpLaunchCommand {
   readonly args: readonly string[]
 }
 
+/** The client's end of one connection, as `net.Socket` names it. */
+export interface ClientEnd {
+  readonly address: string
+  readonly port: number
+}
+
 /**
- * The app's answer to a nonce: that it knows the token, and on which port it
- * listens, so an answer passed on from another port does not match. The label
- * keeps the value from standing for anything else.
+ * The app's answer to a nonce: that it knows the token, on which port it listens
+ * and whom it is talking to. So an answer fetched over any other connection does
+ * not match. The label keeps the value from standing for anything else.
  */
-export function mcpProof(token: string, nonce: string, port: number): string {
-  return createHmac("sha256", token).update(`apiweave-mcp-proof-v1\n${nonce}\n${port}`).digest("hex")
+export function mcpProof(token: string, nonce: string, port: number, client: ClientEnd): string {
+  // An IPv6 socket names an IPv4 address in a second way.
+  const address = client.address.replace(/^::ffff:/i, "")
+  // As a JSON list, no two different sets of values give the same bytes.
+  const said = JSON.stringify([nonce, port, address, client.port])
+  return createHmac("sha256", token).update(`apiweave-mcp-proof-v2\n${said}`).digest("hex")
 }
 
 export function readCatalog(filePath: string): McpCatalog | null {

@@ -282,8 +282,10 @@ export class McpHost {
     const nonce = url.searchParams.get("nonce")
     if (nonce === null || !PROOF_NONCE.test(nonce)) return json(res, 400, { error: "invalid_nonce" })
     if (this.info === null) return json(res, 503, { error: "stopping" })
-    // The port this server listens on, never one the request names.
-    json(res, 200, { proof: mcpProof(this.info.token, nonce, this.info.port) })
+    const { remoteAddress: address, remotePort: port } = req.socket
+    if (address === undefined || port === undefined) return void res.destroy()
+    // The port this server listens on and the client it sees, never ones the request names.
+    json(res, 200, { proof: mcpProof(this.info.token, nonce, this.info.port, { address, port }) })
   }
 
   /**

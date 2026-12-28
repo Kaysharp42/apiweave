@@ -10,7 +10,8 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
 
 - The bridge is disabled until you enable it in the desktop app.
 - It binds only to `127.0.0.1`; it is never exposed on a LAN or public address.
-- Every request requires the per-install MCP access token.
+- Every request requires the per-install MCP access token, except the one that
+  asks the app for its proof.
 - Requests must name the server by its own address: a `Host` header other than
   `127.0.0.1:<port>` or `localhost:<port>` is refused, and browser-originated
   requests are accepted only from APIWeave or a loopback origin. Together these
@@ -101,7 +102,8 @@ The launcher removes that ordering: the agent starts it, so it is always there.
 - **It signs in only to APIWeave itself.** Before each request the app proves,
   on the same connection, that it knows the token. Another program on the port
   is sent neither the token nor the call. If the launcher says that what answers
-  cannot prove it, quit APIWeave and open it again.
+  cannot prove it, quit APIWeave and open it again. A call whose proof does not
+  come in time is not sent either, and the agent is told to try again.
 - **It reconnects.** A session the app closed, because it was idle or because
   APIWeave restarted, is reopened on the next request, along with the agent's
   resource subscriptions. A read is retried on the new session. A write is not
