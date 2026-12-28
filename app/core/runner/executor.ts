@@ -514,6 +514,8 @@ export interface NodeResult {
     readonly responseSizeBytes?: number
     /** Stream nodes: milliseconds from open to close. */
     readonly duration?: number
+    /** SOAP only: the Fault that the answer holds. */
+    readonly fault?: SoapFault
   }
   readonly mergedByOther?: boolean
   readonly startedAt?: string

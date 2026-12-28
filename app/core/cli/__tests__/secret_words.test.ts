@@ -16,7 +16,7 @@ import type { FinishedRun } from "../program"
  * show `<SECRET>`.
  */
 
-const WORDS = ["test", "status", "fail", "node", "passed", "true", "null", "run"]
+const WORDS = ["test", "status", "fail", "node", "passed", "true", "null", "run", "body", "error", "response", "results", "nodeId", "string", "equals", "check", "wf_child"]
 const ELSEWHERE = "zq9-occurs-nowhere"
 /** Every word, as text a person wrote and a tested system sends. */
 const SAID = WORDS.join(" ")
@@ -68,7 +68,7 @@ function project(): string {
         start,
         request("ask", {
           extractors: { found: "response.body.status" },
-          scripts: { postResponse: `console.log(${JSON.stringify(SAID)}); aw.test(${JSON.stringify(SAID)}, () => {}); aw.test("breaks", () => { throw new Error(${JSON.stringify(SAID)}) })` },
+          scripts: { postResponse: `const said = aw.variables.get("said"); console.log(said); aw.test(said, () => {}); aw.test("breaks", () => { throw new Error(said) })` },
         }),
         { nodeId: "check", type: "assertion", ...at, config: { assertions: [{ source: "prev", path: "response.body.status", operator: "equals", expectedValue: "something else" }] } },
         { nodeId: "call", type: "workflow", ...at, config: { targetWorkflowId: "wf_child" } },
@@ -199,6 +199,18 @@ describe("a run whose secret is a word the program uses", () => {
     const call = results(got).find((result) => result.nodeId === "call")!
     expect(got.stored.map((entry) => entry.runId)).toContain(call.subWorkflow!.runId)
   }, 30_000)
+
+  it("names a step without a label by its id, also when the secret is that id", async () => {
+    expect((await run("check")).junit).toContain('name="check"')
+  }, 30_000)
+
+  // SAID is in labels and names, which no step reads, so only the report's own masking hides it.
+  it("leaves a secret out of every report of a load run", async () => {
+    const flags = ["--workflow", "wf_main", "--concurrency", "2", "-n", "3"]
+    const reports = (outcome: Outcome): string => outcome.printed + outcome.junit + outcome.html
+    expect(reports(await run(ELSEWHERE, ...flags))).toContain(SAID)
+    expect(reports(await run(SAID, ...flags))).not.toContain(SAID)
+  }, 60_000)
 
   it.each(WORDS)("makes the same load run with the secret %s", async (word) => {
     const flags = ["--workflow", "wf_main", "--concurrency", "2", "-n", "3"]

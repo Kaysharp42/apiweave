@@ -732,6 +732,47 @@ describe("RunScheduler", () => {
       expect(run?.resolvedSecrets).toEqual([{ name: "script_key", scopeType: "workspace", resolved: true }])
     })
 
+    it("masks what reaches events and history while a run and its called run are going on", async () => {
+      const ws = seedWorkspace()
+      const echo = await startEchoServer()
+      const flow = (name: string, ...middle: { nodeId: string; type: string; config: object }[]) => {
+        const nodes = [{ nodeId: "start", type: "start", config: {} }, ...middle, { nodeId: "end", type: "end", config: {} }]
+        return workflows.create({
+          workspaceId: ws,
+          name,
+          nodes: nodes.map((node) => ({ ...node, position: { x: 0, y: 0 } })) as never,
+          edges: nodes.slice(1).map((node, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: node.nodeId })),
+        }).workflowId
+      }
+      // The answer echoes the secret, and so does the failure's text.
+      const ask = (nodeId: string) => ({
+        nodeId,
+        type: "http-request",
+        config: {
+          method: "GET",
+          url: `http://127.0.0.1:${echo.port}/issue`,
+          headers: [{ key: "X-Api-Token", value: "{{secrets.api_token}}" }],
+          scripts: { postResponse: 'throw new Error(aw.secrets.get("api_token"))' },
+          continueOnFail: true,
+        },
+      })
+      const child = flow("called", ask("inner"))
+      const parent = flow("caller", ask("outer"), { nodeId: "call", type: "workflow", config: { targetWorkflowId: child } })
+
+      const seen: unknown[] = []
+      const scheduler = makeScheduler({
+        // Each event, and the run as it is stored at that moment.
+        emitProgress: (runId, event) => seen.push(event, runs.getById(runId)),
+        resolveSecret: async () => ({ plaintext: SECRET, scopeType: "workspace" }),
+      })
+      await scheduler.whenFinished(scheduler.enqueue({ workspaceId: ws, workflowId: parent }))
+      echo.close()
+
+      const steps = seen.flatMap((entry) => (entry as { results?: { nodeId: string }[] }).results ?? []).map((result) => result.nodeId)
+      expect(steps).toEqual(expect.arrayContaining(["outer", "inner"]))
+      expectNoSecret(seen)
+    })
+
     it("masks a called workflow's failure before cutting it to fit the caller's error", async () => {
       const ws = seedWorkspace()
       const target = await startAuthServer((_request, response) => response.end("ok"))

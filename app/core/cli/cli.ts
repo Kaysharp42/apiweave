@@ -55,7 +55,7 @@ import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from 
 import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
 import { MAX_LOAD_ITERATIONS, assertLoadable, buildLoadRun, startLoadRun } from "../runner/load"
 import { generateId } from "../id"
-import { createSecretMasker } from "../runner/secret_masker"
+import { createSecretMasker, type SecretMasker } from "../runner/secret_masker"
 import { maskOwn, ReportFrameShape, ReportInputShape, StoredRunShape } from "../runner/run_mask"
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
@@ -216,9 +216,10 @@ export async function runCli(argv: readonly string[], io: CliIo, program: CliPro
   }
   try {
     const secrets = collectSecrets(options, io.env)
-    mask = createSecretMasker(secrets.values())
+    const masker = createSecretMasker(secrets.values())
+    mask = masker
     io.onMask?.(mask)
-    const code = await execute(options, secrets, io, mask, program)
+    const code = await execute(options, secrets, io, masker, program)
     if (io.stop?.aborted !== true) return code
     io.stderr.write(logText`${program.name}: stopped early; the reports hold what ran until then\n`)
     return EXIT_FAILED
@@ -500,7 +501,7 @@ interface CliImport {
   readonly notes: readonly string[]
 }
 
-async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>, io: CliIo, mask: <T>(value: T) => T, program: CliProgram): Promise<number> {
+async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>, io: CliIo, mask: SecretMasker, program: CliProgram): Promise<number> {
   // A directory is a workspace repository, read as files; anything else is one JSON file.
   const repository = isDirectory(options.file) ? await readRepository(options.file) : undefined
   const bundle = repository === undefined ? readJson(options.file) : undefined
@@ -627,7 +628,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     // Asked for once the runs are over, and read once: the evidence writer masks run by run.
     const knownIds = (): ReadonlySet<string> => new Set([
       ...repos.workflows.listByWorkspace(workspaceId, true).items.flatMap((workflow) => [workflow.workflowId, ...workflow.nodes.map((node) => node.nodeId)]),
-      ...repos.runs.listByWorkspace(workspaceId).items.map((run) => run.runId),
+      // Without their results: all of them at once are too much for the memory.
+      ...repos.runs.listRunSummaries(workspaceId, {}, undefined, 1_000_000_000).items.map((run) => run.runId),
     ])
     const own = <T>(value: T, shape: Parameters<typeof maskOwn>[2]): T => maskOwn({ mask, ids: (ids ??= knownIds()) }, value, shape)
     const frameOf = (plan: readonly PlannedWorkflow[]): ReportFrame => own<ReportFrame>({

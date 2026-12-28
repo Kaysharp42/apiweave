@@ -1,8 +1,10 @@
+import { status as grpcStatus } from "@grpc/grpc-js"
 import { z } from "zod"
 import type { RunEvent } from "@shared/types/RunProgressEvent"
 import type { RunResult } from "@shared/types/RunResult"
 import type { SentFormField } from "@shared/types/SentFormField"
 import type { SentRequest } from "@shared/types/SentRequest"
+import type { SoapFault } from "@shared/types/SoapFault"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BrowserStepResultSchema } from "@shared/zod-schemas/BrowserStepResultSchema"
 import { HttpMethodSchema } from "@shared/zod-schemas/HttpMethodSchema"
@@ -16,7 +18,7 @@ import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import type { ExecutorOutput, ExecutorProgressEvent, NodeResult } from "./executor"
 import type { ReportFrame, ReportInput, ReportOrigin, SingleReportInput, WorkflowNotRun } from "./reporters"
-import { freeName, holdsData } from "./secret_masker"
+import { freeName, holdsData, type SecretMasker } from "./secret_masker"
 import { errorKind } from "./stored_error"
 
 /*
@@ -27,15 +29,16 @@ import { errorKind } from "./stored_error"
  * person's or a tested system's, and is masked names and all.
  */
 
-/** Fields that hold the id of a node, a run or a workflow. */
-const ID_FIELD = /Ids?$|^(?:source|target|failedNodes)$/
+/** The fields that hold the id of a node, a run or a workflow. An edge's two ends are two more. */
+const ID_FIELDS = new Set(["nodeId", "runId", "workflowId", "parentRunId", "parentId", "sourceNodeId", "producerNodeId", "targetWorkflowId", "resumeFromRunId", "resumeFromNodeIds", "failedNodes"])
+/** Ids of files, which only the program makes and writes. */
+const FILE_IDS = new Set(["screenshotArtifactId", "footageArtifactId"])
 /** Records whose names are node ids. The names of every other record are somebody's. */
 const KEYED_BY_ID = new Set(["nodeStatuses", "firstFailures"])
 
-type Mask = <T>(value: T, data?: boolean) => T
-
 interface Masking {
-  readonly mask: Mask
+  // The run's own masker, and not any function: what is not of our shapes may hold a secret that is a number.
+  readonly mask: SecretMasker
   /** The ids of this workflow and run, which alone stay where an id belongs. */
   readonly ids: ReadonlySet<string>
 }
@@ -48,6 +51,12 @@ export function maskOwn<T>({ mask, ids }: Masking, value: T, shape: z.ZodType): 
 function isFixedWord(shape: unknown, value: unknown): boolean {
   if (shape instanceof z.ZodLiteral) return shape.values.has(value as string)
   return shape instanceof z.ZodEnum && shape.options.includes(value as string)
+}
+
+/** Whether a text is the program's where it stands: a fixed word, or an id that it knows. */
+function isOurs(value: string, shape: z.ZodType, key: string, under: string, ids: ReadonlySet<string>): boolean {
+  if (FILE_IDS.has(key) || isFixedWord(shape, value)) return true
+  return ids.has(value) && (ID_FIELDS.has(key) || (under === "edges" && (key === "source" || key === "target")))
 }
 
 /** Which of a union's shapes `value` has. */
@@ -65,7 +74,7 @@ function walk(value: unknown, shape: z.ZodType, key: string, under: string, mask
   if (shape instanceof z.ZodOptional || shape instanceof z.ZodNullable || shape instanceof z.ZodDefault) {
     return walk(value, shape.unwrap() as z.ZodType, key, under, masking)
   }
-  if (typeof value === "string" && (isFixedWord(shape, value) || (ID_FIELD.test(key) && masking.ids.has(value)))) return value
+  if (typeof value === "string" && isOurs(value, shape, key, under, masking.ids)) return value
   if (shape instanceof z.ZodUnion) {
     const option = optionOf(shape, value)
     if (option !== undefined) return walk(value, option, key, under, masking)
@@ -130,9 +139,11 @@ const Response = z.object({
   body: z.unknown(),
   headers: z.unknown(),
   statusCode: z.number(),
-  status: z.string(),
+  // A gRPC status by name, made from its code.
+  status: z.enum(Object.keys(grpcStatus).filter((name) => Number.isNaN(Number(name)))),
   statusMessage: z.string(),
   trailers: z.unknown(),
+  fault: z.object({ code: z.string(), reason: z.string() } satisfies Fields<SoapFault>),
   truncated: z.boolean(),
   bodyEncoding: z.literal("base64"),
   responseSizeBytes: z.number(),
@@ -164,8 +175,6 @@ export const StoredRunShape = RunSchema.extend({
 })
 
 export const ProgressEventShape = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("run.started"), runId: z.string() } satisfies Fields<Extract<RunEvent, { kind: "run.started" }>>),
-  z.object({ kind: z.literal("run.finished"), runId: z.string(), status: words<Extract<RunEvent, { kind: "run.finished" }>["status"]>({ completed: true, failed: true, cancelled: true, interrupted: true }) } satisfies Fields<Extract<RunEvent, { kind: "run.finished" }>>),
   z.object({ kind: z.literal("node.status"), runId: z.string(), nodeId: z.string(), ...nodeStatus } satisfies Fields<NodeStatusEvent>),
   z.object({ kind: z.literal("node.result"), runId: z.string(), nodeId: z.string(), result: Result } satisfies Fields<Extract<ExecutorProgressEvent, { kind: "node.result" }>>),
 ])

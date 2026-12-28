@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import type { TLSSocket } from "node:tls"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ArtifactFiles } from "../artifact_files"
+import { generateId } from "../../id"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
@@ -100,11 +101,11 @@ beforeEach(() => {
   fs.writeFileSync(path.join(dir, "web.json"), JSON.stringify({ workflow }))
 })
 
-async function run(argv: readonly string[], stop?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
+async function run(argv: readonly string[], stop?: AbortSignal, secrets: Readonly<Record<string, string>> = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = ""
   let stderr = ""
   const code = await runCli(argv, {
-    env: { APIWEAVE_SECRET_TEST_PASSWORD: PASSWORD },
+    env: { APIWEAVE_SECRET_TEST_PASSWORD: PASSWORD, ...secrets },
     cwd: dir,
     stdout: { write: (text: string) => (stdout += text) },
     stderr: { write: (text: string) => (stderr += text) },
@@ -241,6 +242,45 @@ describe("apiweave run with browser steps", () => {
       ),
     ]
     for (const text of everything) expect(text).not.toContain(PASSWORD)
+  })
+
+  // No step reads the secret, so what the store holds still has it: it is masked when it is read for the reports.
+  it("leaves a secret out of the evidence of a called workflow and of the step names", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) context.skip()
+    const hidden = "zq9-held-by-a-person"
+    heading = hidden
+    const at = { position: { x: 0, y: 0 } }
+    const { workflow: web } = JSON.parse(fs.readFileSync(path.join(dir, "web.json"), "utf8")) as { workflow: { name: string; nodes: { label?: string }[] } }
+    const called = { ...web, name: `${hidden} login`, nodes: web.nodes.map((node) => ({ ...node, ...(node.label === undefined ? {} : { label: `${hidden} ${node.label}` }) })) }
+    const nodes = [
+      { nodeId: "start", type: "start", ...at },
+      { nodeId: "call", type: "workflow", label: "call", ...at, config: { targetWorkflowId: "wf_web" } },
+      { nodeId: "end", type: "end", ...at },
+    ]
+    const caller = { ...web, workflowId: "wf_top", name: "Top", nodes, edges: nodes.slice(1).map((node, index) => ({ edgeId: `c${index}`, source: nodes[index]!.nodeId, target: node.nodeId })) }
+    fs.writeFileSync(path.join(dir, "calls.aweproject"), JSON.stringify({
+      schemaVersion: "2.0",
+      type: "aweproject",
+      project: { projectId: "prj", name: "Calls", workflowOrder: [{ workflowId: "wf_top", order: 0, enabled: true, continueOnFail: true }] },
+      workflows: [caller, called],
+      environments: [],
+      secretReferences: [],
+      metadata: { exportedAt: "2026-10-07T00:00:00.000Z", schemaVersion: "2.0", workflowCount: 2, environmentCount: 0, secretReferenceCount: 0 },
+    }))
+
+    const got = await run(
+      ["run", "calls.aweproject", "--workflow", "wf_top", "--browser", channel!, "--var", `BASE_URL=${baseUrl}`, "--var", "TEST_EMAIL=ada@example.com", "--evidence-dir", "evidence", "-r", "cli,junit,html", "--reporter-junit-export", "junit.xml", "--reporter-html-export", "report.html"],
+      undefined,
+      // The second is the start of every id made these days: the called run is still found by its id.
+      { APIWEAVE_SECRET_HIDDEN: hidden, APIWEAVE_SECRET_ID_START: generateId().slice(0, 4) },
+    )
+
+    expect(got.stderr).toBe("")
+    const evidence = fs.readdirSync(path.join(dir, "evidence"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".aria.yml"))
+    expect(evidence).not.toHaveLength(0)
+    const written = [got.stdout, ...["junit.xml", "report.html", ...evidence.map((file) => path.join("evidence", file))].map((file) => fs.readFileSync(path.join(dir, file), "utf8"))].join("\n")
+    expect(written).toContain("<SECRET> login")
+    expect(written).not.toContain(hidden)
   })
 
   it("writes every iteration's screenshots, past the app's run history limit, and leaves no temporary files", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
