@@ -731,7 +731,7 @@ export const versionHistoryChapter: TutorialChapter = {
       ],
       durationMinutes: 7,
       prerequisites: [
-        "Node.js 22.14 or later on the CI machine (on the 23 line, 23.6 or later).",
+        "Node.js 22.15 or later on the CI machine (on the 23 line, 23.10 or later).",
         "A checkout of a repository that holds a workspace.",
       ],
       steps: [

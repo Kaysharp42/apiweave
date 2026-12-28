@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { isSupportedNode, LOWEST_NODE } from "../cli/node_version"
 import { initDatabase } from "../db"
 import { resolveDatabasePath } from "../db/connection"
 import { backupsDirectory, cleanUpDatabase } from "../db/maintenance"
@@ -85,6 +86,8 @@ function keepPrivate(dataDir: string): void {
 export async function startHost(options: HostOptions): Promise<Host> {
   // Refused before anything is written.
   localhostName(options.name)
+  // Older ones would start, then leave every network setting unapplied.
+  if (!isSupportedNode()) throw new Error(`A host needs ${LOWEST_NODE}; this is Node.js ${process.versions.node}.`)
   const dataDir = path.resolve(options.dataDir)
   const isNewProfile = !existsSync(resolveDatabasePath(dataDir))
   keepPrivate(dataDir)
