@@ -164,6 +164,9 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
     await visit("settings/updates/whats-new");
     await expect(page.getByRole("heading", { name: /What.s new/ })).toHaveCount(0);
     await visit("settings/browser");
+    // No warning shows before the host has started and closed every browser it offers, which takes as
+    // long as the machine takes: the check is over when it can be asked for again.
+    await expect(page.getByRole("button", { name: "Check again" })).toBeEnabled({ timeout: 0 });
     await page.getByRole("button", { name: /^Browser:/ }).click();
     await page.getByRole("option", { name: /Playwright Firefox/ }).click();
     await expect(page.getByText("Playwright Firefox did not start")).toBeVisible();

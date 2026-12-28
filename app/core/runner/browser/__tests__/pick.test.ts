@@ -1,7 +1,7 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import type { Browser, Page } from "playwright-core"
+import type { Browser, FrameLocator, Page } from "playwright-core"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
@@ -47,7 +47,7 @@ afterAll(async () => {
 })
 
 /** Wait until the recorder has actually entered pick mode in the page. */
-async function waitForPickMode(page: Page): Promise<void> {
+async function waitForPickMode(page: Page | FrameLocator): Promise<void> {
   await page.locator('body[data-pw-cursor="pointer"]').waitFor({ state: "attached" })
 }
 
@@ -118,7 +118,8 @@ describe("pickElement", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     await page.goto(`${base}/frame`)
     const frame = page.frameLocator("iframe")
     const picking = pickElement(page, NO_VALUES)
-    await page.waitForTimeout(300)
+    // A click before pick mode is armed in the frame is an ordinary click, and nothing is ever picked.
+    await waitForPickMode(frame)
     const box = await frame
       .getByRole("row")
       .filter({ has: page.getByText("A02", { exact: true }) })

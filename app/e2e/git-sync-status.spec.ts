@@ -348,6 +348,8 @@ test.describe("git sync status", () => {
     const trigger = page.getByRole("button", { name: "Git accounts — this workspace uses octo-work on github.com" });
     await expect(trigger).toHaveText("OW");
     await trigger.click();
+    // A failure here says the menu is not open; one below says an open menu lacks the account.
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
 
     const github = page.getByRole("region", { name: "GitHub on github.com" });
     await expect(github.getByRole("listitem").filter({ hasText: "octo-work" })).toContainText("This workspace");

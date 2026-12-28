@@ -12,6 +12,7 @@ import type { McpBenchmarkRuntime } from "../harness/types"
 import { AgentBranchGuard } from "../agent_branch_guard"
 import { McpHost } from "../host"
 import { McpLauncher } from "../launcher/launcher"
+import { saveTokenInfo } from "../token-file"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE, readCatalog } from "../launcher/contract"
 
 let dataDir: string
@@ -56,10 +57,17 @@ async function connectAgent(options: { startApp?: () => void; startTimeoutMs?: n
   return agent
 }
 
+/**
+ * The port in the token file of an app that has quit. The one it really served on is free again, so
+ * another test's server may be given it and answer in the app's place; `listen(0)` never gives this one.
+ */
+const NOBODY_LISTENS_PORT = 2
+
 /** The app ran once with MCP on, then quit: its token and catalog are on disk, nothing is listening. */
 async function appRanBefore(): Promise<void> {
-  await host.start()
+  const { token } = await host.start()
   await host.stop()
+  saveTokenInfo(join(dataDir, MCP_TOKEN_FILE), { token, port: NOBODY_LISTENS_PORT })
 }
 
 function text(result: unknown): string {
@@ -92,7 +100,7 @@ describe("McpLauncher", () => {
 
     const result = await client.callTool({ name: "server_info", arguments: {} })
 
-    expect(result.isError).toBeFalsy()
+    expect(result.isError, text(result)).toBeFalsy()
     expect(text(result)).toContain("APIWeave")
     expect(host.getSessionCount()).toBe(1)
     await expect.poll(() => listChanged).toBe(1)
