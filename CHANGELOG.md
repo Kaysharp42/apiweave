@@ -11,8 +11,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
+
+## [1.8.0] — 2026-12-28
+
 ### Added
 
+- **Sign in to another browser.** **Copy sign-in link**, beside **Open in browser** in **Settings › Web interface**, copies a link to paste into another browser or profile on this computer. The link works once, expires after 1 minute and signs that browser in for 30 days. Keep it private.
+- **Open the web interface without signing in, for a while.** In the desktop app, turn off **Require sign-in** in **Settings › Web interface** and confirm. Any browser on this computer then opens the address directly. Sign-in stays required unless you do this. **While it is off, every program on this computer, and on Windows and macOS those of its other users too, can do everything you can in APIWeave: run workflows with your secrets, push to git and run commands as you.** Sign-in is required again when you turn the switch back on, stop the web interface or quit APIWeave. Closing the window to the tray does not end it. See [Skip sign-in temporarily](docs/features/web-interface.md#skip-sign-in-temporarily).
+- **Rest the pointer on the collapsed sidebar to open it**, with the workflow list, over the canvas. It closes when you move away; **Keep open** makes it stay.
 - **A tracked workspace names in its version history settings the workflows that `apiweave run` leaves out.**
 - **A failed check in a run's video leads to the step it read.** A link under the video names the step and goes to it, also inside a called workflow.
 - **A run keeps the request it sent.** The result of an HTTP step has a new **Request** tab with the headers and body as they went out, so a failed test shows them, also when no answer came. HTML and JUnit reports and videos do not include them. Secrets read `<SECRET>`, and so do the values of headers, query parameters and body fields named like a credential, such as `password` or `token`, also when typed as plain text. A count of tokens such as `max_tokens` stays visible. **A credential under any other name cannot be recognised and is now kept in run history, as are the other values of a data row. Use a secret for a credential.** A load run keeps no single request. Run history grows by about the size of the request bodies. See [What a run keeps of a request](docs/features/nodes/http.md#what-a-run-keeps-of-a-request).
@@ -26,7 +35,6 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
 - **Building and testing APIWeave from source needs Node.js 22.22.2 or newer (on the 24 line, 24.15 or newer; 26 or newer).** The test tools do not run on older ones. The desktop app you install is not affected.
 - **The web interface now does everything the desktop window does.** Branches and version history, git accounts, agents and their terminals, recording and re-picking, OAuth sign-in and every Settings page work in the browser too. **If the web interface is on, a browser you signed in can now also push to git, start agents and change settings.** To take that back, turn it off in **Settings › Web interface**, which signs out every browser. Agents connected over MCP gain nothing.
 - **An agent changing branch now also waits for unsaved edits in open browser tabs**, not only in the desktop window.
@@ -36,8 +44,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Show run, in the message about a run that an agent started, shows that run.** It opened only the workflow, so a run that had already finished was not on the canvas.
+- **MCP reports which `aw.test` checks failed and why.** `workflows_debugContext` and `runs_getNodeResult` now include the test names and failure messages. [#425](https://github.com/Kaysharp42/apiweave/issues/425)
 - **A run that is still going when the app is quit is recorded as interrupted**, like one still waiting to start. Cancelled is the word for a run you cancel yourself.
-- **The CLI says which Node.js it needs instead of crashing.** `@apiweave/cli` said it ran on Node.js 22.12 or newer, but on Node.js 22.12.0 to 22.13.1 and 23.0.0 to 23.5.0 the process died with a segmentation fault when a run opened its database (seen on Linux x64; 1.7.1 has the same fault). Runs never worked on these versions. `--ca-cert` and `--use-system-ca` also need a function that Node.js 22.14.0 and 23.6.0 to 23.9.0 do not have. The CLI now needs Node.js 22.15 or newer, on the 23 line 23.10 or newer: on an older one every command, `--help` among them, prints one line with the version found and exits `2`.
+- **The CLI says which Node.js it needs instead of crashing.** `@apiweave/cli` said it ran on Node.js 22.12 or newer, but on Node.js 22.12.0 to 22.13.1 and 23.0.0 to 23.5.0 the process died with a segmentation fault when a run opened its database (seen on Linux x64; 1.7.1 and 1.7.2 have the same fault). Runs never worked on these versions. `--ca-cert` and `--use-system-ca` also need a function that Node.js 22.14.0 and 23.6.0 to 23.9.0 do not have. The CLI now needs Node.js 22.15 or newer, on the 23 line 23.10 or newer: on an older one every command, `--help` among them, prints one line with the version found and exits `2`.
 - **The CLI package carries the licence notices of the packages built into it**, in a `NOTICES` file.
 - **A count of tokens is no longer withheld as a credential.** Exports, Git sync and imports wrote `<SECRET>` (or `[FILTERED]`) for a number such as `"max_tokens": 1024` in a request body, so a shared workflow for an AI service did not run. The number now stays; a text under such a name is still withheld. A file made before still says `<SECRET>`; a repository gets the number back with the next commit from a machine that has it. Update every copy that shares a repository: see [what is written to it](docs/guides/git-workflows.md#secrets).
 - **The summary of a load run counts its workflow once.** A load run that no step failed printed `Workflows 1 1 -1 1` (total, passed, failed, skipped): one workflow counted as passed and also as never run.

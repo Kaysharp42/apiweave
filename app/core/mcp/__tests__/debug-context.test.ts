@@ -23,6 +23,7 @@ import { SecretService, type SecretWriteStore, type SecretUpsert } from "../../s
 import { ProjectExportService } from "../../services/project_export_service"
 import type { SecretMetadata } from "../../secrets/scoped_secret_resolver"
 import type { WorkflowDebugContext } from "@shared/types/WorkflowDebugContext"
+import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
 import { IpcRouter } from "../../ipc/router"
 import { registerAllHandlers, type HandlerDeps } from "../../ipc/handlers"
 import { MCP_TOOLS, toolName } from "../tools"
@@ -727,6 +728,61 @@ describe("Phase 3 — budgets, truncation and continuation", () => {
       workflowId: seed.workflowId,
       runId: seed.runId,
     })
+  })
+
+  it("shows failed aw.test names and messages on both MCP evidence reads", async () => {
+    const { workspaceId, runId } = await seedManyFailures(1)
+    runRepository.update(runId, {
+      results: [{
+        nodeId: "n0", status: "failed", duration: 1,
+        error: "Post-response script: 1 of 2 tests failed",
+        scripts: [{
+          phase: "postResponse", duration: 1, logs: ["private log"],
+          tests: [
+            { name: "response is there", passed: true },
+            { name: "total is 10", passed: false, error: "got 9, expected 10" },
+          ],
+        }],
+      }],
+    })
+    const client = await connectClient()
+    const expected = {
+      failedScriptTests: 1,
+      scriptTests: [{ phase: "postResponse", name: "total is 10", passed: false, message: "got 9, expected 10" }],
+    }
+    const debug = await client.callTool({ name: "workflows_debugContext", arguments: { workspaceId, runId } })
+    expect(debug.structuredContent).toMatchObject({ result: { evidence: [expected] } })
+    const node = await client.callTool({
+      name: "runs_getNodeResult", arguments: { workspaceId, runId, nodeIds: ["n0"], sections: ["error"] },
+    })
+    expect(node.structuredContent).toMatchObject({ result: { items: [expected] } })
+    expect(JSON.stringify([debug, node])).not.toContain("private log")
+    await client.close()
+  })
+
+  it("bounds script failure text and counts checks beyond the inline budget", async () => {
+    const { workspaceId, runId } = await seedManyFailures(1)
+    runRepository.update(runId, {
+      results: [{
+        nodeId: "n0", status: "failed", duration: 1,
+        scripts: [{
+          phase: "preRequest", duration: 1, logs: [],
+          tests: Array.from({ length: 40 }, (_, i) => ({ name: `check ${i}`, passed: false, error: "🚀".repeat(500) })),
+        }],
+      }],
+    })
+    const args = { workspaceId, runId, nodeIds: ["n0"] }
+    const page = await dispatchOk<NodeEvidencePage>("runs", "getNodeResult", { ...args, maxBytes: 1024 })
+    const context = await debugContext({ workspaceId, runId, errorBytes: 1024 })
+    for (const item of [page.items[0], context.evidence[0]]) {
+      expect(item?.failedScriptTests).toBe(40)
+      expect(item?.scriptTests?.length).toBeLessThan(40)
+      expect(item?.scriptTests?.[0]?.message).toBe(`${"🚀".repeat(255)}…`)
+    }
+    expect(Buffer.byteLength(JSON.stringify(page.items))).toBeLessThanOrEqual(page.budgetLimitBytes)
+    expect(Buffer.byteLength(JSON.stringify(context))).toBeLessThanOrEqual(context.budgetLimitBytes)
+    const response = await dispatchOk<NodeEvidencePage>("runs", "getNodeResult", { ...args, sections: ["response"] })
+    expect(response.items[0]).not.toHaveProperty("scriptTests")
   })
 
   it("truncates long errors with byte accounting instead of silent cuts", async () => {

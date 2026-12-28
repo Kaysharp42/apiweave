@@ -8,6 +8,7 @@ import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INTERFACE_HOST, WEB_INVOKE_PA
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
 import { WebHost, type WebHostOptions } from "../host"
+import { WebSessionStore } from "../session_store"
 
 interface Reply {
   readonly status: number
@@ -59,7 +60,7 @@ const port = (): number => Number(new URL(origin()).port)
 /** `http.request`, because `fetch` will not send a chosen Host or Origin. */
 function send(
   path: string,
-  options: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  options: { method?: string; headers?: Record<string, string>; body?: string; beforeBody?: () => Promise<void> } = {},
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -79,7 +80,12 @@ function send(
       },
     )
     req.on("error", reject)
-    req.end(options.body)
+    if (options.beforeBody === undefined) {
+      req.end(options.body)
+      return
+    }
+    req.flushHeaders()
+    options.beforeBody().then(() => req.end(options.body), reject)
   })
 }
 
@@ -95,10 +101,11 @@ async function signIn(): Promise<{ readonly Authorization: string }> {
 
 const session = async (headers: Record<string, string>): Promise<number> => (await send(WEB_SESSION_PATH, { headers })).status
 
-const invoke = (headers: Record<string, string>): Promise<Reply> =>
+const invoke = (headers: Record<string, string>, beforeBody?: () => Promise<void>): Promise<Reply> =>
   send(WEB_INVOKE_PATH, {
     method: "POST",
     headers,
+    ...(beforeBody === undefined ? {} : { beforeBody }),
     body: stringifyWithBytes({ domain: "secrets", action: "set", payload: { sealed: new Uint8Array([0, 128, 255]) } }),
   })
 
@@ -154,6 +161,21 @@ describe("WebHost access", () => {
     expect(await session(headers)).not.toBe(204)
     await host.stop({ signOut: false })
     expect(host.signInRequired).toBe(true)
+  })
+
+  it("runs no call whose session ended while its body was on the way", async () => {
+    host.setSignInRequired(false)
+    const reply = await send(WEB_SESSION_PATH, { method: "POST", headers: { Origin: origin() } })
+    const { token } = JSON.parse(reply.body) as { token: string }
+    const checked = vi.spyOn(WebSessionStore.prototype, "isSignedIn")
+    const answer = await invoke({ Authorization: `Bearer ${token}`, Origin: origin() }, async () => {
+      // Ending the session tests nothing until the headers have passed their own check.
+      await vi.waitFor(() => expect(checked).toHaveBeenCalled())
+      host.setSignInRequired(true)
+    })
+    checked.mockRestore()
+    expect(answer.status).toBe(401)
+    expect(received).toEqual([])
   })
 
   it("signs a browser in once per link", async () => {

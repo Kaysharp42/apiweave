@@ -58,12 +58,13 @@ The app has no top bar. Its three columns are the sidebar on the left, the tab b
 
 The sidebar is 248px wide when expanded and 68px when collapsed to an icon rail. **Collapse** sits under the navigation rows; it becomes a single chevron in the rail, and its tooltip reads **Expand navigation**. `Ctrl+B` toggles it from anywhere in the window.
 
-Two things change the sidebar without changing your preference:
+Three things change the sidebar without changing your preference:
 
 - Below 1024px of window width the sidebar is always the rail. The desktop window cannot be dragged narrower than 800px, so this is mostly the [web interface](web-interface.md).
+- Resting the pointer on the rail opens the full sidebar, with its list, over the canvas, and moving away closes it. **Keep open**, where **Collapse** otherwise is, makes it stay. Resting on the footer icons does not open it.
 - In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Home** and **Settings** are the exceptions: each is a page in the middle column, and covering it with the sidebar would hide it, so they navigate instead.
 
-Only **Collapse** and `Ctrl+B` on a wide window change the saved preference. A section click in the rail never costs you the rail you chose.
+Only **Collapse**, **Keep open** and `Ctrl+B` on a wide window change the saved preference. Hovering or a section click in the rail never costs you the rail you chose.
 
 ### Navigation rows
 

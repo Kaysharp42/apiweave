@@ -183,6 +183,7 @@ export type { SidebarHeadProps } from "./SidebarHeadProps";
 export type { SidebarFooterProps } from "./SidebarFooterProps";
 export type { SidebarDockProps } from "./SidebarDockProps";
 export type { SidebarChromeState } from "./SidebarChromeState";
+export type { SidebarPeek } from "./SidebarPeek";
 export type { MainLayoutProps } from "./MainLayoutProps";
 export type { WorkspaceProps } from "./WorkspaceProps";
 export type { CanvasToolbarProps } from "./CanvasToolbarProps";
