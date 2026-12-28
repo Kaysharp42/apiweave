@@ -4,6 +4,7 @@ import {
   useSidebarOverlayControls,
   useNavBarCollapse,
 } from "./useNavigationControls";
+import { useSidebarPeek } from "./useSidebarPeek";
 import { SidebarWidths } from "../constants/SidebarNav";
 import type { SidebarChromeState } from "../types/SidebarChromeState";
 
@@ -96,7 +97,8 @@ function pickToggle(
  * collapse/expand control or Ctrl+B on a wide window. Everything else that
  * needs the list — a section click in the rail, or Ctrl+B while auto-railed —
  * opens the temporary overlay, so a user who chose the rail never loses that
- * choice by clicking Projects. Crossing the breakpoint only changes what
+ * choice by clicking Projects. Resting the pointer on the rail opens it too,
+ * without the modal overlay (`useSidebarPeek`). Crossing the breakpoint only changes what
  * renders, so widening the window restores the preference exactly.
  *
  * `forceRail` is for `CompactShell`: that branch only exists below its own
@@ -111,7 +113,8 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
   const autoRail = forceRail || isNarrow;
   const collapsedInFlow = autoRail ? true : isNavBarCollapsed;
   const overlayOpen = collapsedInFlow && sidebarOverlayOpen;
-  const collapsed = collapsedInFlow && !overlayOpen;
+  const peek = useSidebarPeek(collapsedInFlow && !overlayOpen);
+  const collapsed = collapsedInFlow && !overlayOpen && !peek.open;
 
   // An overlay only exists over a rail. If the preference (or the viewport)
   // expands the column while it is open, the flag has no meaning left — and
@@ -136,6 +139,10 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
     width: collapsed
       ? SidebarWidths.rail!.absolute
       : SidebarWidths.expanded!.absolute,
+    slotWidth: collapsedInFlow
+      ? SidebarWidths.rail!.absolute
+      : SidebarWidths.expanded!.absolute,
+    peek,
     onToggle: pickToggle(
       overlayOpen,
       autoRail,

@@ -444,6 +444,11 @@ the `--aw-top-row` block in `index.css`. Change it there.
   (focus moves in and is trapped, Escape and the backdrop close it, focus
   returns to the trigger). Below 1024px, which includes the 800px window
   floor, the sidebar is always the rail, and the preference is left as it is.
+- **Resting the pointer on the rail opens it**, over the canvas and without the
+  overlay's scrim or focus trap, and leaving closes it. It stays while a menu, a
+  dialog or the filter is in use. The collapse control reads "Keep open"
+  meanwhile. The footer does not open it: its buttons change place when the
+  sidebar does. The canvas never reflows under a temporary sidebar.
 - **The sidebar is not a split pane.** It sits beside the resizable
   agent|canvas split, at a fixed width. As a pane, every width change
   remounted the canvas.
