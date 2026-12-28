@@ -2,6 +2,7 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import tls from "node:tls"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitSyncService } from "../../git/git_sync_service"
 import { BrowserRecordingService, StorageService } from "../../services"
@@ -42,6 +43,18 @@ async function start(name: string, options: Partial<HostOptions> = {}): Promise<
 }
 
 describe("a host of the web interface", () => {
+  it("does not start on a Node.js that cannot trust a CA, and makes no folder", async () => {
+    const dataDir = path.join(dir, "old-node")
+    const { getCACertificates } = tls
+    tls.getCACertificates = undefined as never
+    try {
+      await expect(start("old-node")).rejects.toThrow("A host needs Node.js 22.15 or newer")
+    } finally {
+      tls.getCACertificates = getCACertificates
+    }
+    expect(fs.existsSync(dataDir)).toBe(false)
+  })
+
   it("has a decision for every call the interface can make: a host answers it, or its page leaves the feature out", () => {
     const leftOut = Object.values(LEFT_OUT).flat()
     expect(leftOut.filter((channel) => CALLS.includes(channel))).toEqual([])
