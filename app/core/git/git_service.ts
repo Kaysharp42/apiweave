@@ -1,5 +1,6 @@
 import { mkdir, readdir, rm, stat } from "node:fs/promises"
 import path from "node:path"
+import { resolveExecutable } from "../agents/executable"
 import { ValidationError } from "../ipc/errors"
 import { assertObjectId, assertRefName, assertRevision, assertSafeRemoteUrl } from "./git_arguments"
 import { gitFailure } from "./git_classify"
@@ -39,7 +40,9 @@ import {
   gitConfigArgs,
   gitEnvironment,
   isNetworkCommand,
+  PROGRAM_NOT_FOUND,
   timeoutFor,
+  type GitExecOptions,
   type GitExecOutcome,
 } from "./git_process"
 import type {
@@ -69,7 +72,7 @@ const TREE_BATCH_FILES = 512
 
 const NOTHING_TO_COMMIT = /nothing (?:added )?to commit|no changes added to commit/i
 const PATH_NOT_IN_REVISION = /does not exist in|exists on disk, but not in/i
-const NO_COMMITS_YET = /does not have any commits yet|ambiguous argument 'HEAD': unknown revision/i
+const NO_COMMITS_YET = /does not have any commits yet|bad revision 'HEAD'/i
 
 function isFailure(error: unknown, test: (error: GitCommandError) => boolean): boolean {
   return error instanceof GitCommandError && test(error)
@@ -184,7 +187,8 @@ function batchesBySize(entries: readonly GitTreeListing[]): GitTreeListing[][] {
  * ({@link credentialConfigArgs}). SSH and every other call are untouched.
  */
 export class GitService {
-  private readonly gitPath: string
+  private readonly gitPath: string | undefined
+  private readonly searchEnv: NodeJS.ProcessEnv
   private readonly env: NodeJS.ProcessEnv
   private readonly configArgs: readonly string[]
   private readonly installUrl: string
@@ -194,7 +198,8 @@ export class GitService {
   private readonly stop: AbortSignal | undefined
 
   constructor(options: GitServiceOptions) {
-    this.gitPath = options.gitPath ?? "git"
+    this.gitPath = options.gitPath
+    this.searchEnv = options.env ?? process.env
     this.env = gitEnvironment(options.env ?? process.env)
     this.configArgs = gitConfigArgs(options.hooksDir)
     this.platform = options.platform ?? process.platform
@@ -240,7 +245,7 @@ export class GitService {
 
   /** The ignore rule that keeps each of `paths` out of `add`, for those one does; none when git cannot say. */
   async ignoreRules(repoDir: string, paths: readonly string[]): Promise<Map<string, GitIgnoreRule>> {
-    const outcome = await execGit(this.gitPath, [...this.configArgs, "check-ignore", "-v", "-z", "--stdin"], {
+    const outcome = await this.start([...this.configArgs, "check-ignore", "-v", "-z", "--stdin"], {
       cwd: repoDir,
       // The one command that refuses the literal pathspecs every other one runs with.
       env: { ...this.env, GIT_LITERAL_PATHSPECS: "0" },
@@ -280,9 +285,14 @@ export class GitService {
     return this.revParse(repoDir, "HEAD")
   }
 
-  /** The full sha `rev` names, or undefined when it names nothing (an unborn HEAD included). */
+  /**
+   * The full sha `rev` names, or undefined when it names nothing (an unborn HEAD
+   * included). A ref written in full, `refs/…`, is that ref or nothing.
+   */
   async revParse(repoDir: string, rev: string): Promise<string | undefined> {
     assertRevision(rev)
+    // For a ref that is not there, rev-parse takes a tag or branch that is called by that whole text.
+    if (rev.startsWith("refs/") && (await this.runOptional("revParse", ["show-ref", "--verify", "--quiet", rev], repoDir)) === undefined) return undefined
     return this.runOptional("revParse", ["rev-parse", "--verify", "--quiet", rev], repoDir)
   }
 
@@ -577,20 +587,19 @@ export class GitService {
   }
 
   /**
-   * With a `signal` the fetch can be stopped, so it takes no tags and starts no
-   * maintenance, which would go on by itself and hold locks of its own. Pass
-   * one only while nothing else is writing to the repository: on Windows,
-   * where the kill gives git no chance to tidy up, its lock files are then
-   * removed, and only once the whole process tree is known to be gone.
+   * No tags: nothing here reads one. With a `signal` the fetch can be stopped,
+   * so it also starts no maintenance, which would go on by itself and hold
+   * locks of its own. Pass one only while nothing else is writing to the
+   * repository: on Windows, where the kill gives git no chance to tidy up, its
+   * lock files are then removed, and only once the whole process tree is known
+   * to be gone.
    * Elsewhere git removes them itself on the signal.
    */
   async fetch(repoDir: string, remote: string, options: GitRemoteOptions & { readonly signal?: AbortSignal | undefined } = {}): Promise<void> {
     assertRefName(remote)
     const { credential, signal } = options
-    const args =
-      signal === undefined
-        ? ["fetch", "--prune", "--", remote]
-        : ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--prune", "--no-tags", "--", remote]
+    const noMaintenance = signal === undefined ? [] : ["-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+    const args = [...noMaintenance, "fetch", "--prune", "--no-tags", "--", remote]
     try {
       await this.run("fetch", args, repoDir, undefined, credential, signal)
     } catch (error) {
@@ -608,7 +617,9 @@ export class GitService {
     assertRefName(remote)
     assertRefName(branch)
     const flags = options.setUpstream === true ? ["--set-upstream"] : []
-    await this.run("push", ["push", ...flags, "--", remote, branch], repoDir, undefined, options.credential)
+    // Both sides in full, so that a branch's name is only ever read as its name.
+    const ref = `refs/heads/${branch}`
+    await this.run("push", ["push", ...flags, "--", remote, `${ref}:${ref}`], repoDir, undefined, options.credential)
   }
 
   /** Clone into `destination`, whose parent is created if missing. */
@@ -621,7 +632,7 @@ export class GitService {
     const parent = path.dirname(destination)
     await mkdir(parent, { recursive: true })
     const flags = branch === undefined ? [] : [`--branch=${branch}`]
-    await this.run("clone", ["clone", ...flags, "--", url, path.basename(destination)], parent, undefined, options.credential)
+    await this.run("clone", ["clone", "--no-tags", ...flags, "--", url, path.basename(destination)], parent, undefined, options.credential)
   }
 
   /**
@@ -734,9 +745,10 @@ export class GitService {
     if (options.maxCount !== undefined) {
       args.push(`--max-count=${options.maxCount}`)
     }
-    args.push(rev)
+    // Ended, so that a file of the revision's name is not read as one.
+    args.push(rev, "--")
     if (options.path !== undefined) {
-      args.push("--", options.path)
+      args.push(options.path)
     }
     try {
       return parseLog(await this.run("log", args, repoDir))
@@ -760,6 +772,12 @@ export class GitService {
     return this.identity === undefined
       ? []
       : ["-c", `user.name=${this.identity.name}`, "-c", `user.email=${this.identity.email}`]
+  }
+
+  /** Start git by its full path, looked up each time so that one installed since is found. */
+  private start(args: readonly string[], options: GitExecOptions): Promise<GitExecOutcome> {
+    const file = this.gitPath ?? resolveExecutable(process.platform === "win32" ? "git.exe" : "git", this.searchEnv)
+    return file === undefined ? Promise.resolve(PROGRAM_NOT_FOUND) : execGit(file, args, options)
   }
 
   /** Run and return trimmed stdout, or undefined for git's silent exit 1. */
@@ -792,8 +810,7 @@ export class GitService {
     const timeoutMs = timeoutFor(command, this.timeouts)
     const stop = isNetworkCommand(command) ? this.stop : undefined
     const ends = stop === undefined ? signal : AbortSignal.any(signal === undefined ? [stop] : [signal, stop])
-    const outcome = await execGit(
-      this.gitPath,
+    const outcome = await this.start(
       [...this.configArgs, ...(credential === undefined ? [] : credentialConfigArgs(credential)), ...args],
       { cwd, env: credential === undefined ? this.env : credentialEnvironment(this.env, credential), timeoutMs, input, signal: ends, onStderr, withChildren: stop !== undefined },
     )

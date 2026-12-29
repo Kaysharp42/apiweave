@@ -2018,3 +2018,59 @@ describe("templateUrl", () => {
     expect(templateUrl("http://127.0.0.1:4777/?t=tok-123456", values)).toBeNull()
   })
 })
+
+describe("recorded text with braces needs review", () => {
+  const values: RecordingValues = { env: { TOKEN: "abcd1234" }, secrets: { API_KEY: "sk-live-123456789" } }
+  const TEXT = "{{secrets.API_KEY}}"
+  const FIELD = 'internal:label="Note"i'
+  type Action = RecorderEvent["action"]
+  const record = (action: Action, recording = converter(values), kind: RecorderEvent["kind"] = "added") =>
+    recording.apply({ kind, action, onMainPage: true }).steps
+  const expectReview = (steps: readonly RecordedBrowserStep[]): void => {
+    expect(steps.map((step) => step.config)).toMatchObject([{ action: "needs-review" }])
+    expect(JSON.stringify(steps)).not.toContain("{{")
+  }
+
+  it.each<[string, Action]>([
+    ["fill", { name: "fill", selector: FIELD, text: `see ${TEXT}` }],
+    ["address", { name: "navigate", url: `${BASE}/?next={{env.TOKEN}}` }],
+    ["check of a text", { name: "assertText", selector: FIELD, text: TEXT, substring: true }],
+    ["check of a value", { name: "assertValue", selector: FIELD, value: TEXT }],
+    ["select", { name: "select", selector: FIELD, options: ["one", TEXT] }],
+  ])("in a %s", (_, action) => {
+    expectReview(record(action))
+  })
+
+  const row: BrowserLocator = { kind: "role", role: "listitem" }
+  it.each<[string, BrowserLocator, string?]>([
+    ["name", { kind: "role", role: "button", name: TEXT }],
+    ["value", { kind: "text", value: TEXT }],
+    ["hasText", { ...row, hasText: TEXT }],
+    ["within", { kind: "role", role: "button", within: { ...row, hasText: TEXT } }],
+    ["has", { ...row, has: [{ text: TEXT }] }],
+    ["under", { kind: "role", role: "button", under: TEXT }],
+    ["frame", { kind: "role", role: "button" }, 'iframe[title="{{env.TOKEN}}"] >> internal:control=enter-frame >> button'],
+  ])("in a locator's %s, which is then not kept", (_, target, selector = "button") => {
+    expectReview(record({ name: "click", selector, target, hint: target }))
+    expect(locatorFromPick(selector, target, values)).toEqual({ kind: "ambiguous" })
+  })
+
+  it("replaces the step when a later update brings the braces", () => {
+    const recording = converter(values)
+    const [first] = record({ name: "fill", selector: FIELD, text: "hello" }, recording)
+    const after = record({ name: "fill", selector: FIELD, text: `hello ${TEXT}` }, recording, "updated")
+    expectReview(after)
+    expect(after[0]?.stepId).toBe(first?.stepId)
+  })
+
+  it("leaves a check of its own out", () => {
+    expect(outcomeCheck(outcomePage(heading("Step 1")), outcomePage(heading(TEXT)), [], values)).toBeNull()
+    expect(outcomeCheck(outcomePage(), { path: `/${TEXT}`, landmarks: [] }, [], values)).toBeNull()
+  })
+
+  it("still gives a password with braces a placeholder of its own", () => {
+    const recording = converter(values)
+    const steps = recording.apply({ kind: "added", action: { name: "fill", selector: FIELD, text: "pa{{ss}}word" }, onMainPage: true, isPassword: true }).steps
+    expect(steps.map((step) => step.config)).toMatchObject([{ action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" }])
+  })
+})

@@ -86,6 +86,17 @@ function headOf(harness: Harness, repository: string, rev = "HEAD"): string {
 }
 
 describe("GitSyncService.connectRemote", () => {
+  it("pushes to an empty repository when the clone has a tag of the remote branch's short name", async () => {
+    const harness = await trackedHarness()
+    const remote = makeBareRemote(harness.sandbox)
+    const clone = path.join(harness.cloneRoot, harness.workspaceId)
+    rawGit(clone, harness.sandbox.env, "tag", "origin/main", "HEAD")
+
+    await harness.sync.connectRemote(harness.workspaceId, remote.url)
+
+    expect(headOf(harness, remote.dir, "refs/heads/main")).toBe(headOf(harness, clone))
+  })
+
   it("pushes the history to an empty repository and binds the workspace to it", async () => {
     const harness = await trackedHarness()
     const remote = makeBareRemote(harness.sandbox)

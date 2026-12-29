@@ -122,6 +122,28 @@ async function withPlatform<T>(platform: NodeJS.Platform, fn: () => Promise<T>):
 }
 
 describe("launchInExternalTerminal — successful launches", () => {
+  it.each<[NodeJS.Platform, Record<string, string>]>([
+    ["win32", {}],
+    ["linux", {}],
+    ["win32", { NoDefaultCurrentDirectoryInExePath: "1" }],
+  ])("gives the user's terminal what the user had and what the session sets, on %s with %j", async (platform, sessionEnv) => {
+    await withPlatform(platform, async () => {
+      makeFakeExecutable("wt.exe")
+      makeFakeExecutable("x-terminal-emulator")
+      vi.stubEnv("NoDefaultCurrentDirectoryInExePath", "1")
+      vi.stubEnv("APIWEAVE_SET_PATH_ONLY", "1")
+      const child = new FakeChild()
+      spawnMock.mockReturnValue(child)
+
+      const done = launchInExternalTerminal(launch({ env: { PATH: tempRoot, Path: tempRoot, ...NO_PREFERENCE, ...sessionEnv } }))
+      child.emit("spawn")
+      await done
+      vi.unstubAllEnvs()
+
+      expect(spawnMock.mock.calls[0]?.[2].env.NoDefaultCurrentDirectoryInExePath).toBe(sessionEnv["NoDefaultCurrentDirectoryInExePath"])
+    })
+  })
+
   it("opens Windows Terminal with the working directory and the agent argv", async () => {
     await withPlatform("win32", async () => {
       const wt = makeFakeExecutable("wt.exe")

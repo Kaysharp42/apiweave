@@ -584,7 +584,7 @@ export class GitSyncService {
   private async divergence(directory: string, binding: WorkspaceGitBinding): Promise<GitAheadBehind | undefined> {
     if (binding.remoteUrl === null) return { ahead: 0, behind: 0 }
     try {
-      const remoteRef = `${ORIGIN}/${binding.branch}`
+      const remoteRef = `refs/remotes/${ORIGIN}/${binding.branch}`
       if ((await this.git.revParse(directory, remoteRef)) === undefined) {
         if ((await this.git.revParse(directory, "HEAD")) === undefined) return { ahead: 0, behind: 0 }
         return { ahead: await this.git.countUnpushed(directory, "HEAD", ORIGIN), behind: 0 }
@@ -1887,7 +1887,7 @@ export class GitSyncService {
       await this.returnToDatabase(workspaceId, directory)
       await this.fetchOrigin(workspaceId, directory)
       if (binding.remoteUrl !== null) await this.assertNoRemoteTwin(directory, binding.branch, binding.remoteUrl, binding.account)
-      const remoteRef = `${ORIGIN}/${binding.branch}`
+      const remoteRef = `refs/remotes/${ORIGIN}/${binding.branch}`
       const remoteSha = await this.git.revParse(directory, remoteRef)
       if (remoteSha === undefined) throw new ConflictError(NO_REMOTE_BRANCH_MESSAGE)
       const head = await this.git.revParse(directory, "HEAD")
@@ -2614,7 +2614,7 @@ export class GitSyncService {
    */
   private async mainBranchOf(directory: string, workspaceId: string, opened: string, byDefault: string | undefined): Promise<string> {
     if (byDefault === undefined || byDefault === opened) return opened
-    const held = await this.workspaceAt(directory, `${ORIGIN}/${byDefault}`).catch(() => undefined)
+    const held = await this.workspaceAt(directory, `refs/remotes/${ORIGIN}/${byDefault}`).catch(() => undefined)
     return held?.workspaceId === workspaceId ? byDefault : opened
   }
 
@@ -2875,7 +2875,7 @@ export class GitSyncService {
   ): Promise<string | null> {
     await this.git.fetch(directory, ORIGIN, { credential: await this.originCredential(directory, account, false) })
     await this.assertNoRemoteTwin(directory, branch, url, account)
-    const remoteBranch = `${ORIGIN}/${branch}`
+    const remoteBranch = `refs/remotes/${ORIGIN}/${branch}`
     const remoteSha = await this.git.revParse(directory, remoteBranch)
     if (remoteSha === undefined) {
       if ((await this.git.firstRemoteRef(directory, ORIGIN)) !== undefined) throw new ConflictError(missingBranchMessage(branch))
@@ -3146,7 +3146,7 @@ export class GitSyncService {
     if (this.uncommittedWrites(workspaceId)) await this.writeAndCommit(workspaceId, directory)
     const binding = this.trackedBinding(workspaceId)
     if (binding.remoteUrl !== null) await this.assertNoRemoteTwin(directory, branch, binding.remoteUrl, binding.account)
-    const remoteRef = `${ORIGIN}/${branch}`
+    const remoteRef = `refs/remotes/${ORIGIN}/${branch}`
     const remoteSha = await this.git.revParse(directory, remoteRef)
     // No branch on the remote yet: the push creates it.
     if (remoteSha === undefined) return true
@@ -3531,7 +3531,7 @@ export class GitSyncService {
   /** Whether HEAD is already the remote branch's tip (or there is no HEAD): then there is nothing to push. */
   private async remoteHoldsHead(directory: string, branch: string): Promise<boolean> {
     const head = await this.git.revParse(directory, "HEAD")
-    return head === undefined || head === (await this.git.revParse(directory, `${ORIGIN}/${branch}`))
+    return head === undefined || head === (await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`))
   }
 
   /**

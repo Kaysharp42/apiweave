@@ -1,4 +1,5 @@
 import { inspect } from "node:util"
+import { searchProgramsOnPathOnly } from "../agents/executable"
 import { logText } from "../runner/log_text"
 import { EXIT_FAILED, type CliIo } from "./cli"
 
@@ -10,6 +11,7 @@ const SAME_PRESS_MS = 500
  * `name` starts the line about an error nobody caught.
  */
 export function runAsProcess(name: string, command: (argv: readonly string[], io: CliIo) => Promise<number>): void {
+  searchProgramsOnPathOnly()
   const stop = new AbortController()
   let stoppedAt = 0
 

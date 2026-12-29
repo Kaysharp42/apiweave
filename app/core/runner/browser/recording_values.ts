@@ -30,6 +30,17 @@ export type TemplatedText =
   | { readonly kind: "withheld" }
   /** A password that is no stored secret: the step gets a placeholder secret the user sets. */
   | { readonly kind: "unset" }
+  /** The text holds `{{`: see {@link holdsBraces}. */
+  | { readonly kind: "braces" }
+
+/**
+ * A run fills every `{{…}}` in a step, so text that came from a page or an
+ * address is stored only without one. The placeholders a recording writes
+ * itself are added after this is asked.
+ */
+export function holdsBraces(text: string): boolean {
+  return text.includes("{{")
+}
 
 /** Page text, checks and secrets compare with whitespace trimmed and collapsed, NBSP included. */
 function normalizeText(text: string): string {
@@ -199,7 +210,8 @@ function endsInPrefix(text: string, secret: string, accept: (tail: string) => bo
  *   `TEST_EMAIL` stays tied to it. A shorter text stays literal, because `10`
  *   typed into a quantity field is not the environment's `PAGE_SIZE`.
  * - Otherwise the text itself, with any secret inside it replaced by its
- *   template, unless it ends in the start of a secret (`withheld`).
+ *   template, unless it holds braces of its own (`braces`) or ends in the
+ *   start of a secret (`withheld`).
  */
 export function templateFill(text: string, values: RecordingValues, password: boolean): TemplatedText {
   if (text === "") return { kind: "value", value: "" }
@@ -212,6 +224,7 @@ export function templateFill(text: string, values: RecordingValues, password: bo
       .find((key) => values.env[key] === text)
     if (variable !== undefined) return { kind: "value", value: `{{env.${variable}}}` }
   }
+  if (holdsBraces(text)) return { kind: "braces" }
   let value = text
   for (const [name, secretValue] of maskableSecrets(values)) {
     const pattern = secretValue.split(" ").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\u00a0]+")
@@ -230,7 +243,7 @@ export function templateFill(text: string, values: RecordingValues, password: bo
  * else stays as it is.
  */
 export function templateCheck(text: string, values: RecordingValues): string | null {
-  if (secretNamed(text, values) !== undefined || containsSecret(text, values) || startsWithStrippedSecret(text, values)) return null
+  if (holdsBraces(text) || secretNamed(text, values) !== undefined || containsSecret(text, values) || startsWithStrippedSecret(text, values)) return null
   if (text.length < MIN_MASKED_SECRET_LENGTH) return text
   const variable = Object.keys(values.env)
     .sort()
@@ -271,10 +284,11 @@ export function containsSecretInAddress(text: string, values: RecordingValues): 
  * that holds it (`{{env.BASE_URL}}/login`), or by a workflow variable the
  * start address used, the longest such value winning.
  * Null when it contains a secret, as written or decoded: a navigate may not
- * carry `{{secrets.*}}`, so such an address cannot be recorded at all.
+ * carry `{{secrets.*}}`, so such an address cannot be recorded at all. Null too
+ * when it holds braces of its own.
  */
 export function templateUrl(url: string, values: RecordingValues): string | null {
-  if (containsSecretInAddress(url, values)) return null
+  if (holdsBraces(url) || containsSecretInAddress(url, values)) return null
   const named = [
     ...Object.entries(values.env).map(([name, value]) => [`env.${name}`, value] as const),
     ...Object.entries(values.addressVariables ?? {}).map(([name, value]) => [`variables.${name}`, value] as const),

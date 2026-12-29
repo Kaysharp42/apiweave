@@ -11,6 +11,7 @@ import {
   type PtyHostRequest,
   type PtySpawnRequest,
 } from "../core/agents/pty_protocol"
+import { usersEnvironment } from "../core/agents/executable"
 import { getLogger } from "../core/logging/logger"
 
 // The host is a utilityProcess: it shares no module instance with main, so the
@@ -553,7 +554,7 @@ function childEnv(overrides: Readonly<Record<string, string>>): Record<string, s
     delete env[spelling]
     spellings.delete(key.toUpperCase())
   }
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(usersEnvironment())) {
     if (value !== undefined) set(key, value)
   }
   unset("ELECTRON_RUN_AS_NODE")

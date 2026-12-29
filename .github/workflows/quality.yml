@@ -251,4 +251,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Prove the per-call git credential on Git for Windows
-        run: npx vitest run core/git/__tests__/git_credentials.test.ts core/git/__tests__/git_sync_account.test.ts
+        run: npx vitest run core/git/__tests__/git_credentials.test.ts core/git/__tests__/git_sync_account.test.ts core/agents/__tests__/program_search.test.ts
