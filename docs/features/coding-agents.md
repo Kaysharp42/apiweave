@@ -68,7 +68,7 @@ The launch itself goes ahead in all of these cases.
 
 Gemini CLI takes an MCP server from its own settings files only, not for one session. Connect it once under **Settings → MCP server** ([Connect Your Agents](mcp-integration.md#connect-your-agents)). Sessions that APIWeave starts then use that entry. Until it is there, Gemini CLI starts without APIWeave's tools, and APIWeave says so.
 
-Gemini CLI uses the entry only in folders that you trust. A project that you trust can bring its own `apiweave` entry or switch yours off. Trust only projects whose settings you know.
+Gemini CLI uses the entry only in folders that you trust. A project that you trust can bring its own `apiweave` entry or switch yours off.
 
 OpenCode lays a project's settings over what a launch gives it. An `apiweave` entry in a project's OpenCode settings therefore takes the place of the launcher, and APIWeave does not say so.
 
@@ -114,6 +114,8 @@ On Linux and macOS, an app started from the desktop or the Finder does not inher
 ## Launch an Agent
 
 An agent starts in a folder on disk: usually your API's source code, so it can read what the API under test does. The canvas toolbar's agent button is a split control: the main half launches, the arrow opens **Agent options**.
+
+**Start an agent only in projects whose settings you know.** A project can bring its own settings for the agent.
 
 1. Open a workflow. The toolbar button reads **Set folder** until the workflow, its project or the workspace's [code folder](../guides/git-workflows.md#follow-your-code) gives it one; clicking it opens the folder picker, and there is no launch menu at this point.
 2. Once a folder is set, the button shows the default agent's name (the first ready agent when none is the default), and clicking it starts that agent in the dock beside the canvas. With no ready agent it reads **No agent** and is disabled.

@@ -1025,8 +1025,7 @@ again.
   neither accepts. Claude Code sessions are unaffected, because their
   per-session config replaces the user's.
 - **Gemini CLI uses the entry only in folders that you trust.** A project that
-  you trust can bring its own `apiweave` entry or switch yours off. Trust only
-  projects whose settings you know.
+  you trust can bring its own `apiweave` entry or switch yours off.
 - Connecting needs Node.js 20 or newer, like the launcher itself.
 
 ## Client Configuration

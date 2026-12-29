@@ -20,7 +20,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The web interface has a new address at each start.** Sign in to the web interface again after APIWeave was restarted, or after 30 days. Use **Open in browser** in the tray; bookmarks of the old address no longer work.
 - **Your browsers share the web interface's view settings**, such as the theme and auto-save, and APIWeave keeps them. They start from their defaults once: set them again.
-- **Gemini CLI takes APIWeave's MCP server from its own settings.** Connect it once under **Settings → MCP server → Connect your agents**. Sessions that APIWeave starts then use it, in folders that you trust.
+- **Gemini CLI takes APIWeave's MCP server from its own settings.** Add the entry from **Settings → MCP server → Manual setup** to them once. Sessions that APIWeave starts then use it, in folders that you trust.
 
 ### Fixed
 
