@@ -52,7 +52,7 @@
     "jsonpathly": "^4.0.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "1.1.0",
-    "playwright-core": "1.66.0",
+    "playwright-core": "1.66.1",
     "xpath": "^0.1.0",
     "zod": "^4.6.7"
   },
@@ -70,7 +70,7 @@
     "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@monaco-editor/react": "^4.6.0",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.3",
