@@ -618,6 +618,24 @@ describe("agents and branches", () => {
     expect((await again.call("workflows_create", { name: "Here" })).text).toContain('working on \\"feat\\"')
   })
 
+  // A launcher names its session beside its own id; a custom agent given the address names only the session.
+  it.each([
+    ["through the launcher", (session: string) => `agent-bbbbbbbb&session=${session}`],
+    ["by the address", (session: string) => session],
+  ])("refuses the first write once, when a launch's session was removed from the list: %s", async (_, named) => {
+    await startHost()
+    const session = launched("feat")
+    new AgentRepository(device.db.kvStore).deleteSession(session)
+    await restartApp()
+
+    // "main" is open.
+    const agent = await connect(named(session))
+    expect((await agent.call("workflows_search")).ok).toBe(true)
+    expect((await agent.call("workflows_create", { name: "Login" })).text).toContain("Call branches_use")
+    const again = await agent.call("workflows_create", { name: "Login" })
+    expect(again.ok, again.text).toBe(true)
+  })
+
   it("keeps the branch a launch moved to, also where its briefing named none", async () => {
     await startHost()
     const { sessionId } = new AgentRepository(device.db.kvStore).createSession({ workspaceId, agentKey: "claude", launchMode: "external", status: "exited", cwd: "/" })

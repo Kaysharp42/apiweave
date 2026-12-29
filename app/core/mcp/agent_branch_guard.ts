@@ -8,13 +8,15 @@ const MAX_CLIENTS = 200
 const MAX_WORKSPACES_PER_CLIENT = 50
 
 const BUSY_MESSAGE = "An agent is making a change here. Try again in a moment."
+/** What a launch is named by: a session's id. No other client of ours names itself in this form. */
+const SESSION_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 
 export interface AgentBranchGuardOptions {
   /** The branch open now; null for an untracked workspace. Read synchronously from the database. */
   readonly openBranch: (workspaceId: string) => string | null
   readonly workflowName: (workflowId: string) => string | null
   /** Per agent session APIWeave launched, its branch. Stored, so that a restart does not lose it. */
-  readonly launches: Pick<AgentRepository, "launchBranch" | "setLaunchBranch">
+  readonly launches: Pick<AgentRepository, "launchBranch" | "setLaunchBranch" | "getSession">
   readonly now?: () => number
 }
 
@@ -36,7 +38,8 @@ interface Change {
  * what follows it.
  */
 export class AgentBranchGuard {
-  private readonly branches = new Map<string, Map<string, string>>()
+  /** Null: the launch's session was removed and its branch with it, so its next write is refused once. */
+  private readonly branches = new Map<string, Map<string, string | null>>()
   private readonly changes = new Map<string, Map<string, Change>>()
   private readonly held = new Map<string, number>()
   private readonly switching = new Set<string>()
@@ -54,13 +57,15 @@ export class AgentBranchGuard {
 
   /**
    * A client's first call naming a workspace gives it its branch: the one its
-   * launch was briefed with, else the open one. Every call keeps it from eviction.
+   * launch was briefed with, else the open one, or none where its launch's
+   * session is gone. Every call keeps it from eviction.
    */
   public see(client: string | undefined, workspaceId: string, launchedAs?: string): void {
     if (client === undefined) return
     this.forgotten.delete(client)
-    const branch = this.branches.get(client)?.get(workspaceId) ?? this.launchedOn(launchedAs, workspaceId) ?? this.options.openBranch(workspaceId)
-    if (branch !== null) this.setBranch(client, workspaceId, branch)
+    const known = this.branches.get(client)?.get(workspaceId)
+    const branch = known === undefined ? this.startingBranch(workspaceId, launchedAs) : known
+    if (branch !== undefined) this.setBranch(client, workspaceId, branch)
   }
 
   /** A launched agent works on the branch its briefing names, also when the session is a resumed one. */
@@ -70,9 +75,9 @@ export class AgentBranchGuard {
     this.setBranch(sessionId, workspaceId, branch)
   }
 
-  public setBranch(client: string | undefined, workspaceId: string, branch: string): void {
+  public setBranch(client: string | undefined, workspaceId: string, branch: string | null): void {
     if (client === undefined || this.forgotten.has(client)) return
-    const known = this.branches.get(client) ?? new Map<string, string>()
+    const known = this.branches.get(client) ?? new Map<string, string | null>()
     known.delete(workspaceId)
     keep(known, workspaceId, branch, MAX_WORKSPACES_PER_CLIENT)
     this.branches.delete(client)
@@ -81,7 +86,7 @@ export class AgentBranchGuard {
 
   /** The branch this client works on in a workspace, when it is remembered. */
   public branchOf(client: string | undefined, workspaceId: string): string | undefined {
-    return client === undefined ? undefined : this.branches.get(client)?.get(workspaceId)
+    return client === undefined ? undefined : (this.branches.get(client)?.get(workspaceId) ?? undefined)
   }
 
   /**
@@ -100,12 +105,15 @@ export class AgentBranchGuard {
     for (const [workspaceId, branch] of this.branches.get(from) ?? []) this.setBranch(to, workspaceId, branch)
   }
 
-  /** Why this client may not write here: the workspace is on another branch than the one it works on. */
+  /** Why this client may not write here: it works on another branch than the open one, or on one no longer known. */
   public movedRefusal(client: string | undefined, workspaceId: string): string | null {
     const mine = client === undefined ? undefined : this.branches.get(client)?.get(workspaceId)
     const open = this.options.openBranch(workspaceId)
     if (mine === undefined || open === null || mine === open) return null
-    return movedMessage(mine, open)
+    if (mine !== null) return movedMessage(mine, open)
+    // Said once: from here on the client is on the open branch, unless it asks for another.
+    this.setBranch(client, workspaceId, open)
+    return removedMessage(open)
   }
 
   /** Count these workspaces as busy until the returned function is called. */
@@ -162,6 +170,16 @@ export class AgentBranchGuard {
     return launchedAs === undefined ? undefined : this.options.launches.launchBranch(launchedAs, workspaceId)
   }
 
+  /** Undefined for an untracked workspace, null for a launch whose session was removed from the list. */
+  private startingBranch(workspaceId: string, launchedAs: string | undefined): string | null | undefined {
+    const launched = this.launchedOn(launchedAs, workspaceId)
+    if (launched !== undefined) return launched
+    const open = this.options.openBranch(workspaceId)
+    if (open === null) return undefined
+    const removed = launchedAs !== undefined && SESSION_ID.test(launchedAs) && this.options.launches.getSession(launchedAs) === undefined
+    return removed ? null : open
+  }
+
   private recent(workspaceId: string): [string, Change][] {
     const since = this.now() - AT_WORK_MS
     return [...(this.changes.get(workspaceId) ?? [])].filter(([, change]) => change.at > since)
@@ -172,6 +190,13 @@ export class AgentBranchGuard {
 export function movedMessage(mine: string, open: string): string {
   return (
     `This workspace moved to another branch: you were working on ${JSON.stringify(mine)}, and ${JSON.stringify(open)} is open now. `
+    + "Nothing was changed. Call branches_use with the branch your task belongs on, then retry."
+  )
+}
+
+function removedMessage(open: string): string {
+  return (
+    `This session was removed from APIWeave's list, so the branch it worked on is not known; ${JSON.stringify(open)} is open now. `
     + "Nothing was changed. Call branches_use with the branch your task belongs on, then retry."
   )
 }

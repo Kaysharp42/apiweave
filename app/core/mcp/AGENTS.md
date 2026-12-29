@@ -18,7 +18,7 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - Its checks are synchronous and nothing awaits between a check and the dispatch. From there to the end of the call, the workspace is busy to git.
 - `branches_merge` holds nothing, or it would find itself busy: the git service is told the branch it must still be on instead, and settles only a merge that updating from main started.
 - The bridge tells `branches_use` and `branches_merge` the branch the guard remembers (`HandlerContext.agentBranch`). They work from it, never from a fresh read of the open branch, and the guard then remembers the branch the result names.
-- A client is `?client=` in the MCP URL, else its session id. Only a DELETE forgets one named by the URL. A second session open under one id is another process and gets its own memory. `?session=` (the launcher) only says which launch's branch to start on.
+- A client is `?client=` in the MCP URL, else its session id. Only a DELETE forgets one named by the URL. A second session open under one id is another process and gets its own memory. `?session=` (the launcher) only says which launch's branch to start on. A launch named by a session id that has no row has its first write refused once.
 - A merge asks the window to settle, then holds its saves only around a step that changes records (`AgentGitCall.hold`), never across a fetch. The push to main is inside a hold, so it is bounded.
 
 ## Stdio launcher (`launcher/`)
