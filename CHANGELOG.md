@@ -13,13 +13,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
 - **Unsaved work in a browser tab can be taken out without APIWeave.** A tab that lost its connection has **Download unsaved changes**, which saves each such workflow as a file that **Import** reads. APIWeave also asks before it quits, or restarts to install an update, while a tab holds unsaved changes.
 
 ### Changed
 
 - **The web interface has a new address at each start.** Sign in to the web interface again after APIWeave was restarted, or after 30 days. Use **Open in browser** in the tray; bookmarks of the old address no longer work.
 - **Your browsers share the web interface's view settings**, such as the theme and auto-save, and APIWeave keeps them. They start from their defaults once: set them again.
-- **Gemini CLI takes APIWeave's MCP server from its own settings.** Add the entry from **Settings → MCP server → Manual setup** to them once. Sessions that APIWeave starts then use it, in folders that you trust.
+- **Gemini CLI takes APIWeave's MCP server from its own settings.** Connect it once under **Settings → MCP server → Connect your agents**. Sessions that APIWeave starts then use it, in folders that you trust.
 
 ### Fixed
 

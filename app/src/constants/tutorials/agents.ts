@@ -161,10 +161,11 @@ export const agentsChapter: TutorialChapter = {
         "vs code",
         "opencode",
         "codex",
+        "gemini",
       ],
       durationMinutes: 8,
       prerequisites: [
-        "An MCP client on the same machine, such as Claude Desktop, Cursor, VS Code, OpenCode or Codex.",
+        "An MCP client on the same machine, such as Claude Desktop, Cursor, VS Code, OpenCode, Codex or Gemini CLI.",
       ],
       steps: [
         {
@@ -177,7 +178,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Connect your agents",
           instruction:
-            `Under Connect your agents, click Connect for each client you use (Claude Code, Codex, OpenCode, Cursor, VS Code, Claude Desktop), then restart it. ${appName()} adds its stdio launcher to that client's own user settings, changing only the apiweave entry. Needs Node.js 20 or newer. For any other client, copy the launcher config from the same page.`,
+            `Under Connect your agents, click Connect for each client you use (Claude Code, Codex, Gemini CLI, OpenCode, Cursor, VS Code, Claude Desktop), then restart it. ${appName()} adds its stdio launcher to that client's own user settings, changing only the apiweave entry. Needs Node.js 20 or newer. For any other client, copy the launcher config from the same page.`,
           detail:
             `The launcher answers the client at once and starts ${appName()} in the tray when it is not running, so the client never marks the server as disconnected. It holds no token. Without Node.js, copy the direct HTTP config instead, and start ${appName()} before the client.`,
         },
