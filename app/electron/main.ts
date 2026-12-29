@@ -68,7 +68,7 @@ import { CONTENT_SECURITY_POLICY, isAppUrl, restrictPermissions, WEB_CONTENT_SEC
 import { getLogger } from "../core/logging/logger"
 import { initLogging, ipcLog, logFilePath, revealLogFile, setLogRetentionDays } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
-import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
+import { runSmokeTest, SMOKE_TEST_SWITCH, storeOrReadSecret } from "./smoke_test"
 import { launchBrowser, loadBrowserDriver } from "../core/runner/browser/session"
 import {
   AGENT_RUN_APPROVAL_BUTTONS,
@@ -184,6 +184,7 @@ const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHi
 function startSmokeTest(
   windowLoaded: Promise<boolean>,
   agentPtyHost: AgentProcessManager,
+  storedSecret: () => Promise<string>,
   installAndLaunchFirefox: (() => Promise<string>) | undefined,
 ): void {
   if (!isSmokeTest) return
@@ -202,6 +203,7 @@ function startSmokeTest(
           sessionIdPattern: null,
         }),
       loadBrowserDriver,
+      storedSecret,
       ...(installAndLaunchFirefox === undefined ? {} : { installAndLaunchFirefox }),
     },
     (message) => bootstrapLog.info(message),
@@ -571,6 +573,11 @@ function openKeyfileAtStartup(keyfilePath: string, secrets: SecretRepository): K
     return openKeyfile(keyfilePath, os.protector, secrets.countSealed())
   } catch (error) {
     if (!(error instanceof KeyfileMissing || error instanceof KeyfileLocked)) throw error
+    if (isSmokeTest) {
+      // Nobody is there to answer the question.
+      bootstrapLog.error(error.message)
+      return null
+    }
     const choice = dialog.showMessageBoxSync({
       type: "error",
       title: "APIWeave secrets key is missing",
@@ -1251,6 +1258,11 @@ if (!hasSingleInstanceLock) {
     startSmokeTest(
       windowLoaded,
       agentPtyHost,
+      async () => {
+        // Without the keychain the key is stored as it is, and reading it back would show nothing.
+        if (process.platform === "darwin" && osKeyProtector().protector === null) throw new Error("the keychain holds no key for this app")
+        return storeOrReadSecret(workspaces, core.secrets)
+      },
       hasUserDataDir
         ? async () => {
             verifiedFirefoxVersion = ""

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
-import { runSmokeTest } from "../smoke_test"
+import { runSmokeTest, storeOrReadSecret } from "../smoke_test"
 
 const loadBrowserDriver = async (): Promise<string> => "chromium"
 const installAndLaunchFirefox = async (): Promise<string> => "157.0"
+const storedSecret = async (): Promise<string> => "stored"
 
 describe("runSmokeTest", () => {
   it("passes once the window loaded, a PTY started, the browser driver loaded and Firefox installed and launched", async () => {
@@ -10,7 +11,7 @@ describe("runSmokeTest", () => {
     const log = vi.fn()
 
     await expect(
-      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty, loadBrowserDriver, installAndLaunchFirefox }, log),
+      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty, loadBrowserDriver, storedSecret, installAndLaunchFirefox }, log),
     ).resolves.toBe(0)
     expect(log).toHaveBeenCalledWith("PTY host started pid 4242")
     expect(log).toHaveBeenCalledWith("browser driver loaded (chromium)")
@@ -21,7 +22,7 @@ describe("runSmokeTest", () => {
     const spawnPty = vi.fn(async () => 1)
 
     await expect(
-      runSmokeTest({ windowLoaded: Promise.resolve(false), spawnPty, loadBrowserDriver, installAndLaunchFirefox }, () => {}),
+      runSmokeTest({ windowLoaded: Promise.resolve(false), spawnPty, loadBrowserDriver, storedSecret, installAndLaunchFirefox }, () => {}),
     ).resolves.toBe(1)
     expect(spawnPty).not.toHaveBeenCalled()
   })
@@ -33,7 +34,7 @@ describe("runSmokeTest", () => {
     }
 
     await expect(
-      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty, loadBrowserDriver, installAndLaunchFirefox }, log),
+      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty, loadBrowserDriver, storedSecret, installAndLaunchFirefox }, log),
     ).resolves.toBe(1)
     expect(log).toHaveBeenCalledWith("smoke test failed: The terminal backend did not start.")
   })
@@ -46,7 +47,7 @@ describe("runSmokeTest", () => {
 
     await expect(
       runSmokeTest(
-        { windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver: missing, installAndLaunchFirefox },
+        { windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver: missing, storedSecret, installAndLaunchFirefox },
         log,
       ),
     ).resolves.toBe(1)
@@ -61,7 +62,7 @@ describe("runSmokeTest", () => {
 
     await expect(
       runSmokeTest(
-        { windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver, installAndLaunchFirefox: failing },
+        { windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver, storedSecret, installAndLaunchFirefox: failing },
         log,
       ),
     ).resolves.toBe(1)
@@ -74,7 +75,7 @@ describe("runSmokeTest", () => {
     const log = vi.fn()
 
     await expect(
-      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver }, log),
+      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver, storedSecret }, log),
     ).resolves.toBe(0)
     expect(log).toHaveBeenCalledWith("Playwright Firefox check skipped: --user-data-dir was not passed")
   })
@@ -83,7 +84,27 @@ describe("runSmokeTest", () => {
     const never = new Promise<boolean>(() => {})
 
     await expect(
-      runSmokeTest({ windowLoaded: never, spawnPty: async () => 1, loadBrowserDriver, installAndLaunchFirefox }, () => {}, 10),
+      runSmokeTest({ windowLoaded: never, spawnPty: async () => 1, loadBrowserDriver, storedSecret, installAndLaunchFirefox }, () => {}, 10),
     ).resolves.toBe(1)
+  })
+})
+
+describe("storeOrReadSecret", () => {
+  it("stores on the first start over a profile and reads it back on the next", async () => {
+    const workspaces = new Set<string>()
+    let stored: string | null = null
+    const repository = {
+      getById: (id: string) => (workspaces.has(id) ? ({} as never) : undefined),
+      create: (input: { workspaceId?: string }) => void workspaces.add(input.workspaceId!) as never,
+    }
+    const secrets = {
+      storePlaintext: async (_workspaceId: string, input: { value: string }) => void (stored = input.value) as never,
+      resolvePlaintext: async () => ({ plaintext: stored, scopeType: "workspace" as const }),
+    }
+
+    await expect(storeOrReadSecret(repository, secrets)).resolves.toBe("stored")
+    await expect(storeOrReadSecret(repository, secrets)).resolves.toBe("read")
+    stored = null
+    await expect(storeOrReadSecret(repository, secrets)).rejects.toThrow("did not read back")
   })
 })

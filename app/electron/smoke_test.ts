@@ -1,3 +1,6 @@
+import type { WorkspaceRepository } from "../core/repositories"
+import type { SecretService } from "../core/services/secret_service"
+
 /**
  * `--smoke-test`: start the app for real, prove the parts that only break once
  * packaged, and exit with the verdict. CI launches every packaged build this
@@ -9,7 +12,8 @@
  * loaded: both run, and throw, before the window is created. What is left is
  * the window loading app://local/, the PTY host forking and loading node-pty
  * far enough to start a process, playwright-core loading from the package the
- * way a browser step loads it, and — only when `--user-data-dir` was passed —
+ * way a browser step loads it, a secret being stored or, on a second start over
+ * the same profile, read back, and — only when `--user-data-dir` was passed —
  * Playwright Firefox installing into the throwaway profile through the
  * packaged install host and launching. Without that switch the Firefox check
  * is skipped and logged as skipped. The real download needs a five-minute
@@ -27,8 +31,30 @@ export interface SmokeTestChecks {
   readonly spawnPty: () => Promise<number>
   /** Loads the browser driver browser steps use and resolves the browser type it provides. */
   readonly loadBrowserDriver: () => Promise<string>
+  /** {@link storeOrReadSecret} over the app's own secrets. */
+  readonly storedSecret: () => Promise<string>
   /** Installs Playwright Firefox into the throwaway profile, launches it and resolves its version. Only passed with `--user-data-dir`. */
   readonly installAndLaunchFirefox?: () => Promise<string>
+}
+
+const SECRET = "smoke-test"
+
+/**
+ * A secret of the smoke test's own: stored where the profile has none yet, and read back where it
+ * has. Two starts over one profile show that the second can open what the first one wrote.
+ */
+export async function storeOrReadSecret(
+  workspaces: Pick<WorkspaceRepository, "getById" | "create">,
+  secrets: Pick<SecretService, "storePlaintext" | "resolvePlaintext">,
+): Promise<"stored" | "read"> {
+  if (workspaces.getById(SECRET) === undefined) {
+    workspaces.create({ workspaceId: SECRET, name: SECRET, slug: SECRET })
+    await secrets.storePlaintext(SECRET, { scopeType: "workspace", scopeId: SECRET, name: SECRET, value: SECRET })
+    return "stored"
+  }
+  const { plaintext } = await secrets.resolvePlaintext(SECRET, { workspaceId: SECRET })
+  if (plaintext !== SECRET) throw new Error("the stored secret did not read back")
+  return "read"
 }
 
 /** The process exit code: 0 when every check passed within `timeoutMs`. */
@@ -46,6 +72,7 @@ export async function runSmokeTest(
     log("window loaded app://local/")
     log(`PTY host started pid ${await checks.spawnPty()}`)
     log(`browser driver loaded (${await checks.loadBrowserDriver()})`)
+    log(`stored secret: ${await checks.storedSecret()}`)
     if (checks.installAndLaunchFirefox === undefined) {
       log("Playwright Firefox check skipped: --user-data-dir was not passed")
     } else {

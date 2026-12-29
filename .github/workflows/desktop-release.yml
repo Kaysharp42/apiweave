@@ -136,9 +136,16 @@ jobs:
           - name: macOS x64 and arm64
             id: macos
             os: macos-15-intel
+            # With no certificate the app is signed ad hoc: that still seals the
+            # bundle, without which macOS calls a download damaged and loses the
+            # app its keychain item. There is nothing to notarize then. With a
+            # certificate neither override applies.
             command: |
-              if [[ -z "$CSC_LINK" ]]; then unset CSC_LINK; fi
-              npx electron-builder --mac dmg zip --x64 --arm64 --publish always
+              if [[ -z "$CSC_LINK" ]]; then
+                unset CSC_LINK
+                adhoc="-c.mac.identity=- -c.mac.notarize=false"
+              fi
+              npx electron-builder --mac dmg zip --x64 --arm64 --publish always ${adhoc:-}
           - name: Linux x64
             id: linux-x64
             os: ubuntu-22.04
@@ -204,10 +211,11 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
         run: ${{ matrix.command }}
 
-      # A configured certificate that electron-builder could not actually use
-      # must fail the job here, not become a release note claiming a signature
-      # that is not on the artifact. Verification only needs the flags.
-      - name: Verify code signatures (when configured)
+      # A macOS signature that does not verify, with a certificate or ad hoc,
+      # fails the job here, and the draft is never made public. So does a
+      # configured certificate that electron-builder could not use, before a
+      # release note claims a signature that is not on the artifact.
+      - name: Verify code signatures
         working-directory: app
         shell: bash
         env:
@@ -217,10 +225,8 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             if [[ "$MAC_SIGNED" != true ]]; then
-              echo "::notice::No CSC_LINK secret; the macOS build is unsigned and not notarized."
-              exit 0
-            fi
-            if [[ "$MAC_NOTARIZED" != true ]]; then
+              echo "::notice::No CSC_LINK secret; the macOS build is signed ad hoc and not notarized."
+            elif [[ "$MAC_NOTARIZED" != true ]]; then
               echo "::warning::No APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID secrets; the macOS build is signed but not notarized."
             fi
             for app in release/mac/APIWeave.app release/mac-arm64/APIWeave.app; do
@@ -229,7 +235,7 @@ jobs:
                 exit 1
               fi
               codesign --verify --deep --strict --verbose=2 "$app"
-              if [[ "$MAC_NOTARIZED" == true ]]; then
+              if [[ "$MAC_SIGNED" == true && "$MAC_NOTARIZED" == true ]]; then
                 xcrun stapler validate "$app"
               fi
             done
@@ -647,7 +653,7 @@ jobs:
           elif [[ "$MAC_SIGNED" == true ]]; then
             mac_status="The macOS build is **code-signed but not notarized**; Gatekeeper may still ask you to confirm the first launch."
           else
-            mac_status="The macOS build is **unsigned**; see the installation guide for the first-launch Gatekeeper step."
+            mac_status="The macOS build is **not signed with an Apple certificate**: macOS asks you to allow the first launch, and asks for your keychain password after each update; see the installation guide."
           fi
           if [[ "$WIN_SIGNED" == true ]]; then
             win_status="The Windows build is **code-signed**."
