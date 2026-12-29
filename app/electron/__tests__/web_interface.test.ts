@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { IpcRouter } from "../../core/ipc/router"
 import { WebHost } from "../../core/web"
 import type { AppSettingsRepository } from "../../core/repositories"
-import { WebInterface, webPageMemory } from "../web_interface"
+import { WEB_INTERFACE_CHANNELS } from "../../core/ipc/channels"
+import { WebInterface, registerWebInterfaceHandlers, webPageMemory } from "../web_interface"
 
 const clipboard = vi.hoisted(() => ({ writeText: vi.fn<(text: string) => void>() }))
 vi.mock("electron", () => ({ clipboard }))
@@ -49,12 +50,17 @@ describe("the desktop app's web interface", () => {
     const tab = { kind: "tab" as const, isOpen: () => true, send: () => undefined }
     await web.setEnabled(true)
     vi.spyOn(WebHost.prototype, "clients").mockReturnValue([tab])
+    // Told the way a tab tells it.
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const register = (channel: string, handler: (...args: never[]) => unknown): void => void handlers.set(channel, handler as never)
+    registerWebInterfaceHandlers({ handle: register, handleFrom: register } as never, web)
+    const note = (unsaved: boolean): unknown => handlers.get(WEB_INTERFACE_CHANNELS.noteUnsaved)!(tab, unsaved)
 
-    web.noteUnsaved(tab, true)
+    note(true)
     expect(web.hasUnsavedTabs()).toBe(true)
-    web.noteUnsaved(tab, false)
+    note(false)
     expect(web.hasUnsavedTabs()).toBe(false)
-    web.noteUnsaved(tab, true)
+    note(true)
     vi.mocked(WebHost.prototype.clients).mockReturnValue([])
     expect(web.hasUnsavedTabs()).toBe(false)
   })

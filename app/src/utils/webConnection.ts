@@ -6,9 +6,10 @@ import {
   WEB_SESSION_PATH,
   WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
-import { sessionToken } from "./webSession";
+import { ANSWER_MS, sessionToken } from "./webSession";
 import { appName } from "@shared/utils/appName";
 import type { ConnectionHooks } from "../types/ConnectionHooks";
+import type { ConnectionFailure } from "../types/ConnectionFailure";
 
 type Listener = (payload: unknown) => void;
 
@@ -131,15 +132,19 @@ function toldToReturn(): string | null {
   return document.querySelector(`meta[name="${WEB_SIGN_INS_END_META}"]`)?.getAttribute("content") ?? null;
 }
 
-function askToConnect(hooks: ConnectionHooks, told: string, retried: boolean): void {
-  const description = restarted
-    ? told || "Open the web interface again from the tray."
-    : [
-        retried ? `${appName()} does not answer.` : "",
-        "Changes can't be saved.",
-        told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`,
-      ].filter(Boolean).join(" ");
-  const title = restarted ? `${appName()} was restarted` : `${retried ? "Still not" : "Not"} connected to ${appName()}`;
+/** What the message about a lost connection says, and how to get back. */
+function lostText(told: string, failure?: ConnectionFailure): string {
+  const back = told || "Open the web interface again from the tray.";
+  if (restarted) return back;
+  if (failure === "other") return `Something else answers at this address. ${back}`;
+  if (failure === "refused") return `${appName()} did not accept this page's sign-in. ${back}`;
+  const silent = failure === "silent" ? `${appName()} does not answer. ` : "";
+  return `${silent}Changes can't be saved. ${told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`}`;
+}
+
+function askToConnect(hooks: ConnectionHooks, told: string, failure?: ConnectionFailure): void {
+  const description = `${lostText(told, failure)} A download leaves out the chosen environment and, as Export does, credentials typed into the workflow.`;
+  const title = restarted ? `${appName()} was restarted` : `${failure === undefined ? "Not" : "Still not"} connected to ${appName()}`;
   toast.error(title, {
     id: CONNECTION_TOAST,
     description,
@@ -164,13 +169,16 @@ function askToConnect(hooks: ConnectionHooks, told: string, retried: boolean): v
 async function tryAgain(hooks: ConnectionHooks, told: string): Promise<void> {
   if (socket !== null || trying) return;
   trying = true;
-  // Asked without the sign-in first: a host that was restarted refuses the old name.
-  const answer = await fetch(WEB_SESSION_PATH).catch(() => null);
+  // Asked without the sign-in first. A host answers that with 401 or 403, and with 421 once it was
+  // restarted under another name. The sign-in follows only the first two.
+  const answer = await fetch(WEB_SESSION_PATH, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
   trying = false;
-  if (answer?.status === 421) {
-    restarted = true;
-    askToConnect(hooks, told, true);
-  } else connect(hooks, true);
+  if (answer?.status === 401 || answer?.status === 403) {
+    connect(hooks, true);
+    return;
+  }
+  restarted = answer?.status === 421;
+  askToConnect(hooks, told, answer === null ? "silent" : "other");
 }
 
 /** Opens the socket, and opens it again when it closes: by itself, or for some hosts when the person asks. */
@@ -209,7 +217,7 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
       givenUp = true;
       stopLoadingScripts();
       toast.dismiss(RELOAD_TOAST);
-      askToConnect(hooks, told, reconnecting && !wasOpen);
+      askToConnect(hooks, told, reconnecting && !wasOpen ? "refused" : undefined);
       return;
     }
     if (wasOpen || !reconnecting) {

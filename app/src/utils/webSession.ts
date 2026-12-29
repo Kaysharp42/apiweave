@@ -18,7 +18,7 @@ export function sessionHeaders(): Record<string, string> {
 const TRIES = 3;
 const PAUSE_MS = 1000;
 /** How long one answer may take; without a limit the page could stay blank. */
-const ANSWER_MS = 10_000;
+export const ANSWER_MS = 10_000;
 
 /** One answer of the session's path. Anything but these three is a failure to read it. */
 async function ask(method: "GET" | "POST"): Promise<Response> {

@@ -85,7 +85,7 @@ describe("installWebBridge", () => {
       (shown?.action as { onClick(event: { preventDefault(): void }): void }).onClick({ preventDefault: () => undefined });
       await vi.advanceTimersByTimeAsync(0);
       // Asked without the sign-in first.
-      expect(fetched).toHaveBeenCalledExactlyOnceWith(WEB_SESSION_PATH);
+      expect(fetched).toHaveBeenCalledExactlyOnceWith(WEB_SESSION_PATH, { signal: expect.any(AbortSignal) });
       expect(sockets).toHaveLength(2);
       sockets[1]?.onopen?.();
       expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });

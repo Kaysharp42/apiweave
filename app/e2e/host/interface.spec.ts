@@ -264,7 +264,8 @@ test("a page that lost a host whose sign-ins end with it sends no sign-in to its
   // ask it for a font or an image, which carry none.
   const other = http.createServer((request, response) => {
     if (request.headers.authorization !== undefined) reached.push(`${request.method} ${request.url}`);
-    response.writeHead(503).end();
+    // As a host answers who asks without a sign-in, so that the page goes on to send one.
+    response.writeHead(401).end();
   });
   other.on("upgrade", (request, socket) => {
     reached.push(`upgrade ${request.url}`);
@@ -288,7 +289,7 @@ test("a page that lost a host whose sign-ins end with it sends no sign-in to its
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByText("Still not connected to Zed")).toBeVisible();
     expect(reached).toEqual(["upgrade /api/events"]);
-    await expect(lost).toBeVisible();
+    await expect(page.getByText("Zed did not accept this page's sign-in. Run the program again.")).toBeVisible();
   } finally {
     own.child.kill("SIGKILL");
     other.closeAllConnections();
@@ -331,12 +332,12 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
   const retry = page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Try again" });
   // Something else on the port, which answers every script with one of its own.
   const asked: string[] = [];
-  let status = 503;
+  let status: number | "silence" = "silence";
   const other = http.createServer((request, response) => {
     if (request.url!.endsWith(".js")) {
       asked.push(request.url!);
       response.writeHead(200, { "Content-Type": "text/javascript" }).end("window.__FOREIGN = 1; export default 1;");
-    } else response.writeHead(status).end();
+    } else if (status !== "silence") response.writeHead(status).end();
   });
   let upgrades = 0;
   other.on("upgrade", (_request, socket) => {
@@ -377,8 +378,20 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
     const file = JSON.parse(fs.readFileSync(await (await download).path(), "utf8")) as { workflow: { name: string; nodes: unknown[] } };
     expect([file.workflow.name, file.workflow.nodes.length]).toEqual(["Flow", 3]);
 
+    // Takes the request and never answers: the page stops waiting, and can be asked again.
     await retry.click();
-    await expect(page.getByText("Zed does not answer.")).toBeVisible();
+    await expect(page.getByText("Zed does not answer.")).toBeVisible({ timeout: 20_000 });
+
+    // An answer no host gives: something else, and no sign-in goes to it.
+    status = 200;
+    await retry.click();
+    await expect(page.getByText("Something else answers at this address. Run the program again.")).toBeVisible();
+    expect(upgrades).toBe(0);
+
+    // A host that no longer takes this sign-in.
+    status = 401;
+    await retry.click();
+    await expect(page.getByText("Zed did not accept this page's sign-in.")).toBeVisible();
     expect(upgrades).toBe(1);
 
     // The refusal of another name: the program was restarted, and no sign-in goes to it.
