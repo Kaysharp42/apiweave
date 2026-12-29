@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { WEB_PROOF_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGN_INS_END_META } from "@shared/constants/webInterface";
+import {
+  WEB_INVOKE_PATH,
+  WEB_PROOF_PATH,
+  WEB_SESSION_STORAGE_KEY,
+  WEB_SIGN_INS_END_META,
+} from "@shared/constants/webInterface";
 import { agents, git, onAgentWrite, onRunStarted } from "./apiweaveClient";
 import { installWebBridge } from "./webBridge";
 import useTabStore from "../stores/TabStore";
@@ -29,6 +34,16 @@ describe("installWebBridge", () => {
   async function reconnect(): Promise<void> {
     await vi.advanceTimersByTimeAsync(2_000);
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  }
+
+  const listWorkflows = () => window.__APIWEAVE_IPC__!.invoke("workflows", "list", undefined);
+  /** A host like `signedInHost`, which also answers the router's calls. */
+  function answeringCalls() {
+    const fetched = vi.fn(async (path: string, _init?: RequestInit) =>
+      path === WEB_INVOKE_PATH ? Response.json({ ok: true }) : host.proof(path),
+    );
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
   }
 
   beforeEach(() => {
@@ -77,6 +92,19 @@ describe("installWebBridge", () => {
     sockets[1]?.onopen?.();
 
     expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
+  });
+
+  it("sends router calls again once the socket is open again, without the browser's credentials", async () => {
+    const fetched = answeringCalls();
+    sockets[0]?.onopen?.();
+    sockets[0]?.onclose?.();
+    await expect(listWorkflows()).rejects.toThrow("APIWeave is not running");
+    await reconnect();
+    sockets[1]?.onopen?.();
+
+    await listWorkflows();
+    // Without them a request goes on a connection that no question for a proof has used.
+    expect(fetched).toHaveBeenLastCalledWith(WEB_INVOKE_PATH, expect.objectContaining({ credentials: "omit" }));
   });
 
   it("sends its sign-in to nobody who cannot show that it is the host it lost", async () => {
