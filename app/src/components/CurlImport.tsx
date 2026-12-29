@@ -152,7 +152,7 @@ export function CurlImport({
 
   const handlePasteSample = () => {
     const sample = `curl -X GET "https://api.example.com/users/123" \\
-  -H "Authorization: Bearer token123" \\
+  -H "Authorization: Bearer <your-token>" \\
   -H "Content-Type: application/json"`;
     setCurlInput(sample);
     setError(null);
@@ -224,7 +224,7 @@ export function CurlImport({
             value={curlInput}
             onChange={(e) => setCurlInput(e.target.value)}
             placeholder={`curl -X GET "https://api.example.com/users" \\
-  -H "Authorization: Bearer token123" \\
+  -H "Authorization: Bearer <your-token>" \\
   -H "Content-Type: application/json"
 
 curl -X POST "https://api.example.com/users" \\
