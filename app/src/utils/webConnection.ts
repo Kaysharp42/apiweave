@@ -223,10 +223,11 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
     socket = null;
     lost = true;
     dropCalls();
+    // Who holds the port from here on is not known: see `stopLoadingScripts`.
+    stopLoadingScripts();
+    toast.dismiss(RELOAD_TOAST);
     const told = toldToReturn();
     if (told !== null) {
-      stopLoadingScripts();
-      toast.dismiss(RELOAD_TOAST);
       askToConnect(hooks, told, reconnecting && !wasOpen ? "refused" : undefined);
       return;
     }

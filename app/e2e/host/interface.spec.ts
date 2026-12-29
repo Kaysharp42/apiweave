@@ -304,10 +304,12 @@ test("a page of a host whose sign-ins last connects again by itself, only to the
   const own = await startHostProgram(dir, data, path.resolve("dist/renderer"));
   let again: HostProgram | undefined;
   const reached: string[] = [];
+  const scripts: string[] = [];
   let asked = 0;
   const other = http.createServer((request, response) => {
     if (request.headers.authorization !== undefined) reached.push(`${request.method} ${request.url}`);
     if (request.url!.startsWith("/api/proof")) asked += 1;
+    if (request.url!.endsWith(".js")) scripts.push(request.url!);
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ proof: "0".repeat(64) }));
   });
   other.on("upgrade", (request, socket) => {
@@ -323,6 +325,11 @@ test("a page of a host whose sign-ins last connects again by itself, only to the
     await new Promise<void>((resolve) => other.listen(Number(new URL(own.link).port), "127.0.0.1", resolve));
     await expect(page.getByText("Changes can't be saved until it is running again.")).toBeVisible();
     await expect.poll(() => asked).toBeGreaterThan(1);
+    // A page that was not loaded while the host ran: its script would come from whatever answers.
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByText("This part was not loaded before the connection was lost.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
+    expect(scripts).toEqual([]);
     expect(reached).toEqual([]);
 
     other.closeAllConnections();

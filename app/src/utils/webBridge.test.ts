@@ -71,6 +71,8 @@ describe("installWebBridge", () => {
     expect(refetch).not.toHaveBeenCalled();
 
     sockets[0]?.onclose?.();
+    // Who holds the port now is not known, so no script comes from it, for any host.
+    expect(document.head.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content")).toContain("script-src 'none'");
     await reconnect();
     sockets[1]?.onopen?.();
 
