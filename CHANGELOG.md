@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Browser steps use Playwright 1.66.1.** After updating: if your CI installs a browser for `apiweave run` with `npx playwright@1.66.0 install`, or uses a Playwright image, change the version to 1.66.1, because the new CLI does not find the older browsers. If you use Playwright's Firefox with the app, install it again in **Settings › Browser**. If you use Playwright's Chromium, run `npx playwright@1.66.1 install chromium`. Installed Chrome and Edge are not affected.
+
 ### Fixed
 
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.
