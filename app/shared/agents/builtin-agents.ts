@@ -122,15 +122,12 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     env: {},
     promptMode: "argv",
     promptFlag: null,
-    // Confirmed in gemini-cli source (settings.ts, mcp-client.ts), Aug 2026:
-    // there is no `--mcp-config` flag and the parser is `.strict()`, but
-    // `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names a settings.json layered at the
-    // highest settings precedence — and the standard `mcpServers` file parses
-    // as one, because `url` + `type: "http"` selects streamable HTTP (v0.21+).
-    // `GEMINI_CLI_HOME` was rejected for this: it relocates auth tokens and
-    // session state along with the config.
+    // No carrier. Gemini CLI has no flag for MCP servers, and reads a settings file named
+    // by a variable only when root owns it (0.74.1, `loadSystemFile`), so never one of ours.
+    // `GEMINI_CLI_HOME` would move the sign-in, settings and sessions along. A session has
+    // APIWeave's server only where the user's own settings start the launcher.
     mcpConfigArgs: [],
-    mcpConfigEnv: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" },
+    mcpConfigEnv: {},
     // No briefing carrier: standing context is hierarchical GEMINI.md read
     // from the working directory upward — the user's repository — or a global
     // file shared by every gemini session on the machine.
