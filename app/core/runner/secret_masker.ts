@@ -223,8 +223,7 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
     if (value === null || typeof value !== "object") return value
     const names = new Map<string, number>()
     return Object.fromEntries(
-      // `request.body` is what a step sent, as text or form fields: its numbers are file sizes, not data.
-      Object.entries(value).map(([key, entry]) => [freeName(maskString(key), names), mask(entry, data || (DATA_KEYS.has(key) && !(under === "request" && key === "body")), key)]),
+      Object.entries(value).map(([key, entry]) => [freeName(maskString(key), names), mask(entry, data || holdsData(key, under), key)]),
     )
   }
   const masker = (<T>(value: T, data = false): T => mask(value, data) as T) as SecretMasker
@@ -232,12 +231,17 @@ export function createSecretMasker(values: Iterable<string>): SecretMasker {
   return masker
 }
 
+/** Whether the numbers below `key` are data. `request.body` is what a step sent, as text or form fields: its numbers are file sizes. */
+export function holdsData(key: string, under: string): boolean {
+  return DATA_KEYS.has(key) && !(under === "request" && key === "body")
+}
+
 /**
  * Keys that differ only in a secret mask to one name: number the later ones, so no value is lost.
  * `taken` keeps the last number of each name: counted from 2 each time, many such names take
  * quadratic time.
  */
-function freeName(name: string, taken: Map<string, number>): string {
+export function freeName(name: string, taken: Map<string, number>): string {
   let count = taken.get(name)
   if (count === undefined) {
     taken.set(name, 1)

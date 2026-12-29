@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A secret whose value is a common word, such as `test`, no longer makes a run fail.
 - Private keys with header lines and PGP private keys are hidden like other keys.
 - More kinds of keys are hidden from AI tools that read a workflow: GitLab, Google and npm keys, temporary AWS key ids, bearer tokens with `/`, `+` or `~`, encrypted sign-in tokens, and private keys in a form body or behind a certificate. Exports leave out such bearer and sign-in tokens too. A very long value no longer makes such a read fail.
 - **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
