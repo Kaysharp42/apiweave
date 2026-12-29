@@ -7,7 +7,7 @@ import { existsSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { isTrustedSender } from "../core/ipc/register"
-import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
+import { WebInterface, registerWebInterfaceHandlers, webPageMemory } from "./web_interface"
 import { rendererFile } from "../core/web/renderer_files"
 import type { InterfaceClient } from "../core/web"
 import type { InitializedDatabase } from "../core/db"
@@ -80,6 +80,7 @@ import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run
 import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
+  askTabsThenWindow,
   createQuitCoordinator,
   createQuitGate,
   type CloseRequestTarget,
@@ -293,10 +294,25 @@ function closeRequestTarget(win: BrowserWindow): CloseRequestTarget {
   }
 }
 
+/** A browser tab cannot be asked, and cannot save once the app has ended, so the app asks its own user. */
+async function goOnWithoutTabEdits(): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: "Unsaved changes in your browser",
+    message: "A browser tab has unsaved changes",
+    detail: "Save them in the browser first. After APIWeave has ended, the tab can only download them.",
+    buttons: ["Cancel", "Quit anyway"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  return response === 1
+}
+
 // Closing the window quits the app (`window-all-closed`), so both routes share
 // one gate: the renderer flushes pending saves and settles unsaved work first.
 const mayQuit = createQuitGate(
-  () => {
+  () => askTabsThenWindow(webInterface?.hasUnsavedTabs() === true, goOnWithoutTabEdits, () => {
     if (mainWindow === null) return Promise.resolve(true)
     // Quitting from the tray asks a hidden window, whose unsaved-work prompt
     // nobody could see. Saving usually answers at once; a page still busy
@@ -306,7 +322,7 @@ const mayQuit = createQuitGate(
       if (!win.isDestroyed() && !win.isVisible()) showMainWindow()
     }, 300)
     return askRendererToClose(closeRequestTarget(win)).finally(() => clearTimeout(reveal))
-  },
+  }),
   () => app.quit(),
 )
 
@@ -676,6 +692,8 @@ if (!hasSingleInstanceLock) {
       if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
       publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
     }
+    const appSettings = new AppSettingsRepository(database.kvStore)
+    const webMemory = webPageMemory(appSettings)
     // About describes this process; none of it is configurable from there.
     const appHandlers: AppHandlerDeps = {
       info: {
@@ -691,6 +709,7 @@ if (!hasSingleInstanceLock) {
       revealDataFolder: () => {
         void shell.openPath(userData)
       },
+      remember: webMemory.remember,
     }
     const machine = (): WorkflowBrowserSettings => machineBrowserSettings(
       app.getPreferredSystemLanguages(),
@@ -698,7 +717,6 @@ if (!hasSingleInstanceLock) {
       Intl.DateTimeFormat().resolvedOptions().timeZone,
     )
 
-    const appSettings = new AppSettingsRepository(database.kvStore)
     // The appearance the window painted last run. Read here, before
     // `createWindow`, so the first frame opens in the user's preference rather
     // than guessing from the OS — except for `system`, which asks the OS.
@@ -936,6 +954,7 @@ if (!hasSingleInstanceLock) {
         void gitSignIns?.cancelFor(client)
       },
       settings: appSettings,
+      memory: webMemory,
       serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY, readAsElectron),
       openExternal: (url) => shell.openExternal(url),
       onChange: () => syncTray(startedHidden),

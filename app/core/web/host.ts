@@ -6,13 +6,13 @@ import { z } from "zod"
 import {
   WEB_EVENTS_PATH,
   WEB_EVENTS_PROTOCOL,
-  WEB_INTERFACE_HOST,
   WEB_INVOKE_PATH,
   WEB_NAME_META,
   WEB_OFFERS_META,
   WEB_SESSION_PATH,
   WEB_SIGN_INS_END_META,
   WEB_SIGNED_OUT_PATH,
+  WEB_THEME_META,
   type HostFeature,
 } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
@@ -24,6 +24,7 @@ import { isOwnUser } from "./peer_user"
 import { WebSessionStore, type WebStateStorage } from "./session_store"
 import { SIGNED_OUT_CSP, asText, signedInPage, signedOutPage } from "./signed_out_page"
 import { appName } from "@shared/utils/appName"
+import type { ThemePreference } from "@shared/types/ThemePreference"
 
 const HTTP_PORT = 80
 /** Where the interface lives when port 80 is taken or off limits. */
@@ -33,6 +34,14 @@ const SIGN_IN_PATH = "/sign-in"
 const MAX_BODY_BYTES = 100 * 1024 * 1024
 /** A tab this far behind has stopped reading; it reconnects when it wakes. */
 const MAX_UNSENT_EVENT_BYTES = 16 * 1024 * 1024
+
+/**
+ * The label of the desktop app's address, drawn anew at each start, so that a
+ * browser takes each start for a site it has never seen. A fixed text here gives
+ * one address that bookmarks keep. Under `.localhost`, which always means this
+ * computer and counts as a secure context over plain HTTP.
+ */
+const desktopLabel = (): string => `apiweave-${randomBytes(6).toString("hex")}`
 
 /** One privileged call over the socket; `id` comes back with its answer. */
 const callSchema = z.object({ id: z.number(), channel: z.string(), args: z.array(z.unknown()) })
@@ -55,7 +64,7 @@ export interface WebHostOptions {
   readonly signInsEndWithHost?: boolean
   /** Tried in order before any free port. */
   readonly ports?: readonly number[]
-  /** The interface lives at `http://<name>.localhost`. Absent: the desktop app's address. */
+  /** The interface lives at `http://<name>.localhost`. Absent: a new name at each start. */
   readonly name?: string
   /** What a browser that is not signed in is told to do, as plain text. Absent: the desktop app's instructions. */
   readonly signedOutText?: string
@@ -63,6 +72,8 @@ export interface WebHostOptions {
   readonly offers?: readonly HostFeature[]
   /** What the host remembers for the page, told to a signed-in one as it starts. Absent: the browser keeps it. */
   readonly remembered?: () => Readonly<Record<string, string>>
+  /** The theme written into the page, also for a browser that is not signed in. */
+  readonly theme?: () => ThemePreference | undefined
 }
 
 /** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
@@ -102,11 +113,12 @@ export class WebHost {
   /** Asked once, when the connection opens. */
   private readonly ownUser = new WeakMap<Duplex, Promise<boolean>>()
   private listener: LoopbackListener | null = null
-  private previousPort: number | null = null
-  private readonly hostname: string
+  /** The host's own name, which every start keeps. */
+  private readonly fixedName: string | null
+  private hostname = ""
 
   constructor(private readonly options: WebHostOptions) {
-    this.hostname = options.name === undefined ? WEB_INTERFACE_HOST : localhostName(options.name)
+    this.fixedName = options.name === undefined ? null : localhostName(options.name)
     this.sessions = new WebSessionStore(options.state, options.now ?? Date.now, options.signInsEndWithHost)
   }
 
@@ -114,8 +126,8 @@ export class WebHost {
     if (this.listener !== null) return
     const saved = this.sessions.port()
     const preferred = this.options.ports ?? [HTTP_PORT, BACKUP_PORT]
+    this.hostname = this.fixedName ?? localhostName(desktopLabel())
     this.listener = await listenOnLoopback(saved === null ? preferred : [...preferred, saved], () => this.createServer())
-    this.previousPort = saved !== null && saved !== this.listener.port ? saved : null
     this.sessions.setPort(this.listener.port)
   }
 
@@ -125,7 +137,6 @@ export class WebHost {
     if (options.signOut) this.sessions.signOutAll()
     const servers = this.listener?.servers ?? []
     this.listener = null
-    this.previousPort = null
     for (const socket of this.sockets.clients) socket.terminate()
     await Promise.all(
       servers.map((server) => {
@@ -138,10 +149,6 @@ export class WebHost {
 
   url(): string | null {
     return this.listener === null ? null : this.originOf(this.listener.port)
-  }
-
-  previousUrl(): string | null {
-    return this.previousPort === null ? null : this.originOf(this.previousPort)
   }
 
   get signInRequired(): boolean {
@@ -204,11 +211,12 @@ export class WebHost {
     res.setHeader("Cache-Control", "no-store")
 
     // DNS rebinding: a hostile page can point its own name at 127.0.0.1, and
-    // the browser then sends that name as Host.
+    // the browser then sends that name as Host. An old bookmark ends here too.
+    // The answer never names the address in use.
     if (!this.isOwnHost(req)) {
       res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
-      const free = this.options.signedOutText === undefined ? `, or turn it off in ${appName()} under Settings > Web interface to free the port.` : "."
-      res.end(`${appName()}'s web interface is using this port. Open ${this.url() ?? appName()}${free}`)
+      const again = this.options.signedOutText ?? `To open it, choose “Open in browser” in the ${appName()} tray menu or under Settings > Web interface.`
+      res.end(`${appName()}'s web interface uses this port under another address. ${again}`)
       return
     }
 
@@ -236,7 +244,7 @@ export class WebHost {
       this.requireSession(req)
       return this.invoke(req, res)
     }
-    // The app's own files, the same in every copy of APIWeave. They hold nothing of the user's.
+    // The app's own files. All the page among them holds of the user's is the chosen theme.
     if (req.method !== "GET") throw new HttpError(405, "Method not allowed")
     return this.sendFile(res, url.pathname)
   }
@@ -277,20 +285,16 @@ export class WebHost {
       if (value !== null) res.setHeader(name, value)
     }
     res.writeHead(file.status)
-    const { offers, signInsEndWithHost, signedOutText } = this.options
+    const { offers, signInsEndWithHost } = this.options
     if ((offers === undefined && !signInsEndWithHost) || file.headers.get("Content-Type")?.startsWith("text/html") !== true) {
       res.end(Buffer.from(await file.arrayBuffer()))
       return
     }
-    let text = await file.text()
-    let metas = signInsEndWithHost ? `<meta name="${WEB_SIGN_INS_END_META}" content="${asText(signedOutText ?? "")}">` : ""
+    const { metas, title } = pageHead(this.options)
+    const text = await file.text()
     // Functions, so that a `$` in what the host says is not read as part of the replacement.
-    if (offers !== undefined) {
-      const name = asText(appName())
-      metas += `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
-      text = text.replace(/<title>[^<]*<\/title>/, () => `<title>${name}</title>`)
-    }
-    res.end(text.replace("<head>", () => `<head>${metas}`))
+    const titled = title === undefined ? text : text.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+    res.end(titled.replace("<head>", () => `<head>${metas}`))
   }
 
   private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
@@ -358,6 +362,17 @@ export class WebHost {
   }
 }
 
+/** What a page is told before it can ask: what its host does, and the theme to paint in. */
+function pageHead({ offers, signInsEndWithHost, signedOutText, theme }: WebHostOptions): { readonly metas: string; readonly title?: string } {
+  let metas = signInsEndWithHost ? `<meta name="${WEB_SIGN_INS_END_META}" content="${asText(signedOutText ?? "")}">` : ""
+  const chosen = theme?.()
+  if (chosen !== undefined) metas += `<meta name="${WEB_THEME_META}" content="${asText(chosen)}">`
+  if (offers === undefined) return { metas }
+  const name = asText(appName())
+  metas += `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
+  return { metas, title: name }
+}
+
 /** Sends to one tab, or drops a tab that has stopped reading. */
 function deliver(socket: WebSocket, message: string): void {
   if (socket.readyState !== WebSocket.OPEN) return
@@ -374,7 +389,7 @@ function parseJson(text: string): unknown {
 }
 
 function requestUrl(req: http.IncomingMessage): URL {
-  const url = URL.parse(req.url ?? "/", `http://${WEB_INTERFACE_HOST}`)
+  const url = URL.parse(req.url ?? "/", "http://localhost")
   if (url === null) throw new HttpError(400, "Malformed address")
   return url
 }

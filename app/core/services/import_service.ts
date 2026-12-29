@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { Workflow } from "@shared/types/Workflow"
-import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
@@ -21,6 +20,7 @@ import type {
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { callTargetClearedWarning, retargetCallWorkflows } from "./workspace_move"
 import { importedWorkflowId } from "./import_identity"
+import { bundleWorkflow, type WorkflowBundle } from "./workflow_bundle"
 import type { ScopeResolver } from "./scope_resolver"
 import { parseWsdlSpec, type WsdlImportOptions } from "./wsdl_parsers"
 import {
@@ -29,7 +29,6 @@ import {
   sanitizeVariablesForExport,
   type SecretReference,
 } from "./secret_utils"
-import { isSecretKey } from "@shared/credentials/credentials"
 import { assertNoSecretValues } from "@shared/workspace-repo/secret_storage"
 import { SafeHttp, describeNetworkError } from "../runner/safe_http"
 
@@ -74,37 +73,7 @@ import {
   type OpenApiDefinition,
 } from "./import_parsers"
 
-export interface ExportedEnvironment {
-  readonly environmentId: string
-  readonly name: string
-  readonly description?: string | null | undefined
-  readonly variables: Record<string, JsonValue>
-  readonly swaggerDocUrl?: string | null | undefined
-}
-
-export interface WorkflowBundle {
-  readonly workflow: {
-    readonly workflowId?: string | undefined
-    readonly name: string
-    readonly description?: string | undefined
-    readonly nodes: readonly JsonValue[]
-    readonly edges: readonly JsonValue[]
-    readonly variables: Record<string, JsonValue>
-    readonly tags?: readonly string[] | undefined
-    readonly environmentId?: string | null | undefined
-    readonly selectedEnvironmentId?: string | null | undefined
-    readonly canvasLayout?: CanvasLayout | null | undefined
-    readonly browser?: WorkflowBrowserSettings | undefined
-  }
-  readonly environments?: readonly ExportedEnvironment[] | undefined
-  readonly secretReferences?: readonly (SecretReference | string)[] | undefined
-  readonly metadata?: {
-    readonly exportedAt: string
-    readonly workflowCount?: number | undefined
-    readonly environmentCount?: number | undefined
-    readonly secretReferenceCount?: number | undefined
-  } | undefined
-}
+export type { WorkflowBundle }
 
 /** A workflow export file as read from disk or IPC: the shape checked before {@link ImportService.importWorkflow} runs. */
 export const WorkflowBundleSchema: z.ZodType<WorkflowBundle> = z
@@ -207,75 +176,9 @@ export class ImportService {
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
     if (!workflow) throw new NotFoundError("workflow not found")
 
-    const rawVariables = JSON.parse(JSON.stringify(workflow.variables ?? {})) as Record<string, JsonValue>
-    const sanitizedVars = sanitizeVariablesForExport(rawVariables)
-
-    const nodes = workflow.nodes.map((node) => {
-      const plain = JSON.parse(JSON.stringify(node)) as Record<string, JsonValue>
-      if (plain["config"] !== undefined && typeof plain["config"] === "object" && plain["config"] !== null) {
-        plain["config"] = sanitizeExportValue(plain["config"])
-      }
-      return plain as JsonValue
-    })
-
-    const secretRefs: SecretReference[] = []
-    const seen = new Set<string>()
-    collectSecretRefs(rawVariables, "workspace", workspaceId, secretRefs, seen)
-    for (const node of workflow.nodes) {
-      const plain = JSON.parse(JSON.stringify(node)) as JsonValue
-      collectSecretRefs(plain, "workspace", workspaceId, secretRefs, seen)
-    }
-
-    const envList: ExportedEnvironment[] = []
-    const envId = workflow.selectedEnvironmentId ?? null
-    if (includeEnvironment && envId) {
-      const env = this.environments.getById(envId)
-      if (env && env.workspaceId === workspaceId) {
-        const rawEnvVars = JSON.parse(JSON.stringify(env.variables ?? {})) as Record<string, JsonValue>
-        for (const [key, value] of Object.entries(rawEnvVars)) {
-          if (isSecretKey(key) && typeof value === "string") {
-            const dedupeKey = `${key} workspace ${workspaceId}`
-            if (!seen.has(dedupeKey)) {
-              seen.add(dedupeKey)
-              secretRefs.push({ name: key, scopeType: "workspace", scopeId: workspaceId })
-            }
-          }
-        }
-        envList.push({
-          environmentId: env.environmentId,
-          name: env.name,
-          description: env.description ?? null,
-          variables: sanitizeVariablesForExport(rawEnvVars),
-          swaggerDocUrl: env.swaggerDocUrl ?? null,
-        })
-      }
-    }
-
-    const bundle: WorkflowBundle = {
-      workflow: {
-        workflowId: workflow.workflowId,
-        name: workflow.name,
-        description: workflow.description ?? "",
-        nodes,
-        edges: workflow.edges.map((e) => JSON.parse(JSON.stringify(e)) as JsonValue),
-        variables: sanitizedVars,
-        tags: workflow.tags,
-        selectedEnvironmentId: envId,
-        canvasLayout: workflow.canvasLayout ?? null,
-        ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
-      },
-      environments: envList,
-      secretReferences: secretRefs,
-      metadata: {
-        exportedAt: new Date().toISOString(),
-        workflowCount: 1,
-        environmentCount: envList.length,
-        secretReferenceCount: secretRefs.length,
-      },
-    }
-
-    assertNoSecretValues(toJsonValue(bundle))
-    return bundle
+    const environmentId = workflow.selectedEnvironmentId ?? null
+    const environment = includeEnvironment && environmentId ? this.environments.getById(environmentId) : null
+    return bundleWorkflow(workflow, workspaceId, environment?.workspaceId === workspaceId ? environment : undefined)
   }
 
   // fallow-ignore-next-line complexity -- each optional bundle field is one branch of a single create; CRAP is a coverage estimate.

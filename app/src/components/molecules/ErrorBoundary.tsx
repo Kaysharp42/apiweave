@@ -4,9 +4,13 @@ import { Button } from "../atoms/Button";
 import { EmptyState } from "./EmptyState";
 import { getLogger } from "../../utils/logger";
 import { confirmCloseAll } from "../../stores/PendingEditsStore";
+import { connectionGivenUp, loadsNoScripts } from "../../utils/webConnection";
 import type { ErrorBoundaryProps } from "../../types";
 
 const log = getLogger("ErrorBoundary");
+
+/** What browsers say when a part of the page could not be loaded. */
+const NOT_LOADED = /dynamically imported module|module script|preload CSS/i;
 
 /**
  * Catches a render error below it so React does not unmount everything up to
@@ -62,19 +66,26 @@ export class ErrorBoundary extends React.Component<
             />
           }
           title="Something went wrong"
-          description={error.message || String(error)}
+          description={
+            loadsNoScripts() && NOT_LOADED.test(error.message)
+              ? "This part was not loaded before the connection was lost."
+              : error.message || String(error)
+          }
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="primary" size="sm" onClick={this.reset}>
                 Try again
               </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void this.reload()}
-              >
-                Reload
-              </Button>
+              {/* A reload now would load the page from whatever holds the port. */}
+              {connectionGivenUp() ? null : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void this.reload()}
+                >
+                  Reload
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"

@@ -11,6 +11,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Unsaved work in a browser tab can be taken out without APIWeave.** A tab that lost its connection has **Download unsaved changes**, which saves each such workflow as a file that **Import** reads. APIWeave also asks before it quits, or restarts to install an update, while a tab holds unsaved changes.
+
+### Changed
+
+- **The web interface has a new address at each start.** Sign in to the web interface again after APIWeave was restarted, or after 30 days. Use **Open in browser** in the tray; bookmarks of the old address no longer work.
+- **Your browsers share the web interface's view settings**, such as the theme and auto-save, and APIWeave keeps them. They start from their defaults once: set them again.
+
 ### Fixed
 
 - **A secret that is part of a date or time, such as the current year, no longer makes a run lose the results of its steps.**

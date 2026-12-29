@@ -44,28 +44,31 @@ export default function useCanvasPendingEdits(
       return canvasDiffersFromWorkflow(nodes, edges, variables, browser, canvasLayout, saved);
     };
 
+    /** What the canvas shows, as a workflow. Throws for a canvas that does not serialise. */
+    const content = () => {
+      const saved = savedWorkflow();
+      if (!saved) return undefined;
+      return canvasToWorkflow(
+        {
+          ...latest.current.readCanvas(),
+          selectedEnvironmentId: saved.selectedEnvironmentId ?? null,
+        },
+        saved,
+      );
+    };
+
     const keepDraft = (): void => {
       // Not shown yet: whatever draft the tab already holds is still current.
       if (!latest.current.isHydrated) return;
       // No saved workflow: the tab is gone (closed) or never loaded.
-      const saved = savedWorkflow();
-      if (!saved) return;
+      if (!savedWorkflow()) return;
       const { stashDraft } = useTabStore.getState();
       if (!isUnsaved()) {
         stashDraft(workflowId, null);
         return;
       }
       try {
-        stashDraft(
-          workflowId,
-          canvasToWorkflow(
-            {
-              ...latest.current.readCanvas(),
-              selectedEnvironmentId: saved.selectedEnvironmentId ?? null,
-            },
-            saved,
-          ),
-        );
+        stashDraft(workflowId, content() ?? null);
       } catch (error) {
         // A canvas that does not serialise cannot be saved either; there is
         // nothing valid to keep.
@@ -78,6 +81,7 @@ export default function useCanvasPendingEdits(
       flush: () => latest.current.flush(),
       save: () => latest.current.save(),
       isUnsaved,
+      content,
       hold: () => latest.current.hold(),
       settled: async () => {
         await latest.current.settled();

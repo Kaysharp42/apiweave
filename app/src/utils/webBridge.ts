@@ -17,7 +17,9 @@ import {
   UPDATE_STATUS_CHANGED_CHANNEL,
 } from "../../core/ipc/channels";
 import { attachWebOutput, reattachWebOutput } from "./webAgentOutput";
-import { call, connect, connectionGivenUp, emit, NOT_RUNNING, subscribe } from "./webConnection";
+import { call, connect, connectionGivenUp, emit, notConnected, subscribe } from "./webConnection";
+import useTabStore from "../stores/TabStore";
+import { downloadUnsavedWork } from "./downloadUnsavedWork";
 import { sessionHeaders } from "./webSession";
 
 /** The lists every page refetches after an agent's write, and so after a gap in events. */
@@ -39,13 +41,13 @@ async function invoke(
   action: string,
   payload: unknown,
 ): Promise<ContractResult<unknown>> {
-  if (connectionGivenUp()) throw new Error(NOT_RUNNING);
+  if (connectionGivenUp()) throw notConnected();
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
     headers: { ...sessionHeaders(), "Content-Type": "application/json" },
     body: stringifyWithBytes({ domain, action, payload }),
   }).catch(() => {
-    throw new Error(NOT_RUNNING);
+    throw notConnected();
   });
   if (response.status === 401) {
     throw new Error(
@@ -77,8 +79,22 @@ async function endMissedRecording(): Promise<void> {
   } satisfies BrowserRecordingEvent);
 }
 
+/** Whether a tab of this page holds work that is not saved, as the desktop app was last told. */
+let toldUnsaved = false;
+
+/** The app cannot ask a browser before it quits, so it is told beforehand, and asks its own user. */
+function tellUnsaved(again = false): void {
+  if (!offers("web-interface")) return;
+  const unsaved = useTabStore.getState().tabs.some((tab) => tab.isDirty || tab.draft !== undefined);
+  // A new connection knows nothing of this tab, which is what `false` says.
+  if (unsaved === (again ? false : toldUnsaved)) return;
+  toldUnsaved = unsaved;
+  bridges.web.noteUnsaved(unsaved).catch(() => undefined);
+}
+
 /** Catches up on the events main sent while this tab was not connected. */
 function resync(): void {
+  tellUnsaved(true);
   for (const domain of REFETCHED_DOMAINS) {
     emit(AGENT_WRITE_CHANNEL, { domain, action: "reconnect" });
   }
@@ -146,5 +162,6 @@ export function installWebBridge(): void {
   window.__APIWEAVE_BROWSER__ = bridges.browser;
   window.__APIWEAVE_GIT__ = bridges.git;
   followUnfinished();
-  connect(resync);
+  connect({ onReconnected: resync, download: downloadUnsavedWork });
+  useTabStore.subscribe(() => tellUnsaved());
 }

@@ -50,6 +50,19 @@ export function askRendererToClose(
 }
 
 /**
+ * Browser tabs first, then the window: a tab cannot be asked, and once the app has ended it cannot
+ * save, so the app's own user is asked whether to go on.
+ */
+export async function askTabsThenWindow(
+  tabsUnsaved: boolean,
+  goOnWithout: () => Promise<boolean>,
+  askWindow: () => Promise<boolean>,
+): Promise<boolean> {
+  if (tabsUnsaved && !(await goOnWithout())) return false
+  return askWindow()
+}
+
+/**
  * Gates quitting on one handshake at a time. `mayQuit` answers whether the
  * close or quit in progress can go ahead now; when it cannot, the caller
  * cancels that one and the gate quits again itself once the renderer agrees.

@@ -19,7 +19,7 @@
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self' app:",
-  "script-src 'self' app: 'wasm-unsafe-eval' 'sha256-EFuy3liw/bOVs7E3Lh3WCw1v0BHaVjYBaJAqYHvV/zg='",
+  "script-src 'self' app: 'wasm-unsafe-eval' 'sha256-sAUg3uSe8SGKlAJARTV/cYn9oMzgdBXXw5rJw97m6Ho='",
   "worker-src 'self' app: blob:",
   "style-src 'self' app: 'unsafe-inline'",
   "font-src 'self' app: data:",

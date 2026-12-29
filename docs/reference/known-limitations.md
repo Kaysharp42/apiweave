@@ -570,12 +570,19 @@ browser, and a wildcard host entry is skipped there.
   whether a screen reader is in use.
 - **A recording stays with the page that started it.** If that tab closes, reload
   the workflow in another one, or in the desktop app, to pick up its steps.
+- **The address is new at each start.** Bookmarks stop working, and what a
+  browser keeps for each site itself, such as zoom, starts again.
 - **Safari needs macOS 26 or later**, the first version that resolves
-  `.localhost` names.
-- **An open tab trusts whatever answers on the port.** When APIWeave is not
-  running and another program takes its port, a tab that is still open sends that
-  program its sign-in. Close the tabs before you quit APIWeave on a computer
-  that you share.
+  `.localhost` names. Some Linux systems do not resolve them for every program.
+- **An open tab is not safe to leave behind.** When APIWeave is not running and
+  another program takes its port, **Try again** in a tab that is still open can
+  send that program the tab's sign-in, and reloading the tab shows that program's
+  page, which can read what the tab keeps, such as copied nodes. Close its tabs
+  before you quit APIWeave on a computer that you share.
+- **A tab cannot reach APIWeave after it was restarted.** Changes it had not
+  saved can be downloaded from it and imported again.
+- **Two open tabs do not see each other's changes to view settings** until they
+  load again, and the last change of a setting wins.
 
 ## MCP and Agents
 

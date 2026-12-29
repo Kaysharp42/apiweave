@@ -974,6 +974,16 @@ div.sash::before {
   overflow-y: auto;
 }
 
+/* Two buttons beside the text leave it no width, so this one puts them on a
+   line of their own. */
+[data-sonner-toaster] [data-sonner-toast].aw-toast-two-buttons {
+  flex-wrap: wrap;
+}
+
+[data-sonner-toaster] [data-sonner-toast].aw-toast-two-buttons [data-content] {
+  flex-basis: calc(100% - 1.5rem);
+}
+
 /* ──────────────────────────────────────────────
    Group frames (#4)
    ──────────────────────────────────────────────

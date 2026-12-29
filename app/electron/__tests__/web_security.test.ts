@@ -5,6 +5,7 @@ import { join } from "node:path"
 import type { Session } from "electron"
 import { THEME_IDS } from "@shared/constants/themeIds"
 import { CONTENT_SECURITY_POLICY, isAppUrl, isPermissionGranted, restrictPermissions } from "../web_security"
+import { WEB_THEME_META } from "@shared/constants/webInterface"
 
 describe("isAppUrl", () => {
   it("accepts the renderer's own document", () => {
@@ -102,6 +103,7 @@ describe("CONTENT_SECURITY_POLICY", () => {
     for (const id of ["system", ...THEME_IDS]) {
       expect(inline, `the pre-paint script must know ${id}`).toContain(`"${id}"`)
     }
+    expect(inline).toContain(`meta[name="${WEB_THEME_META}"]`)
     expect(inline).toContain("apiweave:v1:themePreference")
     expect(inline).toContain("themePreference")
   })

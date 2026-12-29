@@ -7,6 +7,7 @@ import { createCore } from "../../core/host/create_core"
 import { PendingLayouts } from "../../core/mcp/pendingLayouts"
 import { BrowserRecordingService, StorageService } from "../../core/services"
 import { EditsSettler } from "../edits_settle"
+import { WebInterface } from "../web_interface"
 
 /** Electron as far as `main.ts` needs it to start and to quit: whatever is not named here does nothing. */
 const electron = vi.hoisted(() => {
@@ -21,6 +22,7 @@ const electron = vi.hoisted(() => {
       construct: () => nothing(),
     })
   const handlers = new Map<string, (event: { preventDefault(): void }) => void>()
+  const question = vi.fn<() => Promise<{ response: number }>>()
   const folder = { path: "" }
   const app = nothing({
     getPath: () => folder.path,
@@ -38,11 +40,12 @@ const electron = vi.hoisted(() => {
   const modules = {
     app,
     safeStorage: nothing({ isEncryptionAvailable: () => false }),
+    dialog: nothing({ showMessageBox: question }),
     ...Object.fromEntries(
-      ["BrowserWindow", "Menu", "Notification", "Tray", "clipboard", "dialog", "ipcMain", "MessageChannelMain", "nativeImage", "nativeTheme", "net", "powerMonitor", "protocol", "screen", "session", "shell", "utilityProcess"].map((name) => [name, nothing()]),
+      ["BrowserWindow", "Menu", "Notification", "Tray", "clipboard", "ipcMain", "MessageChannelMain", "nativeImage", "nativeTheme", "net", "powerMonitor", "protocol", "screen", "session", "shell", "utilityProcess"].map((name) => [name, nothing()]),
     ),
   }
-  return { modules, app, folder, nothing }
+  return { modules, app, folder, nothing, question }
 })
 
 vi.mock("electron", () => ({ ...electron.modules, default: electron.modules }))
@@ -60,10 +63,13 @@ vi.mock("../../core/host/create_core", async (original) => {
   return { ...actual, createCore: vi.fn(actual.createCore) }
 })
 
+/** For what takes as long as the machine is busy. A wait ends as soon as what it waits for happens. */
+const PATIENCE = { timeout: 60_000 }
+
 afterAll(() => fs.rmSync(electron.folder.path, { recursive: true, force: true }))
 
 describe("the desktop app over the core it shares with other hosts", () => {
-  it("saves the window's edits before an agent's branch switch, and ends the core's services when it quits", async () => {
+  it("saves the window's edits before an agent's branch switch, asks before quitting over a tab's unsaved work, and ends the core's services", async () => {
     electron.folder.path = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-quit-"))
     const windowEdits = vi.spyOn(EditsSettler.prototype, "run").mockResolvedValue(undefined)
     const ended = [
@@ -75,7 +81,7 @@ describe("the desktop app over the core it shares with other hosts", () => {
     const syncing = vi.spyOn(GitSyncService.prototype, "start")
 
     await import("../main")
-    await vi.waitFor(() => expect(syncing).toHaveBeenCalled(), { timeout: 20_000 })
+    await vi.waitFor(() => expect(syncing).toHaveBeenCalled(), PATIENCE)
 
     // The window is on this computer, so a certificate file may be named in it.
     expect(vi.mocked(createCore).mock.calls[0]![0].certificatePaths).toBe(true)
@@ -84,9 +90,17 @@ describe("the desktop app over the core it shares with other hosts", () => {
     expect(windowEdits).toHaveBeenCalledWith("workspace", work)
 
     for (const spy of ended) spy.mockClear()
+    vi.spyOn(WebInterface.prototype, "hasUnsavedTabs").mockReturnValue(true)
+    electron.question.mockResolvedValueOnce({ response: 0 }).mockResolvedValue({ response: 1 })
+    electron.app.quit()
+    await vi.waitFor(() => expect(electron.question).toHaveBeenCalledOnce(), PATIENCE)
+    // The answer is taken in before the next turn.
+    await new Promise((resolve) => setImmediate(resolve))
+    for (const spy of ended) expect(spy).not.toHaveBeenCalled()
+
     electron.app.quit()
     await vi.waitFor(() => {
       for (const spy of ended) expect(spy).toHaveBeenCalled()
-    })
-  }, 30_000)
+    }, PATIENCE)
+  }, 180_000)
 })

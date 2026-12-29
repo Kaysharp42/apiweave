@@ -11,6 +11,8 @@ export interface PendingEdits {
   flush: () => Promise<void>;
   /** Whether the canvas differs from the last workflow the server accepted. */
   isUnsaved: () => boolean;
+  /** The workflow with what is unsaved in it. */
+  content?: () => Workflow | undefined;
   /** An explicit save, as the Save button and Ctrl+S make. */
   save: () => Promise<void>;
   /**
