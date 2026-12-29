@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { makeSandbox, makeTempDir } from "../../git/__tests__/git_test_utils"
+import { GitNotInstalledError } from "../../git/git_errors"
 import { GitService } from "../../git/git_service"
 import { resolveExecutable, searchProgramsOnPathOnly, usersEnvironment } from "../executable"
 
@@ -19,6 +20,24 @@ describe("program search", () => {
     else fs.writeFileSync(path.join(dir, "git"), "#!/bin/sh\nexit 9\n", { mode: 0o755 })
     const env = { ...sandbox.env, PATH: `.${path.delimiter}${process.env["PATH"]}` }
     await expect(new GitService({ hooksDir: sandbox.hooksDir, env }).status(dir)).resolves.toMatchObject({ branch: "main" })
+  })
+
+  it.skipIf(isWindows)("never starts the git a repository holds, also with none on PATH", async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh\necho ran > "${dir}/ran"\n`, { mode: 0o755 })
+    const git = new GitService({ hooksDir: dir, env: { PATH: "." } })
+    await expect(git.status(dir)).rejects.toBeInstanceOf(GitNotInstalledError)
+    expect(fs.existsSync(path.join(dir, "ran"))).toBe(false)
+  })
+
+  it("holds for a command run as a process of its own, such as `apiweave run`", () => {
+    const entry = path.join(makeTempDir(), "entry.cjs")
+    const main = JSON.stringify(path.resolve(__dirname, "../../cli/main.ts"))
+    fs.writeFileSync(entry, `require(${main}).runAsProcess("probe", async (_, io) => { io.stdout.write(String(process.env.NoDefaultCurrentDirectoryInExePath)); return 0 })`)
+    const env = { ...process.env }
+    delete env["NoDefaultCurrentDirectoryInExePath"]
+    const app = path.resolve(__dirname, "../../..")
+    expect(spawnSync(process.execPath, ["--require", "tsx/cjs", entry], { cwd: app, env, encoding: "utf8" }).stdout.trim()).toBe("1")
   })
 
   it.runIf(isWindows)("reads a PATH entry written in quotes", () => {

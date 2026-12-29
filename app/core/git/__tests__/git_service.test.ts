@@ -817,6 +817,13 @@ describe("names git reads in more than one way", () => {
     expect(at(sandbox, remote.dir, "refs/heads/main")).toBe(moved)
   })
 
+  it("shows the history when a file is called like the revision", async () => {
+    const sandbox = makeSandbox()
+    const dir = await repoWithCommit(sandbox)
+    writeFile(dir, "HEAD", "not a revision\n")
+    await expect(sandbox.service.log(dir)).resolves.toHaveLength(1)
+  })
+
   it("takes a ref written in full as that ref or nothing", async () => {
     const sandbox = makeSandbox()
     const dir = await repoWithCommit(sandbox)

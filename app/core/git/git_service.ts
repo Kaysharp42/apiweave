@@ -72,7 +72,7 @@ const TREE_BATCH_FILES = 512
 
 const NOTHING_TO_COMMIT = /nothing (?:added )?to commit|no changes added to commit/i
 const PATH_NOT_IN_REVISION = /does not exist in|exists on disk, but not in/i
-const NO_COMMITS_YET = /does not have any commits yet|ambiguous argument 'HEAD': unknown revision/i
+const NO_COMMITS_YET = /does not have any commits yet|bad revision 'HEAD'/i
 
 function isFailure(error: unknown, test: (error: GitCommandError) => boolean): boolean {
   return error instanceof GitCommandError && test(error)
@@ -745,9 +745,10 @@ export class GitService {
     if (options.maxCount !== undefined) {
       args.push(`--max-count=${options.maxCount}`)
     }
-    args.push(rev)
+    // Ended, so that a file of the revision's name is not read as one.
+    args.push(rev, "--")
     if (options.path !== undefined) {
-      args.push("--", options.path)
+      args.push(options.path)
     }
     try {
       return parseLog(await this.run("log", args, repoDir))
