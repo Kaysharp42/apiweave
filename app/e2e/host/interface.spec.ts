@@ -434,6 +434,7 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
 
     // Takes the request and never answers: the page stops waiting, and can be asked again.
     await retry.click();
+    await expect(page.getByRole("button", { name: "Trying…" })).toBeVisible();
     await expect(page.getByText("Zed does not answer.")).toBeVisible({ timeout: 20_000 });
 
     // An answer no host gives: something else, and no sign-in goes to it.

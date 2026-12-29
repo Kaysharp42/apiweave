@@ -13,7 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **A web interface tab that lost its connection sends its sign-in again only after APIWeave has shown that it holds it.** Reloading a tab is not covered.
+- **A web interface tab that lost its connection sends its sign-in again only after APIWeave has shown that it holds it.** It says so when its sign-in is no longer accepted. The check starts when the tab notices the loss, and does not cover a reload.
 - **Unsaved work in a browser tab can be taken out without APIWeave.** A tab that lost its connection has **Download unsaved changes**, which saves each such workflow as a file that **Import** reads. APIWeave also asks before it quits, or restarts to install an update, while a tab holds unsaved changes.
 
 ### Changed

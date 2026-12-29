@@ -8,6 +8,7 @@ import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INVOKE_PATH, WEB_PROOF_PATH, 
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
 import { WebHost, type WebHostOptions } from "../host"
+import { isOwnUser } from "../peer_user"
 import { WebSessionStore } from "../session_store"
 
 interface Reply {
@@ -15,6 +16,9 @@ interface Reply {
   readonly headers: http.IncomingHttpHeaders
   readonly body: string
 }
+
+// The real check of the user at the other end, which one test has answer otherwise.
+vi.mock("../peer_user", { spy: true })
 
 let host: WebHost
 let saved: string | undefined
@@ -308,6 +312,17 @@ describe("WebHost access", () => {
 
     now += 31 * 24 * 60 * 60 * 1000
     expect((await prove(token)).status).toBe(401)
+  })
+
+  it("proves nothing under another name, or to a program of another user", async () => {
+    const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
+    const token = (await signIn()).Authorization.slice("Bearer ".length)
+    const path = `${WEB_PROOF_PATH}?session=${sha(sha(token))}&nonce=n1`
+
+    expect((await send(path, { headers: { Host: `evil.test:${port()}` } })).status).toBe(421)
+    vi.mocked(isOwnUser).mockResolvedValueOnce(false)
+    expect((await send(path)).status).toBe(403)
+    expect((await send(path)).status).toBe(200)
   })
 
   it("stores no token a browser could sign in with", async () => {

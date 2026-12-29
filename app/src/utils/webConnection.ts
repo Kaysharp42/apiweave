@@ -37,6 +37,8 @@ let lastCall = 0;
 let lost = false;
 /** The port has refused this page's name: the host was restarted, and this page cannot reach it again. */
 let restarted = false;
+/** The host answered that it does not hold this page's sign-in. */
+let refused = false;
 let scriptsStopped = false;
 let trying = false;
 
@@ -49,7 +51,7 @@ export const loadsNoScripts = (): boolean => scriptsStopped;
 export function notConnected(): Error {
   if (restarted) return new Error(`${appName()} was restarted. Open the web interface again from the tray.`);
   // For a host whose sign-ins end with it, starting it is not enough to get this page back.
-  if (toldToReturn() !== null) return new Error(`Not connected to ${appName()}.`);
+  if (refused || toldToReturn() !== null) return new Error(`Not connected to ${appName()}.`);
   return new Error(`${appName()} is not running. Start it, then try again.`);
 }
 
@@ -131,17 +133,37 @@ function toldToReturn(): string | null {
   return document.querySelector(`meta[name="${WEB_SIGN_INS_END_META}"]`)?.getAttribute("content") ?? null;
 }
 
-/** What the message about a lost connection says, and how to get back. */
-function lostText(told: string, failure?: ConnectionFailure): string {
+/** For a host whose sign-ins last, while the page asks for it again by itself. */
+function showAsking(): void {
+  toast.error(`Not connected to ${appName()}`, {
+    id: CONNECTION_TOAST,
+    description: "Changes can't be saved until it is running again. This page then connects by itself.",
+    duration: Infinity,
+    // The message of an ended sign-in may stand under this id, and what is not said here stays.
+    dismissible: true,
+    className: "",
+    action: null,
+    cancel: null,
+  });
+}
+
+/**
+ * What the message with **Try again** says, and how to get back. `told` is null for a host whose
+ * sign-ins last, which gets this message only when the sign-in has ended.
+ */
+function lostText(told: string | null, failure?: ConnectionFailure): string {
+  // A new link comes from the running app only. The page's own address may be answered by anything.
+  if (told === null) return `${appName()} no longer accepts this page's sign-in, so changes can't be saved. Open a new sign-in link from ${appName()} in another tab, then click Try again here.`;
   const back = told || "Open the web interface again from the tray.";
   if (restarted) return back;
   if (failure === "other") return `Something else answers at this address. ${back}`;
+  if (failure === "unchecked") return `This browser cannot check what answers at this address. ${back}`;
   if (failure === "refused") return `${appName()} did not accept this page's sign-in. ${back}`;
   const silent = failure === "silent" ? `${appName()} does not answer. ` : "";
   return `${silent}Changes can't be saved. ${told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`}`;
 }
 
-function askToConnect(hooks: ConnectionHooks, told: string, failure?: ConnectionFailure): void {
+function askToConnect(hooks: ConnectionHooks, told: string | null, failure?: ConnectionFailure): void {
   const description = `${lostText(told, failure)} A download leaves out the chosen environment and, as Export does, credentials typed into the workflow.`;
   const title = restarted ? `${appName()} was restarted` : `${failure === undefined ? "Not" : "Still not"} connected to ${appName()}`;
   toast.error(title, {
@@ -155,34 +177,46 @@ function askToConnect(hooks: ConnectionHooks, told: string, failure?: Connection
     action: restarted
       ? undefined
       : {
-          label: "Try again",
+          label: trying ? "Trying…" : "Try again",
           onClick: (event) => {
             // The toast stays until a connection opens.
             event.preventDefault();
-            void tryAgain(hooks, told);
+            void tryAgain(hooks, told, failure);
           },
         },
   });
 }
 
-async function tryAgain(hooks: ConnectionHooks, told: string): Promise<void> {
+async function tryAgain(hooks: ConnectionHooks, told: string | null, shown?: ConnectionFailure): Promise<void> {
   if (socket !== null || trying) return;
   trying = true;
-  const answer = await proveHost();
+  // An answer can take seconds: the button says that one is on its way.
+  askToConnect(hooks, told, shown);
+  // It fails where the browser has no Web Crypto.
+  const answer = await proveHost().catch(() => "unchecked" as const);
   trying = false;
-  if (answer === "proven") {
-    connect(hooks, true);
-    return;
-  }
   restarted = answer === "restarted";
-  askToConnect(hooks, told, answer === "restarted" ? undefined : answer);
+  refused = answer === "refused";
+  const asksByItself = told === null && !refused;
+  if (asksByItself) showAsking();
+  if (answer === "proven") connect(hooks, true);
+  else if (asksByItself) reconnectSoon(hooks);
+  else askToConnect(hooks, told, answer === "restarted" ? undefined : answer);
 }
 
-/** Opens the socket again once the host has shown that it is the one, and until then asks again. */
+/**
+ * Opens the socket again once the host has shown that it is the one, and until then asks again.
+ * Asking does not bring back an ended sign-in: the person is told, and asks after signing in.
+ */
 function reconnectSoon(hooks: ConnectionHooks): void {
   setTimeout(() => {
     proveHost().then(
-      (answer) => (answer === "proven" ? connect(hooks, true) : reconnectSoon(hooks)),
+      (answer) => {
+        if (answer === "proven") return connect(hooks, true);
+        if (answer !== "refused") return reconnectSoon(hooks);
+        refused = true;
+        askToConnect(hooks, null, answer);
+      },
       () => reconnectSoon(hooks),
     );
   }, RECONNECT_MS);
@@ -201,6 +235,7 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
     open = true;
     lost = false;
     restarted = false;
+    refused = false;
     for (const message of waiting.splice(0)) opening.send(message);
     if (!reconnecting) return;
     toast.dismiss(CONNECTION_TOAST);
@@ -231,13 +266,7 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
       askToConnect(hooks, told, reconnecting && !wasOpen ? "refused" : undefined);
       return;
     }
-    if (wasOpen || !reconnecting) {
-      toast.error(`Not connected to ${appName()}`, {
-        id: CONNECTION_TOAST,
-        description: "Changes can't be saved until it is running again. If it is running, reload this page.",
-        duration: Infinity,
-      });
-    }
+    if (wasOpen || !reconnecting) showAsking();
     reconnectSoon(hooks);
   };
 }

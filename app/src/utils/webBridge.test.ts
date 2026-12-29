@@ -1,3 +1,5 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import {
@@ -8,6 +10,7 @@ import {
 } from "@shared/constants/webInterface";
 import { agents, git, onAgentWrite, onRunStarted } from "./apiweaveClient";
 import { installWebBridge } from "./webBridge";
+import { ErrorBoundary } from "../components/molecules/ErrorBoundary";
 import useTabStore from "../stores/TabStore";
 import { signedInHost } from "./__tests__/signed_in_host";
 
@@ -37,6 +40,10 @@ describe("installWebBridge", () => {
   }
 
   const listWorkflows = () => window.__APIWEAVE_IPC__!.invoke("workflows", "list", undefined);
+  const lastMessage = () => vi.mocked(toast.error).mock.lastCall?.[1];
+  const tryAgain = () =>
+    (lastMessage()?.action as { onClick(event: { preventDefault(): void }): void }).onClick({ preventDefault: () => undefined });
+
   /** A host like `signedInHost`, which also answers the router's calls. */
   function answeringCalls() {
     const fetched = vi.fn(async (path: string, _init?: RequestInit) =>
@@ -107,6 +114,69 @@ describe("installWebBridge", () => {
     expect(fetched).toHaveBeenLastCalledWith(WEB_INVOKE_PATH, expect.objectContaining({ credentials: "omit" }));
   });
 
+  it("offers a reload in a part that did not load only once it is connected again", async () => {
+    const Part = (): never => {
+      throw new Error("Failed to fetch dynamically imported module");
+    };
+    const shown = () => render(createElement(ErrorBoundary, { name: "part", children: createElement(Part) }));
+    const reload = () => screen.queryByRole("button", { name: "Reload" });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    sockets[0]?.onopen?.();
+    sockets[0]?.onclose?.();
+    shown();
+    expect(reload()).toBeNull();
+    cleanup();
+
+    await reconnect();
+    sockets[1]?.onopen?.();
+    shown();
+    expect(reload()).not.toBeNull();
+    cleanup();
+  });
+
+  it("still sends no router call when the socket it reopens never opens", async () => {
+    const fetched = answeringCalls();
+    sockets[0]?.onopen?.();
+    sockets[0]?.onclose?.();
+    await reconnect();
+    sockets[1]?.onclose?.();
+
+    await expect(listWorkflows()).rejects.toThrow("APIWeave is not running");
+    expect(fetched.mock.calls.map(([path]) => path)).not.toContain(WEB_INVOKE_PATH);
+  });
+
+  it("asks again after an ask that failed", async () => {
+    sockets[0]?.onopen?.();
+    vi.spyOn(crypto.subtle, "digest").mockRejectedValueOnce(new Error("no digest"));
+    sockets[0]?.onclose?.();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await reconnect();
+  });
+
+  it("stops asking once the host no longer holds its sign-in, and goes on after a new one", async () => {
+    sockets[0]?.onopen?.();
+    host.signOut();
+    const fetched = vi.fn(host.proof);
+    vi.stubGlobal("fetch", fetched);
+    sockets[0]?.onclose?.();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(lastMessage()?.description).toContain("no longer accepts this page's sign-in"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetched).toHaveBeenCalledOnce();
+    // A reload would lose what is not saved.
+    expect(lastMessage()?.description).not.toMatch(/reload/i);
+    expect(lastMessage()?.cancel).toBeDefined();
+    await expect(listWorkflows()).rejects.toThrow("Not connected to APIWeave.");
+
+    // As another tab of this browser stores a new sign-in.
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.signIn());
+    tryAgain();
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]?.onopen?.();
+  });
+
   it("sends its sign-in to nobody who cannot show that it is the host it lost", async () => {
     const fetched = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({ proof: "0".repeat(64) }));
     vi.stubGlobal("fetch", fetched);
@@ -131,6 +201,7 @@ describe("installWebBridge", () => {
     document.head.append(meta);
     const fetched = vi.fn(host.proof);
     vi.stubGlobal("fetch", fetched);
+    const webCrypto = crypto;
     const refetch = vi.fn();
     onAgentWrite(refetch);
     try {
@@ -141,9 +212,16 @@ describe("installWebBridge", () => {
       await expect(window.__APIWEAVE_IPC__?.invoke("workflows", "list", undefined)).rejects.toThrow("Not connected to APIWeave.");
       expect(fetched).not.toHaveBeenCalled();
 
-      const shown = vi.mocked(toast.error).mock.lastCall?.[1];
-      expect(shown?.description).toContain("Run the program again.");
-      (shown?.action as { onClick(event: { preventDefault(): void }): void }).onClick({ preventDefault: () => undefined });
+      expect(lastMessage()?.description).toContain("Run the program again.");
+      // A browser without Web Crypto can check nothing, says so, and can be asked again.
+      vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+      tryAgain();
+      expect(lastMessage()?.action).toMatchObject({ label: "Trying…" });
+      await vi.waitFor(() => expect(lastMessage()?.description).toContain("cannot check"));
+      expect(lastMessage()?.action).toMatchObject({ label: "Try again" });
+      vi.stubGlobal("crypto", webCrypto);
+
+      tryAgain();
       await vi.advanceTimersByTimeAsync(0);
       // Asked to show itself first, without the sign-in.
       await vi.waitFor(() => expect(sockets).toHaveLength(2));

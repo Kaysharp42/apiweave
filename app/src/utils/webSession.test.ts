@@ -165,6 +165,9 @@ describe("proveHost", () => {
     expect(await proveHost()).toBe("other");
     answering(signedInHost().proof);
     expect(await proveHost()).toBe("refused");
+    // Says who may connect, not that the sign-in has ended: asking again can mend it.
+    answering(async () => new Response(null, { status: 403 }));
+    expect(await proveHost()).toBe("other");
     answering(async () => new Response(null, { status: 421 }));
     expect(await proveHost()).toBe("restarted");
     answering(async () => Promise.reject(new TypeError("offline")));

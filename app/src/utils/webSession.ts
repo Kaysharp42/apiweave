@@ -44,7 +44,8 @@ export async function proveHost(): Promise<HostAnswer> {
   if (answer === null) return "silent";
   // A host restarted under another name refuses this one.
   if (answer.status === 421) return "restarted";
-  if (answer.status === 401 || answer.status === 403) return "refused";
+  // Not 403, which says who may connect and nothing of the sign-in.
+  if (answer.status === 401) return "refused";
   if (answer.status !== 200) return "other";
   const proof = await answer.json().then((body: { proof?: unknown }) => body.proof).catch(() => undefined);
   if (typeof proof !== "string") return "other";
