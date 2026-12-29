@@ -186,16 +186,6 @@ const claudeDesktop = jsonConnector({
 
 export const MCP_CLIENT_CONNECTORS: readonly McpClientConnector[] = [claudeCode, codex, openCode, cursor, vsCode, claudeDesktop]
 
-/**
- * Agents APIWeave launches whose per-session `apiweave` entry would be merged
- * into a user-level one of the same name, keyed by roster agentKey. Codex
- * deep-merges `-c` overrides into the entry and then rejects `url` on a stdio
- * server; OpenCode 1.x deep-merges config layers per server. Claude Code is
- * not here: it is launched with `--strict-mcp-config`, so its session config
- * replaces the user's outright.
- */
-export const SESSION_MERGING_CLIENTS: Readonly<Record<string, string>> = { codex: "codex", opencode: "opencode" }
-
 function listDir(dir: string): readonly string[] {
   try {
     return readdirSync(dir)

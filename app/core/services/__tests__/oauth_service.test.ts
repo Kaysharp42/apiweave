@@ -1,3 +1,4 @@
+import http from "node:http"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setAppName } from "@shared/utils/appName"
 import { initDatabase, type InitializedDatabase } from "../../db"
@@ -54,6 +55,18 @@ describe("authorizeWithPkce", () => {
     clientId: "public-client",
     clientAuth: "basic" as const,
     scope: "openid email",
+  })
+
+  it("answers an address that is none, and goes on waiting for the callback", async () => {
+    const browser = fakeBrowser()
+    const openExternal = async (url: string): Promise<void> => {
+      const { port } = new URL(new URL(url).searchParams.get("redirect_uri")!)
+      const status = await new Promise((resolve) => http.get({ host: "127.0.0.1", port, path: "//" }, (res) => resolve(res.resume().statusCode)))
+      expect(status).toBe(404)
+      await browser.openExternal(url)
+    }
+
+    await expect(authorizeWithPkce(new SafeHttp(), request(), { openExternal, now: () => 0 })).resolves.toBeDefined()
   })
 
   it("signs in over a loopback redirect and exchanges the code with the PKCE verifier", async () => {

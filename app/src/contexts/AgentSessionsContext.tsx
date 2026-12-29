@@ -13,6 +13,7 @@ import type { AgentSession } from "@shared/types/AgentSession";
 import type { AgentSessionsContextValue } from "../types/AgentSessionsContextValue";
 import { agents } from "../utils/apiweaveClient";
 import { useWorkspace } from "./WorkspaceContext";
+import { showLaunchNotice } from "../utils/launchNotice";
 
 const AgentSessionsContext = createContext<AgentSessionsContextValue | null>(
   null,
@@ -168,6 +169,7 @@ export function AgentSessionsProvider({
   const resumeSession = useCallback(
     async (sessionId: string, cols: number, rows: number) => {
       const resumed = await agents.resumeSession(sessionId, cols, rows);
+      showLaunchNotice(resumed);
       // Refreshed explicitly rather than left to the event. The row's status,
       // exit code and `startedAt` have all just changed, and the last of those
       // is half the terminal's React key — so until the list is re-read, the

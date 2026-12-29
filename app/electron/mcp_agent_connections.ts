@@ -16,14 +16,11 @@ const NO_CONNECTIONS: AgentMcpConnections = { clients: [], nodePath: null, nodeP
  * Off the router like every other `mcp:*` channel — no MCP client may edit
  * another application's files — which is why these are privileged calls
  * rather than published as tools.
- *
- * Returns the predicate `AgentService` asks before giving a launched Codex or
- * OpenCode session its own `apiweave` entry.
  */
 export function registerAgentConnectionHandlers(
   calls: Pick<PrivilegedCalls, "handle">,
   launcherPath: string | null,
-): (agentKey: string) => boolean {
+): void {
   const service = launcherPath === null ? null : new AgentMcpConnectService({ launcherPath })
   const required = (): AgentMcpConnectService => {
     if (service === null) throw new Error("The MCP launcher could not be installed; see the log.")
@@ -39,6 +36,4 @@ export function registerAgentConnectionHandlers(
   calls.handle("mcp:listAgentConnections", () => service?.list() ?? NO_CONNECTIONS)
   calls.handle("mcp:connectAgent", connect("connecting", (target, clientId) => target.connect(clientId)))
   calls.handle("mcp:disconnectAgent", connect("disconnecting", (target, clientId) => target.disconnect(clientId)))
-
-  return (agentKey) => service?.coversSession(agentKey) ?? false
 }

@@ -252,32 +252,20 @@ describe("detectAgent — three states, not two", () => {
 
 describe("MCP wiring", () => {
   /**
-   * The token grants every whitelisted MCP tool, and the working directory is a
-   * git repository — so the config goes to APIWeave's own userData, never
-   * beside the user's code.
+   * The working directory is a git repository, so the config goes to APIWeave's
+   * own userData, never beside the user's code.
    */
-  it("writes the config into the given directory and keeps the token out of argv", () => {
+  it("writes the config into the given directory and names it in argv", () => {
     const configDir = path.join(tempRoot, "agent-files")
-    const written = writeAgentMcpConfig(
-      configDir,
-      { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 },
-      "session-1",
-    )
+    const written = writeAgentMcpConfig(configDir, "session-1", null)
 
     expect(written).toBe(path.join(configDir, MCP_CONFIG_SCRATCH.filename("session-1")))
-    const parsed = JSON.parse(fs.readFileSync(written, "utf8")) as {
-      mcpServers: { apiweave: { url: string; headers: Record<string, string> } }
-    }
-    expect(parsed.mcpServers.apiweave.url).toBe("http://127.0.0.1:47271/mcp")
-    expect(parsed.mcpServers.apiweave.headers["Authorization"]).toBe("Bearer secret-token")
-
-    const args = renderMcpConfigArgs(
-      ["--mcp-config", "{path}", "--strict-mcp-config"],
+    const config = { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 }
+    expect(renderMcpConfigArgs(["--mcp-config", "{path}", "--strict-mcp-config"], written, config)).toEqual([
+      "--mcp-config",
       written,
-      { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 },
-    )
-    expect(args).toEqual(["--mcp-config", written, "--strict-mcp-config"])
-    expect(args.join(" ")).not.toContain("secret-token")
+      "--strict-mcp-config",
+    ])
   })
 
   /**
@@ -295,25 +283,10 @@ describe("MCP wiring", () => {
     ])
   })
 
-  /**
-   * The defect a single fixed `apiweave.json` had: the second launch rewrote
-   * the token the first agent was already using, and the file had no owner that
-   * could ever delete it.
-   */
-  it("gives every session its own file, so two launches cannot overwrite each other", () => {
-    const configDir = path.join(tempRoot, "agent-files")
-    const first = writeAgentMcpConfig(configDir, { url: "http://a", token: "token-a", port: 1 }, "session-a")
-    const second = writeAgentMcpConfig(configDir, { url: "http://b", token: "token-b", port: 2 }, "session-b")
-
-    expect(first).not.toBe(second)
-    expect(fs.readFileSync(first, "utf8")).toContain("token-a")
-    expect(fs.readFileSync(second, "utf8")).toContain("token-b")
-  })
-
   it("deletes one session's config and leaves the others alone", () => {
     const configDir = path.join(tempRoot, "agent-files")
-    const doomed = writeAgentMcpConfig(configDir, { url: "http://a", token: "token-a", port: 1 }, "session-a")
-    const kept = writeAgentMcpConfig(configDir, { url: "http://b", token: "token-b", port: 2 }, "session-b")
+    const doomed = writeAgentMcpConfig(configDir, "session-a", null)
+    const kept = writeAgentMcpConfig(configDir, "session-b", null)
 
     expect(MCP_CONFIG_SCRATCH.deleteOne(configDir, "session-a")).toBe(true)
     expect(fs.existsSync(doomed)).toBe(false)
@@ -324,13 +297,13 @@ describe("MCP wiring", () => {
   })
 
   /**
-   * A crash or a hard quit leaves a live bearer token in userData with nothing
-   * tracking it. The sweep is the only thing that ever reclaims those.
+   * A crash or a hard quit leaves files in userData with nothing tracking them.
+   * The sweep is the only thing that ever reclaims those.
    */
   it("sweeps stale configs at startup without touching anything else in the directory", () => {
     const configDir = path.join(tempRoot, "agent-files")
-    writeAgentMcpConfig(configDir, { url: "http://a", token: "token-a", port: 1 }, "session-a")
-    writeAgentMcpConfig(configDir, { url: "http://b", token: "token-b", port: 2 }, "session-b")
+    writeAgentMcpConfig(configDir, "session-a", null)
+    writeAgentMcpConfig(configDir, "session-b", null)
     const bystander = path.join(configDir, "notes.txt")
     fs.writeFileSync(bystander, "not ours")
 

@@ -310,6 +310,8 @@ function ManualSetupCard({ config, launcherPath }: ManualSetupCardProps) {
             }}
           />
           <p className="text-xs text-text-secondary">
+            {launcherPath !== null &&
+              "This gives the agent the token itself. Use the launcher where your agent can start a program. "}
             No Node.js needed, but {appName()} must already be running when the
             agent starts, or the agent marks the server as failed until you
             reconnect it.
@@ -468,7 +470,7 @@ export function McpSetupPanel() {
           settings.onRegenerate();
         }}
         title="Regenerate the MCP token?"
-        message={`The current token stops working immediately and open MCP sessions are closed. Paste the new client config into each MCP client, and relaunch any agent you started from ${appName()}.`}
+        message={`The current token stops working immediately and open MCP sessions are closed. Agents that run the launcher pick up the new token by themselves. Give it to every other client, and relaunch any other agent you started from ${appName()}.`}
         confirmLabel="Regenerate"
         intent="warning"
       />

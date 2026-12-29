@@ -1,5 +1,8 @@
-import { expect, it } from "vitest"
-import { userOfConnection } from "../peer_user"
+import fs from "node:fs/promises"
+import type { Socket } from "node:net"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { bindLogBackend } from "../../logging/logger"
+import { isOwnUser, userOfConnection } from "../peer_user"
 
 /** Lines of a Linux kernel's tables, for a server on port 47391 (B91F) and clients on 40000 (9C40). */
 const TABLE = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
@@ -32,4 +35,40 @@ it("takes only the row whose both ends are this connection's", () => {
   expect(user([row("0100007F", "0100007F", 1001)], "::ffff:127.0.0.1")).toBe(1001)
   const v6 = "00000000000000000000000001000000"
   expect(user([row(v6, "0000000000000000000000000200007F", 1000), row(v6, v6, 1001)], "::1")).toBe(1001)
+})
+
+describe.skipIf(process.platform !== "linux")("whose a connection is", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** The server's end of a connection from 127.0.0.1:40000 to port 47391. */
+  const socket = { remoteAddress: "127.0.0.1", remotePort: 40000, localAddress: "127.0.0.1", localPort: 47391 } as Socket
+  const row = (uid: number): string => `   0: 0100007F:9C40 0100007F:B91F 01 00000000:00000000 00:00000000 00000000  ${uid}        0 14001 1 0`
+
+  const kernel = (table: string | null): void => {
+    vi.spyOn(fs, "readFile").mockImplementation((async (file: string) => {
+      if (table === null) throw new Error(`EACCES: ${file}`)
+      return file === "/proc/net/tcp" ? table : ""
+    }) as never)
+  }
+
+  it.each<[string, string, boolean]>([
+    ["this user's", row(process.getuid?.() ?? 0), true],
+    ["root's", row(0), true],
+    ["another user's", row((process.getuid?.() ?? 0) + 1), false],
+    ["in no row", "", false],
+  ])("lets in only the app's own user and root: %s", async (_, table, own) => {
+    kernel(table)
+
+    await expect(isOwnUser(socket)).resolves.toBe(own)
+  })
+
+  it("refuses where the table cannot be read, and says so once in the log", async () => {
+    const warnings: string[] = []
+    bindLogBackend({ write: (level, _, message) => void (level === "warn" && warnings.push(message)) })
+    kernel(null)
+
+    await expect(isOwnUser(socket)).resolves.toBe(false)
+    await expect(isOwnUser(socket)).resolves.toBe(false)
+    expect(warnings).toEqual([expect.stringMatching(/\/proc\/net\/tcp cannot be read.*Start APIWeave where it can read \/proc/)])
+  })
 })

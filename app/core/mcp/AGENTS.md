@@ -8,7 +8,8 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - `tools.ts` is an explicit whitelist: a new handler reaches agents only once it is added there. Tests assert that the exclusions stay excluded.
 - Read and export tools redact persisted secrets in the response.
 - Layout is mandatory for agents: it runs once after the edits, through `workflows_layout` or `pendingLayouts.ts` two minutes later, and has no opt-out.
-- The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused.
+- The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused, and on Linux so is another user's connection (`../web/peer_user.ts`, asked only once the token is right).
+- Agents APIWeave launches are given the stdio launcher or no server, never the token. Only a custom agent that names `{url}` or `{token}` is given them: see `../agents/mcp_wiring.ts`.
 
 ## Branches
 
@@ -27,7 +28,7 @@ It builds `apiweave-mcp.cjs`, which an agent runs with its own Node.js (20+). It
 - It must never open SQLite or call a service, because a second process would then own the data.
 - It must not import Electron, and it bundles every dependency, because it runs from userData with no `node_modules`.
 - Main copies it into userData on every launch so its path never moves. An AppImage's mount and an install folder both do.
-- It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP.
+- It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP. `server/discover` it answers itself with "method not found": passed on, it would open the app session before the agent has said who it is.
 - It starts the app with `--hidden`. `second-instance` ignores that flag, so a running app's window never pops up.
 - It sends the token, and anything else from the agent, only over a connection whose server has just proved that it knows the token (`proven_fetch.ts`, `mcpProof` in `contract.ts`). Give the SDK transport `provenFetch`, never an `Authorization` header of its own.
 - After a dropped connection it retries a tool call only if the catalog marks the tool `readOnlyHint`, because a write may already have run.
@@ -39,7 +40,7 @@ This writes other applications' configs, so it happens only on a click, and only
 - `mcp:listAgentConnections`, `connectAgent` and `disconnectAgent` stay off the router behind `requireTrustedSender`: no MCP client may edit another app's files.
 - Claude Code and Codex are written only through `claude mcp` and `codex mcp`. Read their files, never write them: `~/.claude.json` is live state, and no TOML editor preserves comments.
 - Edit the JSON clients in place with `jsonc-parser`'s `modify`. Re-serializing would destroy the user's comments.
-- Once Codex or OpenCode is connected, `AgentService` launches it without a per-session `apiweave` entry (`hasGlobalMcpEntry`). Both merge a session entry into the user's entry of the same name: Codex rejects `url` on a stdio server, and OpenCode 1.x merges per server.
+- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks Codex what it would load (`../agents/mcp_ask.ts`), and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild an agent's search for settings files. OpenCode is not asked: it works its settings out anew at each start and lays a project's over the launch's. Never hand a known agent the address or the token: a project's settings take part in how it reaches a server. `agent_service.test.ts` holds a row for each known agent.
 
 ## Checking a change
 

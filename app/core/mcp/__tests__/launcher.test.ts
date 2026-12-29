@@ -151,6 +151,29 @@ describe("McpLauncher", () => {
     expect(host.getSessionCount()).toBe(1)
   })
 
+  it("is the agent to the app, also when the agent asks what the server speaks before it says who it is", async () => {
+    await host.start()
+    const names: string[] = []
+    const hosted = host as unknown as { handleInitialize: (...args: unknown[]) => Promise<void> }
+    const initialize = hosted.handleInitialize.bind(host)
+    hosted.handleInitialize = (req, res, body, url) => {
+      names.push((body as { params: { clientInfo: { name: string } } }).params.clientInfo.name)
+      return initialize(req, res, body, url)
+    }
+    const [agentSide, launcherSide] = InMemoryTransport.createLinkedPair()
+    launcher = new McpLauncher({ agent: launcherSide as never, dataDir, startApp: () => undefined })
+    await launcher.start()
+    const answer = new Promise((resolve) => (agentSide.onmessage = resolve))
+    await agentSide.start()
+    await agentSide.send({ jsonrpc: "2.0", id: "probe", method: "server/discover" })
+
+    expect(await answer).toMatchObject({ id: "probe", error: { code: -32601 } })
+    agent = new Client({ name: "newer-agent", version: "1" })
+    await agent.connect(agentSide as never)
+    await agent.callTool({ name: "server_info", arguments: {} })
+    expect(names).toEqual(["newer-agent"])
+  })
+
   it("is the same client to the app across the sessions it opens", async () => {
     const guard = new AgentBranchGuard({ openBranch: () => "main", workflowName: () => null })
     const seen = vi.spyOn(guard, "see")

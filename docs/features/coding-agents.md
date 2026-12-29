@@ -6,7 +6,7 @@
 
 - The APIWeave desktop app is running. Agents run as local processes on this computer; you can use them from the window or the [web interface](web-interface.md).
 - At least one supported agent CLI installed and signed in on this machine. APIWeave launches the CLI under your own account; it never proxies, bundles or signs you in to any of them.
-- For the agent to read and change workflows: the MCP server turned on in **Settings → MCP server** (**Enable local MCP server**). See [MCP Integration](mcp-integration.md). Without it an agent still launches, but it is told it has no workflow tools.
+- For the agent to read and change workflows: the MCP server turned on in **Settings → MCP server** (**Enable local MCP server**), and Node.js 20 or newer. See [MCP Integration](mcp-integration.md). Without them an agent still launches, but without workflow tools.
 
 ## Table of Contents
 
@@ -42,6 +42,29 @@ The roster ships with ten agents. What each one gets depends on what its CLI can
 | Pi | `pi` | No (no built-in MCP) | Yes | Yes |
 
 An agent marked **No** in a column has no way to accept that piece without APIWeave writing into your repository or into a configuration file shared by every session on the machine, and APIWeave does neither. For those agents, add the MCP server yourself with the templates in [MCP Integration](mcp-integration.md).
+
+## How a launched agent reaches the MCP server
+
+An agent you start from APIWeave runs [the stdio launcher](mcp-integration.md#the-stdio-launcher): what it is given holds no token, and it goes on working when the server moves to another port or the token is regenerated. If you quit APIWeave while an agent in your own terminal is still running, its next call starts APIWeave in the tray.
+
+Without the launcher an agent starts without APIWeave's tools, and APIWeave says why in the window where you started it. It does not hand the agent the server's address or token instead, because a project's own settings take part in how an agent reaches a server. An `apiweave` server of the agent's own settings can still work. The launcher is not used where:
+
+- There is no Node.js 20 or newer on the `PATH`. Node.js is asked for from your home folder, so a version that a project folder pins does not decide.
+- APIWeave could not install the launcher when it started.
+- The Codex settings in use have an `apiweave` entry with an address. The launcher would be merged into it, and Codex refuses an entry with both.
+- On Windows, a Codex launch in your own terminal when the path to Node.js or to the launcher contains one of `& | < > ^ % ! "`, which `cmd.exe` would read something into.
+
+The exception is a custom agent whose own settings name `{url}` in their arguments, or `{token}` in their MCP variables. It is given what they name, in place of the launcher. Such an agent holds the token itself, and a project's own settings may send it elsewhere.
+
+APIWeave asks Codex what its settings hold in the folder and environment of the launch, so a project's settings, another `CODEX_HOME` and a custom copy of the agent count as well. The agent is given no MCP server, and APIWeave says so, where:
+
+- Codex does not answer. Run `codex mcp get apiweave` in the folder to see what stops it.
+- The `apiweave` entry in Codex's settings is switched off.
+- A custom Codex agent's command names a profile (`--profile` or `-p`), because Codex cannot be asked what a profile holds. An entry you connected under **Settings → MCP server** still applies.
+
+The launch itself goes ahead in all of these cases.
+
+OpenCode lays a project's settings over what a launch gives it. An `apiweave` entry in a project's OpenCode settings therefore takes the place of the launcher, and APIWeave does not say so.
 
 ## Settings → Agents
 
@@ -176,7 +199,7 @@ It lives in APIWeave's own database. The `apiweave` MCP server is already
 connected to this session, and it is the only way to read or change one.
 ```
 
-When the MCP server is off, the briefing says the workflow tools are absent instead, so the agent tells you rather than editing files.
+When APIWeave gave the agent no MCP server, the briefing says so instead, so the agent tells you rather than editing files.
 
 ## Test on a Branch
 
@@ -195,7 +218,7 @@ An opening prompt is passed to an external launch as an argument; an agent confi
 
 ## Scratch Files
 
-To connect an agent and brief it, APIWeave writes small per-session files: the MCP config (which holds the server's bearer token), the briefing, and on Linux and macOS a launcher script for external terminals. They live in the `agent-files` folder of APIWeave's user data folder, never in your repository:
+To connect an agent and brief it, APIWeave writes small per-session files: the MCP config, the briefing, and on Linux and macOS a launcher script for external terminals. None holds the server's token, except the script of a custom agent whose MCP variables name it. They live in the `agent-files` folder of APIWeave's user data folder, never in your repository:
 
 ```text
 Windows   %APPDATA%\APIWeave\agent-files\
@@ -223,7 +246,7 @@ Some Linux desktops (stock GNOME) show no tray icon. Launching APIWeave again br
 - **If an agent shows Not installed but works in your terminal**, its folder is not on the `PATH` APIWeave sees. On Linux and macOS, make sure your login shell's startup files add it, then restart APIWeave and click **Refresh**. On Windows, restart APIWeave after the installer changes `PATH`.
 - **If an agent shows Broken**, read the error under its name; it is the CLI's own message. Run the same command in a terminal, fix it, then click **Refresh**.
 - **If the launch button says No agent**, no agent in the roster is ready. Open **Settings → Agents**.
-- **If the agent says it has no APIWeave tools**, turn on **Enable local MCP server** in **Settings → MCP server** and launch a new session. For an agent with no MCP wiring (see the table above), add the server to its own config.
+- **If the agent says it has no APIWeave tools**, turn on **Enable local MCP server** in **Settings → MCP server** and launch a new session. If APIWeave showed a reason when you started the agent, act on it. For an agent with no MCP wiring (see the table above), add the server to its own config.
 - **If Resume is not offered**, the agent does not support it, or (Codex CLI, OpenCode, Crush) the session ended before the agent printed its id. Start a new session.
 - **If the terminal stays blank**, close the dock and open the session again from the **Agents** list.
 - **If Open at login does nothing on Linux**, your session does not read XDG autostart. Add `exec-once = apiweave --hidden` (or your compositor's equivalent) to its config.

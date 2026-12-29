@@ -16,14 +16,28 @@ import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import { BUILTIN_AGENTS, DEFAULT_AGENT_KEY } from "@shared/agents/builtin-agents"
 import { AgentDefinitionSchema } from "@shared/zod-schemas/AgentDefinitionSchema"
 import { detectAgents } from "../agents/agent_detection"
-import { ptyArgs, resolveExecutable, spawnCommandFor } from "../agents/executable"
+import { cmdWouldInterpret, ptyArgs, resolveExecutable, spawnCommandFor } from "../agents/executable"
 import {
   LAUNCHER_SCRATCH,
   launchInExternalTerminal,
   NoTerminalFoundError,
 } from "../agents/external_terminal"
 import { readCodeHead } from "../git/code_folder"
-import { MCP_CONFIG_SCRATCH, renderMcpConfigArgs, renderMcpConfigEnv, writeAgentMcpConfig } from "../agents/mcp_config"
+import {
+  MCP_CONFIG_SCRATCH,
+  forLauncher,
+  renderMcpConfigArgs,
+  renderMcpConfigEnv,
+  takesAddressInArgs,
+  writeAgentMcpConfig,
+  type SessionLauncher,
+} from "../agents/mcp_config"
+import type { AgentRun, CodexEntry } from "../agents/mcp_ask"
+import {
+  decideMcpWiring,
+  type LauncherLookup,
+  type McpWiring,
+} from "../agents/mcp_wiring"
 import {
   BRIEFING_SCRATCH,
   briefingPathFor,
@@ -37,6 +51,9 @@ import type { PtyLauncher } from "../agents/pty_launcher"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import type { AgentRepository, CollectionRepository, WorkflowRepository } from "../repositories"
 import type { ScopeResolver } from "./scope_resolver"
+import { getLogger } from "../logging/logger"
+
+const log = getLogger("agents")
 
 /**
  * Detection shells out once per agent, so the roster is cached briefly. Short
@@ -59,13 +76,10 @@ export interface AgentEnvironment {
   readonly codeFolder?: (workspaceId: string) => string | undefined
   /** Live MCP bridge config, or `null` when the bridge is not running. */
   readonly getMcpConfig: () => McpClientConfig | null
-  /**
-   * True when this agent's own user config already runs APIWeave's stdio
-   * launcher (Connect your agents). The session then gets no per-session
-   * `apiweave` entry: Codex and OpenCode merge one into the user's entry of the
-   * same name, and a stdio entry overlaid with HTTP fields is neither.
-   */
-  readonly hasGlobalMcpEntry?: (agentKey: string) => boolean
+  /** How to run APIWeave's stdio launcher for an agent started in `cwd`, or what is missing for it. */
+  readonly getMcpLauncher?: (cwd: string) => Promise<LauncherLookup | null>
+  /** Asks Codex what its own settings hold under `apiweave`. */
+  readonly codexEntry?: CodexEntry
   /** The workspace's open and main branch, or null when it has no version history. */
   readonly openBranches?: (workspaceId: string) => { readonly open: string; readonly main: string } | null
   /** Told the branch a launched session's briefing names, so that the branch guard holds the agent to it. */
@@ -261,7 +275,7 @@ export class AgentService {
    * embedded sessions land in the same list.
    */
   async launchExternal(request: AgentLaunchRequest): Promise<AgentSession> {
-    const prepared = await this.prepareLaunch(request)
+    const prepared = await this.prepareLaunch(request, "external")
     // Refused rather than dropped. `stdin` means "type the prompt into the live
     // terminal once the agent is up", and an external launch hands the process
     // to an emulator APIWeave has no handle on — there is no stdin to write to.
@@ -306,9 +320,10 @@ export class AgentService {
     // still running in the user's terminal and still reading the MCP config
     // file, however terminal the row now looks. Its scratch is reclaimed by the
     // startup sweep, and the launcher script by its own short TTL.
-    return (
+    return noted(
       this.agents.updateSession(session.sessionId, { status: "exited" }) ??
-      { ...session, status: "exited" as const }
+        { ...session, status: "exited" as const },
+      prepared,
     )
   }
 
@@ -325,7 +340,7 @@ export class AgentService {
     if (pty === undefined) {
       throw new ValidationError("The embedded terminal is not available — launch in your own terminal instead")
     }
-    const prepared = await this.prepareLaunch(request)
+    const prepared = await this.prepareLaunch(request, "embedded")
     const identity = this.sessionIdentityFor(prepared.definition)
 
     // Written at insert, not after the spawn. A launch that fails — a missing
@@ -364,9 +379,10 @@ export class AgentService {
       if (prepared.stdinPrompt !== null) {
         pty.write(session.sessionId, `${prepared.stdinPrompt}\n`)
       }
-      return (
+      return noted(
         this.agents.updateSession(session.sessionId, { status: "running", pid }) ??
-        { ...session, status: "running" as const, pid }
+          { ...session, status: "running" as const, pid },
+        prepared,
       )
     } catch (error) {
       const message = describeError(error)
@@ -413,11 +429,10 @@ export class AgentService {
       throw new ValidationError(`${definition.name} does not support resuming a session`)
     }
 
-    const prepared = await this.prepareLaunch({
-      workspaceId: previous.workspaceId,
-      agentKey: previous.agentKey,
-      scope,
-    })
+    const prepared = await this.prepareLaunch(
+      { workspaceId: previous.workspaceId, agentKey: previous.agentKey, scope },
+      "embedded",
+    )
     const command = spawnCommandFor(
       prepared.executablePath,
       this.argsFor(prepared, sessionId, fillTemplate(definition.resumeArgs, ref)),
@@ -441,9 +456,10 @@ export class AgentService {
         // Nothing to look for — the id is the one being handed back.
         sessionIdPattern: null,
       })
-      return (
+      return noted(
         this.agents.updateSession(sessionId, { status: "running", pid }) ??
-        { ...revived, status: "running" as const, pid }
+          { ...revived, status: "running" as const, pid },
+        prepared,
       )
     } catch (error) {
       const message = describeError(error)
@@ -614,11 +630,9 @@ export class AgentService {
   /**
    * Reclaim scratch files left behind by a previous run of the app.
    *
-   * Both kinds hold a secret. The MCP config carries a bearer token good for
-   * every whitelisted MCP tool; the POSIX launcher script carries an `export`
-   * line for every variable in the agent's definition, which is where a user
-   * puts an API key. Neither has an owner once the process that wrote it is
-   * gone, so a crash or a hard quit used to leave them in userData for ever.
+   * They can hold secrets: the POSIX launcher script carries an `export` line
+   * for every variable in the agent's definition, which is where a user puts an
+   * API key. None has an owner once the process that wrote it is gone.
    *
    * Safe to call only before this run has written any of its own, which is why
    * it is idempotent and why the launch path calls it through
@@ -668,7 +682,7 @@ export class AgentService {
    * gone: an agent started in whatever directory happened to be current would
    * read and edit files the user never pointed it at.
    */
-  private async prepareLaunch(request: AgentLaunchRequest): Promise<PreparedLaunch> {
+  private async prepareLaunch(request: AgentLaunchRequest, mode: "external" | "embedded"): Promise<PreparedLaunch> {
     await this.scopeResolver.assertWorkspaceVisible(request.workspaceId)
     this.assertScopeInWorkspace(request.workspaceId, request.scope)
     this.ensureScratchSwept()
@@ -691,16 +705,46 @@ export class AgentService {
     // Read once, before anything is waited for: the briefing and the guard must name the same branch.
     const branches = this.environment.openBranches?.(request.workspaceId) ?? null
 
+    const env = this.launchEnvFor(request, definition)
+    const mcp = await this.wiringFor(definition, { executable: executablePath, argv: definition.argv, cwd, env: { ...process.env, ...env } }, mode)
+
     return {
       definition,
       cwd,
       executablePath,
       promptArgs: promptArgsFor(definition, request.prompt),
       stdinPrompt: stdinPromptFor(definition, request.prompt),
-      env: this.launchEnvFor(request, definition),
-      briefing: await this.briefingFor(request, definition, cwd, branches),
+      env,
+      mcp,
+      briefing: await this.briefingFor(request, definition, cwd, branches, mcp),
       briefedBranch: branches === null ? null : { workspaceId: request.workspaceId, open: branches.open },
     }
+  }
+
+  /** How this launch reaches the MCP server. Nothing is asked for an agent that is given nothing. */
+  private async wiringFor(definition: AgentDefinition, run: AgentRun, mode: "external" | "embedded"): Promise<McpWiring> {
+    const wired = [definition.mcpConfigArgs, Object.keys(definition.mcpConfigEnv), Object.keys(definition.configEnv)].some(
+      (carrier) => carrier.length > 0,
+    )
+    if (!wired || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
+
+    const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
+    const rewritten = forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, { command: "", args: [], env: {} })
+    // Each is filled in one place only: {url} in arguments, {token} in variables.
+    const namesToken =
+      rewritten.args.some((value) => value.includes("{url}")) || Object.values(rewritten.env).some((value) => value.includes("{token}"))
+    const takesAddress = takesAddressInArgs(definition.mcpConfigArgs)
+    const lays = !namesToken && launcher !== null && !("missing" in launcher)
+    const wiring = decideMcpWiring({
+      // Only Codex merges what it is given into an entry of its own, and only a launcher is given.
+      own: lays && takesAddress ? ((await this.environment.codexEntry?.(run)) ?? null) : null,
+      launcher,
+      namesToken,
+      cmdWouldRead:
+        lays && takesAddress && mode === "external" && process.platform === "win32" && [launcher.command, ...launcher.args].some(cmdWouldInterpret),
+    })
+    if (wiring.kind !== "launcher" && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
+    return wiring
   }
 
   /**
@@ -717,6 +761,7 @@ export class AgentService {
     definition: AgentDefinition,
     cwd: string,
     branches: AgentBriefingContext["branches"] | null,
+    mcp: McpWiring,
   ): Promise<string | null> {
     // Two carriers, not one: argv flags, or a launcher config the launch env
     // points the agent at (OpenCode has flags for neither). An agent with no
@@ -734,17 +779,9 @@ export class AgentService {
       scopeName: this.scopeNameFor(request.workspaceId, request.scope),
       cwd,
       codeMap: detectCodeMap(cwd),
-      // All three halves have to hold: an agent that takes no MCP carrier —
-      // argv flags, config variables, or a launcher config — never gets the
-      // server, and neither does any agent while the bridge is off. Telling an
-      // agent to reach for tools it has not been given is worse than telling
-      // it there are none — it spends the session looking for them.
-      mcpWired:
-        (definition.mcpConfigArgs.length > 0 ||
-          Object.keys(definition.mcpConfigEnv).length > 0 ||
-          Object.keys(definition.configEnv).length > 0 ||
-          this.environment.hasGlobalMcpEntry?.(definition.agentKey) === true) &&
-        this.environment.getMcpConfig() !== null,
+      // Telling an agent to reach for tools it was not given is worse than
+      // telling it there are none: it spends the session looking for them.
+      mcpWired: mcp.kind !== "none",
     })
   }
 
@@ -779,7 +816,7 @@ export class AgentService {
       // do not care where they sit; subcommands do, so the stricter position is
       // the one that works for both.
       ...sessionArgs,
-      ...this.mcpArgsFor(prepared.definition, sessionId),
+      ...this.mcpArgsFor(prepared, sessionId),
       ...this.briefingArgsFor(prepared, sessionId),
       ...prepared.promptArgs,
     ]
@@ -824,7 +861,7 @@ export class AgentService {
    */
   private envFor(prepared: PreparedLaunch, sessionId: string): Readonly<Record<string, string>> {
     const launchers = {
-      ...this.mcpEnvFor(prepared.definition, sessionId),
+      ...this.mcpEnvFor(prepared, sessionId),
       ...this.agentConfigEnvFor(prepared, sessionId),
     }
     // Also read by the stdio launcher, so that an agent connected through its own
@@ -845,7 +882,7 @@ export class AgentService {
       this.environment.agentFilesDir,
       sessionId,
       prepared.briefing === null ? null : briefingPathFor(this.environment.agentFilesDir, sessionId),
-      this.sessionMcpConfig(prepared.definition, sessionId),
+      this.sessionMcp(prepared, sessionId)?.launcher ?? null,
     )
     return renderConfigEnv(configEnv, configPath)
   }
@@ -1137,6 +1174,18 @@ export class AgentService {
     }
   }
 
+  /** What one session's entry is written from, or null when it is given none. */
+  private sessionMcp(prepared: PreparedLaunch, sessionId: string): SessionMcp | null {
+    const config = this.environment.getMcpConfig()
+    const wiring = prepared.mcp
+    if (config === null || wiring.kind === "none") return null
+    return {
+      // Who the agent is to the branch guard, across the MCP sessions the app drops.
+      config: { ...config, url: `${config.url}?client=${sessionId}` },
+      launcher: wiring.kind === "launcher" ? { ...wiring.launcher, env: { APIWEAVE_SESSION_ID: sessionId } } : null,
+    }
+  }
+
   /**
    * Hand the agent APIWeave's own MCP bridge, so it can read the workflow, run
    * it, and ask for a diagnosis without the user editing a config file first.
@@ -1147,61 +1196,56 @@ export class AgentService {
    * The file is written by whichever half's own templates name it: the argv
    * half here for a `--mcp-config {path}`, the env half in
    * {@link mcpEnvFor} for a settings-file variable. An agent whose templates
-   * name neither (Codex takes the URL and a token-variable *name* in argv)
+   * name neither (Codex takes its server as settings in argv)
    * gets no file at all — scratch with no reader is still scratch to keep
    * honest.
    */
-  /**
-   * The bridge config this session is wired with: null when the bridge is off,
-   * or when the agent's own user config already runs the launcher and so
-   * already reaches the bridge (see `hasGlobalMcpEntry`).
-   */
-  private sessionMcpConfig(definition: AgentDefinition, sessionId: string): McpClientConfig | null {
-    if (this.environment.hasGlobalMcpEntry?.(definition.agentKey) === true) return null
-    const config = this.environment.getMcpConfig()
-    // Who the agent is to the branch guard, across the MCP sessions the app drops.
-    return config === null ? null : { ...config, url: `${config.url}?client=${sessionId}` }
-  }
-
-  private mcpArgsFor(definition: AgentDefinition, sessionId: string): readonly string[] {
+  private mcpArgsFor(prepared: PreparedLaunch, sessionId: string): readonly string[] {
+    const { definition } = prepared
     if (definition.mcpConfigArgs.length === 0) {
       return []
     }
-    const config = this.sessionMcpConfig(definition, sessionId)
-    if (config === null) {
+    const mcp = this.sessionMcp(prepared, sessionId)
+    if (mcp === null) {
       return []
     }
+    const { config, launcher } = mcp
+    const args = launcher === null ? definition.mcpConfigArgs : forLauncher(definition.mcpConfigArgs, {}, launcher).args
     // One file per session. A single shared `apiweave.json` meant two
     // simultaneous launches raced on one path — the second overwrote the token
     // the first had already been handed — and left a live bearer token on disk
     // with no owner to delete it.
-    const configPath = definition.mcpConfigArgs.some((argument) => argument.includes("{path}"))
-      ? writeAgentMcpConfig(this.environment.agentFilesDir, config, sessionId, definition.mcpConfigFormat)
+    const configPath = args.some((argument) => argument.includes("{path}"))
+      ? writeAgentMcpConfig(this.environment.agentFilesDir, sessionId, launcher)
       : ""
-    return renderMcpConfigArgs(definition.mcpConfigArgs, configPath, config)
+    return renderMcpConfigArgs(args, configPath, config)
   }
 
   /**
-   * The environment half of the MCP wiring — the token for agents whose argv
-   * names a token *variable*, and the config file's path for agents that take
-   * their MCP servers from a settings file named by a variable (Gemini) rather
-   * than a flag.
+   * The environment half of the MCP wiring — the config file's path for agents
+   * that take their MCP servers from a settings file named by a variable
+   * (Gemini) rather than a flag, and the token where a custom agent's own
+   * variables name it.
    *
    * Merged under `prepared.env` by {@link envFor}, for the same anti-spoof
    * reason the launcher-config carrier is: these templates are user-editable.
    */
-  private mcpEnvFor(definition: AgentDefinition, sessionId: string): Record<string, string> {
+  private mcpEnvFor(prepared: PreparedLaunch, sessionId: string): Record<string, string> {
+    const { definition } = prepared
     if (Object.keys(definition.mcpConfigEnv).length === 0) {
       return {}
     }
-    const config = this.sessionMcpConfig(definition, sessionId)
-    if (config === null) {
+    const mcp = this.sessionMcp(prepared, sessionId)
+    if (mcp === null) {
       return {}
     }
-    const configPath = Object.values(definition.mcpConfigEnv).some((value) => value.includes("{path}"))
-      ? writeAgentMcpConfig(this.environment.agentFilesDir, config, sessionId, definition.mcpConfigFormat)
+    const { config, launcher } = mcp
+    const env =
+      launcher === null ? definition.mcpConfigEnv : forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, launcher).env
+    const configPath = Object.values(env).some((value) => value.includes("{path}"))
+      ? writeAgentMcpConfig(this.environment.agentFilesDir, sessionId, launcher)
       : ""
-    return renderMcpConfigEnv(definition.mcpConfigEnv, configPath, config)
+    return renderMcpConfigEnv(env, configPath, config)
   }
 
   /**
@@ -1223,6 +1267,12 @@ export class AgentService {
     }
     return env
   }
+}
+
+/** What one session's templates are filled from: the launcher, or what the agent's own settings name. */
+interface SessionMcp {
+  readonly config: McpClientConfig
+  readonly launcher: SessionLauncher | null
 }
 
 /** What a launch calls its conversation: the id to store, and the argv carrying it. */
@@ -1253,6 +1303,7 @@ interface PreparedLaunch {
   /** The prompt to type into the PTY, for `promptMode: "stdin"`. */
   readonly stdinPrompt: string | null
   readonly env: Readonly<Record<string, string>>
+  readonly mcp: McpWiring
   /**
    * The session briefing, or null for an agent with no flag to carry one. The
    * text and not the path: writing the file needs a session id, and the point of
@@ -1261,6 +1312,11 @@ interface PreparedLaunch {
   readonly briefing: string | null
   /** The branch that briefing names; null when it names none. */
   readonly briefedBranch: { readonly workspaceId: string; readonly open: string } | null
+}
+
+/** The session as the launch answers it, with what its person is told. */
+function noted(session: AgentSession, { mcp }: PreparedLaunch): AgentSession {
+  return mcp.kind !== "launcher" && mcp.notice !== null ? { ...session, notice: mcp.notice } : session
 }
 
 function clampDimension(value: number, minimum: number): number {
@@ -1282,7 +1338,6 @@ function toDefinition(stored: AgentDefinition): AgentDefinition {
     promptFlag: stored.promptFlag ?? null,
     mcpConfigArgs: stored.mcpConfigArgs,
     mcpConfigEnv: stored.mcpConfigEnv,
-    mcpConfigFormat: stored.mcpConfigFormat,
     briefingArgs: stored.briefingArgs,
     configEnv: stored.configEnv,
     unsupportedPlatforms: stored.unsupportedPlatforms,

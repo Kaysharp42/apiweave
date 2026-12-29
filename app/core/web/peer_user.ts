@@ -1,10 +1,15 @@
 import fs from "node:fs/promises"
 import type { Socket } from "node:net"
+import { appName } from "@shared/utils/appName"
+import { getLogger } from "../logging/logger"
 
 const LOOPBACK_V6 = "00000000000000000000000001000000"
 const MAPPED_V4 = "0000000000000000FFFF0000"
 const ESTABLISHED = "01"
 const ROOT = 0
+
+const log = getLogger("peer-user")
+let unreadableSaid = false
 
 /**
  * Whether the program at the other end of a loopback connection runs as the
@@ -18,8 +23,21 @@ export async function isOwnUser(socket: Socket): Promise<boolean> {
   const uid = process.getuid!()
   const { remoteAddress, remotePort, localAddress, localPort } = socket
   if (remoteAddress === undefined || remotePort === undefined || localAddress === undefined || localPort === undefined) return false
-  const tables = await Promise.all(["/proc/net/tcp", "/proc/net/tcp6"].map((file) => fs.readFile(file, "latin1").catch(() => "")))
+  let unreadable: unknown
+  const tables = await Promise.all(
+    ["/proc/net/tcp", "/proc/net/tcp6"].map((file) =>
+      fs.readFile(file, "latin1").catch((error: unknown) => {
+        unreadable ??= error
+        return ""
+      }),
+    ),
+  )
   const user = userOfConnection(tables.join("\n"), { address: remoteAddress, port: remotePort }, { address: localAddress, port: localPort })
+  // Refused all the same, and said once: every connection would repeat it. A missing tcp6 alone does not come here.
+  if (user === undefined && unreadable !== undefined && !unreadableSaid) {
+    unreadableSaid = true
+    log.warn(`Connections are refused because /proc/net/tcp cannot be read to tell which user they come from. Start ${appName()} where it can read /proc, for example outside a sandbox that hides it.`, unreadable)
+  }
   // Root can do everything anyway, and relays such as WSL's connect as root.
   return user === uid || user === ROOT
 }

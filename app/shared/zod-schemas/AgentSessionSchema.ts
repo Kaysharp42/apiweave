@@ -25,6 +25,8 @@ export const AgentSessionSchema = z
     pid: z.number().int().nullable().optional(),
     exitCode: z.number().int().nullable().optional(),
     error: z.string().nullable().optional(),
+    /** Said once, by the launch that answers with it: why the agent got the token, or no MCP server. Not stored. */
+    notice: z.string().optional(),
     /**
      * The agent CLI's *own* identifier for the conversation — `claude`'s session
      * UUID, `opencode`'s `ses_…`. Not APIWeave's `sessionId`, which names the
