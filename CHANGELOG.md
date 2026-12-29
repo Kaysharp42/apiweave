@@ -11,18 +11,25 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.1] — 2026-12-29
+
 ### Changed
 
-- A secret whose value is a common word, such as `test`, no longer makes a run fail.
-- Private keys with header lines and PGP private keys are hidden like other keys.
-- More kinds of keys are hidden from AI tools that read a workflow: GitLab, Google and npm keys, temporary AWS key ids, bearer tokens with `/`, `+` or `~`, encrypted sign-in tokens, and private keys in a form body or behind a certificate. Exports leave out such bearer and sign-in tokens too. A very long value no longer makes such a read fail.
-- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run. Such a folder can hold the token a repository was cloned with.
-- **The MCP launcher signs in only to APIWeave itself.** It asks the app for a proof first, so another program on the same port gets nothing.
-- **Agents you start from APIWeave run the MCP launcher**, so what they are given holds no token and they go on working when the port changes or the token is regenerated. This holds for every agent APIWeave knows. Where the launcher cannot be used, such as without Node.js 20 or newer, the agent starts without APIWeave's tools and APIWeave says why where you started it. Only a custom agent whose own settings name `{url}` or `{token}` is given them. See [How a launched agent reaches the MCP server](docs/features/coding-agents.md#how-a-launched-agent-reaches-the-mcp-server).
+- **Agents you start from APIWeave run the MCP launcher.** What they are given holds no token, and they go on working when the port changes or the token is regenerated. This holds for every agent APIWeave knows. Only a custom agent whose own settings name `{url}` or `{token}` is given them. Where the launcher cannot be used, such as without Node.js 20 or newer, the agent starts without APIWeave's tools, and APIWeave says why where you started it. See [How a launched agent reaches the MCP server](docs/features/coding-agents.md#how-a-launched-agent-reaches-the-mcp-server).
+- **The MCP launcher checks that it is talking to APIWeave before it signs in.**
 - **On Linux the MCP server takes the token only from programs of the user APIWeave runs as**, and of root.
 - **An agent you started from APIWeave stays on its branch after APIWeave restarts.** A change on another branch is refused until the agent switches to its own again.
-- **An agent that runs the MCP launcher is known by its own name** in secret approvals and on the canvas, also when it asks which protocol the server speaks before it says who it is.
-- **A workspace saved by a newer version says so in fewer words**, in the app and in `apiweave run`: `This was saved by a newer version. Update APIWeave.` It no longer says `written by a newer APIWeave` or lists the format versions.
+- **Files inside a git folder are never sent**, also not with `--allow-file`: `.git`, and any folder that is a git folder under another name. A checkout inside such a folder, such as a worktree inside a bare clone, is not part of it. The CLI stops with exit code `2`, and the app does not start the run.
+- More kinds of keys are hidden from AI tools that read a workflow: GitLab, Google and npm keys, temporary AWS key ids, bearer tokens with `/`, `+` or `~`, encrypted sign-in tokens, and private keys in a form body or behind a certificate. Exports leave out such bearer and sign-in tokens too.
+- Private keys with header lines and PGP private keys are hidden like other keys.
+- The web interface says when it cannot start its session, and offers **Try again**.
+- A workspace saved by a newer version now says `This was saved by a newer version. Update APIWeave.`, in the app and in `apiweave run`.
+
+### Fixed
+
+- A secret whose value is a common word, such as `test`, no longer makes a run fail.
+- A very long value in a workflow no longer makes an AI tool's read of it fail.
+- An agent that runs the MCP launcher is shown by its own name in secret approvals and on the canvas.
 
 ### Security
 
