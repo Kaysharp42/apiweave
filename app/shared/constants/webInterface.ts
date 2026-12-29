@@ -4,6 +4,9 @@ export const WEB_INVOKE_PATH = "/api/invoke"
 /** The WebSocket carrying `{ channel, payload }`, the events the window gets over IPC. */
 export const WEB_EVENTS_PATH = "/api/events"
 
+/** Where a tab asks the host to show that it holds the tab's sign-in, without being sent it. */
+export const WEB_PROOF_PATH = "/api/proof"
+
 /** Answers 204 to a signed-in browser and 401 to any other. */
 export const WEB_SESSION_PATH = "/api/session"
 

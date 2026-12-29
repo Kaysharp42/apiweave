@@ -4,7 +4,7 @@ import { Button } from "../atoms/Button";
 import { EmptyState } from "./EmptyState";
 import { getLogger } from "../../utils/logger";
 import { confirmCloseAll } from "../../stores/PendingEditsStore";
-import { connectionGivenUp, loadsNoScripts } from "../../utils/webConnection";
+import { connectionLost, loadsNoScripts } from "../../utils/webConnection";
 import type { ErrorBoundaryProps } from "../../types";
 
 const log = getLogger("ErrorBoundary");
@@ -77,7 +77,7 @@ export class ErrorBoundary extends React.Component<
                 Try again
               </Button>
               {/* A reload now would load the page from whatever holds the port. */}
-              {connectionGivenUp() ? null : (
+              {connectionLost() ? null : (
                 <Button
                   variant="secondary"
                   size="sm"

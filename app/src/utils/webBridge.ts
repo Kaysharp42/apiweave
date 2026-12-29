@@ -17,7 +17,7 @@ import {
   UPDATE_STATUS_CHANGED_CHANNEL,
 } from "../../core/ipc/channels";
 import { attachWebOutput, reattachWebOutput } from "./webAgentOutput";
-import { call, connect, connectionGivenUp, emit, notConnected, subscribe } from "./webConnection";
+import { call, connect, connectionLost, emit, notConnected, subscribe } from "./webConnection";
 import useTabStore from "../stores/TabStore";
 import { downloadUnsavedWork } from "./downloadUnsavedWork";
 import { sessionHeaders } from "./webSession";
@@ -41,7 +41,7 @@ async function invoke(
   action: string,
   payload: unknown,
 ): Promise<ContractResult<unknown>> {
-  if (connectionGivenUp()) throw notConnected();
+  if (connectionLost()) throw notConnected();
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
     headers: { ...sessionHeaders(), "Content-Type": "application/json" },

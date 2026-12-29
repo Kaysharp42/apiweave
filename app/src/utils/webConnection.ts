@@ -3,10 +3,9 @@ import { toast } from "sonner";
 import {
   WEB_EVENTS_PATH,
   WEB_EVENTS_PROTOCOL,
-  WEB_SESSION_PATH,
   WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
-import { ANSWER_MS, sessionToken } from "./webSession";
+import { proveHost, sessionToken } from "./webSession";
 import { appName } from "@shared/utils/appName";
 import type { ConnectionHooks } from "../types/ConnectionHooks";
 import type { ConnectionFailure } from "../types/ConnectionFailure";
@@ -35,14 +34,14 @@ const waiting: string[] = [];
 let socket: WebSocket | null = null;
 let open = false;
 let lastCall = 0;
-let givenUp = false;
+let lost = false;
 /** The port has refused this page's name: the host was restarted, and this page cannot reach it again. */
 let restarted = false;
 let scriptsStopped = false;
 let trying = false;
 
-/** The host was lost, and it is one the page asks the person about before it sends anything again. */
-export const connectionGivenUp = (): boolean => givenUp;
+/** The host was lost, and has not shown since that it is the one: the sign-in goes to nobody. */
+export const connectionLost = (): boolean => lost;
 /** The page loads no script any more, also if it has connected again. */
 export const loadsNoScripts = (): boolean => scriptsStopped;
 
@@ -169,19 +168,30 @@ function askToConnect(hooks: ConnectionHooks, told: string, failure?: Connection
 async function tryAgain(hooks: ConnectionHooks, told: string): Promise<void> {
   if (socket !== null || trying) return;
   trying = true;
-  // Asked without the sign-in first. A host answers that with 401 or 403, and with 421 once it was
-  // restarted under another name. The sign-in follows only the first two.
-  const answer = await fetch(WEB_SESSION_PATH, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
+  const answer = await proveHost();
   trying = false;
-  if (answer?.status === 401 || answer?.status === 403) {
+  if (answer === "proven") {
     connect(hooks, true);
     return;
   }
-  restarted = answer?.status === 421;
-  askToConnect(hooks, told, answer === null ? "silent" : "other");
+  restarted = answer === "restarted";
+  askToConnect(hooks, told, answer === "restarted" ? undefined : answer);
 }
 
-/** Opens the socket, and opens it again when it closes: by itself, or for some hosts when the person asks. */
+/** Opens the socket again once the host has shown that it is the one, and until then asks again. */
+function reconnectSoon(hooks: ConnectionHooks): void {
+  setTimeout(() => {
+    proveHost().then(
+      (answer) => (answer === "proven" ? connect(hooks, true) : reconnectSoon(hooks)),
+      () => reconnectSoon(hooks),
+    );
+  }, RECONNECT_MS);
+}
+
+/**
+ * Opens the socket, and opens it again when it closes: by itself, or for some hosts when the person asks.
+ * Either way only after {@link proveHost}. The first time needs none: the page has just come from the host.
+ */
 export function connect(hooks: ConnectionHooks, reconnecting = false): void {
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
@@ -189,7 +199,7 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
   socket = opening;
   opening.onopen = () => {
     open = true;
-    givenUp = false;
+    lost = false;
     restarted = false;
     for (const message of waiting.splice(0)) opening.send(message);
     if (!reconnecting) return;
@@ -211,10 +221,10 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
     const wasOpen = open;
     open = false;
     socket = null;
+    lost = true;
     dropCalls();
     const told = toldToReturn();
     if (told !== null) {
-      givenUp = true;
       stopLoadingScripts();
       toast.dismiss(RELOAD_TOAST);
       askToConnect(hooks, told, reconnecting && !wasOpen ? "refused" : undefined);
@@ -227,6 +237,6 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
         duration: Infinity,
       });
     }
-    setTimeout(() => connect(hooks, true), RECONNECT_MS);
+    reconnectSoon(hooks);
   };
 }

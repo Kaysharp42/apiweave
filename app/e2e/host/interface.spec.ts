@@ -260,12 +260,14 @@ test("a host without the desktop app shows nothing it lacks, and calls nothing i
 test("a page that lost a host whose sign-ins end with it sends no sign-in to its port until the person asks", async ({ page }) => {
   const own = await startHostProgram(dir, path.join(dir, "lost"), path.resolve("dist/renderer"), { HOST_SIGN_INS_END_WITH_HOST: "1" });
   const reached: string[] = [];
+  let asked = 0;
   // Something else on the port, which notes every request that carries a sign-in. A page may still
   // ask it for a font or an image, which carry none.
   const other = http.createServer((request, response) => {
     if (request.headers.authorization !== undefined) reached.push(`${request.method} ${request.url}`);
-    // As a host answers who asks without a sign-in, so that the page goes on to send one.
-    response.writeHead(401).end();
+    if (request.url!.startsWith("/api/proof")) asked += 1;
+    // It answers as a host that has shown itself would, with a proof it cannot make.
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ proof: "0".repeat(64) }));
   });
   other.on("upgrade", (request, socket) => {
     reached.push(`upgrade ${request.url}`);
@@ -287,11 +289,51 @@ test("a page that lost a host whose sign-ins end with it sends no sign-in to its
     expect(reached).toEqual([]);
 
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("Still not connected to Zed")).toBeVisible();
-    expect(reached).toEqual(["upgrade /api/events"]);
-    await expect(page.getByText("Zed did not accept this page's sign-in. Run the program again.")).toBeVisible();
+    await expect(page.getByText("Something else answers at this address. Run the program again.")).toBeVisible();
+    expect(asked).toBe(1);
+    expect(reached).toEqual([]);
   } finally {
     own.child.kill("SIGKILL");
+    other.closeAllConnections();
+    other.close();
+  }
+});
+
+test("a page of a host whose sign-ins last connects again by itself, only to the host that holds its sign-in", async ({ page }) => {
+  const data = path.join(dir, "lasting");
+  const own = await startHostProgram(dir, data, path.resolve("dist/renderer"));
+  let again: HostProgram | undefined;
+  const reached: string[] = [];
+  let asked = 0;
+  const other = http.createServer((request, response) => {
+    if (request.headers.authorization !== undefined) reached.push(`${request.method} ${request.url}`);
+    if (request.url!.startsWith("/api/proof")) asked += 1;
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ proof: "0".repeat(64) }));
+  });
+  other.on("upgrade", (request, socket) => {
+    reached.push(`upgrade ${request.url}`);
+    socket.destroy();
+  });
+  try {
+    await page.goto(own.link);
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    own.child.kill("SIGKILL");
+    await own.exited;
+    await new Promise<void>((resolve) => other.listen(Number(new URL(own.link).port), "127.0.0.1", resolve));
+    await expect(page.getByText("Changes can't be saved until it is running again.")).toBeVisible();
+    await expect.poll(() => asked).toBeGreaterThan(1);
+    expect(reached).toEqual([]);
+
+    other.closeAllConnections();
+    await new Promise((resolve) => other.close(resolve));
+    // The same program over the same data, on the same port.
+    again = await startHostProgram(dir, data, path.resolve("dist/renderer"));
+    expect(new URL(again.link).host).toBe(new URL(own.link).host);
+    await expect(page.getByText("Changes can't be saved until it is running again.")).toBeHidden();
+  } finally {
+    own.child.kill("SIGKILL");
+    again?.child.kill("SIGKILL");
     other.closeAllConnections();
     other.close();
   }
@@ -392,14 +434,14 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
     status = 401;
     await retry.click();
     await expect(page.getByText("Zed did not accept this page's sign-in.")).toBeVisible();
-    expect(upgrades).toBe(1);
+    expect(upgrades).toBe(0);
 
     // The refusal of another name: the program was restarted, and no sign-in goes to it.
     status = 421;
     await retry.click();
     await expect(page.getByText("Zed was restarted")).toBeVisible();
     await expect(retry).toHaveCount(0);
-    expect(upgrades).toBe(1);
+    expect(upgrades).toBe(0);
   } finally {
     own.child.kill("SIGKILL");
     other.closeAllConnections();

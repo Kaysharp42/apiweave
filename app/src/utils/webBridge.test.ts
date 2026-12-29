@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { WEB_SESSION_PATH, WEB_SIGN_INS_END_META } from "@shared/constants/webInterface";
+import { WEB_PROOF_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGN_INS_END_META } from "@shared/constants/webInterface";
 import { agents, git, onAgentWrite, onRunStarted } from "./apiweaveClient";
 import { installWebBridge } from "./webBridge";
 import useTabStore from "../stores/TabStore";
+import { signedInHost } from "./__tests__/signed_in_host";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
 
@@ -22,16 +23,29 @@ class FakeSocket {
 describe("installWebBridge", () => {
   const original = window.__APIWEAVE_IPC__;
 
+  let host: ReturnType<typeof signedInHost>;
+
+  /** The page asks the host to show itself, which takes a moment longer than the timer. */
+  async function reconnect(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     sockets.length = 0;
     vi.stubGlobal("WebSocket", FakeSocket);
+    host = signedInHost();
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.token);
+    vi.stubGlobal("fetch", vi.fn(host.proof));
     installWebBridge();
   });
 
   afterEach(() => {
     sockets.at(-1)?.onclose?.();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.clear();
     if (original) window.__APIWEAVE_IPC__ = original;
   });
 
@@ -50,17 +64,34 @@ describe("installWebBridge", () => {
     expect(callback).toHaveBeenCalledExactlyOnceWith({ runId: "r1" });
   });
 
-  it("reconnects after a drop and has the lists refetch what they missed", () => {
+  it("reconnects after a drop and has the lists refetch what they missed", async () => {
     const refetch = vi.fn();
     onAgentWrite(refetch);
     sockets[0]?.onopen?.();
     expect(refetch).not.toHaveBeenCalled();
 
     sockets[0]?.onclose?.();
-    vi.advanceTimersByTime(2_000);
+    await reconnect();
     sockets[1]?.onopen?.();
 
     expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
+  });
+
+  it("sends its sign-in to nobody who cannot show that it is the host it lost", async () => {
+    const fetched = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({ proof: "0".repeat(64) }));
+    vi.stubGlobal("fetch", fetched);
+    sockets[0]?.onopen?.();
+    sockets[0]?.onclose?.();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(window.__APIWEAVE_IPC__?.invoke("workflows", "list", undefined)).rejects.toThrow("APIWeave is not running");
+
+    expect(sockets).toHaveLength(1);
+    await vi.waitFor(() => expect(fetched.mock.calls.length).toBeGreaterThan(1), { timeout: 5_000 });
+    for (const [path, init] of fetched.mock.calls) {
+      expect(path).toContain(WEB_PROOF_PATH);
+      expect(init?.headers).toBeUndefined();
+    }
   });
 
   it("sends nothing after it lost a host whose sign-ins end with it, until the person asks", async () => {
@@ -68,7 +99,7 @@ describe("installWebBridge", () => {
     meta.name = WEB_SIGN_INS_END_META;
     meta.content = "Run the program again.";
     document.head.append(meta);
-    const fetched = vi.fn().mockResolvedValue({ status: 401 });
+    const fetched = vi.fn(host.proof);
     vi.stubGlobal("fetch", fetched);
     const refetch = vi.fn();
     onAgentWrite(refetch);
@@ -84,14 +115,13 @@ describe("installWebBridge", () => {
       expect(shown?.description).toContain("Run the program again.");
       (shown?.action as { onClick(event: { preventDefault(): void }): void }).onClick({ preventDefault: () => undefined });
       await vi.advanceTimersByTimeAsync(0);
-      // Asked without the sign-in first.
-      expect(fetched).toHaveBeenCalledExactlyOnceWith(WEB_SESSION_PATH, { signal: expect.any(AbortSignal) });
-      expect(sockets).toHaveLength(2);
+      // Asked to show itself first, without the sign-in.
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      expect(fetched).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(WEB_PROOF_PATH), { signal: expect.any(AbortSignal) });
       sockets[1]?.onopen?.();
       expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
     } finally {
       meta.remove();
-      vi.unstubAllGlobals();
     }
   });
 
@@ -130,7 +160,7 @@ describe("installWebBridge", () => {
     socket?.onmessage?.(chunk("another", "not mine"));
 
     socket?.onclose?.();
-    vi.advanceTimersByTime(2_000);
+    await reconnect();
     sockets[1]?.onopen?.();
 
     expect(onEvent.mock.calls.map(([event]) => event.data)).toEqual(["replay", "\u001bc"]);
@@ -138,7 +168,7 @@ describe("installWebBridge", () => {
     expect(again.find(({ channel }) => channel === "agents:attachStream")?.args[0]).toBe("s1");
   });
 
-  it("tells the app when a tab gets unsaved work and when it has none, and again on a new connection", () => {
+  it("tells the app when a tab gets unsaved work and when it has none, and again on a new connection", async () => {
     const sent = (socket: FakeSocket | undefined) =>
       socket!.send.mock.calls.map(([message]) => JSON.parse(message) as { channel: string; args: unknown[] }).filter((m) => m.channel === "web:noteUnsaved").map((m) => m.args[0]);
     sockets[0]?.onopen?.();
@@ -150,7 +180,7 @@ describe("installWebBridge", () => {
     expect(sent(sockets[0])).toEqual([true]);
 
     sockets[0]?.onclose?.();
-    vi.advanceTimersByTime(2_000);
+    await reconnect();
     sockets[1]?.onopen?.();
     expect(sent(sockets[1])).toEqual([true]);
 
