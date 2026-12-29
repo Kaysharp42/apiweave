@@ -26,6 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **On Windows, in a session of an agent installed by npm, a program in the current folder is started by its path**, such as `.\gradlew`.
 - **Sync names branches in full**, so a branch or tag of any name is told apart from the others.
 - **The sync status shows the last commit also in a repository with a file called `HEAD`.**
+- **Recording marks a step as Needs review when its text, its address or its element holds `{{`.**
 - **The macOS app is signed ad hoc.** A downloaded copy can be allowed with **Open Anyway**, and stored secrets stay readable after a restart. After each update, macOS asks once for your keychain password.
 - **A secret that is part of a date or time, such as the current year, no longer makes a run lose the results of its steps.**
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.

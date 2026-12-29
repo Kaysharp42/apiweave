@@ -9,6 +9,7 @@ import {
   containsSecretInAddress,
   showsMaskedPassword,
   showsSecret,
+  holdsBraces,
   templateCheck,
   templateFill,
   templateUrl,
@@ -243,7 +244,12 @@ function identified(action: RecorderAction): BrowserLocator | null {
   if (action.target == null || action.selector === undefined) return null
   const frame = recordedFrame(action.selector)
   if (frame === null) return null
-  return frame === "" ? action.target : { ...action.target, frame }
+  return withoutBraces(frame === "" ? action.target : { ...action.target, frame }) ?? null
+}
+
+/** `locator`, unless one of its texts holds braces: a run would fill them. */
+function withoutBraces(locator: BrowserLocator | undefined): BrowserLocator | undefined {
+  return configStrings(locator).some(holdsBraces) ? undefined : locator
 }
 
 /** The locator for a selector from `page.pickLocator()` and its in-page target, checked like a recorded step's. */
@@ -796,6 +802,9 @@ export class RecordingConverter {
   private convert(state: StepState): Converted {
     const { action } = state
     if (state.failed === true) return this.convertNeedsReview("processing-error", action)
+    // A fill's text goes through templateFill, which may write a placeholder itself.
+    const shown = [action.text, action.value, action.url, ...(action.options ?? [])]
+    if (action.name !== "fill" && shown.some((text) => text !== undefined && holdsBraces(text))) return this.convertNeedsReview("processing-error", action)
     const special = this.convertSpecialAction(state)
     if (special !== null) return special
     if (!ON_ELEMENT_ACTIONS.has(action.name) && !action.name.startsWith("assert")) {
@@ -834,7 +843,7 @@ export class RecordingConverter {
     action: RecorderAction,
     selector: string | undefined,
   ): BrowserNodeData {
-    const locator = selector === undefined || action.name === "press" ? undefined : (identified(action) ?? action.hint)
+    const locator = selector === undefined || action.name === "press" ? undefined : (identified(action) ?? withoutBraces(action.hint))
     return {
       action: "needs-review",
       reason,
@@ -954,6 +963,7 @@ export class RecordingConverter {
   private convertFill(state: StepState, locator: BrowserLocator): Converted {
     const templated = templateFill(state.action.text ?? "", this.values, state.isPassword)
     if (templated.kind === "withheld") return templated
+    if (templated.kind === "braces") return this.convertNeedsReview("processing-error", state.action, typedPassword(state))
     if (templated.kind === "unset") state.unsetSecret ??= this.nextUnsetSecret("UNSET_PASSWORD")
     const value = templated.kind === "unset" ? `{{secrets.${state.unsetSecret}}}` : templated.value
     return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action, typedPassword(state))
