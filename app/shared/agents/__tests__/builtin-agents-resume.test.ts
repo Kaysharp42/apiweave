@@ -174,17 +174,11 @@ describe("built-in agent definitions", () => {
    * Claude one.
    */
   it("ships the confirmed mcp carriers exactly", () => {
-    expect(findBuiltinAgent("codex")?.mcpConfigArgs).toEqual([
-      "-c",
-      "mcp_servers.apiweave.url={url}",
-      "-c",
-      "mcp_servers.apiweave.bearer_token_env_var=APIWEAVE_MCP_TOKEN",
-    ])
-    expect(findBuiltinAgent("codex")?.mcpConfigEnv).toEqual({ APIWEAVE_MCP_TOKEN: "{token}" })
+    expect(findBuiltinAgent("codex")?.mcpConfigArgs).toEqual(["-c", "mcp_servers.apiweave.url={url}"])
+    expect(findBuiltinAgent("codex")?.mcpConfigEnv).toEqual({})
     expect(findBuiltinAgent("gemini")?.mcpConfigEnv).toEqual({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" })
     expect(findBuiltinAgent("copilot")?.mcpConfigArgs).toEqual(["--additional-mcp-config", "@{path}"])
     expect(findBuiltinAgent("qwen")?.mcpConfigArgs).toEqual(["--mcp-config", "{path}"])
-    expect(findBuiltinAgent("qwen")?.mcpConfigFormat).toBe("qwen")
   })
 
   /**

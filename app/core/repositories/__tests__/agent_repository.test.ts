@@ -456,7 +456,7 @@ describe("AgentRepository — definition options", () => {
   })
 
   /** The MCP env carrier and file format round-trip like the others. */
-  it("round-trips the mcp env carrier and file format", () => {
+  it("round-trips the mcp env carrier", () => {
     const workspaceId = seedWorkspace()
     agents.upsertDefinition(workspaceId, {
       agentKey: "env-carrier",
@@ -469,7 +469,6 @@ describe("AgentRepository — definition options", () => {
       promptFlag: null,
       mcpConfigArgs: [],
       mcpConfigEnv: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}", APIWEAVE_MCP_TOKEN: "{token}" },
-      mcpConfigFormat: "qwen",
       briefingArgs: [],
       configEnv: {},
       sessionIdMode: "none",
@@ -482,14 +481,13 @@ describe("AgentRepository — definition options", () => {
 
     const stored = agents.getDefinition(workspaceId, "env-carrier")
     expect(stored?.mcpConfigEnv).toEqual({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}", APIWEAVE_MCP_TOKEN: "{token}" })
-    expect(stored?.mcpConfigFormat).toBe("qwen")
   })
 
   /**
-   * A row written before either field existed launches as it did when written:
-   * with no MCP variables, in the one file shape that existed then.
+   * A row written before the field existed launches with no MCP variables. A key
+   * no longer known is dropped: the definition's schema would refuse it.
    */
-  it("launches a definition stored before the mcp env fields existed", () => {
+  it("reads a stored definition whatever fields its version wrote", () => {
     const workspaceId = seedWorkspace()
     agents.upsertDefinition(workspaceId, {
       agentKey: "legacy-mcp-env",
@@ -511,13 +509,13 @@ describe("AgentRepository — definition options", () => {
     })
     // The blob as an older build would have written it: neither key present.
     db.kvStore.set("UPDATE agent_definitions SET options_json = ? WHERE workspace_id = ? AND agent_key = ?", [
-      JSON.stringify({ promptMode: "none", mcpConfigArgs: [] }),
+      JSON.stringify({ promptMode: "none", mcpConfigArgs: [], mcpConfigFormat: "qwen" }),
       workspaceId,
       "legacy-mcp-env",
     ])
 
     const stored = agents.getDefinition(workspaceId, "legacy-mcp-env")
     expect(stored?.mcpConfigEnv).toEqual({})
-    expect(stored?.mcpConfigFormat).toBe("claude")
+    expect(stored).not.toHaveProperty("mcpConfigFormat")
   })
 })

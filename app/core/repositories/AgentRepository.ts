@@ -27,7 +27,6 @@ type AgentDefinitionOptions = Pick<
   | "promptFlag"
   | "mcpConfigArgs"
   | "mcpConfigEnv"
-  | "mcpConfigFormat"
   | "briefingArgs"
   | "configEnv"
   | "unsupportedPlatforms"
@@ -134,7 +133,6 @@ export class AgentRepository {
           promptFlag: input.promptFlag ?? null,
           mcpConfigArgs: input.mcpConfigArgs,
           mcpConfigEnv: input.mcpConfigEnv,
-          mcpConfigFormat: input.mcpConfigFormat,
           briefingArgs: input.briefingArgs,
           configEnv: input.configEnv,
           unsupportedPlatforms: input.unsupportedPlatforms,
@@ -473,7 +471,6 @@ function optionsToDefinition(options: Partial<AgentDefinitionOptions>): AgentDef
     promptFlag = null,
     mcpConfigArgs = [],
     mcpConfigEnv = {},
-    mcpConfigFormat = "claude",
     briefingArgs = [],
     configEnv = {},
     unsupportedPlatforms = [],
@@ -488,7 +485,6 @@ function optionsToDefinition(options: Partial<AgentDefinitionOptions>): AgentDef
     promptFlag,
     mcpConfigArgs,
     mcpConfigEnv,
-    mcpConfigFormat,
     briefingArgs,
     configEnv,
     unsupportedPlatforms,

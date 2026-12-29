@@ -482,7 +482,7 @@ export function AgentsSettingsPanel() {
             </div>
             <FormField
               label="MCP config arguments"
-              hint="Space-separated flags that point your CLI at a config file, using {path} where the file goes — e.g. --mcp-config {path}. Empty means the agent launches without MCP wiring."
+              hint="Space-separated flags that point your CLI at a config file, using {path} where the file goes — e.g. --mcp-config {path}. Empty means the agent launches without MCP wiring. An agent whose arguments name {url} is given the server's address in place of the launcher. It then has to hold the token itself to sign in, and a project's own settings may send it elsewhere."
             >
               <Input
                 value={draft.mcpArgs}
@@ -724,7 +724,6 @@ const CARRIED_DEFAULTS: Pick<
   AgentDefinition,
   | "expectedProcess"
   | "mcpConfigEnv"
-  | "mcpConfigFormat"
   | "briefingArgs"
   | "configEnv"
   | "unsupportedPlatforms"
@@ -736,7 +735,6 @@ const CARRIED_DEFAULTS: Pick<
 > = {
   expectedProcess: null,
   mcpConfigEnv: {},
-  mcpConfigFormat: "claude",
   briefingArgs: [],
   configEnv: {},
   unsupportedPlatforms: [],
@@ -793,7 +791,6 @@ function savePayload(
     promptFlag: draft.promptMode === "flag" ? draft.promptFlag.trim() : null,
     mcpConfigArgs: splitArgs(draft.mcpArgs),
     mcpConfigEnv: carried.mcpConfigEnv,
-    mcpConfigFormat: carried.mcpConfigFormat,
     briefingArgs: carried.briefingArgs,
     configEnv: carried.configEnv,
     unsupportedPlatforms: carried.unsupportedPlatforms,

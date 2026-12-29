@@ -118,14 +118,14 @@ describe("session briefing text", () => {
 
     expect(wired).toContain("`apiweave` MCP server is already connected")
     expect(bare).not.toContain("already connected")
-    expect(bare).toContain("without APIWeave's MCP server")
+    expect(bare).toContain("APIWeave gave you no MCP server")
   })
 
   /** B5: the absence is stated once, not repeated further down. */
   it("states the missing MCP server only once", () => {
     const bare = buildSessionBriefing(context({ mcpWired: false }))
 
-    expect(bare.split("without APIWeave's MCP server")).toHaveLength(2)
+    expect(bare.split("APIWeave gave you no MCP server")).toHaveLength(2)
   })
 
   /** B2: the first read is the outline, not the whole graph. */

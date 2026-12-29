@@ -1,5 +1,4 @@
 import type { McpClientConfig } from "@shared/types/McpClientConfig"
-import type { AgentDefinition } from "@shared/types/AgentDefinition"
 import { scratchFileKind, writeScratchFile } from "./scratch_files"
 
 /**
@@ -8,9 +7,7 @@ import { scratchFileKind, writeScratchFile } from "./scratch_files"
  * A single fixed `apiweave.json` had two problems. Two sessions launched at
  * once raced on the same path, so the second launch rewrote the config the
  * first one had already been handed. Worse, one shared file has no owner, so
- * nothing could ever delete it: the bearer token — one per install, replaced
- * only when the user regenerates it — sat in userData, good for every
- * whitelisted MCP tool, until the next launch overwrote it.
+ * nothing could ever delete it.
  *
  * Keying the name on the session id gives the file exactly one owner and one
  * lifetime, which is what makes {@link MCP_CONFIG_SCRATCH.deleteOne} and the
@@ -29,41 +26,18 @@ export interface SessionLauncher {
   readonly env: Readonly<Record<string, string>>
 }
 
-/** The JSON shapes `writeAgentMcpConfig` can emit; see the schema's field. */
-export type McpConfigFormat = NonNullable<AgentDefinition["mcpConfigFormat"]>
-
 /**
- * Write the MCP config a launched agent is pointed at, and return its path.
+ * Write the MCP config a launched agent is pointed at, and return its path. It
+ * names the launcher, or no server at all: never the address or the token.
  *
  * The obvious implementation of "wire up MCP" is to drop an `.mcp.json` into
- * the working directory. That directory is a git repository, and the file holds
- * a bearer token good for every whitelisted MCP tool — so it goes into
- * APIWeave's own userData instead, and the agent is given the path. The token
- * stays out of argv too, where any process listing on the machine could read
- * it.
- *
- * `0o600` on POSIX for the same reason. Windows has no chmod equivalent worth
- * emulating here; userData is already per-user there.
+ * the working directory. That directory is the user's git repository, so the
+ * file goes into APIWeave's own userData instead, and the agent is given the
+ * path. `0o600` on POSIX; userData is already per-user on Windows.
  */
-export function writeAgentMcpConfig(
-  configDir: string,
-  config: McpClientConfig,
-  sessionId: string,
-  format: McpConfigFormat = "claude",
-  launcher: SessionLauncher | null = null,
-): string {
-  const server =
-    launcher !== null
-      ? // Every shape takes a stdio server this way.
-        launcher
-      : format === "qwen"
-      ? // Qwen's `--mcp-config` takes field-based transport keys: `httpUrl` is
-        // the streamable-HTTP one, and a bare `url` there means SSE. Its Claude
-        // normalization is applied to `.mcp.json` files only, not to this flag,
-        // so the Claude shape would connect with the wrong transport.
-        { httpUrl: config.url, headers: { Authorization: `Bearer ${config.token}` } }
-      : { type: "http", url: config.url, headers: { Authorization: `Bearer ${config.token}` } }
-  const contents = { mcpServers: { apiweave: server } }
+export function writeAgentMcpConfig(configDir: string, sessionId: string, launcher: SessionLauncher | null): string {
+  // Every agent with a config file takes a stdio server this way.
+  const contents = { mcpServers: launcher === null ? {} : { apiweave: launcher } }
   return writeScratchFile(
     configDir,
     MCP_CONFIG_SCRATCH.filename(sessionId),
@@ -76,9 +50,9 @@ const CODEX_URL = "mcp_servers.apiweave.url={url}"
 const CODEX_TOKEN_VARIABLE = "mcp_servers.apiweave.bearer_token_env_var="
 
 /**
- * Codex takes its server as settings in argv, so its templates name the address. Given a launcher,
- * those settings become the launcher's and the token variable goes. A stored copy of the templates
- * is rewritten the same way; any other template is the user's own and is left as it is.
+ * Codex takes its server as settings in argv, so its template names the address. Given a launcher,
+ * that setting becomes the launcher's. A saved copy of an agent may also name a variable for the
+ * token; both settings go then. Any other template is the user's own and is left as it is.
  */
 export function forLauncher(
   args: readonly string[],

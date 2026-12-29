@@ -88,7 +88,7 @@ import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
 import { devProfile, enterDevProfile, isDevBuild } from "./dev_profile"
 import { findLaunchNode } from "../core/mcp/connect/node_runtime"
-import { mcpEntries } from "../core/agents/mcp_ask"
+import { codexEntry } from "../core/agents/mcp_ask"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
@@ -1105,7 +1105,7 @@ if (!hasSingleInstanceLock) {
       pickDirectory,
       codeFolder: (workspaceId) => workspaces.getCodeFolder(workspaceId),
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
-      mcpEntries,
+      codexEntry,
       getMcpLauncher: async (cwd) => {
         if (mcpLauncherPath === null) return { missing: "launcher" }
         const node = await findLaunchNode(cwd)
@@ -1129,10 +1129,9 @@ if (!hasSingleInstanceLock) {
     // named did not outlive the app that owned it.
     const orphaned = agents.markOrphanedSessionsFailed()
     reportCount(agentsLog, orphaned, (n) => `marked ${n} orphaned agent session(s) failed`)
-    // The same crash leaves scratch files behind, and those are not inert: an
-    // agent's MCP config carries a live bearer token for this app. The launch
-    // path sweeps too, but only on the next launch — a user who never starts
-    // another agent would keep the last run's token on disk indefinitely.
+    // The same crash leaves scratch files behind, and those can hold secrets.
+    // The launch path sweeps too, but only on the next launch — a user who never
+    // starts another agent would keep them on disk indefinitely.
     const swept = agentService.sweepScratchFiles()
     reportCount(agentsLog, swept, (n) => `reclaimed ${n} stale agent scratch file(s)`)
     // Adding a channel is a row in this table, not a registration statement.

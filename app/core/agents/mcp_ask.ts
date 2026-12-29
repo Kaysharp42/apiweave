@@ -1,17 +1,16 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process"
 import { realpathSync } from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import { openCodeUserEntry } from "../mcp/connect/clients"
 import { isRecord } from "../mcp/connect/json_connector"
 import { spawnCommandFor } from "./executable"
 import type { OwnEntry } from "./mcp_wiring"
 
 /*
  * Codex merges a session's `apiweave` entry into one of its own of the same
- * name. Which entry it would load depends on the folder, the environment and its
- * own rules, so it is asked rather than imitated.
+ * name, and refuses to start with a command laid over an address. Which entry it
+ * would load depends on the folder, the environment and its own rules, so it is
+ * asked rather than imitated.
  */
 
 /** One launch, as far as it matters for what the agent would load. */
@@ -22,12 +21,8 @@ export interface AgentRun {
   readonly env: NodeJS.ProcessEnv
 }
 
-export interface McpEntries {
-  /** The `apiweave` entry Codex would load for this launch. */
-  readonly codex: (run: AgentRun) => Promise<OwnEntry>
-  /** Whether the user's own OpenCode config has an `apiweave` entry with a command, switched on. */
-  readonly openCodeUserCommand: (env: NodeJS.ProcessEnv) => boolean
-}
+/** What the `apiweave` entry Codex would load for this launch puts in the launcher's way. */
+export type CodexEntry = (run: AgentRun) => Promise<OwnEntry>
 
 const ASK_TIMEOUT_MS = 5_000
 /** Far more than one entry takes; a program that goes on writing is not answering. */
@@ -151,18 +146,7 @@ async function codex(run: AgentRun, limitMs: number): Promise<OwnEntry> {
   if (typeof transport !== "string") return "unanswered"
   // What a launch adds does not switch an entry back on.
   if (shown["enabled"] === false) return "off"
-  return transport === "stdio" ? "stdio" : "url"
-}
-
-function openCodeUserCommand(env: NodeJS.ProcessEnv): boolean {
-  let entry: unknown
-  try {
-    entry = openCodeUserEntry({ env, home: env["HOME"] || os.homedir() })
-  } catch {
-    // Unreadable to us; OpenCode will say so itself.
-    return false
-  }
-  return isRecord(entry) && "command" in entry && entry["enabled"] !== false
+  return transport === "stdio" ? null : "url"
 }
 
 function parsed(text: string): unknown {
@@ -174,8 +158,8 @@ function parsed(text: string): unknown {
 }
 
 /** `limitMs` is how long Codex may take to answer. */
-export function mcpEntriesWithin(limitMs: number): McpEntries {
-  return { codex: (run) => codex(run, limitMs), openCodeUserCommand }
+export function codexEntryWithin(limitMs: number): CodexEntry {
+  return (run) => codex(run, limitMs)
 }
 
-export const mcpEntries: McpEntries = mcpEntriesWithin(ASK_TIMEOUT_MS)
+export const codexEntry: CodexEntry = codexEntryWithin(ASK_TIMEOUT_MS)

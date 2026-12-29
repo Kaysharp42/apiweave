@@ -13,7 +13,7 @@ import { isRecord, jsonConnector, lastString, readStdioEntry } from "./json_conn
  */
 
 /** XDG config home, which OpenCode uses on every platform, and VS Code and Claude Desktop on Linux. */
-function xdgConfig(context: Pick<ConnectorContext, "env" | "home">): string {
+function xdgConfig(context: ConnectorContext): string {
   return context.env["XDG_CONFIG_HOME"] || path.join(context.home, ".config")
 }
 
@@ -113,7 +113,7 @@ const codex: McpClientConnector = {
 // When both files exist the .jsonc one wins, so that is the one edited. The
 // flat `mcp.<name>` entry is the shape both OpenCode 1.x and 2.x accept.
 // ---------------------------------------------------------------------------
-function openCodeConfig(context: Pick<ConnectorContext, "env" | "home">): string {
+function openCodeConfig(context: ConnectorContext): string {
   const dir = context.env["OPENCODE_CONFIG_DIR"] || path.join(xdgConfig(context), "opencode")
   const jsonc = path.join(dir, "opencode.jsonc")
   return existsSync(jsonc) ? jsonc : path.join(dir, "opencode.json")
@@ -185,11 +185,6 @@ const claudeDesktop = jsonConnector({
 })
 
 export const MCP_CLIENT_CONNECTORS: readonly McpClientConnector[] = [claudeCode, codex, openCode, cursor, vsCode, claudeDesktop]
-
-/** The `apiweave` entry of the user's own OpenCode config, whatever it is. */
-export function openCodeUserEntry(context: Pick<ConnectorContext, "env" | "home">): unknown {
-  return readJsoncEntry(openCodeConfig(context), ["mcp", SERVER_NAME])
-}
 
 function listDir(dir: string): readonly string[] {
   try {
