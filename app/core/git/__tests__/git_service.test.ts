@@ -765,3 +765,78 @@ describe("reading a tree without a checkout", () => {
     await expect(sandbox.service.clean(dir, [])).rejects.toBeInstanceOf(GitInvalidArgumentError)
   })
 })
+
+describe("names git reads in more than one way", () => {
+  /** The commit `ref` is at, that ref and no other. */
+  const at = (sandbox: GitSandbox, dir: string, ref: string): string => rawGit(dir, sandbox.env, "show-ref", "--verify", "--hash", ref).trim()
+
+  /** A commit on `parent`, put where each of `refs` says in the bare remote. */
+  function remoteCommit(sandbox: GitSandbox, remote: string, parent: string, ...refs: string[]): string {
+    const oid = rawGit(remote, sandbox.env, ...WHO, "commit-tree", `${parent}^{tree}`, "-p", parent, "-m", "theirs").trim()
+    for (const ref of refs) rawGit(remote, sandbox.env, "update-ref", ref, oid)
+    return oid
+  }
+
+  // Each name is a branch on the remote and a tag there too, on a commit of their own.
+  it.each([
+    { name: "+main", taken: true },
+    { name: "-main", taken: false },
+    { name: "HEAD", taken: false },
+    { name: "refs/heads/main", taken: true },
+    { name: "refs/remotes/origin/main", taken: true },
+    { name: "origin/main", taken: true },
+  ])("$name stands for itself and nothing else", async ({ name, taken }) => {
+    const sandbox = makeSandbox()
+    const remote = makeBareRemote(sandbox)
+    const dir = await repoWithCommit(sandbox)
+    await sandbox.service.remoteAdd(dir, "origin", remote.url)
+    await sandbox.service.push(dir, "origin", "main")
+    const first = at(sandbox, dir, "refs/heads/main")
+    const named = remoteCommit(sandbox, remote.dir, first, `refs/heads/${name}`, `refs/tags/${name}`)
+
+    const clone = path.join(sandbox.root, "clone")
+    await sandbox.service.clone(remote.url, clone)
+    // The remote's main moves on after the clone, so this clone's own main is behind it.
+    const moved = remoteCommit(sandbox, remote.dir, first, "refs/heads/main")
+    await sandbox.service.fetch(clone, "origin")
+
+    expect(await sandbox.service.revParse(clone, "refs/remotes/origin/main")).toBe(moved)
+    expect(await sandbox.service.revParse(clone, "HEAD")).toBe(first)
+    expect(rawGit(clone, sandbox.env, "tag")).toBe("")
+
+    if (!taken) {
+      await expect(sandbox.service.checkout(clone, name, named).then(() => sandbox.service.push(clone, "origin", name))).rejects.toBeInstanceOf(GitError)
+    } else {
+      await sandbox.service.checkout(clone, name, named)
+      writeFile(clone, "a.json", '{"v":2}\n')
+      await sandbox.service.add(clone, ["a.json"])
+      const mine = await sandbox.service.commit(clone, "mine")
+      await sandbox.service.push(clone, "origin", name, { setUpstream: true })
+      expect(at(sandbox, remote.dir, `refs/heads/${name}`)).toBe(mine)
+    }
+    expect(at(sandbox, remote.dir, "refs/heads/main")).toBe(moved)
+  })
+
+  it("takes a ref written in full as that ref or nothing", async () => {
+    const sandbox = makeSandbox()
+    const dir = await repoWithCommit(sandbox)
+    const head = at(sandbox, dir, "refs/heads/main")
+    for (const ref of ["refs/tags/refs/remotes/origin/gone", "refs/heads/refs/remotes/origin/gone", "refs/tags/refs/heads/gone"]) {
+      rawGit(dir, sandbox.env, "update-ref", ref, head)
+    }
+    expect(await sandbox.service.revParse(dir, "refs/remotes/origin/gone")).toBeUndefined()
+    expect(await sandbox.service.revParse(dir, "refs/heads/gone")).toBeUndefined()
+    expect(await sandbox.service.revParse(dir, "refs/heads/main")).toBe(head)
+
+    // A repository with no commit yet, over a remote with a tag called HEAD.
+    const remote = makeBareRemote(sandbox)
+    await sandbox.service.remoteAdd(dir, "origin", remote.url)
+    await sandbox.service.push(dir, "origin", "main")
+    rawGit(remote.dir, sandbox.env, "update-ref", "refs/tags/HEAD", head)
+    const unborn = path.join(sandbox.root, "unborn")
+    await sandbox.service.init(unborn, { initialBranch: "main" })
+    await sandbox.service.remoteAdd(unborn, "origin", remote.url)
+    await sandbox.service.fetch(unborn, "origin")
+    expect(await sandbox.service.revParse(unborn, "HEAD")).toBeUndefined()
+  })
+})

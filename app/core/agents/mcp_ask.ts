@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs"
 import path from "node:path"
 import { parseArgs } from "node:util"
 import { isRecord } from "../mcp/connect/json_connector"
-import { spawnCommandFor } from "./executable"
+import { spawnCommandFor, windowsSystemProgram } from "./executable"
 import type { OwnEntry } from "./mcp_wiring"
 
 /*
@@ -76,7 +76,7 @@ function ask(run: AgentRun, args: readonly string[], limitMs: number): Promise<A
 function endTree(child: ChildProcess): void {
   if (child.pid === undefined) return
   if (process.platform === "win32") {
-    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => child.kill())
+    execFile(windowsSystemProgram("taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => child.kill())
     return
   }
   try {

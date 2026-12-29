@@ -38,6 +38,7 @@ import { McpHost } from "../core/mcp"
 import { DEFAULT_MCP_PORT } from "../core/mcp/host"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
+import { searchProgramsOnPathOnly } from "../core/agents/executable"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
 import { AgentProcessManager } from "./agent_process_manager"
 import type { AgentDefinition } from "@shared/types/AgentDefinition"
@@ -124,6 +125,9 @@ const agentsLog = getLogger("agents")
 // session, and the ones a crash report most needs to see.
 initLogging()
 if (isDevBuild()) bootstrapLog.info(`development build; everything it stores is in ${devProfile()}`)
+
+// Before anything is started.
+searchProgramsOnPathOnly()
 
 // Before anything resolves an executable: a GUI-launched app inherits the
 // desktop session's PATH, not the user's. See hydratePathFromLoginShell.

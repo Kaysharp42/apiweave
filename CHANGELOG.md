@@ -22,6 +22,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **APIWeave starts git from the folders on your PATH, by its full path.**
+- **On Windows, a program in the current folder is started by its path**, such as `.\tool`, also in the terminals APIWeave opens.
+- **Sync names branches in full**, so a branch or tag of any name is told apart from the others.
 - **The macOS app is signed ad hoc.** A downloaded copy can be allowed with **Open Anyway**, and stored secrets stay readable after a restart. After each update, macOS asks once for your keychain password.
 - **A secret that is part of a date or time, such as the current year, no longer makes a run lose the results of its steps.**
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.

@@ -1,0 +1,40 @@
+// Which file a program's name starts. CI runs this file on Windows as well as Linux.
+import { spawnSync } from "node:child_process"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
+import { makeSandbox, makeTempDir } from "../../git/__tests__/git_test_utils"
+import { GitService } from "../../git/git_service"
+import { resolveExecutable, searchProgramsOnPathOnly } from "../executable"
+
+const isWindows = process.platform === "win32"
+
+describe("program search", () => {
+  it("starts git by its full path, whatever the folder it runs in holds", async () => {
+    const sandbox = makeSandbox()
+    const dir = path.join(sandbox.root, "repo")
+    await sandbox.service.init(dir, { initialBranch: "main" })
+    // A second file called git, in the folder git is run in, and that folder named on PATH.
+    if (isWindows) fs.copyFileSync(path.join(process.env["SystemRoot"]!, "System32", "whoami.exe"), path.join(dir, "git.exe"))
+    else fs.writeFileSync(path.join(dir, "git"), "#!/bin/sh\nexit 9\n", { mode: 0o755 })
+    const env = { ...sandbox.env, PATH: `.${path.delimiter}${process.env["PATH"]}` }
+    await expect(new GitService({ hooksDir: sandbox.hooksDir, env }).status(dir)).resolves.toMatchObject({ branch: "main" })
+  })
+
+  it.runIf(isWindows)("reads a PATH entry written in quotes", () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "quoted.cmd"), "@exit /b 0\r\n")
+    expect(resolveExecutable("quoted", { PATH: `"${dir}"` })?.toLowerCase()).toBe(path.join(dir, "quoted.cmd").toLowerCase())
+  })
+
+  it.runIf(isWindows)("makes cmd.exe look a program up on PATH, not also in the folder it starts in", () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "probe-tool.bat"), "@echo from-this-folder\r\n")
+    const env = { ...process.env }
+    delete env["NoDefaultCurrentDirectoryInExePath"]
+    const run = (): string => spawnSync("probe-tool", { shell: true, cwd: dir, env, encoding: "utf8" }).stdout
+    expect(run()).toContain("from-this-folder")
+    searchProgramsOnPathOnly(env)
+    expect(run()).not.toContain("from-this-folder")
+  })
+})

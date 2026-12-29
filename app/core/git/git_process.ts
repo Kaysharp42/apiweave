@@ -1,4 +1,5 @@
 import { execFile, type ChildProcess, type ExecFileException } from "node:child_process"
+import { windowsSystemProgram } from "../agents/executable"
 import type { GitCommand, GitCredential } from "./git_types"
 
 const LOCAL_TIMEOUT_MS = 30_000
@@ -199,6 +200,9 @@ const KILL_GRACE_MS = 5_000
  */
 const TERMINATE_TIMEOUT_MS = KILL_GRACE_MS + 3_000
 
+/** The outcome for a program that PATH does not hold, as a start that failed. */
+export const PROGRAM_NOT_FOUND: GitExecOutcome = { status: "spawn_failed", exitCode: undefined, errorCode: "ENOENT", stdout: "", stderr: "" }
+
 /** Resolve once `work` settles, or after `ms`, whichever comes first. A kill that hangs must not hold the caller. */
 export function awaitWithin(work: Promise<unknown>, ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -221,7 +225,7 @@ function taskkillTree(child: ChildProcess): Promise<boolean> {
     return Promise.resolve(false)
   }
   return new Promise((resolve) => {
-    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, (error) => {
+    execFile(windowsSystemProgram("taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, (error) => {
       resolve(error === null)
     })
   })

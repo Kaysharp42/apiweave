@@ -35,7 +35,9 @@ export function resolveExecutable(command: string, env: NodeJS.ProcessEnv = proc
   // Absolute entries only: an empty or relative one (`.`, `bin`) is resolved
   // against main's working directory, where a planted `gh.exe` would be run —
   // and handed a token.
-  const searchDirs = (env["PATH"] ?? env["Path"] ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry))
+  // Windows accepts an entry in quotes.
+  const entries = (env["PATH"] ?? env["Path"] ?? "").split(path.delimiter).map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+  const searchDirs = entries.filter((entry) => path.isAbsolute(entry))
   const candidates = candidateNames(command, env)
 
   for (const dir of searchDirs) {
@@ -47,6 +49,20 @@ export function resolveExecutable(command: string, env: NodeJS.ProcessEnv = proc
     }
   }
   return undefined
+}
+
+/** A program that comes with Windows, by its full path. */
+export function windowsSystemProgram(name: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.win32.join(env["SystemRoot"] ?? "C:\\Windows", "System32", name)
+}
+
+/**
+ * From this call on, Windows looks a program's name up on PATH only, not also
+ * in the folder the program is started in: for this process and everything it
+ * starts. Other systems do not read it.
+ */
+export function searchProgramsOnPathOnly(env: NodeJS.ProcessEnv = process.env): void {
+  env["NoDefaultCurrentDirectoryInExePath"] = "1"
 }
 
 /**
