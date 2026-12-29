@@ -292,6 +292,11 @@ test("a page that lost a host whose sign-ins end with it sends no sign-in to its
     await expect(page.getByText("Something else answers at this address. Run the program again.")).toBeVisible();
     expect(asked).toBe(1);
     expect(reached).toEqual([]);
+
+    // All of the message is there to read, also in the narrowest window: none of it scrolls out of sight.
+    await page.setViewportSize({ width: 320, height: 640 });
+    const content = page.locator("[data-sonner-toast] [data-content]").first();
+    await expect.poll(() => content.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
   } finally {
     own.child.kill("SIGKILL");
     other.closeAllConnections();
