@@ -1714,6 +1714,7 @@ describe("AgentService — launcher config carrier", () => {
         pickDirectory: pickDirectory as unknown as AgentEnvironment["pickDirectory"],
         getMcpConfig: () =>
           mcpOn ? { url: "http://127.0.0.1:47271/mcp", token: "secret-token", port: 47271 } : null,
+        getMcpLauncher: async () => ({ command: "node", args: ["/data/apiweave-mcp.cjs"] }),
         agentFilesDir,
         pty,
       },
@@ -1768,9 +1769,9 @@ describe("AgentService — launcher config carrier", () => {
     expect(config?.["mcp"]).toEqual({
       apiweave: {
         enabled: true,
-        type: "remote",
-        url: SESSION_URL,
-        headers: { Authorization: "Bearer secret-token" },
+        type: "local",
+        command: ["node", "/data/apiweave-mcp.cjs"],
+        environment: { APIWEAVE_SESSION_ID: pty.spawned[0]?.sessionId },
       },
     })
     const briefingPath = (config?.["instructions"] as readonly string[] | undefined)?.[0]
@@ -1817,7 +1818,7 @@ describe("AgentService — launcher config carrier", () => {
     expect(pty.spawned[0]?.env["OPENCODE_CONFIG"]).toBeDefined()
   })
 
-  /** Scratch is scratch: the config holds a bearer token, so it goes too. */
+  /** Scratch is scratch. */
   it("deletes the config when the session reaches a terminal state", async () => {
     const { seeded, service } = await seedCarrier()
     const session = await launch(service, seeded.workspaceId, seeded.workflowId)
@@ -1830,8 +1831,7 @@ describe("AgentService — launcher config carrier", () => {
 
   /**
    * A resumed conversation is a fresh process with a fresh config — the
-   * exited session's copy was deleted with its token when it ended, and the
-   * new run's bridge token is minted for it.
+   * exited session's copy was deleted when it ended.
    */
   it("re-writes the config for a resumed session", async () => {
     const { seeded, service } = await seedCarrier()
@@ -1874,25 +1874,21 @@ describe("AgentService — launcher config carrier", () => {
  * must be written in its own shape (Qwen).
  */
 describe("AgentService — MCP wiring carriers", () => {
-  /** What Codex and the user's OpenCode config say they hold, and whether the project lays over ours. */
+  /** What Codex says it holds, and whether the user's OpenCode config has a command entry. */
   let codexEntry: OwnEntry = null
-  let openCodeEntry: "stdio" | "url" | null = null
-  let projectEntry: boolean | "unanswered" = false
+  let openCodeCommand = false
   /** The launcher the environment offers. */
   let launcher: LauncherLookup | null = null
   let asked: string[] = []
   let codexRuns: AgentRun[] = []
-  let projectAsked = 0
   let entries: McpEntries | undefined
 
   afterEach(() => {
     codexEntry = null
-    openCodeEntry = null
-    projectEntry = false
+    openCodeCommand = false
     launcher = null
     asked = []
     codexRuns = []
-    projectAsked = 0
     entries = undefined
   })
 
@@ -1901,11 +1897,7 @@ describe("AgentService — MCP wiring carriers", () => {
       codexRuns.push(run)
       return codexEntry
     },
-    openCodeUser: () => openCodeEntry,
-    openCodeProject: async () => {
-      projectAsked += 1
-      return projectEntry
-    },
+    openCodeUserCommand: () => openCodeCommand,
   }
 
   function carrierService(mcpOn: boolean): AgentService {
@@ -2147,38 +2139,44 @@ exit 1
     expect(notice === undefined).toBe(launched)
   })
 
-  it("gives OpenCode the address and token in place of a missing launcher, and says what is missing", async () => {
-    launcher = { missing: "node" }
-    const { notice } = await seedAndLaunch(openCodeAgent)
+  it.skipIf(process.platform === "win32").each<[string, LauncherLookup | null, Partial<AgentDefinition>, string | undefined]>([
+    ["Node.js is missing", { missing: "node" }, {}, "Node.js 20 or newer"],
+    ["the launcher is not installed", { missing: "launcher" }, {}, "could not be installed"],
+    ["there is no launcher at all", null, {}, undefined],
+    ["its variables name the token", { command: NODE, args: [SCRIPT] }, { mcpConfigEnv: { TOKEN: "{token}" } }, "name {url} or {token}"],
+    ["its arguments name the token, run by `opencode` without a config of its own", null, { detectCmd: "opencode", configEnv: {}, mcpConfigArgs: ["--token={token}"] }, "name {url} or {token}"],
+  ])("gives OpenCode no token and no address when %s", async (_, lookup, definition, said) => {
+    launcher = lookup
+    const detectCmd = path.join(tempDir, "opencode")
+    fs.writeFileSync(detectCmd, "#!/bin/sh\n", { mode: 0o755 })
 
-    expect((written("opencode-config-") as { mcp: { apiweave: { type: string } } }).mcp.apiweave.type).toBe("remote")
-    expect(notice).toContain("Node.js 20 or newer")
-    expect(projectAsked).toBe(1)
-  })
+    const { notice } = await seedAndLaunch({ ...openCodeAgent, ...definition, ...(definition.detectCmd === undefined ? {} : { detectCmd }) })
 
-  it.each<[boolean | "unanswered", string]>([
-    [true, "This project has its own apiweave entry, so APIWeave gave the agent none."],
-    ["unanswered", "OpenCode did not say"],
-  ])("gives no token where OpenCode's project lays over it: %s", async (project, said) => {
-    launcher = { missing: "node" }
-    projectEntry = project
-    const { notice } = await seedAndLaunch(openCodeAgent)
-
-    expect(notice).toContain(said)
-    expect(written("opencode-config-")).not.toHaveProperty("mcp")
     expect(given()).not.toContain("secret-token")
+    expect(given()).not.toContain("127.0.0.1")
+    if (said === undefined) expect(notice).toBeUndefined()
+    else expect(notice).toMatch(/did not give this agent its MCP server/)
+    if (said !== undefined) expect(notice).toContain(said)
   })
 
-  it("does not ask about OpenCode's project when the launch carries no token", async () => {
-    launcher = { command: NODE, args: [SCRIPT] }
-    await seedAndLaunch(openCodeAgent)
+  it("says it again when the conversation is resumed", async () => {
+    launcher = { missing: "node" }
+    const seeded = seed()
+    const service = carrierService(true)
+    await service.saveCustomAgent(seeded.workspaceId, { ...openCodeAgent, sessionIdMode: "assign", newSessionArgs: ["--new", "{id}"], resumeArgs: ["--resume", "{id}"] })
+    pickDirectory.mockResolvedValue(tempDir)
+    await service.chooseLocalPath(seeded.workspaceId, { kind: "project", id: seeded.projectId })
+    const session = await service.launchEmbedded({ workspaceId: seeded.workspaceId, agentKey: "opencode-runner", scope: { kind: "project", id: seeded.projectId }, cols: 100, rows: 30 })
+    service.recordProcessEvent({ kind: "agent.exited", sessionId: session.sessionId, exitCode: 0 })
 
-    expect(projectAsked).toBe(0)
+    const resumed = await service.resumeSession(session.sessionId, 100, 30)
+
+    expect(resumed.notice).toContain("Node.js 20 or newer")
   })
 
   it("briefs an agent as connected when its own entry is what serves", async () => {
     launcher = { missing: "node" }
-    openCodeEntry = "stdio"
+    openCodeCommand = true
     await seedAndLaunch(openCodeAgent)
 
     expect(written("opencode-config-")).not.toHaveProperty("mcp")
@@ -2187,7 +2185,6 @@ exit 1
 
   it("briefs an agent that was given no server as one without it", async () => {
     launcher = { missing: "node" }
-    projectEntry = true
     await seedAndLaunch(openCodeAgent)
 
     expect(briefing()).toContain("without APIWeave's MCP server")

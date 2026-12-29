@@ -36,7 +36,7 @@ APIWeave tells a launched agent what it is attached to. Otherwise the user retyp
 - **MCP `instructions`** (`core/mcp/guide.ts`) reach every agent in `initialize`. They are static, and every connection pays for them.
 - **The session briefing file** (`session_briefing.ts`) carries what only the launch knows: workflow, workspace and folder. It reaches only CLIs with somewhere to put standing instructions, such as Claude Code's `--append-system-prompt-file` or OpenCode's `OPENCODE_CONFIG`.
 
-In OpenCode's generated config (`opencode_config.ts`), the `instructions` array names the briefing by absolute path, because relative paths resolve against the project. OpenCode merges config per server, so the file sets `enabled`, `url` and `headers` explicitly to beat a stale global `apiweave` entry.
+In OpenCode's generated config (`opencode_config.ts`), the `instructions` array names the briefing by absolute path, because relative paths resolve against the project. OpenCode merges config per server, so the file sets every key of its entry, `enabled` included, to beat an `apiweave` entry in the user's own config. The file never holds the token.
 
 Pass a briefing as a file, never as text in argv. On Windows a `.cmd` shim runs through `cmd.exe /c`, where newlines and `&` are command syntax.
 

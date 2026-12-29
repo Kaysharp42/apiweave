@@ -35,7 +35,6 @@ import {
 import type { AgentRun, McpEntries } from "../agents/mcp_ask"
 import {
   decideMcpWiring,
-  withProjectEntry,
   type LauncherLookup,
   type McpWiring,
   type OwnEntry,
@@ -80,7 +79,7 @@ export interface AgentEnvironment {
   readonly getMcpConfig: () => McpClientConfig | null
   /** How to run APIWeave's stdio launcher for an agent started in `cwd`, or what is missing for it. */
   readonly getMcpLauncher?: (cwd: string) => Promise<LauncherLookup | null>
-  /** Asks Codex and OpenCode what they would merge a session's `apiweave` entry into. */
+  /** What the agent's own settings hold under `apiweave`: asked of Codex, read from OpenCode's user config. */
   readonly mcpEntries?: McpEntries
   /** The workspace's open and main branch, or null when it has no version history. */
   readonly openBranches?: (workspaceId: string) => { readonly open: string; readonly main: string } | null
@@ -733,17 +732,18 @@ export class AgentService {
     if (!wired || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
 
     const entries = this.environment.mcpEntries
-    const openCode = Object.keys(definition.configEnv).length > 0
+    const openCode = Object.keys(definition.configEnv).length > 0 || /^opencode/i.test(path.basename(definition.detectCmd))
     let own: OwnEntry = null
     if (definition.mcpConfigArgs.some((argument) => argument.includes("mcp_servers.apiweave."))) {
       own = (await entries?.codex(run)) ?? null
     } else if (openCode) {
-      own = entries?.openCodeUser(run.env) ?? null
+      own = entries?.openCodeUserCommand(run.env) === true ? "stdio" : null
     }
 
     const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
     const rewritten = forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, { command: "", args: [], env: {} })
-    let wiring = decideMcpWiring({
+    const wiring = decideMcpWiring({
+      openCode,
       own,
       launcher,
       namesToken: [...rewritten.args, ...Object.values(rewritten.env)].some((value) => /\{url\}|\{token\}/.test(value)),
@@ -755,9 +755,6 @@ export class AgentService {
         !("missing" in launcher) &&
         [launcher.command, ...launcher.args].some(cmdWouldInterpret),
     })
-    if (openCode && wiring.kind === "token" && entries !== undefined) {
-      wiring = withProjectEntry(wiring, await entries.openCodeProject(run, definition.configEnv, this.environment.agentFilesDir))
-    }
     if ((wiring.kind === "token" || wiring.kind === "none") && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
     return wiring
   }
@@ -893,13 +890,11 @@ export class AgentService {
     if (Object.keys(configEnv).length === 0) {
       return {}
     }
-    const mcp = this.sessionMcp(prepared, sessionId)
     const configPath = writeOpenCodeSessionConfig(
       this.environment.agentFilesDir,
       sessionId,
       prepared.briefing === null ? null : briefingPathFor(this.environment.agentFilesDir, sessionId),
-      mcp?.config ?? null,
-      mcp?.launcher ?? null,
+      this.sessionMcp(prepared, sessionId)?.launcher ?? null,
     )
     return renderConfigEnv(configEnv, configPath)
   }

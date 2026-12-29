@@ -1,13 +1,11 @@
-import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import type { SessionLauncher } from "./mcp_config"
 import { scratchFileKind, writeScratchFile } from "./scratch_files"
 
 /**
  * The launcher-config scratch kind. Same lifetime rules as the MCP config and
  * the briefing beside it: one file per session, named for its session, dropped
- * by the terminal transition and reclaimed by the startup sweep. Like the MCP
- * config it holds the bearer token when the launcher cannot be given — same
- * `0o600`, same reasons.
+ * by the terminal transition and reclaimed by the startup sweep. It never holds
+ * the bearer token.
  */
 export const OPENCODE_CONFIG_SCRATCH = scratchFileKind("opencode-config-", ".json")
 
@@ -23,17 +21,16 @@ export const OPENCODE_CONFIG_SCRATCH = scratchFileKind("opencode-config-", ".jso
  *   OpenCode resolves a *relative* instruction path against the project
  *   directory (the user's repository, where no briefing lives), not against
  *   the config file that names it.
- * - `mcp.apiweave` — the bridge: the launcher as a local server, or where it
- *   cannot be run a remote server with a bearer header.
+ * - `mcp.apiweave` — the bridge: the launcher as a local server. Never the
+ *   server's address and token: a project's settings are laid over this file
+ *   (see `mcp_wiring.ts`).
  *
  * OpenCode deep-merges config layers per server entry, so every key of the
  * entry is written explicitly, `enabled` included: a key left unset would leak in from
- * whatever `apiweave` entry the user's own config holds — most likely a stale
- * one from before this wiring existed, whose token died with the run that
- * wrote it. Set keys win; only harmless siblings survive the merge.
+ * whatever `apiweave` entry the user's own config holds. Set keys win.
  *
  * Confirmed against opencode 1.18.21 with `opencode debug config`: the flat
- * `mcp: { <name>: { type, url, headers } }` shape parses (the nested
+ * `mcp: { <name>: { type, … } }` shape parses (the nested
  * `mcp.servers` v2 shape does not), and `instructions` accepts an absolute
  * Windows path.
  */
@@ -41,22 +38,14 @@ export function writeOpenCodeSessionConfig(
   scratchDir: string,
   sessionId: string,
   briefingPath: string | null,
-  mcp: McpClientConfig | null,
-  launcher: SessionLauncher | null = null,
+  launcher: SessionLauncher | null,
 ): string {
   const contents: Record<string, unknown> = {
     $schema: "https://opencode.ai/config.json",
     ...(briefingPath === null ? {} : { instructions: [briefingPath] }),
-    ...(mcp === null
+    ...(launcher === null
       ? {}
-      : {
-          mcp: {
-            apiweave:
-              launcher === null
-                ? { enabled: true, type: "remote", url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` } }
-                : { enabled: true, type: "local", command: [launcher.command, ...launcher.args], environment: launcher.env },
-          },
-        }),
+      : { mcp: { apiweave: { enabled: true, type: "local", command: [launcher.command, ...launcher.args], environment: launcher.env } } }),
   }
   return writeScratchFile(
     scratchDir,
