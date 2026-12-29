@@ -34,17 +34,17 @@ recommended artifact.
 
 ## Signing and Updates
 
-- **Code signing is opt-in.** A release is signed only when the project's
-  certificate secrets are configured: `CSC_LINK` and `CSC_KEY_PASSWORD` for
-  macOS, the three `APPLE_*` secrets for notarization, and `WIN_CSC_LINK` and
-  `WIN_CSC_KEY_PASSWORD` for Windows. A release built without them still
-  installs, but Windows SmartScreen may warn and macOS Gatekeeper blocks the
-  first launch until the app is opened from the context menu or the quarantine
-  flag is cleared.
+- **Certificates are opt-in.** A release is signed with a certificate only when
+  the project's certificate secrets are configured: `CSC_LINK` and
+  `CSC_KEY_PASSWORD` for macOS, the three `APPLE_*` secrets for notarization,
+  and `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` for Windows. Without them
+  Windows SmartScreen may warn, and the macOS app is signed ad hoc: macOS asks
+  you to allow a downloaded copy with **Open Anyway**, and asks for your
+  keychain password on the first start after each update. See
+  [Installation on macOS](../getting-started/installation.md#macos).
 - **macOS self-update requires a Developer ID signature.** A signed and
-  notarized build downloads and stages its own update. An unsigned or
-  ad-hoc-signed build falls back to the notice-only path, because Squirrel.Mac
-  cannot install into an unsigned bundle.
+  notarized build downloads and stages its own update. An ad hoc signed build
+  tells you about a new version, and you download and install it yourself.
 - **Windows and the Linux AppImage self-install.** The `.deb`, `.rpm` and
   `.pacman` packages are notice-only: the operating system's package manager
   owns those installs, so the app links to the release page instead of replacing

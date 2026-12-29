@@ -50,13 +50,26 @@ Release installers are code-signed when the project's signing certificate is con
 ## macOS
 
 1. Open the `.dmg` and drag **APIWeave** to **Applications**.
-2. Release builds are signed and notarized when the project's Apple Developer certificate and notarization secrets are configured, so they open normally. If you downloaded an unsigned build (a local build, or a release made before signing was configured), Gatekeeper blocks the first launch: right-click the app in **Applications** and choose **Open**, or clear the quarantine flag with:
+2. Open **APIWeave** from **Applications**.
 
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/APIWeave.app
-   ```
+The macOS app carries a free, ad hoc signature: macOS can check that the app is complete, but not who made it. So it asks you to allow a downloaded copy first:
 
-3. Launch APIWeave from **Applications** or Spotlight.
+1. macOS says **"APIWeave" Not Opened**. Choose **Done**.
+2. Open **System Settings › Privacy & Security**, scroll to **Security**, and choose **Open Anyway** next to **"APIWeave" was blocked to protect your Mac**.
+3. When macOS asks **Open "APIWeave"?**, choose **Open Anyway** again.
+4. Enter an administrator's name and password.
+
+Or remove the mark macOS puts on a download, in Terminal, and open the app as usual:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/APIWeave.app
+```
+
+### Updating on macOS
+
+APIWeave does not install its own updates on macOS. It tells you that a new version exists. Download the new `.dmg`, quit APIWeave and replace the app in **Applications**. A downloaded copy has to be allowed as above.
+
+On the first start after an update, macOS says **APIWeave wants to use your confidential information stored in "apiweave Safe Storage" in your keychain**. APIWeave keeps the key that protects your stored secrets there, and with a free signature the keychain cannot tell that the new version is the same app. Enter the password of your login keychain, which is normally the password you log in with, and choose **Always Allow**. macOS asks this once for each new version.
 
 ## Linux
 
@@ -139,11 +152,10 @@ Checks the app makes on its own stay quiet unless they find something: no spinne
 
 Every update is checked before it can install: the release pipeline signs each update, and the app refuses any download whose signature does not match the key built into it — the Updates panel says so instead of installing. The default is still **Notify me** rather than **Automatic**, so you approve each version before new code runs even when the build itself is signed.
 
-Which of those the app can actually carry out depends on the platform and, on macOS, on whether the build is signed:
+Which of those the app can actually carry out depends on the platform:
 
 - **Windows** and **Linux (AppImage)**: can download and stage an update themselves, applied on restart.
-- **macOS (signed and notarized)**: can download and stage an update themselves, applied on restart. The app checks its own Developer ID signature at startup; Squirrel.Mac cannot install an update into an unsigned bundle.
-- **macOS (unsigned), and the `.deb`/`.rpm`/`.pacman` Linux packages**: the app cannot self-update (Squirrel.Mac requires a signed bundle, and the package formats are owned by the OS package manager, not the app). These platforms only ever show a **new version available** notice with a link to the release page, so **Automatic** is not offered.
+- **macOS, and the `.deb`/`.rpm`/`.pacman` Linux packages**: the app cannot install the update itself. macOS does not allow it with a free signature, and the package formats are owned by the OS package manager. These platforms only ever show a **new version available** notice with a link to the release page, so **Automatic** is not offered. On a Mac, see [Updating on macOS](#updating-on-macos).
 
 AppImage managers that read embedded update information, such as AppImageUpdate and [AppManager](https://github.com/kem-a/AppManager), can also find and install new AppImage releases, downloading only the parts that changed. They replace the file without the app's signature check and do not follow the setting above. AppImages up to 1.6.2 hold no update information: update those once from the app or by hand first.
 
@@ -260,7 +272,9 @@ Move on to [Your First Workflow](first-workflow.md) for a 5-minute tour of the c
 ## Troubleshooting
 
 - **If the Windows installer is blocked by SmartScreen**, the build you downloaded has no code signature (a local build, or a release made before the certificate was configured). Click **More info → Run anyway**.
-- **If macOS Gatekeeper blocks the first launch**, the build is unsigned: right-click the app in **Applications** and choose **Open**, or clear the quarantine flag with `xattr -dr com.apple.quarantine /Applications/APIWeave.app`. Signed and notarized releases open normally.
+- **If macOS says "APIWeave" Not Opened**, allow the app as described under [macOS](#macos).
+- **If macOS says APIWeave is damaged and can't be opened**, on Apple Silicon with version 1.8.1 or older, download a newer version.
+- **If APIWeave on a Mac says "Your stored secrets cannot be decrypted"** (version 1.8.1 or older), choose **Quit**, not **Delete stored secrets and continue**. Install a newer version. When macOS asks for your keychain password, enter it and choose **Always Allow**: your secrets are there.
 - **If the Linux AppImage fails with a FUSE error** (common on Arch), install FUSE 2 (`sudo pacman -S fuse2`) or run with `--appimage-extract-and-run`. The `.pacman` package has no such requirement.
 - **If the app opens to a blank window**, your GPU driver may not be compatible with the renderer's WebGL canvas. Launch with `apiweave --disable-gpu` to use the software rasterizer.
 - **If the app shows "APIWeave could not start"**, startup failed before a window could open — for example the database was written by a newer APIWeave build, the database fails its integrity check, a schema upgrade failed, or the keyfile is unreadable. The dialog names the error, the log file, and the data folder, and for a damaged database or a failed upgrade it names the backup to restore: quit, replace `apiweave.db` with the backup copy, and relaunch; the app then exits, so it can be relaunched once the cause is fixed. Attach the log file to a bug report.
