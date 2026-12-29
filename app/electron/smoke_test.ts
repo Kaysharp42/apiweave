@@ -12,13 +12,13 @@ import type { SecretService } from "../core/services/secret_service"
  * loaded: both run, and throw, before the window is created. What is left is
  * the window loading app://local/, the PTY host forking and loading node-pty
  * far enough to start a process, playwright-core loading from the package the
- * way a browser step loads it, a secret being stored or, on a second start over
- * the same profile, read back, and — only when `--user-data-dir` was passed —
- * Playwright Firefox installing into the throwaway profile through the
- * packaged install host and launching. Without that switch the Firefox check
- * is skipped and logged as skipped. The real download needs a five-minute
- * limit and network access; a download-server outage blocks a release until it
- * is rerun.
+ * way a browser step loads it, and — only when `--user-data-dir` was passed, as
+ * both write into the profile — a secret being stored or, on a second start over
+ * the same profile, read back, and Playwright Firefox installing through the
+ * packaged install host and launching. Without that switch those two checks are
+ * skipped and logged as skipped. The real download needs a five-minute limit
+ * and network access; a download-server outage blocks a release until it is
+ * rerun.
  *
  * Without the switch nothing here runs, so it costs a normal launch nothing.
  */
@@ -31,8 +31,8 @@ export interface SmokeTestChecks {
   readonly spawnPty: () => Promise<number>
   /** Loads the browser driver browser steps use and resolves the browser type it provides. */
   readonly loadBrowserDriver: () => Promise<string>
-  /** {@link storeOrReadSecret} over the app's own secrets. */
-  readonly storedSecret: () => Promise<string>
+  /** {@link storeOrReadSecret} over the app's own secrets. Only passed with `--user-data-dir`. */
+  readonly storedSecret?: () => Promise<string>
   /** Installs Playwright Firefox into the throwaway profile, launches it and resolves its version. Only passed with `--user-data-dir`. */
   readonly installAndLaunchFirefox?: () => Promise<string>
 }
@@ -72,7 +72,11 @@ export async function runSmokeTest(
     log("window loaded app://local/")
     log(`PTY host started pid ${await checks.spawnPty()}`)
     log(`browser driver loaded (${await checks.loadBrowserDriver()})`)
-    log(`stored secret: ${await checks.storedSecret()}`)
+    if (checks.storedSecret === undefined) {
+      log("Stored secret check skipped: --user-data-dir was not passed")
+    } else {
+      log(`stored secret: ${await checks.storedSecret()}`)
+    }
     if (checks.installAndLaunchFirefox === undefined) {
       log("Playwright Firefox check skipped: --user-data-dir was not passed")
     } else {

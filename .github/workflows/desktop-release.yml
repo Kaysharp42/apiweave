@@ -653,7 +653,7 @@ jobs:
           elif [[ "$MAC_SIGNED" == true ]]; then
             mac_status="The macOS build is **code-signed but not notarized**; Gatekeeper may still ask you to confirm the first launch."
           else
-            mac_status="The macOS build is **not signed with an Apple certificate**: macOS asks you to allow the first launch, and asks for your keychain password after each update; see the installation guide."
+            mac_status="The macOS build is **not signed with an Apple certificate**: macOS asks you to allow the first launch, and asks for your keychain password once after each update; see the installation guide."
           fi
           if [[ "$WIN_SIGNED" == true ]]; then
             win_status="The Windows build is **code-signed**."

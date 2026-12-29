@@ -80,6 +80,15 @@ describe("runSmokeTest", () => {
     expect(log).toHaveBeenCalledWith("Playwright Firefox check skipped: --user-data-dir was not passed")
   })
 
+  it("writes no secret into a profile that was not passed, and says so", async () => {
+    const log = vi.fn()
+
+    await expect(
+      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver }, log),
+    ).resolves.toBe(0)
+    expect(log).toHaveBeenCalledWith("Stored secret check skipped: --user-data-dir was not passed")
+  })
+
   it("fails instead of hanging when a check never settles", async () => {
     const never = new Promise<boolean>(() => {})
 

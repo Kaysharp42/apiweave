@@ -273,7 +273,7 @@ Move on to [Your First Workflow](first-workflow.md) for a 5-minute tour of the c
 
 - **If the Windows installer is blocked by SmartScreen**, the build you downloaded has no code signature (a local build, or a release made before the certificate was configured). Click **More info → Run anyway**.
 - **If macOS says "APIWeave" Not Opened**, allow the app as described under [macOS](#macos).
-- **If macOS says APIWeave is damaged and can't be opened**, on Apple Silicon with version 1.8.1 or older, download a newer version.
+- **If macOS says APIWeave is damaged and can't be opened**, on Apple Silicon with version 1.8.1 or older, download a newer version by hand: the app does not update itself on a Mac.
 - **If APIWeave on a Mac says "Your stored secrets cannot be decrypted"** (version 1.8.1 or older), choose **Quit**, not **Delete stored secrets and continue**. Install a newer version. When macOS asks for your keychain password, enter it and choose **Always Allow**: your secrets are there.
 - **If the Linux AppImage fails with a FUSE error** (common on Arch), install FUSE 2 (`sudo pacman -S fuse2`) or run with `--appimage-extract-and-run`. The `.pacman` package has no such requirement.
 - **If the app opens to a blank window**, your GPU driver may not be compatible with the renderer's WebGL canvas. Launch with `apiweave --disable-gpu` to use the software rasterizer.

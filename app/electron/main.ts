@@ -184,7 +184,7 @@ const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHi
 function startSmokeTest(
   windowLoaded: Promise<boolean>,
   agentPtyHost: AgentProcessManager,
-  storedSecret: () => Promise<string>,
+  storedSecret: (() => Promise<string>) | undefined,
   installAndLaunchFirefox: (() => Promise<string>) | undefined,
 ): void {
   if (!isSmokeTest) return
@@ -203,7 +203,7 @@ function startSmokeTest(
           sessionIdPattern: null,
         }),
       loadBrowserDriver,
-      storedSecret,
+      ...(storedSecret === undefined ? {} : { storedSecret }),
       ...(installAndLaunchFirefox === undefined ? {} : { installAndLaunchFirefox }),
     },
     (message) => bootstrapLog.info(message),
@@ -1258,11 +1258,13 @@ if (!hasSingleInstanceLock) {
     startSmokeTest(
       windowLoaded,
       agentPtyHost,
-      async () => {
-        // Without the keychain the key is stored as it is, and reading it back would show nothing.
-        if (process.platform === "darwin" && osKeyProtector().protector === null) throw new Error("the keychain holds no key for this app")
-        return storeOrReadSecret(workspaces, core.secrets)
-      },
+      hasUserDataDir
+        ? async () => {
+            // Without the keychain the key is stored as it is, and reading it back would show nothing.
+            if (process.platform === "darwin" && osKeyProtector().protector === null) throw new Error("the keychain holds no key for this app")
+            return storeOrReadSecret(workspaces, core.secrets)
+          }
+        : undefined,
       hasUserDataDir
         ? async () => {
             verifiedFirefoxVersion = ""
