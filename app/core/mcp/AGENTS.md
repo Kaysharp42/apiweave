@@ -40,7 +40,7 @@ This writes other applications' configs, so it happens only on a click, and only
 - `mcp:listAgentConnections`, `connectAgent` and `disconnectAgent` stay off the router behind `requireTrustedSender`: no MCP client may edit another app's files.
 - Claude Code and Codex are written only through `claude mcp` and `codex mcp`. Read their files, never write them: `~/.claude.json` is live state, and no TOML editor preserves comments.
 - Edit the JSON clients in place with `jsonc-parser`'s `modify`. Re-serializing would destroy the user's comments.
-- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks them what they would load (`../agents/mcp_ask.ts`) and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild their search for settings files.
+- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks Codex what it would load (`../agents/mcp_ask.ts`), and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild an agent's search for settings files. OpenCode is not asked: it works its settings out anew at each start and lays a project's over the launch's, so it is never given the token.
 
 ## Checking a change
 

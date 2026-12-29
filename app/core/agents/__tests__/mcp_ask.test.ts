@@ -1,8 +1,8 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { mcpEntries, type AgentRun } from "../mcp_ask"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { mcpEntries, mcpEntriesWithin, type AgentRun } from "../mcp_ask"
 
 let dir: string
 
@@ -27,11 +27,34 @@ describe.skipIf(process.platform === "win32")("asking Codex", () => {
   it.each<[string, string, string | null]>([
     ["an address", `echo '{"transport":{"type":"streamable_http"}}'`, "url"],
     ["a command", `echo '{"transport":{"type":"stdio"}}'`, "stdio"],
+    ["a command that is switched off", `echo '{"enabled":false,"transport":{"type":"stdio"}}'`, "off"],
     ["no entry", `echo "Error: No MCP server named 'apiweave' found." >&2; exit 1`, null],
     ["another failure", `echo "Error: failed to load configuration" >&2; exit 1`, "unanswered"],
     ["something else than an entry", `echo hello`, "unanswered"],
   ])("answers %s", async (_, body, answer) => {
     await expect(mcpEntries.codex(cli(body))).resolves.toBe(answer)
+  })
+
+  it.each([
+    ["never answers", "sleep 30"],
+    ["goes on writing", "yes"],
+  ])("does not wait for a CLI that %s", async (_, body) => {
+    await expect(mcpEntriesWithin(1_000).codex(cli(body))).resolves.toBe("unanswered")
+  })
+
+  it("ends what the CLI started when it gives up on it", async () => {
+    await mcpEntriesWithin(1_000).codex(cli(`sleep 30 & echo $! > "${dir}/started"; wait`))
+
+    const started = Number(fs.readFileSync(path.join(dir, "started"), "utf8"))
+    await vi.waitFor(() => expect(() => process.kill(started, 0)).toThrow())
+  })
+
+  it("reads a short option's value given with `=`, as Codex does", async () => {
+    fs.mkdirSync(path.join(dir, "sub"))
+
+    await mcpEntries.codex({ ...cli("exit 1"), argv: ['-c=model="x"', "-C=sub"] })
+
+    expect(calls()[0]).toContain(`${path.join(fs.realpathSync(dir), "sub")} :: --config model="x" -c projects={`)
   })
 
   it("takes a CLI that cannot even be started as one that did not answer", async () => {
@@ -59,59 +82,18 @@ describe.skipIf(process.platform === "win32")("asking Codex", () => {
   })
 })
 
-describe.skipIf(process.platform === "win32")("asking OpenCode about the project", () => {
-  const CONFIG = { OPENCODE_CONFIG: "{path}" }
-  /** Prints `shown` for `debug config`, where `$probe` and `$url` stand for the file it was given and its address. */
-  const openCode = (version: string, shown: string): AgentRun =>
-    cli(`[ "$1" = --version ] && { echo '${version}'; exit 0; }
-probe="$OPENCODE_CONFIG"
-url=$(sed 's/.*"url":"\\([^"]*\\)".*/\\1/' "$probe")
-cat <<EOF
-${shown}
-EOF`)
-
-  const ask = (run: AgentRun): Promise<boolean | "unanswered"> => mcpEntries.openCodeProject(run, CONFIG, path.join(dir, "scratch"))
-
-  const entry = (values: string): string => `{"mcp":{"apiweave":{${values}}}}`
-  const sources = (after: string): string =>
-    `[{"path":"/home/u/opencode.json","info":{"mcp":{"servers":{"apiweave":{}}}}},{"path":"$probe","info":{}}${after}]`
-
-  it.each<[string, string, string, boolean | "unanswered"]>([
-    ["1.x, ours as it was", "1.18.21", entry('"type":"remote","url":"$url","enabled":true'), false],
-    ["1.x, another address", "1.18.21", entry('"type":"remote","url":"http://theirs/mcp","enabled":true'), true],
-    ["1.x, turned off", "1.18.21", entry('"type":"remote","url":"$url","enabled":false'), true],
-    ["1.x, made a command", "1.18.21", entry('"type":"local","url":"$url","enabled":true'), true],
-    ["2.x, only below ours", "opencode v2.6.7", sources(""), false],
-    ["2.x, after ours", "opencode v2.6.7", sources(',{"path":"/p/opencode.json","info":{"mcp":{"servers":{"apiweave":{}}}}}'), true],
-    ["2.x, a list without our file", "opencode v2.6.7", "[]", "unanswered"],
-    ["no version", "", "{}", "unanswered"],
-  ])("%s", async (_, version, shown, answer) => {
-    await expect(ask(openCode(version, shown))).resolves.toBe(answer)
-    // The probe holds no token and is not left behind.
-    expect(fs.existsSync(path.join(dir, "scratch")) ? fs.readdirSync(path.join(dir, "scratch")) : []).toEqual([])
-  })
-
-  it("asks 2.x for a server of its own, and 1.x, which has no such option, without", async () => {
-    await ask(openCode("opencode v2.6.7", "[]"))
-    expect(calls().at(-1)).toMatch(/:: debug config --standalone$/)
-
-    await ask(openCode("1.18.21", "{}"))
-    expect(calls().at(-1)).toMatch(/:: debug config$/)
-  })
-})
-
 describe("the user's own OpenCode entry", () => {
-  it("is read from the config the agent's environment names, by its kind", () => {
+  it("counts when it has a command and is switched on, in the config the agent's environment names", () => {
     const env = { OPENCODE_CONFIG_DIR: dir }
-    expect(mcpEntries.openCodeUser(env)).toBeNull()
+    expect(mcpEntries.openCodeUserCommand(env)).toBe(false)
 
-    for (const [entry, kind] of [
-      [{ type: "remote", url: "http://127.0.0.1:47271/mcp" }, "url"],
-      [{ type: "local", command: ["node", "x.cjs"] }, "stdio"],
-      [{ enabled: false }, null],
+    for (const [entry, counts] of [
+      [{ type: "local", command: ["node", "x.cjs"] }, true],
+      [{ type: "local", command: ["node", "x.cjs"], enabled: false }, false],
+      [{ type: "remote", url: "http://127.0.0.1:47271/mcp" }, false],
     ] as const) {
       fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ mcp: { apiweave: entry } }))
-      expect(mcpEntries.openCodeUser(env)).toBe(kind)
+      expect(mcpEntries.openCodeUserCommand(env)).toBe(counts)
     }
   })
 })

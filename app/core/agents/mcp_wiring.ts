@@ -9,9 +9,10 @@ export type LauncherLookup = LauncherCommand | { readonly missing: "node" | "lau
 
 /**
  * What the agent's own settings hold under `apiweave`, as far as it can be said:
- * `unanswered` when the agent did not say, `profile` when it cannot be asked.
+ * `off` when the entry is switched off, `unanswered` when the agent did not say,
+ * `profile` when it cannot be asked.
  */
-export type OwnEntry = "url" | "stdio" | null | "unanswered" | "profile"
+export type OwnEntry = "url" | "stdio" | "off" | null | "unanswered" | "profile"
 
 /**
  * How one launch is wired to the MCP server. `own`: the entry in the agent's own
@@ -31,6 +32,11 @@ export interface WiringInput {
   readonly namesToken: boolean
   /** The launcher's path would go through cmd.exe in an external terminal, which would read something into it. */
   readonly cmdWouldRead: boolean
+  /**
+   * OpenCode lays a project's settings over what a launch gives it, and works
+   * them out anew at each start. So it is never given the token.
+   */
+  readonly openCode: boolean
 }
 
 /** The one place that says why an agent was not given the launcher. */
@@ -42,10 +48,16 @@ export function decideMcpWiring(input: WiringInput): McpWiring {
   if (own === "unanswered") {
     return none(`did not give this agent its MCP server because Codex did not say what its settings hold; check that "codex mcp get apiweave" runs in this folder, then launch it again.`)
   }
+  if (own === "off") {
+    return none(`did not give this agent its MCP server because the apiweave entry in Codex's settings is switched off; switch it on or remove it, then launch it again.`)
+  }
   const reason = whyNotTheLauncher(input)
   if (reason === null && launcher !== null && !("missing" in launcher)) return { kind: "launcher", launcher }
   // Codex and OpenCode cannot load an address laid over an entry that has a command.
   if (own === "stdio") return { kind: "own" }
+  if (input.openCode) {
+    return reason === null ? { kind: "none", notice: null } : none(`did not give this agent its MCP server because ${reason}.`)
+  }
   return { kind: "token", notice: reason === null ? null : `${appName()} gave this agent the MCP token itself because ${reason}.` }
 }
 
@@ -54,17 +66,6 @@ function whyNotTheLauncher({ own, launcher, namesToken, cmdWouldRead }: WiringIn
   if (own === "url") return "its own settings have an apiweave entry with an address; remove that entry to use the launcher"
   if (launcher !== null && "missing" in launcher) return MISSING[launcher.missing]
   return cmdWouldRead ? "Windows would read part of the launcher's path as a command; launch it in the embedded terminal" : null
-}
-
-/**
- * OpenCode lays a project's settings over what a launch gives it. So where the
- * project has an `apiweave` entry, no token goes into the launch.
- */
-export function withProjectEntry(wiring: McpWiring, project: boolean | "unanswered"): McpWiring {
-  if (wiring.kind !== "token" || project === false) return wiring
-  return project === true
-    ? { kind: "none", notice: `This project has its own apiweave entry, so ${appName()} gave the agent none.` }
-    : none(`did not give this agent its MCP server because OpenCode did not say what this project's settings hold; launch it again.`)
 }
 
 const MISSING = {

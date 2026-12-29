@@ -1,19 +1,17 @@
-import { execFile } from "node:child_process"
-import { randomUUID } from "node:crypto"
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { execFile, spawn, type ChildProcess } from "node:child_process"
+import { realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
 import { openCodeUserEntry } from "../mcp/connect/clients"
 import { isRecord } from "../mcp/connect/json_connector"
 import { spawnCommandFor } from "./executable"
-import { renderConfigEnv } from "./opencode_config"
 import type { OwnEntry } from "./mcp_wiring"
 
 /*
- * Codex and OpenCode merge a session's `apiweave` entry into one of their own
- * of the same name. Which entry they would load depends on the folder, the
- * environment and their own rules, so they are asked rather than imitated.
+ * Codex merges a session's `apiweave` entry into one of its own of the same
+ * name. Which entry it would load depends on the folder, the environment and its
+ * own rules, so it is asked rather than imitated.
  */
 
 /** One launch, as far as it matters for what the agent would load. */
@@ -27,16 +25,13 @@ export interface AgentRun {
 export interface McpEntries {
   /** The `apiweave` entry Codex would load for this launch. */
   readonly codex: (run: AgentRun) => Promise<OwnEntry>
-  /** The one in the user's own OpenCode config. */
-  readonly openCodeUser: (env: NodeJS.ProcessEnv) => "url" | "stdio" | null
-  /** Whether anything OpenCode loads lays an `apiweave` entry over the one a launch gives. */
-  readonly openCodeProject: (run: AgentRun, configEnv: Readonly<Record<string, string>>, scratchDir: string) => Promise<boolean | "unanswered">
+  /** Whether the user's own OpenCode config has an `apiweave` entry with a command, switched on. */
+  readonly openCodeUserCommand: (env: NodeJS.ProcessEnv) => boolean
 }
 
 const ASK_TIMEOUT_MS = 5_000
-/** OpenCode starts a server of its own to answer. */
-const OPENCODE_TIMEOUT_MS = 10_000
-const PROBE_URL = "http://127.0.0.1:1/apiweave-probe"
+/** Far more than one entry takes; a program that goes on writing is not answering. */
+const MAX_ANSWER_CHARS = 1024 * 1024
 
 interface Answer {
   readonly ok: boolean
@@ -45,23 +40,60 @@ interface Answer {
 }
 
 /** Never rejects: a CLI that cannot even be started has not answered, and the launch goes on. */
-function ask(run: AgentRun, args: readonly string[], timeout: number): Promise<Answer> {
+function ask(run: AgentRun, args: readonly string[], limitMs: number): Promise<Answer> {
   return new Promise<Answer>((resolve) => {
-    const spawn = spawnCommandFor(run.executable, args, run.env)
-    const child = execFile(
-      spawn.file,
-      [...spawn.args],
-      { cwd: run.cwd, env: run.env, timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024, windowsHide: true, windowsVerbatimArguments: spawn.verbatim },
-      (error, stdout, stderr) => resolve({ ok: error === null, stdout, stderr }),
-    )
-    // A wrapper that ignores the arguments and waits for input must not wait here.
-    child.stdin?.end()
+    const command = spawnCommandFor(run.executable, args, run.env)
+    const child = spawn(command.file, [...command.args], {
+      cwd: run.cwd,
+      env: run.env,
+      // A group of its own: a CLI from npm is a script that starts the real program, and both have to end.
+      detached: process.platform !== "win32",
+      // Closed, so that a wrapper that ignores the arguments and waits for input does not wait here.
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      windowsVerbatimArguments: command.verbatim,
+    })
+    let stdout = ""
+    let stderr = ""
+    const answered = (ok: boolean): void => {
+      clearTimeout(limit)
+      resolve({ ok, stdout, stderr })
+    }
+    const giveUp = (): void => {
+      endTree(child)
+      child.stdout.destroy()
+      child.stderr.destroy()
+      answered(false)
+    }
+    const limit = setTimeout(giveUp, limitMs)
+    const read = (text: string): string => {
+      if (stdout.length + stderr.length + text.length <= MAX_ANSWER_CHARS) return text
+      giveUp()
+      return ""
+    }
+    child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += read(text)))
+    child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += read(text)))
+    child.on("error", () => answered(false))
+    child.on("close", (code) => answered(code === 0))
   }).catch((error: unknown) => ({ ok: false, stdout: "", stderr: String(error) }))
+}
+
+function endTree(child: ChildProcess): void {
+  if (child.pid === undefined) return
+  if (process.platform === "win32") {
+    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => child.kill())
+    return
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL")
+  } catch {
+    // Gone already.
+  }
 }
 
 /** The options of Codex's command line that decide which settings it loads. */
 function codexOptions(argv: readonly string[]): { readonly options: string[]; readonly folder: string | undefined; readonly profile: boolean } {
-  const { values, tokens } = parseArgs({
+  const { tokens } = parseArgs({
     args: [...argv],
     strict: false,
     tokens: true,
@@ -73,10 +105,17 @@ function codexOptions(argv: readonly string[]): { readonly options: string[]; re
       profile: { type: "string", short: "p" },
     },
   })
-  const options = tokens.flatMap((token) =>
-    token.kind === "option" && ["config", "enable", "disable"].includes(token.name) ? [`--${token.name}`, token.value ?? ""] : [],
-  )
-  return { options, folder: typeof values.cd === "string" ? values.cd : undefined, profile: values.profile !== undefined }
+  const given = tokens.flatMap((token) => {
+    if (token.kind !== "option") return []
+    // Codex reads `-c=x` as `x`; `parseArgs` keeps the `=` of a short option.
+    const short = token.inlineValue === true && !token.rawName.startsWith("--")
+    return [{ name: token.name, value: (short ? token.value?.replace(/^=/, "") : token.value) ?? "" }]
+  })
+  return {
+    options: given.flatMap(({ name, value }) => (["config", "enable", "disable"].includes(name) ? [`--${name}`, value] : [])),
+    folder: given.filter(({ name }) => name === "cd").at(-1)?.value,
+    profile: given.some(({ name }) => name === "profile"),
+  }
 }
 
 /**
@@ -99,68 +138,31 @@ function realPathOf(folder: string): string {
   }
 }
 
-async function codex(run: AgentRun): Promise<OwnEntry> {
+async function codex(run: AgentRun, limitMs: number): Promise<OwnEntry> {
   const { options, folder, profile } = codexOptions(run.argv)
   // `codex mcp get` takes a profile and then ignores it.
   if (profile) return "profile"
   const cwd = path.resolve(run.cwd, folder ?? ".")
-  const answer = await ask({ ...run, cwd }, [...options, "-c", trusting(cwd), "mcp", "get", "apiweave", "--json"], ASK_TIMEOUT_MS)
+  const answer = await ask({ ...run, cwd }, [...options, "-c", trusting(cwd), "mcp", "get", "apiweave", "--json"], limitMs)
   if (!answer.ok) return answer.stderr.includes("No MCP server named 'apiweave' found") ? null : "unanswered"
   const shown = parsed(answer.stdout)
-  const transport = isRecord(shown) && isRecord(shown["transport"]) ? shown["transport"]["type"] : undefined
+  if (!isRecord(shown) || !isRecord(shown["transport"])) return "unanswered"
+  const transport = shown["transport"]["type"]
   if (typeof transport !== "string") return "unanswered"
+  // What a launch adds does not switch an entry back on.
+  if (shown["enabled"] === false) return "off"
   return transport === "stdio" ? "stdio" : "url"
 }
 
-function openCodeUser(env: NodeJS.ProcessEnv): "url" | "stdio" | null {
+function openCodeUserCommand(env: NodeJS.ProcessEnv): boolean {
   let entry: unknown
   try {
     entry = openCodeUserEntry({ env, home: env["HOME"] || os.homedir() })
   } catch {
     // Unreadable to us; OpenCode will say so itself.
-    return null
+    return false
   }
-  if (!isRecord(entry)) return null
-  if ("url" in entry) return "url"
-  return "command" in entry ? "stdio" : null
-}
-
-/**
- * OpenCode is shown a config with a probe under our name, and no token. 2.x
- * lists what it loads in order, 1.x prints the merged result.
- */
-async function openCodeProject(run: AgentRun, configEnv: Readonly<Record<string, string>>, scratchDir: string): Promise<boolean | "unanswered"> {
-  mkdirSync(scratchDir, { recursive: true })
-  const probe = path.join(scratchDir, `opencode-probe-${randomUUID()}.json`)
-  writeFileSync(probe, JSON.stringify({ mcp: { apiweave: { type: "remote", url: PROBE_URL, enabled: true } } }), { mode: 0o600 })
-  try {
-    const probed = { ...run, env: { ...run.env, ...renderConfigEnv(configEnv, probe) } }
-    const version = /(\d+)\.\d+/.exec((await ask(probed, ["--version"], ASK_TIMEOUT_MS)).stdout)?.[1]
-    if (version === undefined) return "unanswered"
-    // Without it 2.x answers from a shared background service, which does not see this environment.
-    const alone = Number(version) >= 2 ? ["--standalone"] : []
-    const answer = await ask(probed, ["debug", "config", ...alone], OPENCODE_TIMEOUT_MS)
-    return answer.ok ? laidOver(parsed(answer.stdout), path.basename(probe)) : "unanswered"
-  } finally {
-    rmSync(probe, { force: true })
-  }
-}
-
-function laidOver(shown: unknown, probe: string): boolean | "unanswered" {
-  if (Array.isArray(shown)) {
-    const sources = shown.filter(isRecord)
-    const ours = sources.findIndex((source) => typeof source["path"] === "string" && path.basename(source["path"]) === probe)
-    if (ours < 0) return "unanswered"
-    return sources.slice(ours + 1).some((source) => "apiweave" in serversOf(source["info"]))
-  }
-  const entry = isRecord(shown) && isRecord(shown["mcp"]) ? shown["mcp"]["apiweave"] : undefined
-  if (!isRecord(entry)) return "unanswered"
-  return !(entry["type"] === "remote" && entry["url"] === PROBE_URL && entry["enabled"] === true)
-}
-
-function serversOf(info: unknown): Record<string, unknown> {
-  const mcp = isRecord(info) ? info["mcp"] : undefined
-  return isRecord(mcp) && isRecord(mcp["servers"]) ? mcp["servers"] : {}
+  return isRecord(entry) && "command" in entry && entry["enabled"] !== false
 }
 
 function parsed(text: string): unknown {
@@ -171,4 +173,9 @@ function parsed(text: string): unknown {
   }
 }
 
-export const mcpEntries: McpEntries = { codex, openCodeUser, openCodeProject }
+/** `limitMs` is how long Codex may take to answer. */
+export function mcpEntriesWithin(limitMs: number): McpEntries {
+  return { codex: (run) => codex(run, limitMs), openCodeUserCommand }
+}
+
+export const mcpEntries: McpEntries = mcpEntriesWithin(ASK_TIMEOUT_MS)
