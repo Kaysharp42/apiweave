@@ -297,9 +297,8 @@ working on. If the workspace has moved since, because you switched or another
 agent did, the agent's next change, run or `branches_merge` is refused with a
 `conflict` naming both branches, and nothing happens. The agent can then call
 `branches_use` to go back to its branch. An agent launched from APIWeave keeps
-the branch it moved to when it reconnects. APIWeave keeps this in memory, so
-after it restarts, an agent that is still running is not held to its earlier
-branch. Reading is not refused. It does not cover
+the branch it moved to when it reconnects, also after APIWeave restarts, until
+you remove its session from the list of sessions. Reading is not refused. It does not cover
 [every client](../reference/known-limitations.md#mcp-and-agents).
 
 ### Workflows

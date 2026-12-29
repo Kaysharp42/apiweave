@@ -68,6 +68,23 @@ describe("McpHost and who is calling", () => {
     expect(ownUser).toHaveBeenCalledTimes(1)
   })
 
+  it("checks the token again once the body is in, since it may have been regenerated meanwhile", async () => {
+    const headers = { accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-session-id": "none", authorization: `Bearer ${token}` }
+    const request = http.request({ host: "127.0.0.1", port, path: "/mcp", method: "POST", headers, agent: false })
+    const status = new Promise<number>((resolve, reject) => {
+      request.on("response", (response) => resolve(response.resume().statusCode!))
+      request.on("error", reject)
+    })
+    request.write(`{"jsonrpc":"2.0",`)
+    // Who is calling is asked once the token has been found right.
+    await vi.waitFor(() => expect(ownUser).toHaveBeenCalled())
+
+    await host.regenerateToken()
+    request.end(`"id":1,"method":"ping"}`)
+
+    expect(await status).toBe(401)
+  })
+
   it("answers an address that is none with 400", async () => {
     expect(await send("//", { token })).toEqual({ status: 400, body: JSON.stringify({ error: "malformed_address" }) })
   })

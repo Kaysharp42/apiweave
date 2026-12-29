@@ -10,6 +10,7 @@ import { makeBareRemote, makeSandbox } from "../../git/__tests__/git_test_utils"
 import { GitSyncService } from "../../git/git_sync_service"
 import { registerAllHandlers } from "../../ipc/handlers"
 import { IpcRouter } from "../../ipc/router"
+import { AgentRepository } from "../../repositories"
 import { AgentBranchGuard } from "../agent_branch_guard"
 import { guardedCall } from "../guarded_call"
 import { createMcpBenchmarkRuntime } from "../harness/services"
@@ -77,10 +78,7 @@ beforeEach(async () => {
   sync = device.sync
   const { repositories } = device
   runtime = createMcpBenchmarkRuntime({ db: device.db, repositories: { ...repositories, nodePresets: repositories.presets } })
-  guard = new AgentBranchGuard({
-    openBranch: (id) => repositories.workspaceGit.get(id)?.branch ?? null,
-    workflowName: (id) => repositories.workflows.getById(id)?.name ?? null,
-  })
+  guard = newGuard()
   notices = []
   windowSaved = true
   meanwhile = undefined
@@ -110,6 +108,30 @@ afterEach(async () => {
   await host?.stop()
   host = null
 })
+
+/** What the app makes of its guard at each start. */
+function newGuard(): AgentBranchGuard {
+  const { repositories, db } = device
+  return new AgentBranchGuard({
+    openBranch: (id) => repositories.workspaceGit.get(id)?.branch ?? null,
+    workflowName: (id) => repositories.workflows.getById(id)?.name ?? null,
+    launches: new AgentRepository(db.kvStore),
+  })
+}
+
+/** A launch the app made: its session row, briefed with `branch`. */
+function launched(branch: string): string {
+  const agents = new AgentRepository(device.db.kvStore)
+  const { sessionId } = agents.createSession({ workspaceId, agentKey: "claude", launchMode: "external", status: "exited", cwd: "/" })
+  guard.bind(sessionId, workspaceId, branch)
+  return sessionId
+}
+
+async function restartApp(): Promise<void> {
+  await host!.stop()
+  guard = newGuard()
+  await startHost()
+}
 
 async function startHost(idleTimeoutMs?: number): Promise<void> {
   host = new McpHost({
@@ -541,22 +563,70 @@ describe("agents and branches", () => {
 
   it("starts a launched agent's process on the branch of its launch", async () => {
     await startHost()
-    guard.bind("session-aaaaaaaa", workspaceId, "main")
+    const session = launched("main")
     await sync.createBranch(workspaceId, "feat")
 
-    const launched = await connect("agent-bbbbbbbb&session=session-aaaaaaaa")
-    expect((await launched.call("workflows_create", { name: "Login" })).text).toContain("moved to another branch")
+    const agent = await connect(`agent-bbbbbbbb&session=${session}`)
+    expect((await agent.call("workflows_create", { name: "Login" })).text).toContain("moved to another branch")
   })
 
   it("keeps a launched agent on the branch it opened when it reconnects as another client", async () => {
     await startHost()
-    guard.bind("session-aaaaaaaa", workspaceId, "main")
-    const launched = await connect("agent-bbbbbbbb&session=session-aaaaaaaa")
-    await launched.call("branches_use", { branch: "feat" })
+    const session = launched("main")
+    const agent = await connect(`agent-bbbbbbbb&session=${session}`)
+    await agent.call("branches_use", { branch: "feat" })
 
-    const again = await connect("agent-cccccccc&session=session-aaaaaaaa")
+    const again = await connect(`agent-cccccccc&session=${session}`)
     const written = await again.call("workflows_create", { name: "Login" })
     expect(written.ok, written.text).toBe(true)
+  })
+
+  it("holds a launched agent to the branch of its launch after the app restarts", async () => {
+    await startHost()
+    const session = launched("feat")
+    await restartApp()
+
+    // "main" is open.
+    const agent = await connect(`agent-bbbbbbbb&session=${session}`)
+    expect((await agent.call("workflows_create", { name: "Login" })).text).toContain('working on \\"feat\\"')
+  })
+
+  it("holds it to the branch it had moved to, after the app restarts", async () => {
+    await startHost()
+    const session = launched("main")
+    await (await connect(`agent-bbbbbbbb&session=${session}`)).call("branches_use", { branch: "feat" })
+    await restartApp()
+    await sync.createBranch(workspaceId, "users", "main")
+
+    const again = await connect(`agent-cccccccc&session=${session}`)
+    expect((await again.call("workflows_create", { name: "Login" })).text).toContain('working on \\"feat\\"')
+  })
+
+  it("keeps a launch's branch to its own workspace", async () => {
+    await startHost()
+    const session = launched("feat")
+    const other = device.repositories.workspaces.create({ name: "Other", slug: "other" }).workspaceId
+    await sync.track(other)
+
+    const agent = await connect(`agent-bbbbbbbb&session=${session}`)
+    const there = await agent.call("workflows_create", { workspaceId: other, name: "There" })
+    expect(there.ok, there.text).toBe(true)
+    await agent.call("branches_use", { workspaceId: other, branch: "theirs" })
+
+    await restartApp()
+    const again = await connect(`agent-cccccccc&session=${session}`)
+    expect((await again.call("workflows_create", { name: "Here" })).text).toContain('working on \\"feat\\"')
+  })
+
+  it("keeps the branch a launch moved to, also where its briefing named none", async () => {
+    await startHost()
+    const { sessionId } = new AgentRepository(device.db.kvStore).createSession({ workspaceId, agentKey: "claude", launchMode: "external", status: "exited", cwd: "/" })
+    await (await connect(`agent-bbbbbbbb&session=${sessionId}`)).call("branches_use", { branch: "feat" })
+    await restartApp()
+    await sync.createBranch(workspaceId, "users", "main")
+
+    const again = await connect(`agent-cccccccc&session=${sessionId}`)
+    expect((await again.call("workflows_create", { name: "Login" })).text).toContain('working on \\"feat\\"')
   })
 
   it("merges and builds on the branch the agent works on, not one the user opened meanwhile", async () => {

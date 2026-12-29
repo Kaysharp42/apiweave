@@ -1,4 +1,5 @@
 import type { AgentAtWork } from "@shared/types/AgentAtWork"
+import type { AgentRepository } from "../repositories"
 
 /** How long a change or a run keeps an agent shown as at work. */
 const AT_WORK_MS = 10 * 60_000
@@ -12,6 +13,8 @@ export interface AgentBranchGuardOptions {
   /** The branch open now; null for an untracked workspace. Read synchronously from the database. */
   readonly openBranch: (workspaceId: string) => string | null
   readonly workflowName: (workflowId: string) => string | null
+  /** Per agent session APIWeave launched, its branch. Stored, so that a restart does not lose it. */
+  readonly launches: Pick<AgentRepository, "launchBranch" | "setLaunchBranch">
   readonly now?: () => number
 }
 
@@ -39,8 +42,6 @@ export class AgentBranchGuard {
   private readonly switching = new Set<string>()
   /** Disconnected clients: a call of theirs still running records nothing. */
   private readonly forgotten = new Set<string>()
-  /** Per agent session APIWeave launched, the branches its briefing named. */
-  private readonly launches = new Map<string, Map<string, string>>()
   private readonly now: () => number
 
   public constructor(private readonly options: AgentBranchGuardOptions) {
@@ -58,14 +59,13 @@ export class AgentBranchGuard {
   public see(client: string | undefined, workspaceId: string, launchedAs?: string): void {
     if (client === undefined) return
     this.forgotten.delete(client)
-    const briefed = launchedAs === undefined ? undefined : this.launches.get(launchedAs)?.get(workspaceId)
-    const branch = this.branches.get(client)?.get(workspaceId) ?? briefed ?? this.options.openBranch(workspaceId)
+    const branch = this.branches.get(client)?.get(workspaceId) ?? this.launchedOn(launchedAs, workspaceId) ?? this.options.openBranch(workspaceId)
     if (branch !== null) this.setBranch(client, workspaceId, branch)
   }
 
   /** A launched agent works on the branch its briefing names, also when the session is a resumed one. */
   public bind(sessionId: string, workspaceId: string, branch: string): void {
-    keep(this.launches, sessionId, new Map(this.launches.get(sessionId)).set(workspaceId, branch), MAX_CLIENTS)
+    this.options.launches.setLaunchBranch(sessionId, workspaceId, branch)
     this.forgotten.delete(sessionId)
     this.setBranch(sessionId, workspaceId, branch)
   }
@@ -85,15 +85,14 @@ export class AgentBranchGuard {
   }
 
   /**
-   * The client opened `branch` itself, or merged its way to it. A launch
-   * briefed for this workspace follows, so that the agent is still there when
-   * it reconnects as a new client.
+   * The client opened `branch` itself, or merged its way to it. Its launch
+   * follows, so that the agent is still there when it reconnects as a new client.
    */
   public moveTo(client: string | undefined, workspaceId: string, branch: string, launchedAs?: string): void {
     if (client === undefined || this.forgotten.has(client)) return
     this.setBranch(client, workspaceId, branch)
-    const launch = launchedAs === undefined ? undefined : this.launches.get(launchedAs)
-    if (launch?.has(workspaceId) === true) launch.set(workspaceId, branch)
+    // Only the row of the launch's own workspace takes it.
+    if (launchedAs !== undefined) this.options.launches.setLaunchBranch(launchedAs, workspaceId, branch)
   }
 
   /** A second session under a client's id starts where that client is, and remembers on its own from there. */
@@ -157,6 +156,10 @@ export class AgentBranchGuard {
     this.branches.delete(client)
     for (const byClient of this.changes.values()) byClient.delete(client)
     keepLast(this.forgotten, client)
+  }
+
+  private launchedOn(launchedAs: string | undefined, workspaceId: string): string | undefined {
+    return launchedAs === undefined ? undefined : this.options.launches.launchBranch(launchedAs, workspaceId)
   }
 
   private recent(workspaceId: string): [string, Change][] {

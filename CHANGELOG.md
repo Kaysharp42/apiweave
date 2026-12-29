@@ -20,6 +20,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **The MCP launcher signs in only to APIWeave itself.** It asks the app for a proof first, so another program on the same port gets nothing.
 - **Agents you start from APIWeave run the MCP launcher**, so what they are given holds no token and they go on working when the port changes or the token is regenerated. This holds for every agent APIWeave knows. Where the launcher cannot be used, such as without Node.js 20 or newer, the agent starts without APIWeave's tools and APIWeave says why where you started it. Only a custom agent whose own settings name `{url}` or `{token}` is given them. See [How a launched agent reaches the MCP server](docs/features/coding-agents.md#how-a-launched-agent-reaches-the-mcp-server).
 - **On Linux the MCP server takes the token only from programs of the user APIWeave runs as**, and of root.
+- **An agent you started from APIWeave stays on its branch after APIWeave restarts.** A change on another branch is refused until the agent switches to its own again.
 - **An agent that runs the MCP launcher is known by its own name** in secret approvals and on the canvas, also when it asks which protocol the server speaks before it says who it is.
 - **A workspace saved by a newer version says so in fewer words**, in the app and in `apiweave run`: `This was saved by a newer version. Update APIWeave.` It no longer says `written by a newer APIWeave` or lists the format versions.
 

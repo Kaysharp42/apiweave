@@ -175,7 +175,7 @@ describe("McpLauncher", () => {
   })
 
   it("is the same client to the app across the sessions it opens", async () => {
-    const guard = new AgentBranchGuard({ openBranch: () => "main", workflowName: () => null })
+    const guard = new AgentBranchGuard({ openBranch: () => "main", workflowName: () => null, launches: { launchBranch: () => undefined, setLaunchBranch: () => undefined } })
     const seen = vi.spyOn(guard, "see")
     host = new McpHost({
       router,

@@ -366,6 +366,7 @@ describe("database migrations", () => {
             branch: null,
           })),
           project_runs: (before["project_runs"] ?? []).map((row) => ({ ...row, branch: null })),
+          agent_sessions: (before["agent_sessions"] ?? []).map((row) => ({ ...row, briefed_branch: null })),
           // Created after the fixture's version, so they start empty.
           run_node_statuses: [],
           run_node_blobs: [],
