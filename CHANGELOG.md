@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.
+- **The `.deb` and `.pacman` packages bring the libraries the app needs**: the sound library, and in the `.deb` also the graphics buffer library. The app also starts on a system that did not have them yet.
 
 ## [1.8.1] — 2026-12-29
 

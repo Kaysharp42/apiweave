@@ -660,7 +660,7 @@ jobs:
 
           ## Downloads
 
-          - **Windows:** x64 NSIS installer shipped as a `.zip` — extract it and run the `.exe` inside; installed copies update in place. The bare `.exe` asset beside it is the in-app updater's download; the `.zip` is the one to grab by hand. An `.msi` installer is also available for managed / per-machine deployment.
+          - **Windows:** x64 NSIS installer shipped as a `.zip` — extract it and run the `.exe` inside; installed copies update in place. The bare `.exe` asset beside it is the in-app updater's download; the `.zip` is the one to grab by hand. An `.msi` installer is also available for managed deployment. It installs for the current user; to install it for every user, run `msiexec /i <file>.msi ALLUSERS=1` as administrator.
           - **macOS:** Intel x64 and Apple Silicon arm64 disk images (`.dmg`). Installed copies update in place when the build is signed and notarized.
           - **Linux:** portable AppImage (can install updates in place), Debian/Ubuntu (`.deb`), Fedora/RHEL/openSUSE (`.rpm`), and Arch/Manjaro (`.pacman`)
           - **CLI:** `apiweave-cli.tgz` for headless `apiweave run` in CI. Install it with `npm install -g ./apiweave-cli.tgz`.
