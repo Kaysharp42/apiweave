@@ -85,16 +85,14 @@ export class AgentBranchGuard {
   }
 
   /**
-   * The client opened `branch` itself, or merged its way to it. A launch
-   * briefed for this workspace follows, so that the agent is still there when
-   * it reconnects as a new client.
+   * The client opened `branch` itself, or merged its way to it. Its launch
+   * follows, so that the agent is still there when it reconnects as a new client.
    */
   public moveTo(client: string | undefined, workspaceId: string, branch: string, launchedAs?: string): void {
     if (client === undefined || this.forgotten.has(client)) return
     this.setBranch(client, workspaceId, branch)
-    if (launchedAs !== undefined && this.launchedOn(launchedAs, workspaceId) !== undefined) {
-      this.options.launches.setLaunchBranch(launchedAs, workspaceId, branch)
-    }
+    // Only the row of the launch's own workspace takes it.
+    if (launchedAs !== undefined) this.options.launches.setLaunchBranch(launchedAs, workspaceId, branch)
   }
 
   /** A second session under a client's id starts where that client is, and remembers on its own from there. */

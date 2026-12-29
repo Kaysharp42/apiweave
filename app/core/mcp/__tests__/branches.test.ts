@@ -602,6 +602,33 @@ describe("agents and branches", () => {
     expect((await again.call("workflows_create", { name: "Login" })).text).toContain('working on \\"feat\\"')
   })
 
+  it("keeps a launch's branch to its own workspace", async () => {
+    await startHost()
+    const session = launched("feat")
+    const other = device.repositories.workspaces.create({ name: "Other", slug: "other" }).workspaceId
+    await sync.track(other)
+
+    const agent = await connect(`agent-bbbbbbbb&session=${session}`)
+    const there = await agent.call("workflows_create", { workspaceId: other, name: "There" })
+    expect(there.ok, there.text).toBe(true)
+    await agent.call("branches_use", { workspaceId: other, branch: "theirs" })
+
+    await restartApp()
+    const again = await connect(`agent-cccccccc&session=${session}`)
+    expect((await again.call("workflows_create", { name: "Here" })).text).toContain('working on \\"feat\\"')
+  })
+
+  it("keeps the branch a launch moved to, also where its briefing named none", async () => {
+    await startHost()
+    const { sessionId } = new AgentRepository(device.db.kvStore).createSession({ workspaceId, agentKey: "claude", launchMode: "external", status: "exited", cwd: "/" })
+    await (await connect(`agent-bbbbbbbb&session=${sessionId}`)).call("branches_use", { branch: "feat" })
+    await restartApp()
+    await sync.createBranch(workspaceId, "users", "main")
+
+    const again = await connect(`agent-cccccccc&session=${sessionId}`)
+    expect((await again.call("workflows_create", { name: "Login" })).text).toContain('working on \\"feat\\"')
+  })
+
   it("merges and builds on the branch the agent works on, not one the user opened meanwhile", async () => {
     await startHost()
     const agent = await connect("agent-aaaaaaaa")
