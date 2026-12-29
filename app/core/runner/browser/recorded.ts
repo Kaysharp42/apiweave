@@ -247,6 +247,13 @@ function identified(action: RecorderAction): BrowserLocator | null {
   return withoutBraces(frame === "" ? action.target : { ...action.target, frame }) ?? null
 }
 
+/** A step that failed, or whose own text holds braces. A fill's text goes through templateFill, which may write a placeholder itself. */
+function notStorable({ action, failed }: StepState): boolean {
+  if (failed === true) return true
+  if (action.name === "fill") return false
+  return [action.text, action.value, action.url, ...(action.options ?? [])].some((text) => text !== undefined && holdsBraces(text))
+}
+
 /** `locator`, unless one of its texts holds braces: a run would fill them. */
 function withoutBraces(locator: BrowserLocator | undefined): BrowserLocator | undefined {
   return configStrings(locator).some(holdsBraces) ? undefined : locator
@@ -801,10 +808,7 @@ export class RecordingConverter {
 
   private convert(state: StepState): Converted {
     const { action } = state
-    if (state.failed === true) return this.convertNeedsReview("processing-error", action)
-    // A fill's text goes through templateFill, which may write a placeholder itself.
-    const shown = [action.text, action.value, action.url, ...(action.options ?? [])]
-    if (action.name !== "fill" && shown.some((text) => text !== undefined && holdsBraces(text))) return this.convertNeedsReview("processing-error", action)
+    if (notStorable(state)) return this.convertNeedsReview("processing-error", action)
     const special = this.convertSpecialAction(state)
     if (special !== null) return special
     if (!ON_ELEMENT_ACTIONS.has(action.name) && !action.name.startsWith("assert")) {
