@@ -318,8 +318,8 @@ export class AgentProcessManager {
       // `allowLoadingUnsignedLibraries` is deliberately not set. It routes the
       // process through Electron's Plugin helper, which only helps if that
       // helper is codesigned with the library-validation entitlements — the mac
-      // build here is unsigned, so there is nothing to disable. It is the knob
-      // to reach for if a signed macOS build ever fails to load `pty.node`.
+      // build's entitlements already switch library validation off. It is the
+      // knob to reach for if a signed macOS build ever fails to load `pty.node`.
     })
     host.on("message", (message: PtyHostReply) => {
       this.onHostMessage(message)

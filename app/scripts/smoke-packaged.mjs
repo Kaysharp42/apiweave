@@ -2,9 +2,11 @@
 // (see electron/smoke_test.ts) in a throwaway profile, and exit with its code.
 // It also fails if the app's Playwright Firefox install-and-launch log line is
 // missing, so skipping that check can never pass CI, and if the app is a
-// development build. Run after `npm run build:release -- --dir`, or without
+// development build. On macOS every packaged bundle's signature must verify, and the app is started
+// twice over one profile: the second start reads the secret the first one stored, which the keychain
+// allows only to a sealed bundle. Run after `npm run build:release -- --dir`, or without
 // `--dir`: both leave the unpacked app in release/. On Linux it needs a display — `xvfb-run` in CI.
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -37,6 +39,19 @@ function appDirectories(dirs, layout) {
   return matches.filter((dir) => dir === preferred).concat(matches.filter((dir) => dir !== preferred))
 }
 
+/** A bundle that macOS would call damaged, or refuse its keychain item. */
+function verifySignatures() {
+  for (const dir of appDirectories(releaseEntries(), APP_LAYOUT.darwin)) {
+    const bundle = path.join(releaseDir, dir, "APIWeave.app")
+    if (!existsSync(bundle)) continue
+    const checked = spawnSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", bundle], { stdio: "inherit" })
+    if (checked.status !== 0) {
+      console.error(`[smoke] the signature of ${bundle} does not verify`)
+      process.exit(1)
+    }
+  }
+}
+
 function packagedBinary() {
   const layout = APP_LAYOUT[process.platform]
   const candidates = layout === undefined
@@ -51,62 +66,74 @@ function packagedBinary() {
 }
 
 const binary = packagedBinary()
+if (process.platform === "darwin") verifySignatures()
 const userData = mkdtempSync(path.join(tmpdir(), "apiweave-smoke-"))
 // The CI runners have no unprivileged user namespaces for Chromium's sandbox.
 const args = ["--smoke-test", `--user-data-dir=${userData}`, ...(process.platform === "linux" ? ["--no-sandbox"] : [])]
-console.log(`[smoke] ${binary} ${args.join(" ")}`)
 
-const child = spawn(binary, args, { stdio: ["inherit", "pipe", "pipe"] })
-let output = ""
-child.stdout.on("data", (chunk) => {
-  output += String(chunk)
-  process.stdout.write(chunk)
-})
-child.stderr.on("data", (chunk) => {
-  output += String(chunk)
-  process.stderr.write(chunk)
-})
-const timer = setTimeout(() => {
-  console.error(`[smoke] no exit after ${TIMEOUT_MS}ms`)
-  child.kill("SIGKILL")
-}, TIMEOUT_MS)
-
-let decided = false
-let closeTimer
 function exitLabel(code, signal) {
   return code ?? signal
 }
-function decide(code, signal) {
-  if (decided) return
-  decided = true
-  clearTimeout(timer)
-  clearTimeout(closeTimer)
-  const usedProfile = existsSync(path.join(userData, "apiweave.db"))
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
-  console.log(`[smoke] exited with ${exitLabel(code, signal)}`)
-  if (code !== 0) {
-    process.exit(1)
-  }
-  // A development build ignores --user-data-dir. Users must never be shipped one.
-  if (!usedProfile) {
-    console.error("[smoke] the app did not use the given profile: it was not bundled with build:app:release")
-    process.exit(1)
-  }
-  if (!output.includes("Playwright Firefox installed and launched")) {
-    console.error("[smoke] the Playwright Firefox install and launch check did not run or report success")
-    process.exit(1)
-  }
-  process.exit(0)
+
+/** One start of the app over the profile: its exit code and everything it wrote. */
+function start() {
+  console.log(`[smoke] ${binary} ${args.join(" ")}`)
+  return new Promise((resolve) => {
+    const child = spawn(binary, args, { stdio: ["inherit", "pipe", "pipe"] })
+    let output = ""
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk)
+      process.stdout.write(chunk)
+    })
+    child.stderr.on("data", (chunk) => {
+      output += String(chunk)
+      process.stderr.write(chunk)
+    })
+    const timer = setTimeout(() => {
+      console.error(`[smoke] no exit after ${TIMEOUT_MS}ms`)
+      child.kill("SIGKILL")
+    }, TIMEOUT_MS)
+
+    let decided = false
+    let closeTimer
+    const decide = (code, signal) => {
+      if (decided) return
+      decided = true
+      clearTimeout(timer)
+      clearTimeout(closeTimer)
+      console.log(`[smoke] exited with ${exitLabel(code, signal)}`)
+      resolve({ code, output })
+    }
+    child.on("error", (error) => {
+      console.error(`[smoke] failed to launch: ${error.message}`)
+      process.exit(1)
+    })
+    // The last log lines may still be in the pipe when the app exits; wait at most
+    // 5 s for "close" (a leftover child can hold the pipe open), then judge.
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer)
+      closeTimer = setTimeout(() => decide(code, signal), 5_000)
+      child.once("close", (closeCode, closeSignal) => decide(closeCode ?? code, closeSignal ?? signal))
+    })
+  })
 }
 
-child.on("error", (error) => {
-  console.error(`[smoke] failed to launch: ${error.message}`)
-  process.exit(1)
-})
-// The last log lines may still be in the pipe when the app exits; wait at most
-// 5 s for "close" (a leftover child can hold the pipe open), then judge.
-child.on("exit", (code, signal) => {
-  clearTimeout(timer)
-  closeTimer = setTimeout(() => decide(code, signal), 5_000)
-  child.once("close", (closeCode, closeSignal) => decide(closeCode ?? code, closeSignal ?? signal))
-})
+/** What one start has to show, or why it failed. */
+function fault({ code, output }, secret) {
+  if (code !== 0) return "the app did not exit with 0"
+  // A development build ignores --user-data-dir. Users must never be shipped one.
+  if (!existsSync(path.join(userData, "apiweave.db"))) {
+    return "the app did not use the given profile: it was not bundled with build:app:release"
+  }
+  if (!output.includes("Playwright Firefox installed and launched")) {
+    return "the Playwright Firefox install and launch check did not run or report success"
+  }
+  if (!output.includes(`stored secret: ${secret}`)) return `the secret was not ${secret}`
+  return undefined
+}
+
+let failure = fault(await start(), "stored")
+if (failure === undefined && process.platform === "darwin") failure = fault(await start(), "read")
+rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+if (failure !== undefined) console.error(`[smoke] ${failure}`)
+process.exit(failure === undefined ? 0 : 1)

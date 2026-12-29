@@ -66,9 +66,21 @@ jobs:
         working-directory: app
         run: npm run build:app:release
 
+      # On macOS as a release without a certificate is signed, in both
+      # architectures, so that both signatures are verified below. electron-builder
+      # signs nothing on a pull request unless told to; no certificate is here
+      # for that to expose.
       - name: Package the app
         working-directory: app
-        run: npx electron-builder --dir --publish never
+        shell: bash
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            npx electron-builder --mac --dir --x64 --arm64 --publish never -c.mac.identity=- -c.mac.notarize=false
+          else
+            npx electron-builder --dir --publish never
+          fi
 
       - name: Install Xvfb + Electron runtime libs
         if: runner.os == 'Linux'
