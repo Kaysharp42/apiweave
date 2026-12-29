@@ -80,6 +80,7 @@ import { RUN_FILES_TIMEOUT_MS, runFilesDecision, runFilesQuestions } from "./run
 import { RunFilePermissions, type RunFilesDecision, type RunFilesRequest } from "../core/services/run_file_permissions"
 import {
   askRendererToClose,
+  askTabsThenWindow,
   createQuitCoordinator,
   createQuitGate,
   type CloseRequestTarget,
@@ -293,10 +294,25 @@ function closeRequestTarget(win: BrowserWindow): CloseRequestTarget {
   }
 }
 
+/** A browser tab cannot be asked, and cannot save once the app has ended, so the app asks its own user. */
+async function goOnWithoutTabEdits(): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: "Unsaved changes in your browser",
+    message: "A browser tab has unsaved changes",
+    detail: "Save them in the browser first. After APIWeave has ended, the tab can only download them.",
+    buttons: ["Cancel", "Quit anyway"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  return response === 1
+}
+
 // Closing the window quits the app (`window-all-closed`), so both routes share
 // one gate: the renderer flushes pending saves and settles unsaved work first.
 const mayQuit = createQuitGate(
-  () => {
+  () => askTabsThenWindow(webInterface?.hasUnsavedTabs() === true, goOnWithoutTabEdits, () => {
     if (mainWindow === null) return Promise.resolve(true)
     // Quitting from the tray asks a hidden window, whose unsaved-work prompt
     // nobody could see. Saving usually answers at once; a page still busy
@@ -306,7 +322,7 @@ const mayQuit = createQuitGate(
       if (!win.isDestroyed() && !win.isVisible()) showMainWindow()
     }, 300)
     return askRendererToClose(closeRequestTarget(win)).finally(() => clearTimeout(reveal))
-  },
+  }),
   () => app.quit(),
 )
 

@@ -99,7 +99,7 @@ function RunningDetails({ url, signInRequired }: RunningDetailsProps) {
             </p>
             <p className="max-w-[64ch] text-xs text-text-secondary">
               A browser stays signed in until you quit {appName()} or turn the web
-              interface off. Anyone using that profile can do everything you can
+              interface off, at most 30 days. Anyone using that profile can do everything you can
               here, including starting agents and pushing to git.
             </p>
           </>

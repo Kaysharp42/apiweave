@@ -1,5 +1,7 @@
 import { z } from "zod"
 import { PAGE_MEMORY_MAX_VALUE, isPageKey, type PageKey } from "@shared/constants/pageMemory"
+import { isThemePreference } from "@shared/constants/themeIds"
+import type { ThemePreference } from "@shared/types/ThemePreference"
 import { getLogger } from "../logging/logger"
 
 const log = getLogger("page-memory")
@@ -50,6 +52,15 @@ export function pageMemory(memory: HostMemory) {
       const entries = load()
       if (entries === undefined) closed = true
       return entries ?? UNREADABLE
+    },
+    /**
+     * The theme chosen, for the first paint. A browser that is not signed in gets it too, so only a
+     * known name is given, and a store that cannot be read here closes nothing.
+     */
+    theme: (): ThemePreference | undefined => {
+      const entries = load()
+      const theme = entries?.["apiweave:v1:themePreference"] ?? entries?.["themePreference"]
+      return isThemePreference(theme) ? theme : undefined
     },
     /** One key, onto what the store holds now: two open pages keep each other's other keys. */
     remember: (key: string, value: string | null): void => {

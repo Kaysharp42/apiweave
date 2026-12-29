@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   askRendererToClose,
+  askTabsThenWindow,
   createQuitCoordinator,
   createQuitGate,
   type CloseRequestTarget,
@@ -290,5 +291,20 @@ describe("quit handshake with shutdown", () => {
     expect(permit()).toBe(true)
     expect(close).toHaveBeenCalledTimes(1)
     expect(quit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("askTabsThenWindow", () => {
+  it.each([
+    ["asks the window alone where no tab has unsaved work", false, false, true, 0],
+    ["goes on to the window when the user gives up the tabs' work", true, true, true, 1],
+    ["stays when the user keeps the tabs' work", true, false, false, 1],
+  ])("%s", async (_what, tabsUnsaved, goOn, quits, asked) => {
+    const goOnWithout = vi.fn(async () => goOn)
+    const askWindow = vi.fn(async () => true)
+
+    await expect(askTabsThenWindow(tabsUnsaved, goOnWithout, askWindow)).resolves.toBe(quits)
+    expect(goOnWithout).toHaveBeenCalledTimes(asked)
+    expect(askWindow).toHaveBeenCalledTimes(quits ? 1 : 0)
   })
 })

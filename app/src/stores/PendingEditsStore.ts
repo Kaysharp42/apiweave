@@ -166,6 +166,7 @@ export function pendingEditsFor(id: string): PendingEdits | undefined {
   return {
     flush: () => Promise.resolve(),
     isUnsaved: () => findTab(id)?.draft !== undefined,
+    content: () => findTab(id)?.draft,
     save: () => saveDraft(id),
   };
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { IpcRouter } from "../../core/ipc/router"
+import { WebHost } from "../../core/web"
 import type { AppSettingsRepository } from "../../core/repositories"
 import { WebInterface, webPageMemory } from "../web_interface"
 
@@ -41,6 +42,21 @@ describe("the desktop app's web interface", () => {
     const { values } = start({ "web.state": JSON.stringify({ port: 47281, signedIn: [{ hash: "earlier", expiresAt: 9e12 }] }) })
 
     expect(JSON.parse(values.get("web.state")!)).toEqual({ port: 47281, signedIn: [] })
+  })
+
+  it("counts a tab's unsaved work only while that tab is connected and says so", async () => {
+    const { web } = start({})
+    const tab = { kind: "tab" as const, isOpen: () => true, send: () => undefined }
+    await web.setEnabled(true)
+    vi.spyOn(WebHost.prototype, "clients").mockReturnValue([tab])
+
+    web.noteUnsaved(tab, true)
+    expect(web.hasUnsavedTabs()).toBe(true)
+    web.noteUnsaved(tab, false)
+    expect(web.hasUnsavedTabs()).toBe(false)
+    web.noteUnsaved(tab, true)
+    vi.mocked(WebHost.prototype.clients).mockReturnValue([])
+    expect(web.hasUnsavedTabs()).toBe(false)
   })
 
   it("writes no sign-in down, and links to the name of the latest start only", async () => {

@@ -39,6 +39,26 @@ describe("what a host remembers for the page", () => {
     expect(memory.all()).toEqual(held ? { [key]: value } : {})
   })
 
+  it.each([
+    ["a known theme", { "apiweave:v1:themePreference": "mono", themePreference: "dark" }, "mono"],
+    ["the choice to follow the system, under its old key", { themePreference: "system" }, "system"],
+    ["no other text", { "apiweave:v1:themePreference": "x".repeat(60_000) }, undefined],
+  ])("gives a page that is not signed in %s as the theme", (_what, stored, theme) => {
+    expect(over(JSON.stringify(stored)).memory.theme()).toBe(theme)
+  })
+
+  it("keeps writing after a theme could not be read", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const { store, memory } = over("{}")
+    store.broken = true
+    expect(memory.theme()).toBeUndefined()
+    store.broken = false
+
+    memory.remember("themePreference", "light")
+
+    expect(JSON.parse(store.text!)).toEqual({ themePreference: "light" })
+  })
+
   it("starts with nothing where nothing was written", () => {
     expect(over(undefined).memory.all()).toEqual({})
   })

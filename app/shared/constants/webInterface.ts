@@ -1,9 +1,3 @@
-/*
- * A browser reaches the web interface under a `.localhost` name. Those always
- * resolve to this computer and count as a secure context over plain HTTP, so
- * there is no hosts file or certificate to install.
- */
-
 /** One router call: the browser's counterpart of `INVOKE_CHANNEL`. */
 export const WEB_INVOKE_PATH = "/api/invoke"
 

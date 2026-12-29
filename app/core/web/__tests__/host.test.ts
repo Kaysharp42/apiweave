@@ -253,7 +253,7 @@ describe("WebHost access", () => {
     const now = await signIn()
     expect(await session(now)).toBe(204)
     expect(JSON.parse(saved!)).toEqual({ port: stopped, signedIn: [] })
-    expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("A sign-in ends when APIWeave stops.")
+    expect((await send(WEB_SIGNED_OUT_PATH)).body).toContain("A sign-in ends when APIWeave stops, after 30 days at the latest.")
   })
 
   // On Linux another user can read the sign-in link in the browser's arguments. Here the app is the one that runs as somebody else.
@@ -364,12 +364,12 @@ describe("WebHost's address", () => {
     await host.stop({ signOut: false })
     host = createHost([], {
       signInsEndWithHost: true,
-      remembered: () => ({ themePreference: "mono", "apiweave:v1:themePreference": 'da"rk' }),
+      theme: () => "mono",
       serveFile: async () => new Response("<head></head>", { headers: { "Content-Type": "text/html" } }),
     })
     await host.start()
 
-    expect((await send("/")).body).toContain('<meta name="apiweave-theme" content="da&#34;rk">')
+    expect((await send("/")).body).toContain('<meta name="apiweave-theme" content="mono">')
   })
 })
 

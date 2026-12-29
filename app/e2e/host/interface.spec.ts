@@ -295,3 +295,101 @@ test("a page that lost a host whose sign-ins end with it sends no sign-in to its
     other.close();
   }
 });
+
+/** Makes a workspace with a two-step workflow and opens it, with auto-save off and one unsaved step added. */
+async function leaveUnsaved(page: Page): Promise<void> {
+  const slug = await page.evaluate(async () => {
+    const ipc = (window as unknown as { __APIWEAVE_IPC__: { invoke: (d: string, a: string, p: unknown) => Promise<{ data: Record<string, string> }> } }).__APIWEAVE_IPC__;
+    const call = async (domain: string, action: string, payload: unknown) => (await ipc.invoke(domain, action, payload)).data;
+    await call("app", "remember", { key: "apiweave:v1:autoSaveEnabled", value: "false" });
+    const { workspaceId, slug } = await call("workspaces", "create", { name: "Team", slug: "team" });
+    const at = { x: 0, y: 0 };
+    await call("workflows", "create", {
+      workspaceId,
+      name: "Flow",
+      nodes: [
+        { nodeId: "start", type: "start", position: at },
+        { nodeId: "wait", type: "delay", position: { x: 260, y: 0 }, config: { duration: 10 } },
+      ],
+      edges: [{ edgeId: "e", source: "start", target: "wait" }],
+    });
+    return slug;
+  });
+  await page.reload();
+  await page.goto(`${new URL(page.url()).origin}/#/personal/${slug}/workflows`);
+  await page.getByText("Flow", { exact: true }).first().click();
+  const nodes = page.locator(".react-flow__node");
+  await nodes.nth(1).click();
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await expect(nodes).toHaveCount(3);
+}
+
+test("a tab that lost its host loads no script from its port, and its unsaved work can be downloaded", async ({ page }) => {
+  const own = await startHostProgram(dir, path.join(dir, "unsaved"), path.resolve("dist/renderer"), { HOST_SIGN_INS_END_WITH_HOST: "1" });
+  // The connection message has this button; the part that did not load has one of its own.
+  const retry = page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Try again" });
+  // Something else on the port, which answers every script with one of its own.
+  const asked: string[] = [];
+  let status = 503;
+  const other = http.createServer((request, response) => {
+    if (request.url!.endsWith(".js")) {
+      asked.push(request.url!);
+      response.writeHead(200, { "Content-Type": "text/javascript" }).end("window.__FOREIGN = 1; export default 1;");
+    } else response.writeHead(status).end();
+  });
+  let upgrades = 0;
+  other.on("upgrade", (_request, socket) => {
+    upgrades += 1;
+    socket.destroy();
+  });
+  try {
+    await page.goto(own.link);
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    await leaveUnsaved(page);
+    await page.waitForLoadState("networkidle");
+    own.child.kill("SIGKILL");
+    await own.exited;
+    await new Promise<void>((resolve) => other.listen(Number(new URL(own.link).port), "127.0.0.1", resolve));
+    await expect(page.getByText("Changes can't be saved.")).toBeVisible();
+
+    // A page that was not loaded while the host ran.
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByText("This part was not loaded before the connection was lost.")).toBeVisible();
+    // Nor a worker's script, which is not asked for as a page's part is.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          try {
+            new Worker("/worker.js").onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+          setTimeout(resolve, 2_000);
+        }),
+    );
+    expect(asked).toEqual([]);
+    expect(await page.evaluate(() => "__FOREIGN" in window)).toBe(false);
+    await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download unsaved changes" }).click();
+    const file = JSON.parse(fs.readFileSync(await (await download).path(), "utf8")) as { workflow: { name: string; nodes: unknown[] } };
+    expect([file.workflow.name, file.workflow.nodes.length]).toEqual(["Flow", 3]);
+
+    await retry.click();
+    await expect(page.getByText("Zed does not answer.")).toBeVisible();
+    expect(upgrades).toBe(1);
+
+    // The refusal of another name: the program was restarted, and no sign-in goes to it.
+    status = 421;
+    await retry.click();
+    await expect(page.getByText("Zed was restarted")).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    expect(upgrades).toBe(1);
+  } finally {
+    own.child.kill("SIGKILL");
+    other.closeAllConnections();
+    other.close();
+  }
+});

@@ -24,6 +24,7 @@ import { isOwnUser } from "./peer_user"
 import { WebSessionStore, type WebStateStorage } from "./session_store"
 import { SIGNED_OUT_CSP, asText, signedInPage, signedOutPage } from "./signed_out_page"
 import { appName } from "@shared/utils/appName"
+import type { ThemePreference } from "@shared/types/ThemePreference"
 
 const HTTP_PORT = 80
 /** Where the interface lives when port 80 is taken or off limits. */
@@ -37,7 +38,8 @@ const MAX_UNSENT_EVENT_BYTES = 16 * 1024 * 1024
 /**
  * The label of the desktop app's address, drawn anew at each start, so that a
  * browser takes each start for a site it has never seen. A fixed text here gives
- * one address that bookmarks keep.
+ * one address that bookmarks keep. Under `.localhost`, which always means this
+ * computer and counts as a secure context over plain HTTP.
  */
 const desktopLabel = (): string => `apiweave-${randomBytes(6).toString("hex")}`
 
@@ -70,6 +72,8 @@ export interface WebHostOptions {
   readonly offers?: readonly HostFeature[]
   /** What the host remembers for the page, told to a signed-in one as it starts. Absent: the browser keeps it. */
   readonly remembered?: () => Readonly<Record<string, string>>
+  /** The theme written into the page, also for a browser that is not signed in. */
+  readonly theme?: () => ThemePreference | undefined
 }
 
 /** `<name>.localhost`, for a name that is one label of a host name; throws for any other. */
@@ -240,7 +244,7 @@ export class WebHost {
       this.requireSession(req)
       return this.invoke(req, res)
     }
-    // The app's own files, the same in every copy of APIWeave. They hold nothing of the user's.
+    // The app's own files. All the page among them holds of the user's is the chosen theme.
     if (req.method !== "GET") throw new HttpError(405, "Method not allowed")
     return this.sendFile(res, url.pathname)
   }
@@ -281,24 +285,16 @@ export class WebHost {
       if (value !== null) res.setHeader(name, value)
     }
     res.writeHead(file.status)
-    const { offers, signInsEndWithHost, signedOutText } = this.options
+    const { offers, signInsEndWithHost } = this.options
     if ((offers === undefined && !signInsEndWithHost) || file.headers.get("Content-Type")?.startsWith("text/html") !== true) {
       res.end(Buffer.from(await file.arrayBuffer()))
       return
     }
-    let text = await file.text()
-    let metas = signInsEndWithHost ? `<meta name="${WEB_SIGN_INS_END_META}" content="${asText(signedOutText ?? "")}">` : ""
-    // The theme is painted before the page can ask for what the host remembers.
-    const kept = this.options.remembered?.()
-    const theme = kept?.["apiweave:v1:themePreference"] ?? kept?.["themePreference"]
-    if (theme !== undefined) metas += `<meta name="${WEB_THEME_META}" content="${asText(theme)}">`
+    const { metas, title } = pageHead(this.options)
+    const text = await file.text()
     // Functions, so that a `$` in what the host says is not read as part of the replacement.
-    if (offers !== undefined) {
-      const name = asText(appName())
-      metas += `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
-      text = text.replace(/<title>[^<]*<\/title>/, () => `<title>${name}</title>`)
-    }
-    res.end(text.replace("<head>", () => `<head>${metas}`))
+    const titled = title === undefined ? text : text.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+    res.end(titled.replace("<head>", () => `<head>${metas}`))
   }
 
   private async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
@@ -364,6 +360,17 @@ export class WebHost {
   private isOwnOrigin(req: http.IncomingMessage): boolean {
     return req.headers.origin !== undefined && req.headers.origin === this.url()
   }
+}
+
+/** What a page is told before it can ask: what its host does, and the theme to paint in. */
+function pageHead({ offers, signInsEndWithHost, signedOutText, theme }: WebHostOptions): { readonly metas: string; readonly title?: string } {
+  let metas = signInsEndWithHost ? `<meta name="${WEB_SIGN_INS_END_META}" content="${asText(signedOutText ?? "")}">` : ""
+  const chosen = theme?.()
+  if (chosen !== undefined) metas += `<meta name="${WEB_THEME_META}" content="${asText(chosen)}">`
+  if (offers === undefined) return { metas }
+  const name = asText(appName())
+  metas += `<meta name="${WEB_OFFERS_META}" content="${offers.join(" ")}"><meta name="${WEB_NAME_META}" content="${name}">`
+  return { metas, title: name }
 }
 
 /** Sends to one tab, or drops a tab that has stopped reading. */

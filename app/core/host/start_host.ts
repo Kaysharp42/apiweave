@@ -64,13 +64,14 @@ export interface HostOptions {
   readonly runFiles?: HostRunFiles
   /**
    * A place for what the page remembers, such as the chosen environment and the
-   * tips already seen. Absent: the browser keeps it, by host name.
+   * tips already seen. Absent: the browser keeps it, by host name. The theme among
+   * it is also written into the page a browser gets before it is signed in.
    */
   readonly memory?: HostMemory
   /**
    * Sign-ins last only while the host runs: they are held in memory and never written, so each one
-   * ends with the process, however that ends. Absent: a sign-in lasts 30 days, also over a restart
-   * on the same port.
+   * ends with the process, however that ends, and after 30 days at the latest. Absent: a sign-in
+   * lasts 30 days, also over a restart on the same port.
    */
   readonly signInsEndWithHost?: boolean
   /**
@@ -244,7 +245,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       name: options.name,
       signedOutText: options.signedOutText,
       signInsEndWithHost: options.signInsEndWithHost === true,
-      ...(memory === undefined ? {} : { remembered: memory.all }),
+      ...(memory === undefined ? {} : { remembered: memory.all, theme: memory.theme }),
       // What a host registers never varies, so the page's other features are all absent.
       offers: [
         ...(options.gitStart === "manual" ? [] : (["auto-commit-start"] as const)),

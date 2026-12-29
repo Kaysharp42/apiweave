@@ -1,7 +1,9 @@
+import { createElement } from "react";
 import { toast } from "sonner";
 import {
   WEB_EVENTS_PATH,
   WEB_EVENTS_PROTOCOL,
+  WEB_SESSION_PATH,
   WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
@@ -22,7 +24,7 @@ interface PendingCall {
 
 const RECONNECT_MS = 2_000;
 const CONNECTION_TOAST = "web-interface-connection";
-export const NOT_RUNNING = `${appName()} is not running. Start it, then try again.`;
+const RELOAD_TOAST = "web-interface-reload";
 
 const listeners = new Map<string, Set<Listener>>();
 const pending = new Map<number, PendingCall>();
@@ -32,9 +34,36 @@ let socket: WebSocket | null = null;
 let open = false;
 let lastCall = 0;
 let givenUp = false;
+/** The port has refused this page's name: the host was restarted, and this page cannot reach it again. */
+let restarted = false;
+let scriptsStopped = false;
+let trying = false;
 
 /** The host was lost, and it is one the page asks the person about before it sends anything again. */
 export const connectionGivenUp = (): boolean => givenUp;
+/** The page loads no script any more, also if it has connected again. */
+export const loadsNoScripts = (): boolean => scriptsStopped;
+
+/** Why a call cannot be sent. */
+export function notConnected(): Error {
+  if (restarted) return new Error(`${appName()} was restarted. Open the web interface again from the tray.`);
+  // For a host whose sign-ins end with it, starting it is not enough to get this page back.
+  if (toldToReturn() !== null) return new Error(`Not connected to ${appName()}.`);
+  return new Error(`${appName()} is not running. Start it, then try again.`);
+}
+
+/**
+ * Who holds the port now is not known, so the page takes no more code from it: the browser refuses
+ * every script, worker and stylesheet from here on, and nothing in the page can lift that.
+ */
+function stopLoadingScripts(): void {
+  if (scriptsStopped) return;
+  const rule = document.createElement("meta");
+  rule.httpEquiv = "Content-Security-Policy";
+  rule.content = "script-src 'none'; worker-src 'none'; style-src 'unsafe-inline'";
+  document.head.append(rule);
+  scriptsStopped = true;
+}
 
 export function emit(channel: string, payload: unknown): void {
   for (const listener of [...(listeners.get(channel) ?? [])]) listener(payload);
@@ -61,7 +90,7 @@ function givenArgs(args: readonly unknown[]): readonly unknown[] {
 /** One privileged call, the counterpart of preload's `ipcRenderer.invoke`. Calls reach main in order. */
 export function call<T>(channel: string, ...args: readonly unknown[]): Promise<T> {
   const current = socket;
-  if (current === null) return Promise.reject(new Error(NOT_RUNNING));
+  if (current === null) return Promise.reject(notConnected());
   const id = ++lastCall;
   const message = JSON.stringify({ id, channel, args: givenArgs(args) });
   return new Promise<T>((resolve, reject) => {
@@ -101,25 +130,58 @@ function toldToReturn(): string | null {
   return document.querySelector(`meta[name="${WEB_SIGN_INS_END_META}"]`)?.getAttribute("content") ?? null;
 }
 
-function askToConnect(onReconnected: () => void, told: string, retried: boolean): void {
-  toast.error(`${retried ? "Still not" : "Not"} connected to ${appName()}`, {
+/** What the page does for a lost connection, given by the bridge that knows the page. */
+export interface ConnectionHooks {
+  /** Catches up on what was missed. */
+  readonly onReconnected: () => void;
+  /** Takes the unsaved work out of the page, without the host. */
+  readonly download: () => void;
+}
+
+function askToConnect(hooks: ConnectionHooks, told: string, retried: boolean): void {
+  const description = restarted
+    ? told || "Open the web interface again from the tray."
+    : [
+        retried ? `${appName()} does not answer.` : "",
+        "Changes can't be saved.",
+        told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`,
+      ].filter(Boolean).join(" ");
+  const title = restarted ? `${appName()} was restarted` : `${retried ? "Still not" : "Not"} connected to ${appName()}`;
+  toast.error(title, {
     id: CONNECTION_TOAST,
-    description: `Changes can't be saved. ${told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`}`,
+    description,
     duration: Infinity,
     dismissible: false,
-    action: {
-      label: "Try again",
-      onClick: (event) => {
-        // The toast stays until a connection opens.
-        event.preventDefault();
-        if (socket === null) connect(onReconnected, true);
-      },
-    },
+    className: "aw-toast-two-buttons",
+    // A button of our own: sonner ignores its second button on a toast that cannot be dismissed.
+    cancel: createElement("button", { type: "button", "data-button": true, "data-cancel": true, onClick: hooks.download }, "Download unsaved changes"),
+    action: restarted
+      ? undefined
+      : {
+          label: "Try again",
+          onClick: (event) => {
+            // The toast stays until a connection opens.
+            event.preventDefault();
+            void tryAgain(hooks, told);
+          },
+        },
   });
 }
 
+async function tryAgain(hooks: ConnectionHooks, told: string): Promise<void> {
+  if (socket !== null || trying) return;
+  trying = true;
+  // Asked without the sign-in first: a host that was restarted refuses the old name.
+  const answer = await fetch(WEB_SESSION_PATH).catch(() => null);
+  trying = false;
+  if (answer?.status === 421) {
+    restarted = true;
+    askToConnect(hooks, told, true);
+  } else connect(hooks, true);
+}
+
 /** Opens the socket, and opens it again when it closes: by itself, or for some hosts when the person asks. */
-export function connect(onReconnected: () => void, reconnecting = false): void {
+export function connect(hooks: ConnectionHooks, reconnecting = false): void {
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
   const opening = new WebSocket(url, [WEB_EVENTS_PROTOCOL, sessionToken()]);
@@ -127,10 +189,19 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
   opening.onopen = () => {
     open = true;
     givenUp = false;
+    restarted = false;
     for (const message of waiting.splice(0)) opening.send(message);
     if (!reconnecting) return;
     toast.dismiss(CONNECTION_TOAST);
-    onReconnected();
+    if (scriptsStopped) {
+      toast.warning(`Connected to ${appName()} again`, {
+        id: RELOAD_TOAST,
+        description: "Parts of the page that were not loaded yet open after a reload. Save your changes first.",
+        duration: Infinity,
+        action: { label: "Reload", onClick: () => window.location.reload() },
+      });
+    }
+    hooks.onReconnected();
   };
   opening.onmessage = (message) => {
     receive(JSON.parse(String(message.data)) as Message);
@@ -143,7 +214,9 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
     const told = toldToReturn();
     if (told !== null) {
       givenUp = true;
-      askToConnect(onReconnected, told, reconnecting && !wasOpen);
+      stopLoadingScripts();
+      toast.dismiss(RELOAD_TOAST);
+      askToConnect(hooks, told, reconnecting && !wasOpen);
       return;
     }
     if (wasOpen || !reconnecting) {
@@ -153,6 +226,6 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
         duration: Infinity,
       });
     }
-    setTimeout(() => connect(onReconnected, true), RECONNECT_MS);
+    setTimeout(() => connect(hooks, true), RECONNECT_MS);
   };
 }

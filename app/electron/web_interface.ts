@@ -37,6 +37,8 @@ export function webPageMemory(settings: AppSettingsRepository): ReturnType<typeo
 /** The user's on/off choice for the web interface, and the server behind it. */
 export class WebInterface {
   private readonly host: WebHost
+  /** The tabs that last said they hold unsaved work. */
+  private readonly unsaved = new WeakSet<InterfaceClient>()
   /** Turning it on and off again quickly must not overlap. */
   private queue: Promise<unknown> = Promise.resolve()
 
@@ -49,6 +51,7 @@ export class WebInterface {
       ...(isDevBuild() ? { ports: [DEV_PORT] } : {}),
       signInsEndWithHost: true,
       remembered: options.memory.all,
+      theme: options.memory.theme,
       state: {
         read: () => settings.get(STATE_SETTING),
         write: (state) => settings.set(STATE_SETTING, state),
@@ -107,6 +110,16 @@ export class WebInterface {
     return this.host.clients()
   }
 
+  noteUnsaved(client: InterfaceClient, unsaved: boolean): void {
+    if (unsaved) this.unsaved.add(client)
+    else this.unsaved.delete(client)
+  }
+
+  /** Whether a connected tab holds work that quitting would cut off from the app. */
+  hasUnsavedTabs(): boolean {
+    return this.host.clients().some((client) => this.unsaved.has(client))
+  }
+
   /** Quitting: closes every connection. The sign-ins end with the process. */
   stop(): Promise<void> {
     return this.host.stop({ signOut: false })
@@ -132,6 +145,7 @@ export class WebInterface {
  * app to a browser.
  */
 export function registerWebInterfaceHandlers(calls: Pick<PrivilegedCalls, "handle" | "handleFrom">, web: WebInterface): void {
+  calls.handleFrom(WEB_INTERFACE_CHANNELS.noteUnsaved, (client, unsaved: unknown) => web.noteUnsaved(client, unsaved === true))
   calls.handle(WEB_INTERFACE_CHANNELS.getStatus, () => web.status())
   calls.handle(
     WEB_INTERFACE_CHANNELS.setEnabled,
