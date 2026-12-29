@@ -5,11 +5,14 @@ import type { IpcRouter } from "../core/ipc/router"
 import type { AppSettingsRepository } from "../core/repositories"
 import { WebHost, type InterfaceClient } from "../core/web"
 import { isDevBuild } from "./dev_profile"
+import { pageMemory } from "../core/host/page_memory"
 import type { PrivilegedCalls } from "../core/host/privileged_calls"
 
 const ENABLED_SETTING = "web.enabled"
-/** The port last used and the hashes of signed-in browsers' tokens. */
+/** The port last used. */
 const STATE_SETTING = "web.state"
+/** What the pages in browsers remember. Each start has a new address, so a browser cannot keep it. */
+const PAGE_MEMORY_SETTING = "web.page_memory"
 /** A development build leaves port 80 and its backup to the installed app. */
 const DEV_PORT = 47281
 
@@ -19,10 +22,16 @@ interface WebInterfaceOptions {
   /** A tab closed or lost its connection. */
   readonly onClientClosed: (client: InterfaceClient) => void
   readonly settings: AppSettingsRepository
+  /** From {@link webPageMemory}; the router's `app.remember` writes to it. */
+  readonly memory: ReturnType<typeof pageMemory>
   readonly serveFile: (pathname: string) => Promise<Response>
   readonly openExternal: (url: string) => Promise<void>
   /** Called whenever the interface starts or stops. */
   readonly onChange: () => void
+}
+
+export function webPageMemory(settings: AppSettingsRepository): ReturnType<typeof pageMemory> {
+  return pageMemory({ read: () => settings.get(PAGE_MEMORY_SETTING), write: (text) => settings.set(PAGE_MEMORY_SETTING, text) })
 }
 
 /** The user's on/off choice for the web interface, and the server behind it. */
@@ -38,6 +47,8 @@ export class WebInterface {
       calls: { call: (client, channel, args) => calls.call(client, channel, args), closed: onClientClosed },
       serveFile,
       ...(isDevBuild() ? { ports: [DEV_PORT] } : {}),
+      signInsEndWithHost: true,
+      remembered: options.memory.all,
       state: {
         read: () => settings.get(STATE_SETTING),
         write: (state) => settings.set(STATE_SETTING, state),
@@ -96,7 +107,7 @@ export class WebInterface {
     return this.host.clients()
   }
 
-  /** Quitting: closes connections and leaves browsers signed in for next time. */
+  /** Quitting: closes every connection. The sign-ins end with the process. */
   stop(): Promise<void> {
     return this.host.stop({ signOut: false })
   }
@@ -106,7 +117,6 @@ export class WebInterface {
       enabled: this.options.settings.getBoolean(ENABLED_SETTING),
       signInRequired: this.host.signInRequired,
       url: this.host.url(),
-      previousUrl: this.host.previousUrl(),
     }
   }
 

@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { z } from "zod"
-import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INTERFACE_HOST, WEB_INVOKE_PATH, WEB_SESSION_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface"
+import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INVOKE_PATH, WEB_SESSION_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
 import { WebHost, type WebHostOptions } from "../host"
@@ -72,7 +72,7 @@ function send(
         method: options.method ?? "GET",
         // The user is asked for once per connection.
         agent: false,
-        headers: { Host: `${WEB_INTERFACE_HOST}:${port()}`, ...options.headers },
+        headers: { Host: new URL(origin()).host, ...options.headers },
       },
       (res) => {
         let body = ""
@@ -113,7 +113,7 @@ const invoke = (headers: Record<string, string>, beforeBody?: () => Promise<void
 /** As the page does: a browser cannot set a socket's headers, so the token is a subprotocol. */
 function openEvents({ Authorization, ...headers }: Record<string, string>): Promise<WebSocket> {
   const socket = new WebSocket(`ws://127.0.0.1:${port()}${WEB_EVENTS_PATH}`, [WEB_EVENTS_PROTOCOL, Authorization?.split(" ")[1] ?? "none"], {
-    headers: { Host: `${WEB_INTERFACE_HOST}:${port()}`, ...headers },
+    headers: { Host: new URL(origin()).host, ...headers },
   })
   return new Promise((resolve, reject) => {
     socket.on("open", () => resolve(socket))
@@ -276,7 +276,7 @@ describe("WebHost access", () => {
     const signedIn = await signIn()
     // DNS rebinding: the attacker's own name, pointed at this computer.
     expect((await send("/", { headers: { ...signedIn, Host: `evil.test:${port()}` } })).status).toBe(421)
-    for (const other of ["http://evil.test", `http://localhost:${port()}`, `http://${WEB_INTERFACE_HOST}:1`]) {
+    for (const other of ["http://evil.test", `http://localhost:${port()}`, `http://${new URL(origin()).hostname}:1`]) {
       expect((await invoke({ ...signedIn, Origin: other })).status).toBe(403)
       await expect(openEvents({ ...signedIn, Origin: other })).rejects.toThrow("403")
     }
@@ -292,6 +292,84 @@ describe("WebHost access", () => {
     const token = (await signIn()).Authorization.slice("Bearer ".length)
     expect(token).not.toBe("")
     expect(saved).not.toContain(token)
+  })
+})
+
+describe("WebHost's address", () => {
+  const linked = (): string => new URL(host.signInUrl()).hostname
+
+  it("has a new name at each start, and makes no link under an earlier one", async () => {
+    const names = [linked()]
+    expect(names[0]).toMatch(/^apiweave-[0-9a-f]{12}\.localhost$/)
+
+    // A long sleep changes nothing: the server that runs is the one the link names.
+    now += 24 * 60 * 60 * 1000
+    expect(linked()).toBe(names[0])
+
+    // Turned off and on again.
+    await host.stop({ signOut: true })
+    await host.start()
+    names.push(linked())
+
+    // Started again, on the port of before and then with that port taken.
+    const taken = port()
+    await host.stop({ signOut: false })
+    host = createHost([taken])
+    await host.start()
+    expect(port()).toBe(taken)
+    names.push(linked())
+
+    await host.stop({ signOut: false })
+    const other = http.createServer()
+    await new Promise<void>((resolve) => other.listen(taken, "0.0.0.0", resolve))
+    try {
+      host = createHost([taken])
+      await host.start()
+      expect(port()).not.toBe(taken)
+      names.push(linked())
+      host.setSignInRequired(false)
+      expect(new URL(host.signInUrl()).hostname).toBe(names.at(-1))
+    } finally {
+      await new Promise((resolve) => other.close(resolve))
+    }
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it("tells an old address how to get back, and gives it no link, no sign-in and not the name in use", async () => {
+    const old = new URL(origin()).host
+    const headers = await signIn()
+    const samePort = [port()]
+    await host.stop({ signOut: false })
+    host = createHost(samePort)
+    await host.start()
+    const link = signInPath()
+
+    for (const Host of [old, `apiweave.localhost:${port()}`, `localhost:${port()}`, `127.0.0.1:${port()}`]) {
+      for (const path of ["/", link, WEB_SESSION_PATH, WEB_SIGNED_OUT_PATH]) {
+        const reply = await send(path, { headers: { Host, ...headers } })
+        expect(reply.status).toBe(421)
+        expect(reply.body).toContain("Open in browser")
+        const said = reply.body + JSON.stringify(reply.headers)
+        expect(said).not.toContain(new URL(origin()).hostname)
+        expect(said).not.toContain("code=")
+        expect(storedToken(reply)).toBeUndefined()
+      }
+      await expect(openEvents({ Host, Origin: origin(), ...headers })).rejects.toThrow("403")
+    }
+    // The link was not used up.
+    expect(storedToken(await send(link))).toBeDefined()
+  })
+
+  it("sends the theme it remembers with the page, which paints before the page can ask", async () => {
+    await host.stop({ signOut: false })
+    host = createHost([], {
+      signInsEndWithHost: true,
+      remembered: () => ({ themePreference: "mono", "apiweave:v1:themePreference": 'da"rk' }),
+      serveFile: async () => new Response("<head></head>", { headers: { "Content-Type": "text/html" } }),
+    })
+    await host.start()
+
+    expect((await send("/")).body).toContain('<meta name="apiweave-theme" content="da&#34;rk">')
   })
 })
 
@@ -347,12 +425,15 @@ describe("WebHost for a signed-in browser", () => {
     expect(parseWithBytes(reply.body)).toEqual({ message: "Something went wrong in APIWeave" })
   })
 
-  it("stays signed in across a restart, until the session expires or the interface is turned off", async () => {
+  it("stays signed in across a restart of a host with its own name, until the session expires or the interface is turned off", async () => {
+    await host.stop({ signOut: false })
+    host = createHost([], { name: "editor" })
+    await host.start()
     const headers = await signIn()
     const samePort = [port()]
     const restart = async (signOut: boolean): Promise<void> => {
       await host.stop({ signOut })
-      host = createHost(samePort)
+      host = createHost(samePort, { name: "editor" })
       await host.start()
     }
 
@@ -368,7 +449,6 @@ describe("WebHost for a signed-in browser", () => {
 
   it("moves off a port another program answers on, and signs every browser out", async () => {
     const headers = await signIn()
-    const before = origin()
     const taken = port()
     await host.stop({ signOut: false })
 
@@ -380,7 +460,6 @@ describe("WebHost for a signed-in browser", () => {
       host = createHost([taken])
       await host.start()
       expect(port()).not.toBe(taken)
-      expect(host.previousUrl()).toBe(before)
       expect(await session(headers)).toBe(401)
     } finally {
       await new Promise((resolve) => other.close(resolve))

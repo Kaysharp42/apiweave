@@ -5,7 +5,6 @@ import {
   WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
-import { offers } from "./offers";
 import { appName } from "@shared/utils/appName";
 
 type Listener = (payload: unknown) => void;
@@ -105,7 +104,7 @@ function toldToReturn(): string | null {
 function askToConnect(onReconnected: () => void, told: string, retried: boolean): void {
   toast.error(`${retried ? "Still not" : "Not"} connected to ${appName()}`, {
     id: CONNECTION_TOAST,
-    description: `Changes can't be saved. ${told || "Open this page from Settings › Web interface in the desktop app."}`,
+    description: `Changes can't be saved. ${told || `If ${appName()} was restarted, open the page again with Open in browser in its tray menu or under Settings › Web interface.`}`,
     duration: Infinity,
     dismissible: false,
     action: {
@@ -150,9 +149,7 @@ export function connect(onReconnected: () => void, reconnecting = false): void {
     if (wasOpen || !reconnecting) {
       toast.error(`Not connected to ${appName()}`, {
         id: CONNECTION_TOAST,
-        description: offers("web-interface")
-          ? "Changes can't be saved until it is running again. If it is running, open this page from Settings › Web interface in the desktop app."
-          : "Changes can't be saved until it is running again. If it is running, reload this page.",
+        description: "Changes can't be saved until it is running again. If it is running, reload this page.",
         duration: Infinity,
       });
     }

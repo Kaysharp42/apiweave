@@ -1,9 +1,8 @@
-/**
- * Where a browser reaches the web interface. `.localhost` names always resolve
- * to this computer and count as a secure context over plain HTTP, so there is
- * no hosts file or certificate to install.
+/*
+ * A browser reaches the web interface under a `.localhost` name. Those always
+ * resolve to this computer and count as a secure context over plain HTTP, so
+ * there is no hosts file or certificate to install.
  */
-export const WEB_INTERFACE_HOST = "apiweave.localhost"
 
 /** One router call: the browser's counterpart of `INVOKE_CHANNEL`. */
 export const WEB_INVOKE_PATH = "/api/invoke"
@@ -29,6 +28,9 @@ export const WEB_EVENTS_PROTOCOL = "apiweave"
 
 /** The page's `<meta>` that lists what its host offers. A page without it, as in the desktop app, has everything. */
 export const WEB_OFFERS_META = "apiweave-offers"
+
+/** The page's `<meta>` with the theme a host remembers, for the first paint. `index.html` repeats the name. */
+export const WEB_THEME_META = "apiweave-theme"
 
 /** The page's `<meta>` with the product's name, from a host. A page without it says APIWeave. */
 export const WEB_NAME_META = "apiweave-name"

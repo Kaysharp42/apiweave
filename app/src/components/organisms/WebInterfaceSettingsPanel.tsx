@@ -20,11 +20,10 @@ function message(cause: unknown): string {
 interface RunningDetailsProps {
   readonly signInRequired: boolean;
   readonly url: string;
-  readonly previousUrl: string | null;
 }
 
 /** The address, why it looks the way it does, and the way in. */
-function RunningDetails({ url, previousUrl, signInRequired }: RunningDetailsProps) {
+function RunningDetails({ url, signInRequired }: RunningDetailsProps) {
   const copyAddress = (): void => {
     void navigator.clipboard?.writeText(url).catch(() => undefined);
   };
@@ -51,11 +50,6 @@ function RunningDetails({ url, previousUrl, signInRequired }: RunningDetailsProp
         ]}
       />
       <div className="space-y-3 px-4">
-        {previousUrl !== null && (
-          <Notice tone="warning" title="The address changed">
-            It was {previousUrl}. Every browser was signed out.
-          </Notice>
-        )}
         {new URL(url).port !== "" && (
           <p className="max-w-[64ch] text-xs text-text-secondary">
             The address includes a port because port 80 is not available on this
@@ -90,16 +84,23 @@ function RunningDetails({ url, previousUrl, signInRequired }: RunningDetailsProp
             </Button>
           )}
         </div>
+        <p className="max-w-[64ch] text-xs text-text-secondary">
+          The address is new at each start, so a bookmark of it stops working.
+        </p>
         {signInRequired ? (
           <>
+            <p className="max-w-[64ch] text-xs text-text-secondary">
+              If your browser cannot open this address, use Copy sign-in link and
+              open it in Chrome, Firefox or Edge.
+            </p>
             <p className="max-w-[64ch] text-xs text-text-secondary">
               Paste the private sign-in link into another browser’s address bar
               on this computer. It works once and expires in 1 minute.
             </p>
             <p className="max-w-[64ch] text-xs text-text-secondary">
-              Each browser stays signed in for 30 days. Anyone using that profile can
-              do everything you can here, including starting agents and pushing to
-              git. In Safari it needs macOS 26 or later.
+              A browser stays signed in until you quit {appName()} or turn the web
+              interface off. Anyone using that profile can do everything you can
+              here, including starting agents and pushing to git.
             </p>
           </>
         ) : (
@@ -143,7 +144,7 @@ export function WebInterfaceSettingsPanel() {
     webInterface
       .setEnabled(false)
       .catch(() => undefined)
-      .finally(() => setStatus({ enabled: false, signInRequired: true, url: null, previousUrl: null }));
+      .finally(() => setStatus({ enabled: false, signInRequired: true, url: null }));
   };
 
   return (
@@ -215,7 +216,7 @@ export function WebInterfaceSettingsPanel() {
             message="Browsers and programs on this computer, including those of other users on Windows and macOS, can run workflows with your secrets, push to Git and run commands as you. Only continue on a trusted computer."
             confirmLabel="Allow without sign-in"
           />
-          <RunningDetails url={status.url} previousUrl={status.previousUrl} signInRequired={status.signInRequired} />
+          <RunningDetails url={status.url} signInRequired={status.signInRequired} />
         </>
       )}
     </Card>

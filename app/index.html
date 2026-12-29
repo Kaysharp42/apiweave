@@ -20,8 +20,9 @@
     <script>
       (function () {
         var preference = null;
+        var told = document.querySelector('meta[name="apiweave-theme"]');
         try {
-          preference = localStorage.getItem("apiweave:v1:themePreference");
+          preference = told ? told.content : localStorage.getItem("apiweave:v1:themePreference");
           if (preference === null) {
             preference = localStorage.getItem("themePreference");
           }

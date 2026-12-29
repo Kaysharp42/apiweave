@@ -30,6 +30,9 @@ describe("what a host remembers for the page", () => {
     ["another key that begins as one does", "defaultEnvironmentToo", "x", false],
     ["another key that ends as one does", "my.defaultEnvironment", "x", false],
     ["a key of the host's own", "web.state", "{}", false],
+    ["a workspace's answered offer", "apiweave:v1:codeBranch:01MAZA400QW5963EDQJ2F73AWJ", "main", true],
+    ["an offer of no workspace", "apiweave:v1:codeBranch:", "main", false],
+    ["an offer's key with more behind it", "apiweave:v1:codeBranch:a/b", "main", false],
   ])("hands out %s: %s", (_what, key, value, held) => {
     const { memory } = over(JSON.stringify({ [key]: value }))
 
@@ -56,6 +59,14 @@ describe("what a host remembers for the page", () => {
 
     expect(store.text).toBe(text)
     expect(warned).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps what one page wrote when another writes something else", () => {
+    const { store, memory } = over(undefined)
+    memory.remember("themePreference", "dark")
+    memory.remember("defaultEnvironment", "env-1")
+
+    expect(JSON.parse(store.text!)).toEqual({ themePreference: "dark", defaultEnvironment: "env-1" })
   })
 
   it("writes for no page once one was handed nothing, until the host starts again", () => {

@@ -11,6 +11,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web interface has a new address at each start.** Sign in to the web interface again after APIWeave was restarted. Use **Open in browser** in the tray; bookmarks of the old address no longer work.
+- **Your browsers share the web interface's view settings**, such as the theme and auto-save, and APIWeave keeps them. They start from their defaults once: set them again.
+
 ### Fixed
 
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.

@@ -7,7 +7,7 @@ import { existsSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { isTrustedSender } from "../core/ipc/register"
-import { WebInterface, registerWebInterfaceHandlers } from "./web_interface"
+import { WebInterface, registerWebInterfaceHandlers, webPageMemory } from "./web_interface"
 import { rendererFile } from "../core/web/renderer_files"
 import type { InterfaceClient } from "../core/web"
 import type { InitializedDatabase } from "../core/db"
@@ -676,6 +676,8 @@ if (!hasSingleInstanceLock) {
       if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true)
       publishToClients(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
     }
+    const appSettings = new AppSettingsRepository(database.kvStore)
+    const webMemory = webPageMemory(appSettings)
     // About describes this process; none of it is configurable from there.
     const appHandlers: AppHandlerDeps = {
       info: {
@@ -691,6 +693,7 @@ if (!hasSingleInstanceLock) {
       revealDataFolder: () => {
         void shell.openPath(userData)
       },
+      remember: webMemory.remember,
     }
     const machine = (): WorkflowBrowserSettings => machineBrowserSettings(
       app.getPreferredSystemLanguages(),
@@ -698,7 +701,6 @@ if (!hasSingleInstanceLock) {
       Intl.DateTimeFormat().resolvedOptions().timeZone,
     )
 
-    const appSettings = new AppSettingsRepository(database.kvStore)
     // The appearance the window painted last run. Read here, before
     // `createWindow`, so the first frame opens in the user's preference rather
     // than guessing from the OS — except for `system`, which asks the OS.
@@ -936,6 +938,7 @@ if (!hasSingleInstanceLock) {
         void gitSignIns?.cancelFor(client)
       },
       settings: appSettings,
+      memory: webMemory,
       serveFile: (pathname) => rendererFile(frontendDistDir(), pathname, WEB_CONTENT_SECURITY_POLICY, readAsElectron),
       openExternal: (url) => shell.openExternal(url),
       onChange: () => syncTray(startedHidden),

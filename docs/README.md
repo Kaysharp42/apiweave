@@ -110,7 +110,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 - [Storage](features/app-tour.md#storage-settings): how long history is kept, and the space it takes.
 - [Appearance and Themes](features/appearance.md): the eight themes, the gallery and the footer menu, and Follow system.
 - [Network](features/network.md): configure a proxy and certificates, and check which protocols use them.
-- [Web Interface](features/web-interface.md): use APIWeave in your browser at `apiweave.localhost`.
+- [Web Interface](features/web-interface.md): use APIWeave in your own browser.
 - [In-App Tutorials](features/tutorials.md): the bundled offline lesson library, search, progress and follow-along.
 
 ## Reference
