@@ -11,7 +11,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [1.8.2] — 2026-12-29
+## [1.8.2] — 2026-12-30
 
 > **On a Mac:** download the new version and replace the app yourself. When macOS asks for your keychain password, enter it and choose **Always Allow**. If APIWeave says that your stored secrets cannot be decrypted, choose **Quit**, not **Delete stored secrets and continue**.
 
