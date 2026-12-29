@@ -424,6 +424,10 @@ describe("GitSyncService branches", () => {
     db.kvStore.set("UPDATE workspace_git SET base_branch = NULL WHERE workspace_id = ?", [workspaceId])
     const moved = `${remote.dir}-away`
     renameSync(remote.dir, moved)
+    // A tag of the short name of the remote's main, on a commit that holds no workspace.
+    const clone = path.join(harness.cloneRoot, workspaceId)
+    const empty = rawGit(clone, harness.sandbox.env, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "empty")
+    rawGit(clone, harness.sandbox.env, "tag", "origin/main", empty.trim())
 
     expect(await harness.sync.deleteBranch(workspaceId, "main")).toMatchObject({ ok: false, code: "offline" })
     expect(await harness.sync.updateFromBase(workspaceId)).toMatchObject({ ok: false, code: "offline" })

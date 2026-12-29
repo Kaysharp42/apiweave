@@ -190,6 +190,20 @@ afterAll(() => {
   pretendPlatform(REAL_PLATFORM)
 })
 
+describe("pty host environment", () => {
+  it("gives an agent session what the user had and what the session sets", () => {
+    vi.stubEnv("NoDefaultCurrentDirectoryInExePath", "1")
+    vi.stubEnv("APIWEAVE_SET_PATH_ONLY", "1")
+    startSession("a")
+    spawnMock.mockReturnValue(new FakePty())
+    parentPort.dispatch({ type: "spawn", ...spawnRequest("b"), env: { NoDefaultCurrentDirectoryInExePath: "1" } })
+    vi.unstubAllEnvs()
+
+    expect(spawnMock.mock.calls[0]?.[2].env).not.toHaveProperty("NoDefaultCurrentDirectoryInExePath")
+    expect(spawnMock.mock.calls[1]?.[2].env).toHaveProperty("NoDefaultCurrentDirectoryInExePath", "1")
+  })
+})
+
 describe("pty host shutdown", () => {
   /**
    * `kill()` is a request, not a fact. Exiting in the same tick as the kill
