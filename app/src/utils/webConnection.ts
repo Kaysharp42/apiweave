@@ -8,6 +8,7 @@ import {
 } from "@shared/constants/webInterface";
 import { sessionToken } from "./webSession";
 import { appName } from "@shared/utils/appName";
+import type { ConnectionHooks } from "../types/ConnectionHooks";
 
 type Listener = (payload: unknown) => void;
 
@@ -128,14 +129,6 @@ function dropCalls(): void {
  */
 function toldToReturn(): string | null {
   return document.querySelector(`meta[name="${WEB_SIGN_INS_END_META}"]`)?.getAttribute("content") ?? null;
-}
-
-/** What the page does for a lost connection, given by the bridge that knows the page. */
-export interface ConnectionHooks {
-  /** Catches up on what was missed. */
-  readonly onReconnected: () => void;
-  /** Takes the unsaved work out of the page, without the host. */
-  readonly download: () => void;
 }
 
 function askToConnect(hooks: ConnectionHooks, told: string, retried: boolean): void {
