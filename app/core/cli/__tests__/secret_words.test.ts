@@ -200,6 +200,13 @@ describe("a run whose secret is a word the program uses", () => {
     expect(got.stored.map((entry) => entry.runId)).toContain(call.subWorkflow!.runId)
   }, 30_000)
 
+  it("keeps the results when the secret is a part of their times", async () => {
+    const got = await run(new Date().toISOString().slice(0, 4))
+    expect([got.code, got.stderr]).toEqual([usual.code, ""])
+    const kept = (outcome: Outcome): unknown[] => results(outcome).map((result) => [result.nodeId, result.status, (result.response as { statusCode?: number } | null | undefined)?.statusCode])
+    expect(kept(got)).toEqual(kept(usual))
+  }, 30_000)
+
   it("names a step without a label by its id, also when the secret is that id", async () => {
     expect((await run("check")).junit).toContain('name="check"')
   }, 30_000)

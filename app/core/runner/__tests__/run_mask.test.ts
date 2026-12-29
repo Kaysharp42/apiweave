@@ -75,6 +75,15 @@ describe("maskOwn", () => {
     expect(maskOwn(own, run, StoredRunShape)).toEqual(run)
   })
 
+  it("leaves a time alone where one belongs, and only a time", () => {
+    const mask = createSecretMasker(["2026"])
+    const time = "2026-05-01T10:20:30.000Z"
+    const run = step({ startedAt: time, completedAt: time, response: { body: time } })
+    expect(maskOwn({ mask, ids: new Set(["passed-node"]) }, run, StoredRunShape)).toEqual(step({ startedAt: time, completedAt: time, response: { body: "<SECRET>-05-01T10:20:30.000Z" } }))
+    expect(maskOwn({ mask, ids: new Set<string>() }, { startedAt: time }, ExecutorOutputShape)).toEqual({ startedAt: time })
+    expect(maskOwn({ mask, ids: new Set<string>() }, { startedAt: "in 2026" }, ExecutorOutputShape)).toEqual({ startedAt: "in <SECRET>" })
+  })
+
   it("keeps a gRPC status by name and the fields of a SOAP fault", () => {
     const mask = createSecretMasker(["UNAVAILABLE", "code", "reason"])
     const run = answer({ status: "UNAVAILABLE", statusMessage: "UNAVAILABLE", fault: { code: "code", reason: "reason" } })

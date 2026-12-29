@@ -14,6 +14,7 @@ import { ProjectRunSchema } from "@shared/zod-schemas/ProjectRunSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
 import { RunSchema } from "@shared/zod-schemas/RunSchema"
+import { TimestampSchema } from "@shared/zod-schemas/TimestampSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import type { ExecutorOutput, ExecutorProgressEvent, NodeResult } from "./executor"
@@ -53,9 +54,11 @@ function isFixedWord(shape: unknown, value: unknown): boolean {
   return shape instanceof z.ZodEnum && shape.options.includes(value as string)
 }
 
-/** Whether a text is the program's where it stands: a fixed word, or an id that it knows. */
+/** Whether a text is the program's where it stands: a fixed word, a time, or an id that it knows. */
 function isOurs(value: string, shape: z.ZodType, key: string, under: string, ids: ReadonlySet<string>): boolean {
   if (FILE_IDS.has(key) || isFixedWord(shape, value)) return true
+  // A secret such as the year is part of every time, and a time that is no longer one cannot be read back.
+  if (shape === TimestampSchema) return TimestampSchema.safeParse(value).success
   return ids.has(value) && (ID_FIELDS.has(key) || (under === "edges" && (key === "source" || key === "target")))
 }
 
@@ -182,7 +185,7 @@ export const ProgressEventShape = z.discriminatedUnion("kind", [
 export const ExecutorOutputShape = z.object({
   caseName: z.string(),
   status: words<ExecutorOutput["status"]>({ passed: true, failed: true, cancelled: true }),
-  startedAt: z.string(),
+  startedAt: TimestampSchema,
   seed: z.string(),
   nodeStatuses: z.record(z.string(), RunnerNodeStatusSchema),
   extractedVariables: z.unknown(),

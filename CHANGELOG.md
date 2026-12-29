@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A secret that is part of a date or time, such as the current year, no longer makes a run lose the results of its steps.**
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.
 - **The `.deb` and `.pacman` packages bring the libraries the app needs**: the sound library, and in the `.deb` also the graphics buffer library. The app also starts on a system that did not have them yet.
 
