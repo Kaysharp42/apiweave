@@ -38,7 +38,7 @@ import { McpHost } from "../core/mcp"
 import { DEFAULT_MCP_PORT } from "../core/mcp/host"
 import type { PendingLayouts } from "../core/mcp/pendingLayouts"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
-import { searchProgramsOnPathOnly } from "../core/agents/executable"
+import { commandInterpreter, searchProgramsOnPathOnly } from "../core/agents/executable"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
 import { AgentProcessManager } from "./agent_process_manager"
 import type { AgentDefinition } from "@shared/types/AgentDefinition"
@@ -198,7 +198,7 @@ function startSmokeTest(
       spawnPty: () =>
         agentPtyHost.start({
           sessionId: "smoke-test",
-          file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
+          file: process.platform === "win32" ? commandInterpreter() : "/bin/sh",
           args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
           cwd: app.getPath("temp"),
           env: {},

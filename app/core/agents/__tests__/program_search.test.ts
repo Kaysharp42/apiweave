@@ -5,7 +5,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { makeSandbox, makeTempDir } from "../../git/__tests__/git_test_utils"
 import { GitService } from "../../git/git_service"
-import { resolveExecutable, searchProgramsOnPathOnly } from "../executable"
+import { resolveExecutable, searchProgramsOnPathOnly, usersEnvironment } from "../executable"
 
 const isWindows = process.platform === "win32"
 
@@ -36,5 +36,17 @@ describe("program search", () => {
     expect(run()).toContain("from-this-folder")
     searchProgramsOnPathOnly(env)
     expect(run()).not.toContain("from-this-folder")
+  })
+
+  it("leaves the user's own terminals as they were", () => {
+    const theirs = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+      searchProgramsOnPathOnly(env)
+      // A second program of ours, started by the first with what it had.
+      const next = { ...env }
+      searchProgramsOnPathOnly(next)
+      return usersEnvironment(next)
+    }
+    expect(theirs({ PATH: "a" })).toEqual({ PATH: "a" })
+    expect(theirs({ PATH: "a", NoDefaultCurrentDirectoryInExePath: "" })).toEqual({ PATH: "a", NoDefaultCurrentDirectoryInExePath: "" })
   })
 })

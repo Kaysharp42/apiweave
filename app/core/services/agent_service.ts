@@ -16,7 +16,7 @@ import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import { BUILTIN_AGENTS, DEFAULT_AGENT_KEY } from "@shared/agents/builtin-agents"
 import { AgentDefinitionSchema } from "@shared/zod-schemas/AgentDefinitionSchema"
 import { detectAgents } from "../agents/agent_detection"
-import { cmdWouldInterpret, ptyArgs, resolveExecutable, spawnCommandFor } from "../agents/executable"
+import { cmdWouldInterpret, isBatchShim, ptyArgs, resolveExecutable, searchProgramsOnPathOnly, spawnCommandFor } from "../agents/executable"
 import {
   LAUNCHER_SCRATCH,
   launchInExternalTerminal,
@@ -866,7 +866,10 @@ export class AgentService {
     }
     // Also read by the stdio launcher, so that an agent connected through its own
     // config is the same client to the branch guard as the one bound at launch.
-    return { ...launchers, ...prepared.env, APIWEAVE_SESSION_ID: sessionId }
+    const env = { ...launchers, ...prepared.env, APIWEAVE_SESSION_ID: sessionId }
+    // A batch shim, as npm installs an agent, starts `node` by its name in the project folder.
+    if (isBatchShim(prepared.executablePath)) searchProgramsOnPathOnly(env)
+    return env
   }
 
   /**
