@@ -32,12 +32,11 @@ import {
   writeAgentMcpConfig,
   type SessionLauncher,
 } from "../agents/mcp_config"
-import type { AgentRun, McpEntries } from "../agents/mcp_ask"
+import type { AgentRun, CodexEntry } from "../agents/mcp_ask"
 import {
   decideMcpWiring,
   type LauncherLookup,
   type McpWiring,
-  type OwnEntry,
 } from "../agents/mcp_wiring"
 import {
   BRIEFING_SCRATCH,
@@ -79,8 +78,8 @@ export interface AgentEnvironment {
   readonly getMcpConfig: () => McpClientConfig | null
   /** How to run APIWeave's stdio launcher for an agent started in `cwd`, or what is missing for it. */
   readonly getMcpLauncher?: (cwd: string) => Promise<LauncherLookup | null>
-  /** What the agent's own settings hold under `apiweave`: asked of Codex, read from OpenCode's user config. */
-  readonly mcpEntries?: McpEntries
+  /** Asks Codex what its own settings hold under `apiweave`. */
+  readonly codexEntry?: CodexEntry
   /** The workspace's open and main branch, or null when it has no version history. */
   readonly openBranches?: (workspaceId: string) => { readonly open: string; readonly main: string } | null
   /** Told the branch a launched session's briefing names, so that the branch guard holds the agent to it. */
@@ -631,11 +630,9 @@ export class AgentService {
   /**
    * Reclaim scratch files left behind by a previous run of the app.
    *
-   * Both kinds hold a secret. The MCP config carries a bearer token good for
-   * every whitelisted MCP tool; the POSIX launcher script carries an `export`
-   * line for every variable in the agent's definition, which is where a user
-   * puts an API key. Neither has an owner once the process that wrote it is
-   * gone, so a crash or a hard quit used to leave them in userData for ever.
+   * They can hold secrets: the POSIX launcher script carries an `export` line
+   * for every variable in the agent's definition, which is where a user puts an
+   * API key. None has an owner once the process that wrote it is gone.
    *
    * Safe to call only before this run has written any of its own, which is why
    * it is idempotent and why the launch path calls it through
@@ -731,31 +728,22 @@ export class AgentService {
     )
     if (!wired || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
 
-    const entries = this.environment.mcpEntries
-    const openCode = Object.keys(definition.configEnv).length > 0 || /^opencode/i.test(path.basename(definition.detectCmd))
-    let own: OwnEntry = null
-    if (definition.mcpConfigArgs.some((argument) => argument.includes("mcp_servers.apiweave."))) {
-      own = (await entries?.codex(run)) ?? null
-    } else if (openCode) {
-      own = entries?.openCodeUserCommand(run.env) === true ? "stdio" : null
-    }
-
     const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
     const rewritten = forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, { command: "", args: [], env: {} })
+    // Each is filled in one place only: {url} in arguments, {token} in variables.
+    const namesToken =
+      rewritten.args.some((value) => value.includes("{url}")) || Object.values(rewritten.env).some((value) => value.includes("{token}"))
+    const takesAddress = takesAddressInArgs(definition.mcpConfigArgs)
+    const lays = !namesToken && launcher !== null && !("missing" in launcher)
     const wiring = decideMcpWiring({
-      openCode,
-      own,
+      // Only Codex merges what it is given into an entry of its own, and only a launcher is given.
+      own: lays && takesAddress ? ((await this.environment.codexEntry?.(run)) ?? null) : null,
       launcher,
-      namesToken: [...rewritten.args, ...Object.values(rewritten.env)].some((value) => /\{url\}|\{token\}/.test(value)),
+      namesToken,
       cmdWouldRead:
-        mode === "external" &&
-        process.platform === "win32" &&
-        takesAddressInArgs(definition.mcpConfigArgs) &&
-        launcher !== null &&
-        !("missing" in launcher) &&
-        [launcher.command, ...launcher.args].some(cmdWouldInterpret),
+        lays && takesAddress && mode === "external" && process.platform === "win32" && [launcher.command, ...launcher.args].some(cmdWouldInterpret),
     })
-    if ((wiring.kind === "token" || wiring.kind === "none") && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
+    if (wiring.kind !== "launcher" && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
     return wiring
   }
 
@@ -1190,7 +1178,7 @@ export class AgentService {
   private sessionMcp(prepared: PreparedLaunch, sessionId: string): SessionMcp | null {
     const config = this.environment.getMcpConfig()
     const wiring = prepared.mcp
-    if (config === null || wiring.kind === "own" || wiring.kind === "none") return null
+    if (config === null || wiring.kind === "none") return null
     return {
       // Who the agent is to the branch guard, across the MCP sessions the app drops.
       config: { ...config, url: `${config.url}?client=${sessionId}` },
@@ -1208,7 +1196,7 @@ export class AgentService {
    * The file is written by whichever half's own templates name it: the argv
    * half here for a `--mcp-config {path}`, the env half in
    * {@link mcpEnvFor} for a settings-file variable. An agent whose templates
-   * name neither (Codex takes the URL and a token-variable *name* in argv)
+   * name neither (Codex takes its server as settings in argv)
    * gets no file at all — scratch with no reader is still scratch to keep
    * honest.
    */
@@ -1228,16 +1216,16 @@ export class AgentService {
     // the first had already been handed — and left a live bearer token on disk
     // with no owner to delete it.
     const configPath = args.some((argument) => argument.includes("{path}"))
-      ? writeAgentMcpConfig(this.environment.agentFilesDir, config, sessionId, definition.mcpConfigFormat, launcher)
+      ? writeAgentMcpConfig(this.environment.agentFilesDir, sessionId, launcher)
       : ""
     return renderMcpConfigArgs(args, configPath, config)
   }
 
   /**
-   * The environment half of the MCP wiring — the token for agents whose argv
-   * names a token *variable*, and the config file's path for agents that take
-   * their MCP servers from a settings file named by a variable (Gemini) rather
-   * than a flag.
+   * The environment half of the MCP wiring — the config file's path for agents
+   * that take their MCP servers from a settings file named by a variable
+   * (Gemini) rather than a flag, and the token where a custom agent's own
+   * variables name it.
    *
    * Merged under `prepared.env` by {@link envFor}, for the same anti-spoof
    * reason the launcher-config carrier is: these templates are user-editable.
@@ -1255,7 +1243,7 @@ export class AgentService {
     const env =
       launcher === null ? definition.mcpConfigEnv : forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, launcher).env
     const configPath = Object.values(env).some((value) => value.includes("{path}"))
-      ? writeAgentMcpConfig(this.environment.agentFilesDir, config, sessionId, definition.mcpConfigFormat, launcher)
+      ? writeAgentMcpConfig(this.environment.agentFilesDir, sessionId, launcher)
       : ""
     return renderMcpConfigEnv(env, configPath, config)
   }
@@ -1281,7 +1269,7 @@ export class AgentService {
   }
 }
 
-/** What one session is wired with: the launcher to run when there is one, else the address and token. */
+/** What one session's templates are filled from: the launcher, or what the agent's own settings name. */
 interface SessionMcp {
   readonly config: McpClientConfig
   readonly launcher: SessionLauncher | null
@@ -1328,7 +1316,7 @@ interface PreparedLaunch {
 
 /** The session as the launch answers it, with what its person is told. */
 function noted(session: AgentSession, { mcp }: PreparedLaunch): AgentSession {
-  return (mcp.kind === "token" || mcp.kind === "none") && mcp.notice !== null ? { ...session, notice: mcp.notice } : session
+  return mcp.kind !== "launcher" && mcp.notice !== null ? { ...session, notice: mcp.notice } : session
 }
 
 function clampDimension(value: number, minimum: number): number {
@@ -1350,7 +1338,6 @@ function toDefinition(stored: AgentDefinition): AgentDefinition {
     promptFlag: stored.promptFlag ?? null,
     mcpConfigArgs: stored.mcpConfigArgs,
     mcpConfigEnv: stored.mcpConfigEnv,
-    mcpConfigFormat: stored.mcpConfigFormat,
     briefingArgs: stored.briefingArgs,
     configEnv: stored.configEnv,
     unsupportedPlatforms: stored.unsupportedPlatforms,

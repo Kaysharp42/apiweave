@@ -53,7 +53,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // prompt and would leave the agent without its tool instructions.
     briefingArgs: ["--append-system-prompt-file", "{path}"],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     configEnv: {},
     // Confirmed against CLI 2.1.233. `--session-id <uuid>` names the
     // conversation at launch — "must be a valid UUID", which is why the id is
@@ -78,20 +77,12 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     promptFlag: null,
     // Confirmed against codex-rs config source (config_override.rs,
     // mcp_types.rs) and the official MCP docs, Aug 2026. `-c key=value` applies
-    // dotted-path TOML overrides on top of the user's config, and a value that
-    // fails to parse as TOML falls back to a raw string — so the URL rides
-    // unquoted, the one form that survives `cmd.exe` untouched. The token
-    // travels by variable: `bearer_token_env_var` names it, `mcpConfigEnv`
-    // sets its value, and neither the token nor quotes ever appear in argv.
+    // dotted-path TOML overrides on top of the user's config. The launch turns
+    // this setting into the launcher's (`forLauncher`), so it stands for "this
+    // CLI takes its server as `-c` settings"; `{url}` is never filled in here.
     // `-c` is a global clap flag, so it parses after `resume <id>` too.
-    mcpConfigArgs: [
-      "-c",
-      "mcp_servers.apiweave.url={url}",
-      "-c",
-      "mcp_servers.apiweave.bearer_token_env_var=APIWEAVE_MCP_TOKEN",
-    ],
-    mcpConfigEnv: { APIWEAVE_MCP_TOKEN: "{token}" },
-    mcpConfigFormat: "claude",
+    mcpConfigArgs: ["-c", "mcp_servers.apiweave.url={url}"],
+    mcpConfigEnv: {},
     // No briefing carrier exists. `model_instructions_file` REPLACES Codex's
     // own instructions (source: "users are STRONGLY DISCOURAGED"), which is
     // the replace-not-append trap; `developer_instructions` is inline text,
@@ -140,7 +131,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // session state along with the config.
     mcpConfigArgs: [],
     mcpConfigEnv: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" },
-    mcpConfigFormat: "claude",
     // No briefing carrier: standing context is hierarchical GEMINI.md read
     // from the working directory upward — the user's repository — or a global
     // file shared by every gemini session on the machine.
@@ -174,7 +164,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     promptFlag: null,
     mcpConfigArgs: [],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: [],
     // Confirmed against opencode 1.18.21. OpenCode has no flag for either
     // half — no `--mcp-config`, no system-prompt flag (`-c` is `--continue`) —
@@ -220,7 +209,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // `.cursor/rules`, both repository files.
     mcpConfigArgs: [],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: [],
     configEnv: {},
     // `--resume <chatId>` is confirmed in Cursor's CLI docs, and is recorded
@@ -262,7 +250,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // briefing is: facts, not instructions about instructions.
     mcpConfigArgs: [],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: ["--read", "{path}"],
     configEnv: {},
     // Aider has no session id, and this is the one entry where that is a
@@ -305,7 +292,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // user's, not ours to write.
     mcpConfigArgs: ["--additional-mcp-config", "@{path}"],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: [],
     configEnv: {},
     // `--session-id=<uuid>` "starts new sessions with a specific UUID" as well
@@ -331,14 +317,11 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // Confirmed in qwen-code source (config.ts, mcp-client.ts), Aug 2026:
     // `--mcp-config` is a Qwen addition upstream gemini-cli does not have
     // (v0.16+), never gated behind approval, and takes a file or inline JSON.
-    // The file must be Qwen's field-based shape — its Claude normalization is
-    // applied to `.mcp.json` files only, so the Claude shape here would connect
-    // with the SSE transport — which is what `mcpConfigFormat: "qwen"`
-    // selects. `--append-system-prompt` exists (v0.13+) but takes literal
+    // The launcher is a stdio entry, which it reads in the same shape as the
+    // others. `--append-system-prompt` exists (v0.13+) but takes literal
     // text, and text in argv is what the briefing-file rule forbids.
     mcpConfigArgs: ["--mcp-config", "{path}"],
     mcpConfigEnv: {},
-    mcpConfigFormat: "qwen",
     briefingArgs: [],
     configEnv: {},
     // `--session-id <uuid>` is validated as a UUID and refuses an id that
@@ -371,7 +354,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // a provider entry in that same global file.
     mcpConfigArgs: [],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: [],
     configEnv: {},
     // No way to assign an id, so this is a scan — and the thing it scans for is
@@ -404,7 +386,6 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
     // briefing file rides as-is, no text in argv.
     mcpConfigArgs: [],
     mcpConfigEnv: {},
-    mcpConfigFormat: "claude",
     briefingArgs: ["--append-system-prompt", "{path}"],
     configEnv: {},
     // Confirmed in pi's args.ts, Aug 2026 — this entry shipped before the

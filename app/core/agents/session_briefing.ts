@@ -129,7 +129,7 @@ The same ids are in your environment, as \`APIWEAVE_WORKSPACE_ID\` and
 It lives in APIWeave's own database. ${
     context.mcpWired
       ? "The `apiweave` MCP server is already connected to this session, and it is the only way to read or change one."
-      : "This session was launched without APIWeave's MCP server, so the workflow tools are absent: you cannot read or change one — say so if the user asks you to, rather than editing files and hoping."
+      : "APIWeave gave you no MCP server in this session. Unless your own settings connect one, the workflow tools are absent and you cannot read or change a workflow: say so if the user asks you to, rather than editing files and hoping."
   }
 The folder above is the user's own code: read it to learn what the API under
 test actually does, but do not go looking for the workflow in it.

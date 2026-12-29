@@ -170,7 +170,7 @@ token. If it may have leaked, choose **Regenerate token…** in the MCP settings
 the old token stops working at once and open MCP sessions are closed. A client
 configured with the stdio launcher reads the new token from the user-data folder
 when it reconnects, and so does an agent launched from APIWeave. A direct HTTP
-config embeds the old one and must be updated, as does a launched agent that was
+config embeds the old one and must be updated, as must a custom agent that was
 [given the token itself](coding-agents.md#how-a-launched-agent-reaches-the-mcp-server).
 
 ## Authoring Guides

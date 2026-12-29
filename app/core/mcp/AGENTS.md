@@ -9,7 +9,7 @@ An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to lo
 - Read and export tools redact persisted secrets in the response.
 - Layout is mandatory for agents: it runs once after the edits, through `workflows_layout` or `pendingLayouts.ts` two minutes later, and has no opt-out.
 - The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused, and on Linux so is another user's connection (`../web/peer_user.ts`, asked only once the token is right).
-- Agents APIWeave launches are given the stdio launcher, not the token: see `../agents/mcp_wiring.ts` for when they are not.
+- Agents APIWeave launches are given the stdio launcher or no server, never the token. Only a custom agent that names `{url}` or `{token}` is given them: see `../agents/mcp_wiring.ts`.
 
 ## Branches
 
@@ -40,7 +40,7 @@ This writes other applications' configs, so it happens only on a click, and only
 - `mcp:listAgentConnections`, `connectAgent` and `disconnectAgent` stay off the router behind `requireTrustedSender`: no MCP client may edit another app's files.
 - Claude Code and Codex are written only through `claude mcp` and `codex mcp`. Read their files, never write them: `~/.claude.json` is live state, and no TOML editor preserves comments.
 - Edit the JSON clients in place with `jsonc-parser`'s `modify`. Re-serializing would destroy the user's comments.
-- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks Codex what it would load (`../agents/mcp_ask.ts`), and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild an agent's search for settings files. OpenCode is not asked: it works its settings out anew at each start and lays a project's over the launch's, so it is never given the token.
+- Codex and OpenCode merge a launch's `apiweave` entry into one of the same name in their own settings, and Codex rejects an entry with both `url` and `command`. `AgentService` therefore asks Codex what it would load (`../agents/mcp_ask.ts`), and `../agents/mcp_wiring.ts` decides what the launch is given and what the person is told. Do not rebuild an agent's search for settings files. OpenCode is not asked: it works its settings out anew at each start and lays a project's over the launch's. Never hand a known agent the address or the token: a project's settings take part in how it reaches a server. `agent_service.test.ts` holds a row for each known agent.
 
 ## Checking a change
 

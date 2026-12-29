@@ -8,64 +8,44 @@ export type LauncherCommand = Pick<SessionLauncher, "command" | "args">
 export type LauncherLookup = LauncherCommand | { readonly missing: "node" | "launcher" }
 
 /**
- * What the agent's own settings hold under `apiweave`, as far as it can be said:
- * `off` when the entry is switched off, `unanswered` when the agent did not say,
- * `profile` when it cannot be asked.
+ * Why the launcher cannot be laid over the `apiweave` entry in Codex's own settings: it has an
+ * address, it is switched off, Codex did not say, or a profile cannot be asked about. Null where
+ * nothing stands in the way, with no entry or one that has a command.
  */
-export type OwnEntry = "url" | "stdio" | "off" | null | "unanswered" | "profile"
+export type OwnEntry = "url" | "off" | "unanswered" | "profile" | null
 
 /**
- * How one launch is wired to the MCP server. `own`: the entry in the agent's own
- * settings serves. `notice`: what the person who launched it is told.
+ * How one launch is wired to the MCP server. `named`: the agent's own settings ask for the address
+ * or the token by name, the one case in which a launch hands either on. `notice`: what the person
+ * who launched it is told.
  */
 export type McpWiring =
   | { readonly kind: "launcher"; readonly launcher: LauncherCommand }
-  | { readonly kind: "token"; readonly notice: string | null }
-  | { readonly kind: "own" }
+  | { readonly kind: "named"; readonly notice: string }
   | { readonly kind: "none"; readonly notice: string | null }
 
 export interface WiringInput {
   readonly own: OwnEntry
   /** Null where the app has no launcher to offer at all. */
   readonly launcher: LauncherLookup | null
-  /** The definition's own templates name the address or the token, launcher or not. */
+  /** The definition's own templates name the address or the token. */
   readonly namesToken: boolean
   /** The launcher's path would go through cmd.exe in an external terminal, which would read something into it. */
   readonly cmdWouldRead: boolean
-  /**
-   * OpenCode lays a project's settings over what a launch gives it, and works
-   * them out anew at each start. So it is never given the token.
-   */
-  readonly openCode: boolean
 }
 
-/** The one place that says why an agent was not given the launcher. */
-export function decideMcpWiring(input: WiringInput): McpWiring {
-  const { own, launcher } = input
-  if (own === "profile") {
-    return none(`did not give this agent its MCP server because Codex cannot be asked what a profile holds; connect Codex under Settings → MCP server, then launch it again.`)
+/**
+ * The one place that says what a launch is given: the launcher, or nothing and why. A project's own
+ * settings take part in how an agent reaches a server, so no agent is handed the token unasked.
+ */
+export function decideMcpWiring({ own, launcher, namesToken, cmdWouldRead }: WiringInput): McpWiring {
+  if (namesToken) {
+    return { kind: "named", notice: `${appName()} gave this agent the server's address or token in place of the launcher, because its command settings name {url} or {token}; remove them to use the launcher.` }
   }
-  if (own === "unanswered") {
-    return none(`did not give this agent its MCP server because Codex did not say what its settings hold; check that "codex mcp get apiweave" runs in this folder, then launch it again.`)
-  }
-  if (own === "off") {
-    return none(`did not give this agent its MCP server because the apiweave entry in Codex's settings is switched off; switch it on or remove it, then launch it again.`)
-  }
-  const reason = whyNotTheLauncher(input)
-  if (reason === null && launcher !== null && !("missing" in launcher)) return { kind: "launcher", launcher }
-  // Codex and OpenCode cannot load an address laid over an entry that has a command.
-  if (own === "stdio") return { kind: "own" }
-  if (input.openCode) {
-    return reason === null ? { kind: "none", notice: null } : none(`did not give this agent its MCP server because ${reason}.`)
-  }
-  return { kind: "token", notice: reason === null ? null : `${appName()} gave this agent the MCP token itself because ${reason}.` }
-}
-
-function whyNotTheLauncher({ own, launcher, namesToken, cmdWouldRead }: WiringInput): string | null {
-  if (namesToken) return "its command settings name {url} or {token}; remove them to use the launcher"
-  if (own === "url") return "its own settings have an apiweave entry with an address; remove that entry to use the launcher"
-  if (launcher !== null && "missing" in launcher) return MISSING[launcher.missing]
-  return cmdWouldRead ? "Windows would read part of the launcher's path as a command; launch it in the embedded terminal" : null
+  if (launcher === null) return { kind: "none", notice: null }
+  if ("missing" in launcher) return none(MISSING[launcher.missing])
+  if (own !== null) return none(OWN[own])
+  return cmdWouldRead ? none("Windows would read part of the launcher's path as a command; launch it in the embedded terminal") : { kind: "launcher", launcher }
 }
 
 const MISSING = {
@@ -73,6 +53,13 @@ const MISSING = {
   launcher: "the launcher could not be installed; restart the app, and see its log if it happens again",
 }
 
-function none(rest: string): McpWiring {
-  return { kind: "none", notice: `${appName()} ${rest}` }
+const OWN = {
+  url: "the apiweave entry in Codex's settings has an address; remove that entry, then launch it again",
+  off: "the apiweave entry in Codex's settings is switched off; switch it on or remove it, then launch it again",
+  unanswered: `Codex did not say what its settings hold; check that "codex mcp get apiweave" runs in this folder, then launch it again`,
+  profile: "Codex cannot be asked what a profile holds; connect Codex under Settings → MCP server, then launch it again",
+}
+
+function none(reason: string): McpWiring {
+  return { kind: "none", notice: `${appName()} did not give this agent its MCP server because ${reason}.` }
 }
