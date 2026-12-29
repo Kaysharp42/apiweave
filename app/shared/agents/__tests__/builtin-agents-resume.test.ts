@@ -168,15 +168,15 @@ describe("built-in agent definitions", () => {
   /**
    * Each of these is a claim about another CLI's surface, pinned so a refactor
    * of the roster cannot silently change what a launch hands over: Codex's
-   * argv carries the URL and a token-variable *name*; Gemini's file travels by
-   * variable because it has no flag; Copilot's `@` prefix is the file form of
+   * argv carries the URL and a token-variable *name*; Gemini takes nothing,
+   * because it skips a file that root does not own; Copilot's `@` prefix is the file form of
    * a per-session flag; Qwen's flag takes its own file shape, never the
    * Claude one.
    */
   it("ships the confirmed mcp carriers exactly", () => {
     expect(findBuiltinAgent("codex")?.mcpConfigArgs).toEqual(["-c", "mcp_servers.apiweave.url={url}"])
     expect(findBuiltinAgent("codex")?.mcpConfigEnv).toEqual({})
-    expect(findBuiltinAgent("gemini")?.mcpConfigEnv).toEqual({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" })
+    expect(findBuiltinAgent("gemini")?.mcpConfigEnv).toEqual({})
     expect(findBuiltinAgent("copilot")?.mcpConfigArgs).toEqual(["--additional-mcp-config", "@{path}"])
     expect(findBuiltinAgent("qwen")?.mcpConfigArgs).toEqual(["--mcp-config", "{path}"])
   })

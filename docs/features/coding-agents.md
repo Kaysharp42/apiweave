@@ -1,6 +1,6 @@
 # Coding Agents
 
-*Run a coding-agent CLI you already have installed (Claude Code, Codex CLI, Gemini CLI, OpenCode and others) beside the canvas, already connected to APIWeave's MCP server and told which workflow it is working on. For anyone who wants an agent to build or fix workflows while they watch the canvas.*
+*Run a coding-agent CLI you already have installed (Claude Code, Codex CLI, OpenCode and others) beside the canvas, already connected to APIWeave's MCP server and told which workflow it is working on. For anyone who wants an agent to build or fix workflows while they watch the canvas.*
 
 ## Prerequisites
 
@@ -32,7 +32,7 @@ The roster ships with ten agents. What each one gets depends on what its CLI can
 | --- | --- | --- | --- | --- |
 | Claude Code | `claude` | Yes | Yes | Yes |
 | Codex CLI | `codex` | Yes | No | Yes, once it has printed its session id |
-| Gemini CLI | `gemini` | Yes | No | Yes |
+| Gemini CLI | `gemini` | Yes, once [its own settings name the server](#gemini-cli) | No | Yes |
 | OpenCode | `opencode` | Yes | Yes | Yes, once it has printed its session id |
 | Cursor Agent | `cursor-agent` | No | No | No |
 | Aider | `aider` | No (no MCP client) | Yes | No |
@@ -63,6 +63,10 @@ APIWeave asks Codex what its settings hold in the folder and environment of the 
 - A custom Codex agent's command names a profile (`--profile` or `-p`), because Codex cannot be asked what a profile holds. An entry you connected under **Settings → MCP server** still applies.
 
 The launch itself goes ahead in all of these cases.
+
+### Gemini CLI
+
+Gemini CLI takes an MCP server from its own settings files only, not for one session. Add the entry from **Settings → MCP server → Manual setup** to `~/.gemini/settings.json` once. Sessions that APIWeave starts then use it, in folders that you trust. Until the entry is there, Gemini CLI starts without APIWeave's tools, and APIWeave says so.
 
 OpenCode lays a project's settings over what a launch gives it. An `apiweave` entry in a project's OpenCode settings therefore takes the place of the launcher, and APIWeave does not say so.
 

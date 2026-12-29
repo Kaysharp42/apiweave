@@ -79,10 +79,9 @@ When you launch a coding agent from APIWeave (see [Coding Agents](../features/co
 | `APIWEAVE_WORKSPACE_ID` | Every agent | The id of the workspace the agent was launched from. |
 | `APIWEAVE_WORKFLOW_ID` | An agent launched on a workflow | The workflow's id. |
 | `APIWEAVE_PROJECT_ID` | An agent launched on a project | The project's id. |
-| `GEMINI_CLI_SYSTEM_SETTINGS_PATH` | Gemini CLI, while the MCP server is on | Path to a per-session settings file that names the MCP launcher. |
 | `OPENCODE_CONFIG` | OpenCode | Path to a per-session config file that names the MCP launcher and the session briefing. |
 
-The files those variables name are per-session scratch files in the app's user data folder, deleted when the session ends.
+The file that variable names is a per-session scratch file in the app's user data folder, deleted when the session ends.
 
 ## Common Mistakes
 
