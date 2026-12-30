@@ -63,6 +63,9 @@ export function trustedCaCertificates(config: Pick<NetworkConfig, "ca" | "useSys
     : undefined
 }
 
+/** How long before the time a server announces undici closes a kept connection. Its default, named because the wait before a send follows it. */
+export const KEEP_ALIVE_THRESHOLD_MS = 2000
+
 /**
  * The dispatchers (connection pools) for one {@link NetworkConfig}: one per
  * client certificate and TLS-verification choice, created on first use and
@@ -78,12 +81,15 @@ export class NetworkDispatchers {
     this.ca = trustedCaCertificates(config)
   }
 
-  /** The dispatcher for a request to `url`, or undefined for undici's global agent. */
-  public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
+  /**
+   * The dispatcher for a request to `url`. Always one of these: without one a
+   * request goes over whichever connections the process set up first, Node's
+   * own or those of another copy of undici.
+   */
+  public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher {
     const verify = this.verify(rejectUnauthorized)
     const certificates = this.config.clientCertificates ?? []
     const index = certificates.findIndex((certificate) => hostMatches(certificate.host, url))
-    if (index < 0 && verify && !this.config.proxy && !this.ca) return undefined
     const key = `${index}:${verify}`
     let agent = this.agents.get(key)
     if (!agent) {
@@ -95,6 +101,12 @@ export class NetworkDispatchers {
 
   public async close(): Promise<void> {
     await Promise.all([...this.agents.values()].map((agent) => agent.close()))
+    this.agents.clear()
+  }
+
+  /** Cuts the connections, also those with a request on them. */
+  public async destroy(): Promise<void> {
+    await Promise.all([...this.agents.values()].map((agent) => agent.destroy()))
     this.agents.clear()
   }
 
@@ -137,11 +149,16 @@ export class NetworkDispatchers {
 
   private createAgent(certificate: ClientCertificate | undefined, rejectUnauthorized: boolean): Dispatcher {
     const tlsOptions = this.tlsOptions(certificate, rejectUnauthorized)
-    if (!this.config.proxy) return new Agent({ connect: tlsOptions })
+    const kept = { keepAliveTimeoutThreshold: KEEP_ALIVE_THRESHOLD_MS }
+    if (!this.config.proxy) {
+      // With nothing set, no TLS options either: Node's own (NODE_TLS_REJECT_UNAUTHORIZED) then count, as for any program.
+      return new Agent(certificate === undefined && rejectUnauthorized && this.ca === undefined ? kept : { ...kept, connect: tlsOptions })
+    }
     // Explicit values for every proxy setting: undefined would make undici read
     // HTTP_PROXY/NO_PROXY from the app's own environment. The proxy itself is
     // always verified; `rejectUnauthorized: false` is about the target only.
     return new EnvHttpProxyAgent({
+      ...kept,
       httpProxy: this.config.proxy,
       httpsProxy: this.config.proxy,
       noProxy: this.config.noProxy ?? "",

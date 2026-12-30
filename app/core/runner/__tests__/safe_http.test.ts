@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest"
+import fs from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { setTimeout as sleep } from "node:timers/promises"
+import { Worker } from "node:worker_threads"
+import { describe, expect, it, vi } from "vitest"
 import { SafeHttp, SafeUrlError, MAX_REDIRECT_HOPS, describeNetworkError, isHttpsUpgrade } from "../safe_http"
-import { Headers, Response, type RequestInit } from "undici"
+import { Headers, MockAgent, Response, getGlobalDispatcher, setGlobalDispatcher, type RequestInit } from "undici"
 import { startServer } from "./auth_test_servers"
 import { iterateSseEvents } from "../streams/sse"
+import { WebsocketAdapter } from "../streams/websocket"
 
 const http = new SafeHttp()
 
@@ -97,11 +103,9 @@ describe("SafeHttp.checkRedirectAllowed", () => {
 
 describe("SafeHttp.safeFetch (no real network)", () => {
   it("happy path: original URL/hostname reaches the fetch impl untouched", async () => {
-    let capturedInit: RequestInit | undefined
     let capturedUrl: string | undefined
-    const fetchImpl = async (url: string, init: RequestInit): Promise<Response> => {
+    const fetchImpl = async (url: string): Promise<Response> => {
       capturedUrl = url
-      capturedInit = init
       return new Response("ok", { status: 200 }) as unknown as Response
     }
     const client = new SafeHttp({ fetchImpl: fetchImpl as never })
@@ -109,20 +113,18 @@ describe("SafeHttp.safeFetch (no real network)", () => {
     expect(res.status).toBe(200)
     expect(await res.text()).toBe("ok")
     expect(capturedUrl).toBe("https://example.com/")
-    // No dispatcher override unless the caller opted out of TLS verification,
-    // so requests ride undici's pooled global agent.
-    expect(capturedInit!.dispatcher).toBeUndefined()
   })
 
-  it("rejectUnauthorized=false installs a dispatcher for the self-signed opt-out", async () => {
-    let capturedInit: RequestInit | undefined
+  it("rejectUnauthorized=false installs a dispatcher of its own for the self-signed opt-out", async () => {
+    const dispatchers: unknown[] = []
     const fetchImpl = async (_url: string, init: RequestInit): Promise<Response> => {
-      capturedInit = init
+      dispatchers.push(init.dispatcher)
       return new Response("ok", { status: 200 }) as unknown as Response
     }
     const client = new SafeHttp({ fetchImpl: fetchImpl as never })
+    await client.safeFetch("https://self-signed.test/")
     await client.safeFetch("https://self-signed.test/", {}, { rejectUnauthorized: false })
-    expect(capturedInit!.dispatcher).toBeDefined()
+    expect(dispatchers[1]).not.toBe(dispatchers[0])
   })
 
   it("redirect to a non-http(s) target is refused mid-chain", async () => {
@@ -352,6 +354,126 @@ describe("a failure after a redirect", () => {
     } finally {
       await first.close()
       await cuts.close()
+    }
+  })
+})
+
+// A server with an event loop of its own: it closes a kept connection while this one is busy.
+const CLOSES_AFTER_ANSWERING = `
+const net = require("node:net")
+const { createHash } = require("node:crypto")
+const { parentPort } = require("node:worker_threads")
+net.createServer((socket) => {
+  socket.on("error", () => {})
+  socket.on("data", (data) => {
+    if (!String(data).includes(" HTTP/1.1")) return
+    parentPort.postMessage("request")
+    const key = /sec-websocket-key: (\\S+)/i.exec(String(data))
+    if (key) {
+      const accept = createHash("sha1").update(key[1] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64")
+      socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n")
+      return
+    }
+    socket.write("HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\n\\r\\nok")
+    setTimeout(() => socket.end(), 100)
+  })
+}).listen(0, "127.0.0.1", function () { parentPort.postMessage(this.address().port) })
+`
+
+// The clock that the wait reads, moved on rather than holding the tests for that long. It never goes back.
+let ahead = 0
+const now = performance.now.bind(performance)
+vi.spyOn(performance, "now").mockImplementation(() => now() + ahead)
+
+/** Runs `use` with a server whose connection the client still holds when the server has closed it. */
+async function afterABusyStretch(use: (client: SafeHttp, url: string, requests: () => number) => Promise<void>): Promise<void> {
+  const server = new Worker(CLOSES_AFTER_ANSWERING, { eval: true })
+  let requests = 0
+  const port = await new Promise<number>((resolve) => {
+    server.on("message", (message: number | string) => (typeof message === "number" ? resolve(message) : (requests += 1)))
+  })
+  const client = new SafeHttp()
+  const url = `http://127.0.0.1:${port}/`
+  try {
+    await (await client.safeFetch(url, { method: "POST", body: "x" })).text()
+    await sleep(20)
+    // Busy in an I/O callback: what follows runs before the loop reads its sockets again.
+    await new Promise<void>((resolve) => {
+      fs.stat(".", () => {
+        for (const until = Date.now() + 300; Date.now() < until; );
+        ahead += 1100
+        resolve()
+      })
+    })
+    await use(client, url, () => requests)
+  } finally {
+    await client.destroy()
+    await server.terminate()
+  }
+}
+
+describe("SafeHttp's connections", () => {
+  it("does not send on a kept connection that the server closed while the program was busy, and sends once", async () => {
+    await afterABusyStretch(async (client, url, requests) => {
+      const second = await client.safeFetch(url, { method: "POST", body: "x" })
+      expect(await second.text()).toBe("ok")
+      await expect.poll(requests).toBe(2)
+    })
+  })
+
+  it("does not open a WebSocket on one either", async () => {
+    await afterABusyStretch(async (client, url) => {
+      const socket = new WebsocketAdapter({
+        url: url.replace("http", "ws"), headers: {}, signal: new AbortController().signal, timeoutMs: 3000,
+        dispatcher: client.dispatcherFor(url, true), subprotocols: [], messages: [],
+      })
+      await expect(socket.open()).resolves.toBeUndefined()
+      await socket.close()
+    })
+  })
+
+  it("wait only when the loop is not known to have read its sockets for a second", async () => {
+    let turned = false
+    const sawTurn: boolean[] = []
+    const client = new SafeHttp({
+      fetchImpl: (async () => {
+        sawTurn.push(turned)
+        return new Response("ok")
+      }) as never,
+    })
+    const send = async (): Promise<void> => {
+      await sleep(5)
+      turned = false
+      setImmediate(() => (turned = true))
+      await client.safeFetch("http://localhost/")
+    }
+    await send()
+    await send()
+    // The look that the second send started has to be over, or it would see the new time.
+    await sleep(5)
+    ahead += 1100
+    await send()
+    expect(sawTurn.slice(1)).toEqual([false, true])
+  })
+
+  it("are its own, never the ones that the process shares", async () => {
+    const server = createServer((_request, response) => response.end("ok"))
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    const shared = getGlobalDispatcher()
+    const refusing = new MockAgent()
+    refusing.disableNetConnect()
+    setGlobalDispatcher(refusing)
+    const client = new SafeHttp()
+    try {
+      await expect(client.safeFetch(url).then((response) => response.text())).resolves.toBe("ok")
+      // Also with the wrapper that records what was sent.
+      await expect(client.safeFetch(url, {}, { onSend: () => undefined }).then((response) => response.text())).resolves.toBe("ok")
+    } finally {
+      setGlobalDispatcher(shared)
+      await client.close()
+      server.closeAllConnections()
+      server.close()
     }
   })
 })

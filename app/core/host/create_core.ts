@@ -548,6 +548,6 @@ export function createCore(options: CoreOptions) {
 
   return {
     workspaces, collections, workflows, workspaceGit, agents, agentGuard, agentRunApprovals, scopeResolver, clock, runEvents, scheduler, pendingLayouts, browsersDir, browserLaunch,
-    networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync, secrets: secretService,
+    networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync, secrets: secretService, http,
   }
 }

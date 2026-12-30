@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer"
 import { setTimeout as sleep } from "node:timers/promises"
 import { WebSocket, type Dispatcher } from "undici"
-import { describeNetworkError } from "../safe_http"
+import { describeNetworkError, seeClosedConnections } from "../safe_http"
 import {
   STREAM_MAX_CAPTURE_BYTES,
   StreamHandshakeError,
@@ -26,7 +26,7 @@ export interface WebsocketAdapterOptions {
   /** Whole-connection deadline, handshake included. Zero: none. */
   readonly timeoutMs: number
   /** From `SafeHttp.dispatcherFor`: proxy, trusted CAs, client certificate, TLS verification. */
-  readonly dispatcher: Dispatcher | undefined
+  readonly dispatcher: Dispatcher
   readonly subprotocols?: readonly string[]
   /** Sent in order once the handshake completes. */
   readonly messages?: readonly WebsocketMessageToSend[]
@@ -59,6 +59,7 @@ export class WebsocketAdapter implements StreamAdapter {
   public constructor(private readonly options: WebsocketAdapterOptions) {}
 
   public async open(): Promise<void> {
+    await seeClosedConnections()
     await this.connect()
     await this.sendAll()
   }
@@ -112,7 +113,7 @@ export class WebsocketAdapter implements StreamAdapter {
       }
       const ws = new WebSocket(url, {
         ...(subprotocols && subprotocols.length > 0 ? { protocols: [...subprotocols] } : {}),
-        ...(dispatcher ? { dispatcher } : {}),
+        dispatcher,
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
       })
       ws.binaryType = "arraybuffer"
