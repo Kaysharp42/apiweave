@@ -593,9 +593,9 @@ browser, and a wildcard host entry is skipped there.
   client config because it starts APIWeave when it is not running, but the
   client runs it with your own `node`, which APIWeave does not install. Without
   Node.js, use the direct HTTP config, and start APIWeave before the client.
-- **Connect your agents covers six clients, at user level only.** It
-  configures Claude Code, Codex, OpenCode, Cursor, VS Code (default profile)
-  and Claude Desktop, and only when you click. It never writes a project's
+- **Connect your agents covers seven clients, at user level only.** It
+  configures Claude Code, Codex, Gemini CLI, OpenCode, Cursor, VS Code (default
+  profile) and Claude Desktop, and only when you click. It never writes a project's
   config. Other clients, other VS Code profiles and VS Code Insiders are set up
   by hand.
 - **Agent CLIs are yours to install.** APIWeave launches a local agent only

@@ -57,7 +57,7 @@ export function decideOwnSettingsWiring(launcher: LauncherLookup | null, there: 
   if ("missing" in launcher) return none(MISSING[launcher.missing])
   return there(launcher)
     ? { kind: "launcher", launcher }
-    : none("Gemini CLI takes one only from its own settings; first add the entry under Settings → MCP server → Manual setup to ~/.gemini/settings.json, then launch it again")
+    : none("Gemini CLI takes one only from its own settings; first connect Gemini CLI under Settings → MCP server → Connect your agents, then launch it again")
 }
 
 const MISSING = {

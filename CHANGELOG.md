@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
+
 ### Fixed
 
 - **The buttons of a page that could not be shown can be clicked.** The canvas lay over its **Try again** and **Reload**, and other pages could then not be opened either. The message now stands where the page would, and opening another page leaves it behind. For a part that did not load it offers **Reload**, and no **Try again**, which could not load it.
