@@ -24,6 +24,8 @@ interface PendingCall {
 }
 
 const RECONNECT_MS = 2_000;
+/** Once the sign-in was refused: it is rarely the host that changes its mind. */
+const REFUSED_RECONNECT_MS = 10_000;
 const CONNECTION_TOAST = "web-interface-connection";
 const RELOAD_TOAST = "web-interface-reload";
 
@@ -41,6 +43,7 @@ let restarted = false;
 let refused = false;
 let scriptsStopped = false;
 let trying = false;
+let nextAsk: ReturnType<typeof setTimeout> | undefined;
 
 /** The host was lost, and has not shown since that it is the one: the sign-in goes to nobody. */
 export const connectionLost = (): boolean => lost;
@@ -56,14 +59,26 @@ export function notConnected(): Error {
 }
 
 /**
- * Who holds the port now is not known, so the page takes no more code from it: the browser refuses
- * every script, worker and stylesheet from here on, and nothing in the page can lift that.
+ * Who holds the port now is not known, so the page loads nothing more from it: the browser refuses
+ * every script, worker, stylesheet, picture, font, medium, frame and manifest of it from here on, and
+ * nothing in the page can lift that. Not only for what they could run: a browser keeps the connection
+ * opened for any of them, and would use it again for what comes later, a new sign-in link too.
  */
 function stopLoadingScripts(): void {
   if (scriptsStopped) return;
   const rule = document.createElement("meta");
   rule.httpEquiv = "Content-Security-Policy";
-  rule.content = "script-src 'none'; worker-src 'none'; style-src 'unsafe-inline'";
+  rule.content = [
+    "script-src 'none'",
+    "worker-src 'none'",
+    "style-src 'unsafe-inline'",
+    // Without `'self'`: pictures from elsewhere and those the page makes still show.
+    "img-src https: data: blob:",
+    "font-src data:",
+    "media-src data: blob:",
+    "frame-src 'none'",
+    "manifest-src 'none'",
+  ].join("; ");
   document.head.append(rule);
   scriptsStopped = true;
 }
@@ -153,7 +168,7 @@ function showAsking(): void {
  */
 function lostText(told: string | null, failure?: ConnectionFailure): string {
   // A new link comes from the running app only. The page's own address may be answered by anything.
-  if (told === null) return `${appName()} no longer accepts this page's sign-in, so changes can't be saved. Open a new sign-in link from ${appName()} in another tab, then click Try again here.`;
+  if (told === null) return `${appName()} no longer accepts this page's sign-in, so changes can't be saved. Click Try again. If this message stays, open a new sign-in link from ${appName()} in another tab: this page then connects by itself.`;
   const back = told || "Open the web interface again from the tray.";
   if (restarted) return back;
   if (failure === "other") return `Something else answers at this address. ${back}`;
@@ -187,6 +202,14 @@ function askToConnect(hooks: ConnectionHooks, told: string | null, failure?: Con
   });
 }
 
+/** The host has shown that it is the one: the socket is opened again. */
+function comeBack(hooks: ConnectionHooks): void {
+  // The message of an ended sign-in says nothing true now, also if the socket then does not open.
+  if (refused) showAsking();
+  refused = false;
+  connect(hooks, true);
+}
+
 async function tryAgain(hooks: ConnectionHooks, told: string | null, shown?: ConnectionFailure): Promise<void> {
   if (socket !== null || trying) return;
   trying = true;
@@ -195,31 +218,37 @@ async function tryAgain(hooks: ConnectionHooks, told: string | null, shown?: Con
   // It fails where the browser has no Web Crypto.
   const answer = await proveHost().catch(() => "unchecked" as const);
   trying = false;
-  restarted = answer === "restarted";
-  refused = answer === "refused";
-  const asksByItself = told === null && !refused;
-  if (asksByItself) showAsking();
-  if (answer === "proven") connect(hooks, true);
-  else if (asksByItself) reconnectSoon(hooks);
+  // The page asked by itself meanwhile, and was quicker.
+  if (socket !== null) return;
+  // A host whose sign-ins last is not restarted under another name: whoever says so is not it.
+  restarted = told !== null && answer === "restarted";
+  if (answer === "proven") comeBack(hooks);
   else askToConnect(hooks, told, answer === "restarted" ? undefined : answer);
 }
 
 /**
- * Opens the socket again once the host has shown that it is the one, and until then asks again.
- * Asking does not bring back an ended sign-in: the person is told, and asks after signing in.
+ * For a host whose sign-ins last: opens the socket again once the host has shown that it is the one,
+ * and until then asks again. A refusal does not end that, since anything on the port can answer it.
  */
 function reconnectSoon(hooks: ConnectionHooks): void {
-  setTimeout(() => {
+  // One ask is waiting at a time.
+  clearTimeout(nextAsk);
+  nextAsk = setTimeout(() => {
     proveHost().then(
       (answer) => {
-        if (answer === "proven") return connect(hooks, true);
-        if (answer !== "refused") return reconnectSoon(hooks);
-        refused = true;
-        askToConnect(hooks, null, answer);
+        // Try again was quicker.
+        if (socket !== null) return;
+        if (answer === "proven") return comeBack(hooks);
+        // Said once: what stands on the screen is not written again with every ask.
+        if (answer === "refused" && !refused) {
+          refused = true;
+          askToConnect(hooks, null, answer);
+        }
+        reconnectSoon(hooks);
       },
       () => reconnectSoon(hooks),
     );
-  }, RECONNECT_MS);
+  }, refused ? REFUSED_RECONNECT_MS : RECONNECT_MS);
 }
 
 /**
@@ -227,6 +256,7 @@ function reconnectSoon(hooks: ConnectionHooks): void {
  * Either way only after {@link proveHost}. The first time needs none: the page has just come from the host.
  */
 export function connect(hooks: ConnectionHooks, reconnecting = false): void {
+  clearTimeout(nextAsk);
   const url = new URL(WEB_EVENTS_PATH, window.location.href);
   url.protocol = "ws:";
   const opening = new WebSocket(url, [WEB_EVENTS_PROTOCOL, sessionToken()]);
@@ -235,7 +265,6 @@ export function connect(hooks: ConnectionHooks, reconnecting = false): void {
     open = true;
     lost = false;
     restarted = false;
-    refused = false;
     for (const message of waiting.splice(0)) opening.send(message);
     if (!reconnecting) return;
     toast.dismiss(CONNECTION_TOAST);

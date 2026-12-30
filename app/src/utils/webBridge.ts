@@ -45,10 +45,6 @@ async function invoke(
   if (connectionLost()) throw notConnected();
   const response = await fetch(WEB_INVOKE_PATH, {
     method: "POST",
-    // Not for cookies, there are none. A browser keeps requests without its credentials on
-    // connections of their own, so the token never goes over one that a proof was asked on
-    // (`proveHost`). The `Authorization` header is the page's own, and is sent all the same.
-    credentials: "omit",
     headers: { ...sessionHeaders(), "Content-Type": "application/json" },
     body: stringifyWithBytes({ domain, action, payload }),
   }).catch(() => {

@@ -53,6 +53,19 @@ describe("installWebBridge", () => {
     return fetched;
   }
 
+  /** The page has been refused once, and this browser holds a new sign-in by now. */
+  async function refusedThenSignedIn() {
+    const fetched = vi.fn(host.proof);
+    sockets[0]?.onopen?.();
+    host.signOut();
+    vi.stubGlobal("fetch", fetched);
+    sockets[0]?.onclose?.();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(lastMessage()?.description).toContain("no longer accepts"));
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.signIn());
+    return fetched;
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     sockets.length = 0;
@@ -93,15 +106,24 @@ describe("installWebBridge", () => {
     expect(refetch).not.toHaveBeenCalled();
 
     sockets[0]?.onclose?.();
-    // Who holds the port now is not known, so no script comes from it, for any host.
-    expect(document.head.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content")).toContain("script-src 'none'");
+    // Who holds the port now is not known, so nothing comes from it, for any host. Pictures from elsewhere do.
+    expect(document.head.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content")?.split("; ")).toEqual([
+      "script-src 'none'",
+      "worker-src 'none'",
+      "style-src 'unsafe-inline'",
+      "img-src https: data: blob:",
+      "font-src data:",
+      "media-src data: blob:",
+      "frame-src 'none'",
+      "manifest-src 'none'",
+    ]);
     await reconnect();
     sockets[1]?.onopen?.();
 
     expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
   });
 
-  it("sends router calls again once the socket is open again, without the browser's credentials", async () => {
+  it("sends router calls again once the socket is open again", async () => {
     const fetched = answeringCalls();
     sockets[0]?.onopen?.();
     sockets[0]?.onclose?.();
@@ -110,8 +132,7 @@ describe("installWebBridge", () => {
     sockets[1]?.onopen?.();
 
     await listWorkflows();
-    // Without them a request goes on a connection that no question for a proof has used.
-    expect(fetched).toHaveBeenLastCalledWith(WEB_INVOKE_PATH, expect.objectContaining({ credentials: "omit" }));
+    expect(fetched).toHaveBeenLastCalledWith(WEB_INVOKE_PATH, expect.anything());
   });
 
   it("offers a reload in a part that did not load only once it is connected again", async () => {
@@ -154,7 +175,7 @@ describe("installWebBridge", () => {
     await reconnect();
   });
 
-  it("stops asking once the host no longer holds its sign-in, and goes on after a new one", async () => {
+  it("asks on, more slowly and behind one message, after a refusal, and connects by itself after a new sign-in", async () => {
     sockets[0]?.onopen?.();
     host.signOut();
     const fetched = vi.fn(host.proof);
@@ -163,18 +184,80 @@ describe("installWebBridge", () => {
 
     await vi.advanceTimersByTimeAsync(2_000);
     await vi.waitFor(() => expect(lastMessage()?.description).toContain("no longer accepts this page's sign-in"));
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetched).toHaveBeenCalledOnce();
     // A reload would lose what is not saved.
     expect(lastMessage()?.description).not.toMatch(/reload/i);
     expect(lastMessage()?.cancel).toBeDefined();
     await expect(listWorkflows()).rejects.toThrow("Not connected to APIWeave.");
 
+    // An ask starts with a hash, at once; its request follows only when the hash is made.
+    const asks = vi.spyOn(crypto.subtle, "digest");
+    // An earlier test's spy on it is this one, with what it counted.
+    asks.mockClear();
+    const messages = vi.mocked(toast.error).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(asks).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    expect(toast.error).toHaveBeenCalledTimes(messages);
+
+    // Try again that nothing answers leaves the message and the pace as they are.
+    fetched.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    tryAgain();
+    await vi.waitFor(() => expect(lastMessage()?.action).toMatchObject({ label: "Try again" }));
+    expect(lastMessage()?.description).toContain("no longer accepts");
+    const after = vi.mocked(toast.error).mock.calls.length;
+    asks.mockClear();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asks).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(4));
+    expect(toast.error).toHaveBeenCalledTimes(after);
+
     // As another tab of this browser stores a new sign-in.
     localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.signIn());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]?.onopen?.();
+    // Nothing is left asking.
+    asks.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asks).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing more once Try again has connected", async () => {
+    await refusedThenSignedIn();
     tryAgain();
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
     sockets[1]?.onopen?.();
+
+    const asks = vi.spyOn(crypto.subtle, "digest");
+    // An earlier test's spy on it is this one, with what it counted.
+    asks.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asks).not.toHaveBeenCalled();
+  });
+
+  it.each(["Try again", "the page's own ask"])("pays no heed to the other answer when %s was quicker", async (quicker) => {
+    const fetched = await refusedThenSignedIn();
+    // The slower one of the two is refused, and late.
+    let refuse = (): void => undefined;
+    fetched.mockImplementationOnce(() => new Promise<Response>((resolve) => (refuse = () => resolve(new Response(null, { status: 401 })))));
+    const itAsks = () => vi.advanceTimersByTimeAsync(10_000);
+    const slower = quicker === "Try again" ? itAsks : async () => tryAgain();
+    await slower();
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    if (quicker === "Try again") tryAgain();
+    else await itAsks();
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]?.onopen?.();
+
+    const messages = vi.mocked(toast.error).mock.calls.length;
+    refuse();
+    await vi.advanceTimersByTimeAsync(30_000);
+    // Nothing is said of a lost connection over one that stands.
+    expect(toast.error).toHaveBeenCalledTimes(messages);
+    expect(sockets).toHaveLength(2);
+    expect(fetched).toHaveBeenCalledTimes(3);
   });
 
   it("sends its sign-in to nobody who cannot show that it is the host it lost", async () => {
@@ -191,6 +274,8 @@ describe("installWebBridge", () => {
     for (const [path, init] of fetched.mock.calls) {
       expect(path).toContain(WEB_PROOF_PATH);
       expect(init?.headers).toBeUndefined();
+      // Asked on a connection that nothing else is sent over.
+      expect(init?.credentials).toBe("omit");
     }
   });
 
@@ -225,7 +310,7 @@ describe("installWebBridge", () => {
       await vi.advanceTimersByTimeAsync(0);
       // Asked to show itself first, without the sign-in.
       await vi.waitFor(() => expect(sockets).toHaveLength(2));
-      expect(fetched).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(WEB_PROOF_PATH), { signal: expect.any(AbortSignal) });
+      expect(fetched).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(WEB_PROOF_PATH), { credentials: "omit", signal: expect.any(AbortSignal) });
       sockets[1]?.onopen?.();
       expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
     } finally {

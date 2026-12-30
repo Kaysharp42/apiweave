@@ -39,6 +39,9 @@ export async function proveHost(): Promise<HostAnswer> {
   const hash = await sha256(sessionToken());
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const answer = await fetch(`${WEB_PROOF_PATH}?session=${await sha256(hash)}&nonce=${nonce}`, {
+    // Not for cookies, there are none. A browser keeps requests without its credentials on
+    // connections of their own, so nothing else, a new sign-in link too, goes over one of these.
+    credentials: "omit",
     signal: AbortSignal.timeout(ANSWER_MS),
   }).catch(() => null);
   if (answer === null) return "silent";

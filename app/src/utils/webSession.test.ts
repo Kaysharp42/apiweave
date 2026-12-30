@@ -143,7 +143,7 @@ describe("proveHost", () => {
     // A new number each time, and neither the token nor a header that could carry it.
     expect(first).not.toBe(second);
     expect(first).not.toContain(host.token);
-    expect(fetched.mock.calls[0]?.[1]).toEqual({ signal: expect.any(AbortSignal) });
+    expect(fetched.mock.calls[0]?.[1]).toEqual({ credentials: "omit", signal: expect.any(AbortSignal) });
   });
 
   it("takes nobody else's word: not another host's, and not an answer given before", async () => {

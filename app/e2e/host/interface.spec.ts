@@ -384,12 +384,13 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
   const own = await startHostProgram(dir, path.join(dir, "unsaved"), path.resolve("dist/renderer"), { HOST_SIGN_INS_END_WITH_HOST: "1" });
   // The connection message has this button; the part that did not load has one of its own.
   const retry = page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Try again" });
-  // Something else on the port, which answers every script with one of its own.
+  // Something else on the port, which answers every script with one of its own, and notes
+  // what else than its API the page asks it for.
   const asked: string[] = [];
   let status: number | "silence" = "silence";
   const other = http.createServer((request, response) => {
+    if (!request.url!.startsWith("/api/")) asked.push(request.url!);
     if (request.url!.endsWith(".js")) {
-      asked.push(request.url!);
       response.writeHead(200, { "Content-Type": "text/javascript" }).end("window.__FOREIGN = 1; export default 1;");
     } else if (status !== "silence") response.writeHead(status).end();
   });
@@ -411,10 +412,11 @@ test("a tab that lost its host loads no script from its port, and its unsaved wo
     // A page that was not loaded while the host ran.
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Settings" }).click();
     await expect(page.getByText("This part was not loaded before the connection was lost.")).toBeVisible();
-    // Nor a worker's script, which is not asked for as a page's part is.
+    // Nor a picture, nor a worker's script, which is not asked for as a page's part is.
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
+          new Image().src = "/picture.png";
           try {
             new Worker("/worker.js").onerror = () => resolve();
           } catch {
