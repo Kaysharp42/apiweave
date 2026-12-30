@@ -125,7 +125,7 @@ describe("the files a run of a host may send", () => {
         workspaceId,
         workflowId: target.workflowId,
         workflowName: "sends",
-        nodes: expect.arrayContaining([expect.objectContaining({ nodeId: "form" })]),
+        nodes: { [target.workflowId]: expect.arrayContaining([expect.objectContaining({ nodeId: "form" })]) },
       }),
     ])
     expect(folder).toHaveBeenCalledWith(workspaceId)
@@ -145,9 +145,24 @@ describe("the files a run of a host may send", () => {
     for (const data of [{}, { column: "value" }]) await on.whenFinished(on.enqueue({ ...start, data }))
     expect(ask.mock.calls.map(([asked]) => asked.dataRow)).toEqual([undefined, true])
     const question = ask.mock.calls[0]![0]
-    expect(question.edges.map((edge) => edge.edgeId).sort()).toEqual(["e", "start-call"])
+    expect(question.edges).toEqual({ [parent]: [expect.objectContaining({ edgeId: "start-call" })], [child]: [expect.objectContaining({ edgeId: "e" })] })
     expect(question.variables).toEqual({ [parent]: { repo: "given", kept: "saved" }, [child]: { repo: "child" } })
     expect(question.environment).toEqual({ environmentId, variables: { host: "dev.invalid" } })
+  })
+
+  it("says which workflow each step belongs to, so a step moved to another one changes the question", async () => {
+    const { workflowId: child } = sends([outside])
+    const { workflowId: parent } = flow([["start", { nodeId: "call", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: child } } as never]])
+    const steps = async () => {
+      await run({ workspaceId, workflowId: parent })
+      return Object.fromEntries(Object.entries(ask.mock.lastCall![0].nodes).map(([id, nodes]) => [id, nodes.map((node) => node.nodeId)]))
+    }
+    expect(await steps()).toEqual({ [parent]: ["start", "call"], [child]: ["start", "form"] })
+    const [start, form] = workflows.getById(child)!.nodes
+    workflows.update(child, { nodes: [start!], edges: [] })
+    const calling = workflows.getById(parent)!
+    workflows.update(parent, { nodes: [...calling.nodes, form!], edges: [...calling.edges, { edgeId: "moved", source: "call", target: "form" }] })
+    expect(await steps()).toEqual({ [parent]: ["start", "call", "form"], [child]: ["start"] })
   })
 
   it("asks with the real path for a link in the folder that leads out", async () => {

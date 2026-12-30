@@ -126,10 +126,10 @@ function endingOf(signal: AbortSignal): "cancelled" | "interrupted" {
 /** The question about files, with what the run read: what a host may tie a kept answer to. */
 export interface RunFilesQuestion extends RunFilesRequest {
   readonly workflowId: string
-  /** The steps of the workflow and of every workflow it calls, as this run read them. */
-  readonly nodes: WorkflowGraph["nodes"]
-  /** The edges of the same workflows. */
-  readonly edges: WorkflowGraph["edges"]
+  /** The steps of the workflow and of every workflow it calls, by workflow id, as this run read them. */
+  readonly nodes: Readonly<Record<string, WorkflowGraph["nodes"]>>
+  /** The edges of the same workflows, by workflow id. */
+  readonly edges: Readonly<Record<string, WorkflowGraph["edges"]>>
   /** The variables each of them starts with, by workflow id; for the run's own workflow with those the run was given. */
   readonly variables: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** The environment of the run, with the variables read from it. */
@@ -659,13 +659,13 @@ export class RunScheduler {
         ),
       )
       const read = {
-        nodes: reachable.nodes,
-        edges: [...reachable.workflows.values()].flatMap(({ edges }) => edges),
+        nodes: Object.fromEntries([...reachable.workflows].map(([id, called]) => [id, called.nodes])),
+        edges: Object.fromEntries([...reachable.workflows].map(([id, called]) => [id, called.edges])),
         variables: Object.fromEntries([...reachable.workflows].map(([id, called]) => [id, id === workflow.workflowId ? mergedVariables : called.variables ?? {}])),
         ...(selectedEnvironmentId ? { environment: { environmentId: selectedEnvironmentId, variables: environmentVariables ?? {} } } : {}),
         ...(data && Object.keys(data).length > 0 ? { dataRow: true as const } : {}),
       }
-      const files = await this.authorizeFiles(run, read, {
+      const files = await this.authorizeFiles(run, reachable.nodes, read, {
         workflowName: workflow.name,
         ...(agent !== undefined ? { agent } : {}),
         destinations: [...new Set(destinations)],
@@ -973,11 +973,12 @@ export class RunScheduler {
    */
   private async authorizeFiles(
     run: Run,
+    nodes: WorkflowGraph["nodes"],
     read: Pick<RunFilesQuestion, "nodes" | "edges" | "variables" | "environment" | "dataRow">,
     shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
     signal: AbortSignal,
   ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {
-    const { real, refusal } = await this.lookAtFiles(run.workspaceId, filesSentBy(read.nodes))
+    const { real, refusal } = await this.lookAtFiles(run.workspaceId, filesSentBy(nodes))
     const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
