@@ -20,7 +20,8 @@ const NOT_LOADED = /dynamically imported module|module script|preload CSS/i;
  * canvas node through `withNodeBoundary`.
  *
  * React boundaries never reset themselves, so the fallback always gets a way
- * to try again: most throws come from data a re-render or reload replaces.
+ * out: most throws come from data a re-render or reload replaces.
+ * One that guards a place where the content changes also takes a `resetKey`.
  */
 export class ErrorBoundary extends React.Component<
   ErrorBoundaryProps,
@@ -40,6 +41,11 @@ export class ErrorBoundary extends React.Component<
     );
   }
 
+  componentDidUpdate(previous: ErrorBoundaryProps, before: { error: Error | null }): void {
+    // Only a failure that already stood: one of this very update belongs to the new key.
+    if (before.error !== null && previous.resetKey !== this.props.resetKey) this.reset();
+  }
+
   private readonly reset = (): void => this.setState({ error: null });
 
   /**
@@ -56,6 +62,10 @@ export class ErrorBoundary extends React.Component<
     if (!error) return this.props.children;
     if (this.props.fallback) return this.props.fallback(error, this.reset);
 
+    const notLoaded = NOT_LOADED.test(error.message);
+    // A reload now would load the page from whatever holds the port.
+    const reloadable = !connectionGivenUp();
+
     return (
       <div role="alert" className="flex h-full w-full items-center justify-center">
         <EmptyState
@@ -67,25 +77,28 @@ export class ErrorBoundary extends React.Component<
           }
           title="Something went wrong"
           description={
-            loadsNoScripts() && NOT_LOADED.test(error.message)
+            loadsNoScripts() && notLoaded
               ? "This part was not loaded before the connection was lost."
               : error.message || String(error)
           }
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="primary" size="sm" onClick={this.reset}>
-                Try again
-              </Button>
-              {/* A reload now would load the page from whatever holds the port. */}
-              {connectionGivenUp() ? null : (
+              {/* React keeps a part that failed to load as failed, so only a reload gets it.
+                  While none is offered, Try again draws this anew, with Reload once there is one. */}
+              {notLoaded && reloadable ? null : (
+                <Button variant="primary" size="sm" onClick={this.reset}>
+                  Try again
+                </Button>
+              )}
+              {reloadable ? (
                 <Button
-                  variant="secondary"
+                  variant={notLoaded ? "primary" : "secondary"}
                   size="sm"
                   onClick={() => void this.reload()}
                 >
                   Reload
                 </Button>
-              )}
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { PageRouteFrame } from "./PageRouteFrame";
 
 // jsdom has no 2D context and logs when asked for one; the field's own drawing
@@ -12,6 +13,7 @@ describe("PageRouteFrame", () => {
       <PageRouteFrame>
         <div data-testid="page">Page</div>
       </PageRouteFrame>,
+      { wrapper: MemoryRouter },
     );
 
     const frame = container.firstElementChild as HTMLElement;
@@ -29,6 +31,7 @@ describe("PageRouteFrame", () => {
       <PageRouteFrame>
         <div>Page</div>
       </PageRouteFrame>,
+      { wrapper: MemoryRouter },
     );
 
     expect(container.firstElementChild).toHaveClass(
