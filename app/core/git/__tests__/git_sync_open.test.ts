@@ -593,3 +593,76 @@ describe("GitSyncService.openFromGit", () => {
     expect(fs.existsSync(target.cloneRoot)).toBe(false)
   })
 })
+
+describe("GitSyncService.openRepository", () => {
+  const manual = (): Harness => openHarness({ startMode: "manual" })
+  const refs = (bare: string, env: NodeJS.ProcessEnv): string => rawGit(bare, env, "for-each-ref", "--format=%(refname) %(objectname)").trim()
+
+  it("makes a repository with no branch a new workspace with a first project, and commits and pushes nothing until asked", async () => {
+    const target = manual()
+    const remote = makeBareRemote(target.sandbox, "shop-tests.git")
+
+    const opened = await target.sync.openRepository(remote.url)
+
+    expect(opened).toMatchObject({ name: "shop-tests", slug: "shop-tests", branch: "main", warnings: [] })
+    const { workspaceId } = opened
+    expect(target.repositories.collections.listByWorkspace(workspaceId).items.map((project) => project.name)).toEqual(["shop-tests"])
+    await target.sync.start()
+    expect(await target.sync.status(workspaceId)).toMatchObject({ remoteUrl: remote.url, uncommitted: true, lastCommit: null })
+    expect(refs(remote.dir, target.sandbox.env)).toBe("")
+    expect((await target.sync.openRepository(remote.url)).workspaceId).toBe(workspaceId)
+
+    await target.sync.syncNow(workspaceId, { message: "First test" })
+
+    expect(refs(remote.dir, target.sandbox.env)).toContain("refs/heads/main")
+  })
+
+  it("moves the workspace here to the branch asked for only while the open one holds nothing of its own", async () => {
+    const { source, url, bare } = await publishedWorkspace()
+    await source.sync.createBranch(source.workspaceId, "feature")
+    source.repositories.environments.create({ environmentId: "env-two", workspaceId: source.workspaceId, name: "Two" })
+    await source.sync.syncNow(source.workspaceId)
+    const published = refs(bare, source.sandbox.env)
+    let whileMoving: (() => void) | undefined
+    let settled = 0
+    // The second call of one move comes after the check for work of its own.
+    const target = openHarness({ startMode: "manual", settleEdits: () => void (++settled % 2 === 0 && whileMoving?.()) })
+    const { workspaceId } = await target.sync.openRepository(url)
+    const open = async (branch: string) => (await target.sync.openRepository(url, branch)).branch
+    const head = () => rawGit(path.join(target.cloneRoot, workspaceId), target.sandbox.env, "rev-parse", "HEAD").trim()
+
+    expect(await open("feature")).toBe("feature")
+    expect(target.repositories.environments.getById("env-two")).toBeDefined()
+    expect(await open("main")).toBe("main")
+    const start = head()
+    whileMoving = () => void target.repositories.environments.create({ environmentId: "env-late", workspaceId, name: "Late" })
+    expect(await open("feature")).toBe("main")
+    expect(head()).toBe(start)
+    whileMoving = undefined
+    await target.sync.discardLocalChanges(workspaceId)
+
+    // An edit from before a restart, which no count of this process knows of.
+    target.repositories.environments.create({ environmentId: "env-mine", workspaceId, name: "Mine" })
+    await target.restart()
+    const before = head()
+    expect(await open("feature")).toBe("main")
+    expect(head()).toBe(before)
+    expect(target.repositories.environments.getById("env-mine")).toBeDefined()
+
+    await target.sync.commitLocal(workspaceId)
+    expect(await open("feature")).toBe("main")
+    expect(refs(bare, source.sandbox.env)).toBe(published)
+  })
+
+  it("refuses the same workspace from another address, and leaves the one here as it is", async () => {
+    const { source, url, bare } = await publishedWorkspace()
+    const fork = path.join(source.sandbox.root, "fork.git")
+    fs.cpSync(bare, fork, { recursive: true })
+    const target = manual()
+    await target.sync.openRepository(url)
+
+    await expect(target.sync.openRepository(pathToFileURL(fork).href)).rejects.toThrow("already here")
+
+    expect(binding(target, source.workspaceId).remoteUrl).toBe(url)
+  })
+})

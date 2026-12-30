@@ -24,6 +24,7 @@ import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits"
 import type { MergeSideCommit } from "@shared/types/MergeSideCommit"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { OpenWorkspaceFromGitResult } from "@shared/types/OpenWorkspaceFromGitResult"
+import type { OpenedRepository } from "@shared/types/OpenedRepository"
 import type { Workspace } from "@shared/types/Workspace"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { WorkspaceBranch } from "@shared/types/WorkspaceBranch"
@@ -1694,18 +1695,20 @@ export class GitSyncService {
       this.assertNotBusy(workspaceId)
       this.options.settleEdits?.(workspaceId)
       if (!committed || this.uncommittedWrites(workspaceId)) await this.commitCycle(workspaceId, directory, {}, committed)
-      if (await this.moveOnto(workspaceId, directory, branch, tip, alongside)) {
-        // The branch is open: git failing to say where the remote's copy stands does not undo that.
-        const remote = await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`).catch((error: unknown) => {
-          log.warn(`opened ${branch} of workspace ${workspaceId}, but could not read its remote copy`, error)
-          return undefined
-        })
-        if (remote === tip) this.recordSynced(workspaceId, tip)
-        this.syncSoon(workspaceId)
-        return
-      }
+      if (await this.moveOnto(workspaceId, directory, branch, tip, alongside)) return this.settleOpened(workspaceId, directory, branch, tip)
     }
     throw new ConflictError(SWITCH_RETRY_MESSAGE)
+  }
+
+  /** After a branch was opened at `tip`: where the histories stand, and what auto mode does next. */
+  private async settleOpened(workspaceId: string, directory: string, branch: string, tip: string): Promise<void> {
+    // The branch is open: git failing to say where the remote's copy stands does not undo that.
+    const remote = await this.git.revParse(directory, `refs/remotes/${ORIGIN}/${branch}`).catch((error: unknown) => {
+      log.warn(`opened ${branch} of workspace ${workspaceId}, but could not read its remote copy`, error)
+      return undefined
+    })
+    if (remote === tip) this.recordSynced(workspaceId, tip)
+    this.syncSoon(workspaceId)
   }
 
   /** Refuses while {@link GitSyncServiceOptions.busyWith} has a reason to keep the records as they are. */
@@ -1807,6 +1810,21 @@ export class GitSyncService {
    */
   public openFromGit(url: string, account: GitAccountRef | null = null, branch?: string): Promise<OpenWorkspaceFromGitResult> {
     return this.inOpenQueue(() => this.openNow(url, account, branch))
+  }
+
+  /**
+   * Open the repository at `url` for a host that starts on one. The workspace
+   * here that is connected to it is used again. Else the one its files hold is
+   * opened, as {@link openFromGit} opens it, and a repository with no branch
+   * gets a new workspace of its name, with a first project. Nothing is
+   * committed or pushed.
+   *
+   * `branch` is opened in place of another one unless the workspace holds work
+   * that exists only here: edits not committed, commits not pushed or a merge
+   * that waits. The answer names the branch that is open.
+   */
+  public openRepository(url: string, branch?: string): Promise<OpenedRepository> {
+    return this.inOpenQueue(() => this.openRepositoryNow(url, branch))
   }
 
   public async setMode(workspaceId: string, mode: WorkspaceGitMode): Promise<WorkspaceGitStatus> {
@@ -2508,13 +2526,13 @@ export class GitSyncService {
 
   /**
    * The workspace here whose remote is `remoteUrl`, if any, matched across the
-   * https, ssh:// and user@host:path spellings of one repository.
+   * https, ssh:// and user@host:path spellings of one repository. An address
+   * that has none of them, such as a path, matches only itself.
    */
   public workspaceOnRemote(remoteUrl: string): Workspace | undefined {
-    const identity = remoteIdentity(remoteUrl)
-    if (identity === undefined) return undefined
+    const identity = remoteIdentity(remoteUrl) ?? remoteUrl
     for (const binding of this.repositories.workspaceGit.listAll()) {
-      if (binding.remoteUrl === null || remoteIdentity(binding.remoteUrl) !== identity) continue
+      if (binding.remoteUrl === null || (remoteIdentity(binding.remoteUrl) ?? binding.remoteUrl) !== identity) continue
       const workspace = this.repositories.workspaces.getById(binding.workspaceId)
       if (workspace !== undefined) return workspace
     }
@@ -2543,6 +2561,85 @@ export class GitSyncService {
     }
     // An earlier open of this id that never finished: nothing in it but what was downloaded.
     await this.removeClone(directory)
+  }
+
+  private async openRepositoryNow(url: string, branch: string | undefined): Promise<OpenedRepository> {
+    this.assertNotDisposed()
+    const remoteUrl = assertWorkspaceRemoteUrl(url)
+    if (branch !== undefined) assertRefName(branch)
+    const known = this.workspaceOnRemote(remoteUrl)
+    if (known !== undefined) return this.reopen(known, branch)
+    // Asked first: a clone of a repository with no branch can name none.
+    const heads = await this.listRemoteBranches(remoteUrl)
+    if (heads.branches.length === 0) return this.openEmpty(remoteUrl, branch ?? heads.defaultBranch ?? "main")
+    const result = await this.openNow(remoteUrl, null, branch)
+    // The same workspace id from another address, such as a fork: opening the one here would push to the wrong place.
+    if (result.kind === "duplicate") throw new ConflictError(otherRemoteMessage(result.name))
+    const { workspaceId, slug, name, warnings } = result
+    return { workspaceId, slug, name, branch: this.trackedBinding(workspaceId).branch, warnings }
+  }
+
+  /** The workspace here that is connected to the repository, on `branch` when nothing of it exists only here. */
+  private async reopen({ workspaceId, slug, name }: Workspace, branch: string | undefined): Promise<OpenedRepository> {
+    const directory = this.cloneDir(workspaceId)
+    const open = await this.exclusive(workspaceId, async () => {
+      const binding = this.trackedBinding(workspaceId)
+      if (branch === undefined || branch === binding.branch) return binding.branch
+      this.options.settleEdits?.(workspaceId)
+      const writes = this.writeCount(workspaceId)
+      if (await this.holdsOwnWork(directory, binding)) return binding.branch
+      // What the database held at that count is what HEAD holds, so the move below needs no commit.
+      this.committedWrites.set(workspaceId, writes)
+      const target = await this.remoteSpelling(binding, directory, branch)
+      const tip = await this.branchTip(binding, directory, target)
+      await this.assertNewLocalName(workspaceId, directory, target)
+      await this.assertSameWorkspaceAt(workspaceId, directory, tip)
+      this.assertNotBusy(workspaceId)
+      this.options.settleEdits?.(workspaceId)
+      // Not openAt, which commits what waits for a commit: here an edit that just landed keeps the branch as it is.
+      if (!(await this.moveOnto(workspaceId, directory, target, tip))) return binding.branch
+      await this.settleOpened(workspaceId, directory, target, tip)
+      await this.announce(workspaceId)
+      return target
+    })
+    return { workspaceId, slug, name, branch: open, warnings: [] }
+  }
+
+  /** Whether the open branch holds something no other copy has. What cannot be told counts as held. */
+  private async holdsOwnWork(directory: string, binding: WorkspaceGitBinding): Promise<boolean> {
+    if (binding.state === "merging") return true
+    const { tree, head } = await this.treeAgainstHead(binding.workspaceId, directory, binding.branch)
+    if (diffTrees(tree, head).length > 0) return true
+    const divergence = await this.divergence(directory, binding)
+    return divergence === undefined || divergence.ahead > 0
+  }
+
+  /** A new workspace for a repository with no branch: its first commit and push are the user's. */
+  private async openEmpty(url: string, branch: string): Promise<OpenedRepository> {
+    const { workspaces, collections, workspaceGit } = this.repositories
+    const name = repositoryName(url)
+    const slug = uniqueWorkspaceSlug(workspaces, name)
+    this.assertNotDisposed()
+    const { workspaceId } = workspaces.transaction(() => {
+      const created = workspaces.create({ name, slug })
+      collections.create({ workspaceId: created.workspaceId, name })
+      workspaceGit.insert(created.workspaceId, this.startMode)
+      workspaceGit.setRemote(created.workspaceId, url, branch, null)
+      workspaceGit.setBaseBranch(created.workspaceId, branch)
+      return created
+    })
+    const directory = this.cloneDir(workspaceId)
+    await this.exclusive(workspaceId, async () => {
+      await this.prepareClone(workspaceId, directory, branch, {})
+      await this.pointOriginAt(directory, url)
+      await this.seedUncommitted(workspaceId, directory, branch)
+    })
+    try {
+      this.options.onOpened?.(workspaceId)
+    } catch (error) {
+      log.error("open observer failed for workspace", workspaceId, error)
+    }
+    return { workspaceId, slug, name, branch, warnings: [] }
   }
 
   private async openFromScratch(remoteUrl: string, account: GitAccountRef | null, scratch: string, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
@@ -4134,6 +4231,15 @@ function pushFailure(failure: WorkspaceGitError | null, branch: string): GitBran
 
 function notTracked(workspaceId: string): NotFoundError {
   return new NotFoundError(`workspace ${workspaceId} has no version history; track it first`)
+}
+
+function otherRemoteMessage(name: string): string {
+  return `This repository holds the workspace "${name}", which is already here and not connected to it.`
+}
+
+/** The repository's own name, as its address ends: `tests` of `git@host:team/tests.git`. */
+function repositoryName(url: string): string {
+  return url.replace(/[/\\]+$/, "").replace(/\.git$/i, "").split(/[/\\:]/).pop() || "workspace"
 }
 
 function openMarker(directory: string): string {
