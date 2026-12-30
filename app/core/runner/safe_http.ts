@@ -252,10 +252,16 @@ export class SafeHttp {
       const { init: hopInit, sent } = withJarCookies(requestInit, jar, currentUrl)
       opts.onCookiesSent?.(sent)
       const via = opts.onSend ? watched(dispatcher, hopInit, currentUrl, opts.onSend) : dispatcher
-      const response = await this.fetchImpl(currentUrl, via ? { ...hopInit, dispatcher: via } : hopInit)
+      const ledTo = hop === 0 ? undefined : currentUrl
+      const response = await this.fetchImpl(currentUrl, via ? { ...hopInit, dispatcher: via } : hopInit).catch((error: unknown) => {
+        throw atHop(error, ledTo)
+      })
       if (jar) storeCookies(jar, response, currentUrl)
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
-      if (hopResult.done) return hopResult.response
+      if (hopResult.done) {
+        if (ledTo !== undefined) redirectedTo.set(hopResult.response, ledTo)
+        return hopResult.response
+      }
       await response.body?.cancel()
       requestInit = redirectInit(requestInit, response.status, currentUrl, hopResult.nextUrl, opts.originBound)
       currentUrl = redirectUrl(currentUrl, hopResult.nextUrl, opts.originBound)
@@ -306,7 +312,9 @@ export class SafeHttp {
     let received = 0
     let truncated = false
     for (;;) {
-      const { done, value } = await reader.read()
+      const { done, value } = await reader.read().catch((error: unknown) => {
+        throw bodyFailure(error, response)
+      })
       if (done) break
       received += value.byteLength
       if (received > maxBytes) {
@@ -351,6 +359,20 @@ export function toHeaderRecord(headers: UndiciHeaders): Record<string, string> {
 
 const TLS_ERROR_CODE = /CERT|SELF_SIGNED|ERR_TLS|ERR_SSL|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/
 
+/** The address of the hop a redirect led to, by the response it gave or the failure it ended in. */
+const redirectedTo = new WeakMap<object, string>()
+
+/** `error`, noted as coming from `hop` when a redirect led there. */
+function atHop(error: unknown, hop: string | undefined): unknown {
+  if (hop !== undefined && error instanceof Error) redirectedTo.set(error, hop)
+  return error
+}
+
+/** A failure while the body of `response` was read, noted with the server that sent it. */
+export function bodyFailure(error: unknown, response: Response): unknown {
+  return atHop(error, redirectedTo.get(response))
+}
+
 /**
  * A readable cause for a failed request, or null when `error` is not a
  * network failure. undici reports every connection failure as `TypeError:
@@ -358,9 +380,11 @@ const TLS_ERROR_CODE = /CERT|SELF_SIGNED|ERR_TLS|ERR_SSL|UNABLE_TO_VERIFY|UNABLE
  * chain is walked to the first error that carries one.
  */
 export function describeNetworkError(error: unknown, url: string): string | null {
+  // The server that failed: after a redirect it is not the one `url` names.
+  const hop = error instanceof Error ? redirectedTo.get(error) : undefined
   let host: string
   try {
-    host = new URL(url).host
+    host = new URL(hop ?? url).host
   } catch {
     host = url
   }
@@ -368,7 +392,7 @@ export function describeNetworkError(error: unknown, url: string): string | null
     const code = (current as { code?: unknown }).code
     if (typeof code !== "string") continue
     const detail = describeErrorCode(code, host, current.message)
-    return `${NETWORK_ERROR_PREFIX}${detail} (${code})`
+    return `${NETWORK_ERROR_PREFIX}${hop === undefined ? "" : "after a redirect, "}${detail} (${code})`
   }
   return null
 }

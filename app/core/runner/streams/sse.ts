@@ -2,7 +2,7 @@ import type { Response } from "undici"
 import type { CookieJar } from "tough-cookie"
 import { MAX_RESPONSE_BODY_BYTES } from "../../db/constants"
 import { withoutCutSecret } from "../secret_masker"
-import { toHeaderRecord, type OriginBound, type SafeHttp } from "../safe_http"
+import { bodyFailure, toHeaderRecord, type OriginBound, type SafeHttp } from "../safe_http"
 import { STREAM_MAX_CAPTURE_BYTES, StreamHandshakeError, type StreamAdapter, type StreamCollection, type StreamHandshake, type StreamMessage } from "../stream_listener"
 
 export interface SseAdapterOptions {
@@ -155,7 +155,9 @@ export async function* iterateSseEvents(
 
   try {
     for (;;) {
-      const { done, value } = await reader.read()
+      const { done, value } = await reader.read().catch((error: unknown) => {
+        throw bodyFailure(error, response)
+      })
       if (done) break
       receivedBytes += value.byteLength
       if (receivedBytes > STREAM_MAX_CAPTURE_BYTES) {
