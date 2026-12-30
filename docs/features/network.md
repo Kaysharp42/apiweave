@@ -55,6 +55,8 @@ HTTPS requests are tunnelled through the proxy with `CONNECT`; plain HTTP reques
 
 For browser steps and recordings, a configured proxy login is sent only to the proxy, never to the browser or a website asking for a sign-in. Proxy authentication is Basic only, matching HTTP nodes; an `https://` proxy with a login is verified with the trusted CAs; a wrong login fails a navigation with `Browser step: the proxy refused its login. Check the proxy settings, or --proxy.` A proxy without a username is passed directly to the browser. When a proxy with a login cannot be connected to, the browser step says `Browser step: the proxy could not be reached. Check the proxy settings, or --proxy.`; for an `https://` proxy that also happens when its certificate is not trusted, so check **Trust the operating system's certificates** and any CA added with **Add CA certificate (PEM)…**.
 
+During a run or a recording behind a proxy with a login, other programs of the same user (on macOS and Windows: of the computer) can use that proxy too. With `apiweave run`, give the login in `HTTPS_PROXY`, not in `--proxy`: other users can often read command lines.
+
 The **Password** is write-only. After it is saved the field shows `Saved — type to replace`, and a new value replaces the old one on **Save**. Saving an empty **Username** deletes the stored password, because a password is never sent without one.
 
 ## Trusted certificate authorities

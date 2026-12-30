@@ -62,6 +62,25 @@ describe.skipIf(process.platform !== "linux")("whose a connection is", () => {
     await expect(isOwnUser(socket)).resolves.toBe(own)
   })
 
+  it("answers from a read that started after the question, one for all that wait", async () => {
+    const reads: ((table: string) => void)[] = []
+    const read = vi.spyOn(fs, "readFile").mockImplementation(((file: string) =>
+      file === "/proc/net/tcp" ? new Promise<string>((resolve) => reads.push(resolve)) : Promise.resolve("")) as never)
+    const own = row(process.getuid!())
+
+    const first = isOwnUser(socket)
+    await vi.waitFor(() => expect(reads).toHaveLength(1))
+    // Asked while that read runs, which may be too old to hold their connections.
+    const later = [isOwnUser(socket), isOwnUser(socket)]
+    reads[0]!("")
+    await expect(first).resolves.toBe(false)
+    await vi.waitFor(() => expect(reads).toHaveLength(2))
+    reads[1]!(own)
+
+    await expect(Promise.all(later)).resolves.toEqual([true, true])
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
   it("refuses where the table cannot be read, and says so once in the log", async () => {
     const warnings: string[] = []
     bindLogBackend({ write: (level, _, message) => void (level === "warn" && warnings.push(message)) })
