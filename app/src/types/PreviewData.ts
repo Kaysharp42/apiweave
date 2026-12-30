@@ -1,3 +1,4 @@
+import type { ImportReference } from "@shared/types/ImportReference";
 import type { PreviewNode } from "./PreviewNode";
 import type { PreviewStats } from "./PreviewStats";
 import type { PreviewWorkflow } from "./PreviewWorkflow";
@@ -10,4 +11,5 @@ export interface PreviewData {
   workflow?: PreviewWorkflow;
   availableServers?: PreviewServer[];
   availableTags?: PreviewTag[];
+  references?: ImportReference[];
 }

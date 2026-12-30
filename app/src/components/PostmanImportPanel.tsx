@@ -9,6 +9,8 @@ import { Card } from "./molecules/Card";
 import { Notice } from "./molecules/Notice";
 import { PostmanImportTarget } from "./PostmanImportTarget";
 import { PostmanImportedCard } from "./PostmanImportedCard";
+import { ImportOwnValues } from "./molecules/ImportOwnValues";
+import { useOwnValues } from "../hooks/useOwnValues";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import {
@@ -42,6 +44,7 @@ export function PostmanImportPanel(props: PostmanImportPanelProps) {
   const [importedToExisting, setImportedToExisting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const own = useOwnValues(collection);
 
   const pick =
     (set: (file: LoadedJsonFile | null) => void) =>
@@ -65,6 +68,7 @@ export function PostmanImportPanel(props: PostmanImportPanelProps) {
     ...(environment ? { environment: environment.json } : {}),
     mode: perRequest ? ("request" as const) : ("folder" as const),
     ...newProjectName(createNewProject, projectName),
+    ...(own.keep?.length ? { keep: own.keep } : {}),
   });
 
   const run = async (action: () => Promise<void>): Promise<void> => {
@@ -83,6 +87,7 @@ export function PostmanImportPanel(props: PostmanImportPanelProps) {
   const handlePreview = () =>
     run(async () => {
       const next = await apiweave.projects.previewPostman(request());
+      own.found(next.references);
       setPreview(next);
       setProjectName((current) => current || next.projectName);
     });
@@ -95,6 +100,7 @@ export function PostmanImportPanel(props: PostmanImportPanelProps) {
       });
       setResult(imported);
       setImportedToExisting(!createNewProject);
+      own.reset();
       onImported(imported.projectId);
     });
 
@@ -132,6 +138,7 @@ export function PostmanImportPanel(props: PostmanImportPanelProps) {
       {error && <Notice tone="error">{error}</Notice>}
 
       {preview && !result && <PostmanPreview preview={preview} />}
+      {preview && !result && <ImportOwnValues values={own} />}
 
       {result && (
         <PostmanImportedCard result={result} toExisting={importedToExisting} />

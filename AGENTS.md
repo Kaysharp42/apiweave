@@ -68,6 +68,7 @@ npm run test:changed                     # Before committing: tests affected by 
 npm run typecheck
 npm run lint
 npm run audit:types
+npx fallow audit --changed-since origin/main --gate new-only  # Before a push: the audit CI runs
 ```
 
 - Don't run the full suite (`npm test`) after a step or before a PR. CI runs it on every PR and push to `main`. Run it locally only when asked, or to reproduce a CI failure that a single file doesn't.

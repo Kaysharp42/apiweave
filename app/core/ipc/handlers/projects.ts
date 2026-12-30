@@ -359,20 +359,32 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     environment: z.record(z.string(), z.unknown()).optional(),
     mode: z.enum(["folder", "request"]).optional(),
     projectName: z.string().optional(),
+    keep: z.array(z.string()).optional(),
   }).strict()
-  const convertPostman = (i: z.infer<typeof postmanInput>) =>
+  // A run reads an environment's secrets before the workspace's, and any environment can be chosen for it.
+  const secretNames = async (workspaceId: string): Promise<Set<string>> => {
+    const { items } = await deps.environments.list(workspaceId)
+    const scopes = await Promise.all([
+      deps.secrets.list(workspaceId, "workspace", workspaceId),
+      ...items.map(({ environmentId }) => deps.secrets.list(workspaceId, "environment", environmentId)),
+    ])
+    return new Set(scopes.flat().map((secret) => secret.name))
+  }
+  const convertPostman = async (i: z.infer<typeof postmanInput>) =>
     convertPostmanCollection(i.collection, {
       workspaceId: i.workspaceId,
       mode: i.mode,
       environment: i.environment,
       layout: deps.imports.defaultLayout(),
+      keep: i.keep,
+      ownSecrets: await secretNames(i.workspaceId),
     })
 
   router.register("projects", "previewPostman", {
     input: postmanInput,
     output: PostmanImportPreviewSchema,
     handle: async (i) => {
-      const { bundle, preview } = convertPostman(i)
+      const { bundle, preview } = await convertPostman(i)
       // Authorizes the import and proves the bundle valid before the user commits to it.
       const check = await projects.dryRunImport(i.workspaceId, bundle)
       if (!check.valid) throw new ValidationError(check.errors.join("; "))
@@ -386,7 +398,7 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     input: postmanInput.extend({ targetProjectId: z.string().min(1).optional() }).strict(),
     output: PostmanImportResultSchema,
     handle: async (i) => {
-      const { bundle, preview } = convertPostman(i)
+      const { bundle, preview } = await convertPostman(i)
       const result = await projects.importProject(i.workspaceId, bundle, {
         ...(i.targetProjectId !== undefined ? { targetProjectId: i.targetProjectId } : {}),
         ...(i.projectName?.trim() ? { projectName: i.projectName } : {}),

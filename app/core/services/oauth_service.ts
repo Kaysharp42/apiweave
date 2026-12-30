@@ -186,15 +186,15 @@ export class OAuthService {
     // Where the token goes: where the secret already lives, else the environment, else the workspace.
     const existing = await this.deps.secrets.resolve(request.workspaceId, chain, secretName)
     const fill = await this.placeholderFiller(request.environmentId, chain)
-    const clientSecret = config.clientSecret ? await fill(config.clientSecret) : undefined
+    const clientSecret = config.clientSecret ? await fill("client secret", config.clientSecret) : undefined
     const token = await authorizeWithPkce(this.deps.http, {
-      authorizationUrl: await fill(config.authorizationUrl),
-      tokenUrl: await fill(config.tokenUrl),
-      clientId: await fill(config.clientId),
+      authorizationUrl: await fill("authorization URL", config.authorizationUrl),
+      tokenUrl: await fill("token URL", config.tokenUrl),
+      clientId: await fill("client ID", config.clientId),
       ...(clientSecret ? { clientSecret } : {}),
       clientAuth: config.clientAuth ?? "basic",
-      ...(config.scope ? { scope: await fill(config.scope) } : {}),
-      ...(config.audience ? { audience: await fill(config.audience) } : {}),
+      ...(config.scope ? { scope: await fill("scope", config.scope) } : {}),
+      ...(config.audience ? { audience: await fill("audience", config.audience) } : {}),
     }, { openExternal: this.deps.openExternal, now: this.now, signal: this.deps.signal })
     const scopeType = existing?.resolvedScope ?? (request.environmentId ? "environment" : "workspace")
     await this.deps.secrets.storePlaintext(request.workspaceId, {
@@ -236,31 +236,47 @@ export class OAuthService {
 
   /**
    * Get token runs outside a workflow run, so it fills only what does not
-   * depend on one: `{{env.*}}` from the environment and `{{secrets.*}}` down
-   * the same scope chain. Anything else is refused rather than sent as text.
+   * depend on one: `{{env.*}}` from the environment and, in the client secret,
+   * `{{secrets.*}}` down the same scope chain. A run refuses a secret in the
+   * other fields, so this does too. Anything else is refused rather than sent
+   * as text.
    */
   private async placeholderFiller(
     environmentId: string | null,
     chain: { readonly workspaceId: string; readonly environmentId?: string },
-  ): Promise<(text: string) => Promise<string>> {
+  ): Promise<(field: string, text: string) => Promise<string>> {
     const env = environmentId ? this.deps.environments.resolveEffectiveVariables(environmentId) : {}
-    return async (text) => {
-      let filled = text.replace(/\{\{\s*env\.([A-Za-z0-9_.-]+)\s*\}\}/g, (match, name: string) => {
-        const value = env[name]
-        return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : match
-      })
-      const secretPattern = /\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
-      if (filled.replace(secretPattern, "").includes("{{")) {
-        throw new OAuthError("OAuth 2.0: Get token fills only {{env.*}} and {{secrets.*}} placeholders")
+    const placeholder = /\{\{\s*(?:env\.([A-Za-z0-9_.-]+)|secrets\.([A-Za-z_][A-Za-z0-9_]*))\s*\}\}/g
+    return async (field, text) => {
+      // The text is read once, as a run reads it: what comes out of a variable is never read as a placeholder.
+      const values = new Map<string, string>()
+      for (const [match, variable, secret] of text.matchAll(placeholder)) {
+        if (secret !== undefined && field !== "client secret") {
+          throw new OAuthError(`OAuth 2.0: only the client secret can use a secret. Take ${match} out of the ${field}. Use a plain value or {{env.…}}`)
+        }
+        const value = secret === undefined ? environmentText(match, env[variable!]) : await this.secretText(secret, chain)
+        if (value !== undefined) values.set(match, value)
       }
-      for (const [match, name] of filled.matchAll(secretPattern)) {
-        const { plaintext } = await this.deps.secrets.resolvePlaintext(name!, chain)
-        if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
-        filled = filled.replace(match, () => plaintext)
+      if (text.replace(placeholder, (match) => (values.has(match) ? "" : match)).includes("{{")) {
+        throw new OAuthError("OAuth 2.0: Get token fills only {{env.*}} placeholders, and {{secrets.*}} in the client secret")
       }
-      return filled
+      return text.replace(placeholder, (match) => values.get(match)!)
     }
   }
+
+  private async secretText(name: string, chain: { readonly workspaceId: string; readonly environmentId?: string }): Promise<string> {
+    const { plaintext } = await this.deps.secrets.resolvePlaintext(name, chain)
+    if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
+    return plaintext
+  }
+}
+
+/** An environment value as Get token writes it, `undefined` when it has no text. `match` is the placeholder that reads it. */
+function environmentText(match: string, value: unknown): string | undefined {
+  if (typeof value === "string" && value.includes("{{")) {
+    throw new OAuthError(`OAuth 2.0: ${match} holds a placeholder, which Get token does not fill`)
+  }
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : undefined
 }
 
 function toStatus(token: OAuthToken | null): OAuthTokenStatus {

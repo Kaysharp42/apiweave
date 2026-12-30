@@ -503,6 +503,7 @@ export const apiweave = {
       readonly sanitize?: boolean;
       readonly schemaAssertions?: boolean;
       readonly dryRun?: boolean;
+      readonly keep?: readonly string[];
     }) => invoke<unknown>("workflows", "importOpenapi", input),
     importOpenapiUrl: (input: {
       readonly workspaceId: string;
@@ -518,6 +519,7 @@ export const apiweave = {
       readonly importMode?: "linear" | "grouped";
       readonly sanitize?: boolean;
       readonly dryRun?: boolean;
+      readonly keep?: readonly string[];
     }) => invoke<unknown>("workflows", "importHar", input),
     importCurl: (input: {
       readonly workspaceId: string;
@@ -533,6 +535,7 @@ export const apiweave = {
       readonly wsdlText: string;
       readonly endpointUrl?: string;
       readonly forceHttps?: boolean;
+      readonly keep?: readonly string[];
     }) => invoke<unknown>("workflows", "importWsdl", input),
     saveTemplates: (
       workspaceId: string,
@@ -1020,6 +1023,7 @@ export const apiweave = {
       readonly environment?: Record<string, unknown>;
       readonly mode?: "folder" | "request";
       readonly projectName?: string;
+      readonly keep?: readonly string[];
     }) => invoke<PostmanImportPreview>("projects", "previewPostman", input),
     importPostman: (input: {
       readonly workspaceId: string;
@@ -1028,6 +1032,7 @@ export const apiweave = {
       readonly mode?: "folder" | "request";
       readonly projectName?: string;
       readonly targetProjectId?: string;
+      readonly keep?: readonly string[];
     }) => invoke<PostmanImportResult>("projects", "importPostman", input),
   },
 } as const;

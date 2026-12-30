@@ -30,31 +30,24 @@ const TARGETS: Record<
 /** A tab that imports a workflow, HAR or OpenAPI file into a chosen project. */
 export function ProjectFileImportTab({
   kind,
-  projects,
-  selectedProjectId,
-  onSelectProject,
+  projectSelect,
   sanitize,
   onSanitizeChange,
   hasFile,
   isLoading,
   onFileSelect,
   onImport,
+  question,
 }: ProjectFileImportTabProps) {
   const target = TARGETS[kind];
 
   return (
     <div className="space-y-4">
       <Notice tone="info">
-        Import individual workflows, HAR files, or OpenAPI specs to this
-        project
+        Import individual workflows, HAR files, or OpenAPI specs to this project
       </Notice>
 
-      <ProjectImportTargetSelect
-        id={target.selectId}
-        value={selectedProjectId}
-        onChange={onSelectProject}
-        projects={projects}
-      />
+      <ProjectImportTargetSelect id={target.selectId} {...projectSelect} />
 
       <FileDropZone
         title="Drag & drop file or click to browse"
@@ -79,13 +72,15 @@ export function ProjectFileImportTab({
         />
       </div>
 
+      {question}
+
       <Button
         onClick={onImport}
-        disabled={isLoading || !hasFile || !selectedProjectId}
+        disabled={isLoading || !hasFile || !projectSelect.value}
         fullWidth
         variant="primary"
         icon={<Upload size={18} />}
-        title={!selectedProjectId ? "Please select a project" : ""}
+        title={!projectSelect.value ? "Please select a project" : ""}
       >
         {isLoading ? "Importing..." : "Import to project"}
       </Button>

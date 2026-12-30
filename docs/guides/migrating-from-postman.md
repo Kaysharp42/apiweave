@@ -21,7 +21,7 @@ The preview uses a small sample Postman collection with two folders; no credenti
 
 ![The Postman import preview listing the workflows, request counts and Secrets to create](https://apiweave.app/media/screens/organize-postman-preview.webp)
 
-The import always creates new workflows, and one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, selected on every imported workflow. With **Create new project** it makes the project; with **Import to existing project** it adds the workflows to that project and appends them to its run order. Nothing existing is merged or overwritten: importing the same collection twice adds its workflows again and creates another environment of the same name. The whole import happens in one transaction: it lands whole or not at all.
+The import always creates new workflows, and one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, selected on every imported workflow. If you choose another environment, its values with the same names are used. With **Create new project** it makes the project; with **Import to existing project** it adds the workflows to that project and appends them to its run order. Nothing existing is merged or overwritten: importing the same collection twice adds its workflows again and creates another environment of the same name. The whole import happens in one transaction: it lands whole or not at all.
 
 ## Run a collection from the CLI
 
@@ -32,7 +32,9 @@ apiweave run shop.postman_collection.json \
   --env-file staging.postman_environment.json --env "Postman: Staging"
 ```
 
-A Postman environment passed to `--env-file` becomes the collection's environment. Secrets come from `APIWEAVE_SECRET_<NAME>` variables, `--secret` or `--secrets-file`, named as the app's preview lists them. The run refuses to start, exit code 2, and names any secret or environment variable that is missing. See [Run Tests in CI](ci.md).
+A Postman environment passed to `--env-file` becomes the collection's environment. Secrets come from `APIWEAVE_SECRET_<NAME>` variables, `--secret` or `--secrets-file`, named as the app's preview lists them. The run refuses to start, exit code 2, and names any secret or environment variable that is missing.
+
+There is no dialog here, so two things differ. A secret you supply is used by the collection when a variable of the same name, such as `{{apiKey}}`, becomes a secret. A `{{secrets.…}}`, `{{env.…}}`, `{{variables.…}}` or `{{data.…}}` written in the collection itself is not filled: the run sends `[not imported: …]` and prints the names it left out. See [Run Tests in CI](ci.md).
 
 ## What each part becomes
 
@@ -97,6 +99,8 @@ No credential value from the collection or the environment is ever stored in API
 - A raw body that still holds a bearer token or JWT after that is withheld whole and replaced by one secret reference.
 
 Values are never imported silently into the secret store: you create each listed secret yourself.
+
+A secret you already have under such a name is not used unless you tick it under **This file asks for your own values**. The same holds for a `{{secrets.…}}`, `{{env.…}}` or `{{variables.…}}` written in the collection itself. See [Your Own Values in an Imported File](../features/import.md#your-own-values-in-an-imported-file).
 
 ### Variables
 

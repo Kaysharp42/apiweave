@@ -812,12 +812,12 @@ async function importFile(
     environmentExists: (id) => environments.getById(id) !== undefined,
   })
   if (isPostmanCollection(bundle) || (isRecord(bundle) && bundle["type"] === "aweproject")) {
-    const projectBundle = isPostmanCollection(bundle)
-      ? convertPostmanCollection(bundle, { workspaceId, environment: postmanEnvironment }).bundle
-      : bundle as unknown as ProjectBundle
+    const postman = isPostmanCollection(bundle) ? convertPostmanCollection(bundle, { workspaceId, environment: postmanEnvironment }) : undefined
+    const projectBundle = postman?.bundle ?? bundle as unknown as ProjectBundle
+    const left = postman?.preview.references?.map((item) => item.reference).join(", ")
     const { projectId } = await new ProjectExportService(collections, workflows, environments, scopeResolver).importProject(workspaceId, projectBundle)
     return {
-      notes: [],
+      notes: left === undefined ? [] : [`Not taken over from the collection: ${left}`],
       targets: [options.workflow === undefined
         ? { kind: "project", projectId }
         : { kind: "workflow", workflowId: pickWorkflow(workflows.listByCollection(workspaceId, projectId).items, projectBundle, options.workflow) }],

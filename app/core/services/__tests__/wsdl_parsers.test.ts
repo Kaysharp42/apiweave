@@ -86,3 +86,17 @@ describe("parseWsdlSpec", () => {
     expect(() => parseWsdlSpec(`<!DOCTYPE definitions [<!ENTITY x "y">]>${WSDL_11}`)).toThrow(/Not a WSDL/)
   })
 })
+
+describe("what a WSDL asks of the person's values", () => {
+  const asking = WSDL_11.replace("http://orders.example.test/soap", "http://orders.example.test/{{env.PATH}}")
+    .replace("urn:orders/GetOrder", "{{secrets.TOKEN}}")
+
+  it("is not taken over unless named, and an address the person typed stays theirs", () => {
+    const text = JSON.stringify(parseWsdlSpec(asking, { keep: ["secrets.TOKEN"] }).nodes)
+    expect(text).toContain("[not imported: env.PATH]")
+    expect(text).toContain("{{secrets.TOKEN}}")
+
+    const typed = parseWsdlSpec(asking, { endpointUrl: "{{env.ENDPOINT}}" })
+    expect(typed.references?.map((item) => item.reference)).toEqual(["secrets.TOKEN"])
+  })
+})

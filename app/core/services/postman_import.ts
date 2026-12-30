@@ -4,7 +4,8 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview"
 import type { PostmanRequiredSecret } from "@shared/types/PostmanRequiredSecret"
 import { ValidationError } from "../ipc/errors"
-import { chainRequests, UNPLACED } from "./import_parsers"
+import { asked, chainRequests, UNPLACED } from "./import_parsers"
+import { importGuard, mapStrings, scopedReference } from "./import_references"
 import { SCHEMA_VERSION, type ExportedEnvironment, type ExportedWorkflow, type ProjectBundle } from "./project_export_service"
 import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
 import { ROW_GAP } from "@shared/layout/wrapRows"
@@ -34,6 +35,10 @@ export interface PostmanImportOptions {
   readonly environment?: unknown
   /** The layout the new workflows are arranged with and remember; rows when absent. */
   readonly layout?: CanvasLayout | undefined
+  /** The file's references to take over, by name. None by default. */
+  readonly keep?: readonly string[] | undefined
+  /** The secrets the person already has: the collection gets none of them unless kept. */
+  readonly ownSecrets?: ReadonlySet<string> | undefined
 }
 
 export interface PostmanConversion {
@@ -220,7 +225,9 @@ const STATUS_PATTERNS = [
   /pm\.expect\(\s*pm\.response\.code\s*\)\.to\.(?:eql|equal|eq|be\.equal)\(\s*(\d{3})\s*\)\s*;?/g,
 ]
 const JSON_ALIAS_RE = /\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*pm\.response\.json\(\)\s*;?/g
-const SET_VARIABLE_RE = /pm\.(?:environment|collectionVariables|variables|globals)\.set\(\s*(["'`])([^"'`]+)\1\s*,\s*(.+?)\s*\)\s*;?[ \t]*$/gm
+// The value has a limit, or many unclosed calls on one line take time that grows with their square. A
+// longer one stays in the note, as any script does that is not converted.
+const SET_VARIABLE_RE = /pm\.(?:environment|collectionVariables|variables|globals)\.set\(\s*(["'`])([^"'`]+)\1\s*,\s*(.{1,2000}?)\s*\)\s*;?[ \t]*$/gm
 const RESPONSE_PATH_RE = /^(?:([A-Za-z_$][\w$]*)|pm\.response\.json\(\))((?:\.[A-Za-z_$][\w$]*|\[\d+\])*)$/
 const TEST_WRAPPER_RE = /pm\.test\(\s*(["'`])(?:(?!\1)[^\\]|\\.)*\1\s*,/g
 
@@ -315,13 +322,17 @@ class PostmanConverter {
   private readonly values = new Map<string, JsonValue>()
   private readonly secretTyped = new Set<string>()
   private readonly envReferenced = new Set<string>()
+  /** Postman's dynamic variables that have no equivalent here: they stay as written. */
+  private readonly leftAsIs = new Set<string>()
   private nodeCount = 0
+  private readonly guard: ReturnType<typeof importGuard>
 
   constructor(
     private readonly collection: PostmanCollection,
     private readonly environment: z.infer<typeof EnvironmentSchema> | undefined,
     private readonly options: PostmanImportOptions,
   ) {
+    this.guard = importGuard(options.keep)
     // Postman's own precedence: an environment value wins over a collection variable.
     for (const variable of collection.variable ?? []) {
       if (variable.disabled === true || !variable.key) continue
@@ -371,6 +382,8 @@ class PostmanConverter {
     }))
 
     const requiredSecrets: PostmanRequiredSecret[] = [...this.requiredSecrets]
+      // One the person already has is not one to create.
+      .filter(([secretName]) => !this.options.ownSecrets?.has(secretName))
       .map(([secretName, usedBy]) => ({ name: secretName, usedBy }))
       .sort((left, right) => left.name.localeCompare(right.name))
     const collectionScripts = scriptsText(this.collection.event, "Collection")
@@ -404,6 +417,7 @@ class PostmanConverter {
         environment: environmentId === null ? null : { name: environmentName, variableCount: Object.keys(environmentVariables).length },
         requiredSecrets,
         warnings: [...this.warnings],
+        ...asked(this.guard.references()),
       },
     }
   }
@@ -797,14 +811,58 @@ class PostmanConverter {
 
   private resolvePlaceholders(workflow: BuiltWorkflow): BuiltWorkflow {
     const map = (name: string): string => this.placeholderFor(name, workflow)
+    // Written our way, and not a name the file defines: it reads something of the person's.
+    const theirs = (name: string): boolean => scopedReference(name) && !this.values.has(name) && !this.setAnywhere.has(name)
     const nodes = workflow.nodes.map((node) => {
       if (!isRecord(node) || node["type"] !== "http-request") return node
-      return { ...node, config: mapStrings(node["config"] as JsonValue, (text) => text.replace(PLACEHOLDER_RE, (match, raw: string) => {
+      // First what the file wrote itself, then what the mapping made of its variables.
+      const source = node["config"] as Record<string, JsonValue>
+      const sent = this.withOwnValues(source)
+      const secretsMade = this.ownSecretsMade()
+      const written = this.guard.request(source, { id: node, sent, files: (name) => secretsMade.has(name) || !theirs(name) })
+      const mapped = mapStrings(written, (text) => text.replace(PLACEHOLDER_RE, (match, raw: string) => {
         const name = raw.trim()
-        return name.startsWith("secrets.") ? match : map(name)
-      })) }
+        return theirs(name) ? match : map(name)
+      })) as Record<string, JsonValue>
+      const made = this.ownSecretsMade()
+      for (const name of this.envReferenced) made.add(`env.${safeName(name)}`)
+      for (const name of workflow.setVariables) made.add(`variables.${safeName(name)}`)
+      for (const name of this.leftAsIs) made.add(name)
+      const config = this.guard.request(mapped, { id: node, sent, files: (name) => made.has(name) })
+      // This field takes a secret reference or nothing.
+      const oauth2 = (config["auth"] as { oauth2?: { clientId?: string; clientSecret?: string } } | undefined)?.oauth2
+      if (oauth2?.clientSecret?.startsWith("[")) delete oauth2.clientSecret
+      if (oauth2?.clientId?.includes("{{secrets.")) {
+        this.warnings.add(`"${workflow.name}": the OAuth 2.0 client ID is a secret, which a run does not fill there. Use a plain value or {{env.…}}`)
+      }
+      return { ...node, config }
     })
     return { ...workflow, nodes }
+  }
+
+  /** The request with what a run reads from the environment this import makes, which is where it is sent. */
+  private withOwnValues(config: Record<string, JsonValue>): Record<string, JsonValue> {
+    const variables = this.ownVariables()
+    return mapStrings(config, (text) => text.replace(PLACEHOLDER_RE, (match, raw: string) => {
+      const name = raw.trim()
+      // `$…` is a function, and what a script sets or a secret holds is not known here.
+      if (name.startsWith("$") || !this.values.has(name) || this.setAnywhere.has(name) || this.isSecretVariable(name)) return match
+      return String(variables[safeName(name)])
+    })) as Record<string, JsonValue>
+  }
+
+  /** The file's variables that are not secrets, under the names a run reads: of two with one name, the later value. */
+  private ownVariables(): Record<string, JsonValue> {
+    const variables: Record<string, JsonValue> = {}
+    for (const [name, value] of this.values) {
+      if (!this.isSecretVariable(name)) variables[safeName(name)] = value
+    }
+    return variables
+  }
+
+  /** The secret references the converter wrote under names that are new to the person. */
+  private ownSecretsMade(): Set<string> {
+    return new Set([...this.requiredSecrets.keys()].filter((name) => !this.options.ownSecrets?.has(name)).map((name) => `secrets.${name}`))
   }
 
   private placeholderFor(name: string, workflow: BuiltWorkflow): string {
@@ -812,6 +870,7 @@ class PostmanConverter {
       const fn = DYNAMIC_VARIABLES[name]
       if (fn !== undefined) return `{{${fn}}}`
       this.warnings.add(`Dynamic variable {{${name}}} has no ${appName()} equivalent; it is left as is`)
+      this.leftAsIs.add(name)
       return `{{${name}}}`
     }
     const safe = safeName(name)
@@ -830,12 +889,10 @@ class PostmanConverter {
   }
 
   private environmentVariables(): Record<string, JsonValue> {
-    const variables: Record<string, JsonValue> = {}
-    for (const [name, value] of this.values) {
-      if (!this.isSecretVariable(name)) variables[safeName(name)] = value
-    }
+    const variables = this.ownVariables()
     for (const name of this.envReferenced) {
-      if (this.values.has(name)) continue
+      // `a.b` reads `a_b`: a value the file gives under that name stays.
+      if (this.values.has(name) || Object.hasOwn(variables, safeName(name))) continue
       variables[safeName(name)] = ""
       this.warnings.add(`Variable {{${name}}} has no value in the collection${this.environment ? " or environment" : ""}; set it in the imported environment`)
     }
@@ -855,13 +912,6 @@ class PostmanConverter {
 
 function placeholderNames(text: string): string[] {
   return [...text.matchAll(PLACEHOLDER_RE)].map((match) => match[1]!.trim()).filter((name) => !name.startsWith("$"))
-}
-
-function mapStrings(value: JsonValue, map: (text: string) => string): JsonValue {
-  if (typeof value === "string") return map(value)
-  if (Array.isArray(value)) return value.map((item) => mapStrings(item, map))
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item as JsonValue, map)]))
-  return value
 }
 
 function eventScript(event: PostmanEvent): string {
