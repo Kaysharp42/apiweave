@@ -62,6 +62,7 @@ import { isNeedsReviewConfig } from "../utils/browserStep";
 import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
+import { useRunWaiting } from "../hooks/useRunWaiting";
 import { LoadRunDialog } from "./organisms/LoadRunDialog";
 import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { WorkflowBrowserDialog } from "./organisms/WorkflowBrowserDialog";
@@ -710,6 +711,7 @@ function WorkflowCanvas({
     saveWorkflowRef,
     camera: runCamera,
   });
+  const waitingFor = useRunWaiting(scope.workspaceId ?? null, isRunning ? currentRunId : null);
 
   // ── Extractors effect ───────────────────────────────────────────────
 
@@ -2601,6 +2603,7 @@ function WorkflowCanvas({
           runFromNode(nodeId, resumeSourceRunId ?? undefined)
         }
         isRunning={isRunning}
+        waitingFor={waitingFor}
         iteration={currentIteration}
         environments={environments}
         {...(selectedEnvironment ? { selectedEnvironment } : {})}

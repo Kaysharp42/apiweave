@@ -9,7 +9,7 @@ import {
   WEB_SESSION_STORAGE_KEY,
   WEB_SIGN_INS_END_META,
 } from "@shared/constants/webInterface";
-import { agents, git, onAgentWrite, onRunStarted } from "./apiweaveClient";
+import { agents, git, onAgentWrite, onReconnect, onRunStarted } from "./apiweaveClient";
 import { installWebBridge } from "./webBridge";
 import { ErrorBoundary } from "../components/molecules/ErrorBoundary";
 import useTabStore from "../stores/TabStore";
@@ -102,7 +102,9 @@ describe("installWebBridge", () => {
 
   it("reconnects after a drop and has the lists refetch what they missed", async () => {
     const refetch = vi.fn();
+    const back = vi.fn();
     onAgentWrite(refetch);
+    onReconnect(back);
     sockets[0]?.onopen?.();
     expect(refetch).not.toHaveBeenCalled();
 
@@ -122,6 +124,8 @@ describe("installWebBridge", () => {
     sockets[1]?.onopen?.();
 
     expect(refetch).toHaveBeenCalledWith({ domain: "workflows", action: "reconnect" });
+    // Once, though one event comes for each list.
+    expect(back).toHaveBeenCalledOnce();
   });
 
   it("sends router calls again once the socket is open again", async () => {

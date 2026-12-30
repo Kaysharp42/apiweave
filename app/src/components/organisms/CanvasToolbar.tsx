@@ -1,4 +1,5 @@
 import { Save } from "lucide-react";
+import { RunWaitingLine } from "../molecules/RunWaitingLine";
 import { CanvasToolbarButton } from "./CanvasToolbarButton";
 import { CanvasToolbarDivider } from "./CanvasToolbarDivider";
 import { CanvasToolbarEnvironmentPicker } from "./CanvasToolbarEnvironmentPicker";
@@ -42,6 +43,7 @@ export function CanvasToolbar({
   onRerunFailed,
   onRunFromFailedNode,
   isRunning = false,
+  waitingFor = null,
   iteration = null,
   environments = EMPTY_ENVIRONMENTS,
   selectedEnvironment,
@@ -84,7 +86,7 @@ export function CanvasToolbar({
     // draggable; the bar puts them back for itself.
     <div
       ref={trackRef}
-      className="absolute top-3 inset-x-3 z-20 pointer-events-none flex justify-center"
+      className="absolute top-3 inset-x-3 z-20 pointer-events-none flex flex-col items-center gap-1.5"
     >
       <div
         ref={barRef}
@@ -197,6 +199,12 @@ export function CanvasToolbar({
           isResumeLoading={isResumeLoading}
         />
       </div>
+      {/* Under the bar, so that long words move no button. */}
+      <RunWaitingLine
+        waitingFor={waitingFor}
+        announce
+        className="w-full max-w-xl [&>*]:pointer-events-auto [&>*]:bg-surface-float [&>*]:shadow-float"
+      />
     </div>
   );
 }

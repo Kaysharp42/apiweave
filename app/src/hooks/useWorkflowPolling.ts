@@ -569,8 +569,9 @@ export default function useWorkflowPolling({
         });
         return;
       }
-      if (event.kind === "run.started") return; // canvas already reset on enqueue
-      // run.finished
+      // Only this one ends the run. The canvas is already reset on enqueue for
+      // `run.started`, and `useRunWaiting` shows `run.waiting`.
+      if (event.kind !== "run.finished") return;
       stopStream();
       runFinishedRef.current = true;
       const iteration = currentIterationRef.current;

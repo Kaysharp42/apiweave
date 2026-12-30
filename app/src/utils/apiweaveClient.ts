@@ -134,6 +134,7 @@ import { appName } from "@shared/utils/appName";
 type Environment = ScopedEnvironment;
 type JsonValue = unknown;
 type IpcRun = Run & {
+  readonly waitingFor?: string;
   readonly workspaceId?: string;
   readonly selectedEnvironmentId?: string | null;
   readonly failedNodes?: readonly string[] | null;
@@ -1098,6 +1099,17 @@ export function onAgentWrite(
   callback: (event: AgentWriteEvent) => void,
 ): () => void {
   return getIpcBridge().onAgentWrite?.(callback) ?? (() => undefined);
+}
+
+/**
+ * Subscribe to the return of a lost connection. What was sent in that time is
+ * gone, so what follows events reads again. The browser's bridge says it once
+ * for every list it has read again (`webBridge.ts`); one of them is enough.
+ */
+export function onReconnect(callback: () => void): () => void {
+  return onAgentWrite((event) => {
+    if (event.action === "reconnect" && event.domain === "workflows") callback();
+  });
 }
 
 /** Subscribe to authoritative workflow writes made by another process or tab. */

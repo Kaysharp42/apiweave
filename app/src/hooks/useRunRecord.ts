@@ -77,7 +77,7 @@ function useRunSubscription(
   useEffect(() => {
     if (workspaceId === null || runId === null || !isLive) return;
     const unsubscribe = onRunProgress(runId, (event) => {
-      if (event.kind === "run.finished") refreshNow();
+      if (event.kind === "run.finished" || event.kind === "run.waiting") refreshNow();
       else if (
         event.kind === "node.status" &&
         TERMINAL_NODE_STATUSES.has(event.status)

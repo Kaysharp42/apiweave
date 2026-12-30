@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CanvasToolbarProps } from "../../../types/CanvasToolbarProps";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,6 +47,17 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
 }
 
 describe("CanvasToolbar", () => {
+  it("announces under the bar what the run waits for, also when the host gave no words", () => {
+    const bar = renderToolbar({ isRunning: true, waitingFor: "Allow the file in the terminal." });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting: Allow the file in the terminal.");
+    // Not in the bar, where long words would push its buttons away.
+    expect(bar).not.toContainElement(screen.getByRole("status"));
+    cleanup();
+    renderToolbar({ isRunning: true, waitingFor: "" });
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting for an answer");
+  });
+
   it("stays below the global popup layer", () => {
     // The stacking layer lives on the track the bar centres in, not on the bar
     // itself — the track is the positioned element.

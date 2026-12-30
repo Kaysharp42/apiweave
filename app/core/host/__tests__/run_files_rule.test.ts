@@ -9,8 +9,9 @@ import { EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepo
 import { DynamicFunctions } from "../../runner/dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/providers"
 import { SafeHttp } from "../../runner/safe_http"
-import { GIT_FILES_ERROR, isDeniedByUser, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
+import { GIT_FILES_ERROR, isDeniedByUser, RUN_FILES_DENIED_ERROR, RunScheduler, type SchedulerDeps } from "../../runner/scheduler"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
+import { RunService } from "../../services/run_service"
 import { hostMayTell, hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
 let db: InitializedDatabase
@@ -60,12 +61,12 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal, mayTellAbout?: ReturnType<typeof hostMayTell>): RunScheduler {
+function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: AbortSignal, mayTellAbout?: ReturnType<typeof hostMayTell>, emitProgress?: SchedulerDeps["emitProgress"]): RunScheduler {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
     runs, workflows, environments: new EnvironmentRepository(db.kvStore), http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
-    allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayTellAbout === undefined ? {} : { mayTellAbout }),
+    allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayTellAbout === undefined ? {} : { mayTellAbout }), ...(emitProgress === undefined ? {} : { emitProgress }),
   })
 }
 
@@ -168,7 +169,7 @@ describe("the files a run of a host may send", () => {
   it("asks with the real path for a link in the folder that leads out", async () => {
     fs.symlinkSync(outside, path.join(repository, "link.txt"))
     expect(await run(sends([path.join(repository, "link.txt")]))).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
-    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything())
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything(), expect.any(Function))
     expect(api.received).toEqual([])
   })
 
@@ -189,7 +190,7 @@ describe("the files a run of a host may send", () => {
       return repository
     })
     expect((await run(sends([outside]))).error).toBe(RUN_FILES_DENIED_ERROR)
-    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything())
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside] }), expect.anything(), expect.any(Function))
     expect(api.received).toEqual([])
   })
 
@@ -210,7 +211,7 @@ describe("the files a run of a host may send", () => {
       }
       ask.mockReset().mockImplementation(async (question) => question.destinations.join() === api.base)
       await run(flow([["start", post("first", "/first", [outside])], ["first", post("second", "/second", [link], { followRedirects: true })]]))
-      expect(ask, after).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside], destinations: [elsewhereApi.base] }), expect.anything())
+      expect(ask, after).toHaveBeenLastCalledWith(expect.objectContaining({ files: [outside], destinations: [elsewhereApi.base] }), expect.anything(), expect.any(Function))
       expect(elsewhereApi.received, after).toEqual([])
     }
   })
@@ -246,7 +247,7 @@ describe("the files a run of a host may send", () => {
       ]),
     )
     expect(elsewhereApi.received.map((request) => request.body).join("")).not.toContain("MARKprivate")
-    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ files: [outside, second], destinations: [elsewhereApi.base] }), expect.anything())
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ files: [outside, second], destinations: [elsewhereApi.base] }), expect.anything(), expect.any(Function))
   })
 
   it("takes a relative path from where the process stands, not from the repository folder", async () => {
@@ -256,7 +257,7 @@ describe("the files a run of a host may send", () => {
     process.chdir(elsewhere)
     ask.mockResolvedValue(true)
     expect((await run(sends(["fixture.txt"]))).status).toBe("completed")
-    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [path.join(elsewhere, "fixture.txt")] }), expect.anything())
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [path.join(elsewhere, "fixture.txt")] }), expect.anything(), expect.any(Function))
     expect(sent()).toContain("MARKelsewhere")
     expect(sent()).not.toContain("MARKfixture")
   })
@@ -269,7 +270,7 @@ describe("the files a run of a host may send", () => {
     for (const named of [() => undefined, () => path.join(dir, "gone"), unnamed]) {
       folder.mockImplementation(named)
       expect((await run(sends([inside]))).error).toBe(RUN_FILES_DENIED_ERROR)
-      expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [inside] }), expect.anything())
+      expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ files: [inside] }), expect.anything(), expect.any(Function))
     }
   })
 
@@ -416,5 +417,111 @@ describe("the files a run of a host may send", () => {
     })
     expect((await run(sends([link, second]))).status).toBe("failed")
     expect(api.received).toEqual([])
+  })
+})
+
+describe("a run that waits for an answer about a file", () => {
+  /** What a run says about waiting, and about its end, in order. */
+  function told() {
+    const events: unknown[] = []
+    const emit: SchedulerDeps["emitProgress"] = (_runId, event) => {
+      if (event.kind === "run.waiting") events.push(event.waitingFor)
+      if (event.kind === "run.finished") events.push(event.status)
+    }
+    return { events, emit }
+  }
+
+  it("says so from when the host says so until it has answered, however it answers", async () => {
+    const visible = { assertWorkspaceVisible: async () => undefined } as never
+    for (const [end, status] of [
+      [() => true, "completed"],
+      [() => false, "failed"],
+      [() => { throw new Error("no terminal") }, "failed"],
+    ] as const) {
+      const { events, emit } = told()
+      let answer: (() => void) | undefined
+      let late: ((words: string) => void) | undefined
+      ask.mockImplementation(async (_question, _signal, waiting) => {
+        late = waiting
+        waiting("Answer in the terminal.")
+        await new Promise<void>((resolve) => (answer = resolve))
+        return end()
+      })
+      const on = scheduler(undefined, undefined, undefined, emit)
+      const service = new RunService(runs, visible, on)
+      const runId = on.enqueue(sends([outside]))
+      await vi.waitFor(() => expect(answer).toBeDefined())
+      expect(await service.get(workspaceId, runId)).toMatchObject({ status: "running", waitingFor: "Answer in the terminal." })
+      answer!()
+      await on.whenFinished(runId)
+      late!("too late")
+      expect(events).toEqual(["Answer in the terminal.", null, status])
+      expect(await service.get(workspaceId, runId)).not.toHaveProperty("waitingFor")
+    }
+  })
+
+  it("stops waiting before it says that it is over, on Stop and on a shutdown that the host does not hear", async () => {
+    let say: ((words: string) => void) | undefined
+    const never = (_question: unknown, _signal: AbortSignal, waiting: (words: string) => void): Promise<boolean> => {
+      say = waiting
+      waiting("x")
+      return new Promise(() => undefined)
+    }
+    ask.mockImplementation(never)
+    for (const [allowFiles, end, status] of [
+      [hostRunFiles({ folder, ask }, data), (on: RunScheduler, runId: string) => void on.cancel(runId), "cancelled"],
+      // A host of its own that ignores the signal.
+      [never, (on: RunScheduler) => on.shutdown(50), "interrupted"],
+    ] as const) {
+      const { events, emit } = told()
+      const on = scheduler(allowFiles, undefined, undefined, emit)
+      const runId = on.enqueue(sends([outside]))
+      await vi.waitFor(() => expect(on.waitingFor(runId)).toBe("x"))
+      await end(on, runId)
+      await on.whenFinished(runId)
+      say!("too late")
+      expect(events).toEqual(["x", null, status])
+    }
+  })
+
+  it("shows the host's words as one line of plain text, of at most 200 characters", async () => {
+    const { events, emit } = told()
+    ask.mockImplementation(async (_question, _signal, waiting) => {
+      // Also half of a pair, characters that show nothing, and two people joined into one sign.
+      for (const words of [" Allow\u202e it\r\nin the\u2028terminal\u200f ", "\u{1d538}".repeat(300), "\u{1d538}".repeat(200), "a\ud835", "\u200b\u2060", "\u{1f469}\u200d\u{1f4bb}"]) waiting(words)
+      return false
+    })
+    await run(sends([outside]), scheduler(undefined, undefined, undefined, emit))
+    expect(events).toEqual(["Allow it in the terminal", `${"\u{1d538}".repeat(199)}…`, "\u{1d538}".repeat(200), "a\ufffd", "", "\u{1f469}\u200d\u{1f4bb}", null, "failed"])
+  })
+
+  it("waits until every open question is answered, and says which were asked while the run was going", async () => {
+    respond = (url, response) => {
+      if (url.startsWith("/to")) response.writeHead(307, { Location: `${elsewhereApi.base}/got` })
+      response.end("{}")
+    }
+    const held: { say: (words: string) => void; end: () => void }[] = []
+    ask.mockImplementation(async (question, _signal, waiting) => {
+      if (!question.late) return true
+      waiting(`question ${held.length + 1}`)
+      await new Promise<void>((end) => held.push({ say: waiting, end }))
+      return true
+    })
+    const { events, emit } = told()
+    const on = scheduler(undefined, undefined, undefined, emit)
+    const step = (at: string) => post(at, `/to-${at}`, [outside], { followRedirects: true })
+    const runId = on.enqueue(flow([["start", step("a")], ["start", step("b")]]))
+    await vi.waitFor(() => expect(held).toHaveLength(2))
+    expect(ask.mock.calls.map(([question]) => question.late)).toEqual([undefined, true, true])
+    expect(on.waitingFor(runId)).toBe("question 2")
+    // New words of the first question are now the newest.
+    held[0]!.say("question 1, still")
+    expect(on.waitingFor(runId)).toBe("question 1, still")
+    held[0]!.end()
+    await vi.waitFor(() => expect(on.waitingFor(runId)).toBe("question 2"))
+    held[1]!.end()
+    expect((await on.whenFinished(runId))).toBe("completed")
+    expect(on.waitingFor(runId)).toBeUndefined()
+    expect(events).toEqual(["question 1", "question 2", "question 1, still", "question 2", null, "completed"])
   })
 })
