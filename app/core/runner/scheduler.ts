@@ -128,6 +128,12 @@ export interface RunFilesQuestion extends RunFilesRequest {
   readonly workflowId: string
   /** The steps of the workflow and of every workflow it calls, as this run read them. */
   readonly nodes: WorkflowGraph["nodes"]
+  /** The edges of the same workflows. */
+  readonly edges: WorkflowGraph["edges"]
+  /** The variables each of them starts with, by workflow id; for the run's own workflow with those the run was given. */
+  readonly variables: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  /** The environment of the run, with the variables read from it. */
+  readonly environment?: { readonly environmentId: string; readonly variables: Readonly<Record<string, unknown>> }
 }
 
 export interface SchedulerDeps {
@@ -650,7 +656,13 @@ export class RunScheduler {
           (url) => `${url.protocol}//${url.host}`,
         ),
       )
-      const files = await this.authorizeFiles(run, reachable.nodes, {
+      const read = {
+        nodes: reachable.nodes,
+        edges: [...reachable.workflows.values()].flatMap(({ edges }) => edges),
+        variables: Object.fromEntries([...reachable.workflows].map(([id, called]) => [id, id === workflow.workflowId ? mergedVariables : called.variables ?? {}])),
+        ...(selectedEnvironmentId ? { environment: { environmentId: selectedEnvironmentId, variables: environmentVariables ?? {} } } : {}),
+      }
+      const files = await this.authorizeFiles(run, read, {
         workflowName: workflow.name,
         ...(agent !== undefined ? { agent } : {}),
         destinations: [...new Set(destinations)],
@@ -958,18 +970,18 @@ export class RunScheduler {
    */
   private async authorizeFiles(
     run: Run,
-    nodes: WorkflowGraph["nodes"],
+    read: Pick<RunFilesQuestion, "nodes" | "edges" | "variables" | "environment">,
     shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
     signal: AbortSignal,
   ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {
-    const { real, refusal } = await this.lookAtFiles(run.workspaceId, filesSentBy(nodes))
+    const { real, refusal } = await this.lookAtFiles(run.workspaceId, filesSentBy(read.nodes))
     const project = run.startedBy?.kind === "project" ? run.startedBy.projectRunId : undefined
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
     let denied = false
     /** What the host said with its no. */
     let why: string | undefined
-    const question = { ...shown, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId, nodes }
+    const question = { ...shown, ...read, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId }
     /** Every file that a path which was not there at the question has led to when it was read. */
     const late = new Map<string, Set<string>>()
     /** `read` pairs each file with the path the workflow names it by: another path to it is asked about again. */
