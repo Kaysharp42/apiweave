@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import type { RequestInit, Response } from "undici"
+import type { Response } from "undici"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { ContractMode } from "@shared/types/ContractMode"
@@ -35,7 +35,7 @@ import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { reachableWorkflows } from "../runner/reachable_workflows"
 import { filesSentBy, isInGitFolder, realFile } from "../runner/run_files"
-import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
+import { SafeHttp, type SafeFetchOptions, type SafeRequestInit } from "../runner/safe_http"
 import { logText, type LogText } from "../runner/log_text"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
 import { RunScheduler } from "../runner/scheduler"
@@ -1135,7 +1135,7 @@ class CliHttp extends SafeHttp {
     super({ network })
   }
 
-  public override safeFetch(url: string, init?: RequestInit, opts: SafeFetchOptions = {}): Promise<Response> {
+  public override safeFetch(url: string, init?: SafeRequestInit, opts: SafeFetchOptions = {}): Promise<Response> {
     return super.safeFetch(url, init, { ...opts, ...this.overrides })
   }
 }
