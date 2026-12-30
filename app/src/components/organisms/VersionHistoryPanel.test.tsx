@@ -75,7 +75,7 @@ describe("VersionHistoryPanel", () => {
     expect(
       await screen.findByText(/1 workflow is in no project/),
     ).toHaveTextContent(
-      "1 workflow is in no project, so apiweave run leaves it out: Checkout.",
+      "1 workflow is in no project, so a run in CI leaves it out: Checkout.",
     );
     tracked.unmount();
 

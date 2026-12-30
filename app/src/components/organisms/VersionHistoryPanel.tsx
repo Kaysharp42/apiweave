@@ -322,9 +322,7 @@ function Tracked({
     <div className="space-y-4">
       {inNoProject.length > 0 && (
         <Notice tone="info">
-          {`${inNoProject.length} workflow${inNoProject.length === 1 ? " is" : "s are"} in no project, so `}
-          <code className="font-mono">apiweave run</code>
-          {` leaves ${inNoProject.length === 1 ? "it" : "them"} out: ${workflowNames(inNoProject)}.`}
+          {`${inNoProject.length} workflow${inNoProject.length === 1 ? " is" : "s are"} in no project, so a run in CI leaves ${inNoProject.length === 1 ? "it" : "them"} out: ${workflowNames(inNoProject)}.`}
         </Notice>
       )}
       <Card title="Sync" flush>
