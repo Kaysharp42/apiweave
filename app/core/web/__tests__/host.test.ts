@@ -1,14 +1,15 @@
-import { createHash } from "node:crypto"
+import { createHash, createHmac } from "node:crypto"
 import { runInNewContext } from "node:vm"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { z } from "zod"
-import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INVOKE_PATH, WEB_SESSION_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface"
+import { WEB_EVENTS_PATH, WEB_EVENTS_PROTOCOL, WEB_INVOKE_PATH, WEB_PROOF_PATH, WEB_SESSION_PATH, WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface"
 import { parseWithBytes, stringifyWithBytes } from "@shared/utils/bytesJson"
 import { IpcRouter } from "../../ipc/router"
 import { WebHost, type WebHostOptions } from "../host"
+import { isOwnUser } from "../peer_user"
 import { WebSessionStore } from "../session_store"
 
 interface Reply {
@@ -16,6 +17,9 @@ interface Reply {
   readonly headers: http.IncomingHttpHeaders
   readonly body: string
 }
+
+// The real check of the user at the other end, which one test has answer otherwise.
+vi.mock("../peer_user", { spy: true })
 
 let host: WebHost
 let saved: string | undefined
@@ -301,6 +305,39 @@ describe("WebHost access", () => {
 
   it("answers an address that is none with 400", async () => {
     expect((await send("//")).status).toBe(400)
+  })
+
+  it("shows a tab that it holds its sign-in, without being sent it", async () => {
+    const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
+    const prove = async (token: string): Promise<Reply> => send(`${WEB_PROOF_PATH}?session=${sha(sha(token))}&nonce=n1`)
+    const proofFor = (token: string): string => createHmac("sha256", sha(token)).update("n1").digest("hex")
+    const token = (await signIn()).Authorization.slice("Bearer ".length)
+
+    expect(JSON.parse((await prove(token)).body)).toEqual({ proof: proofFor(token) })
+    expect((await prove("never signed in")).status).toBe(401)
+    // What the host stores names no sign-in: a tab names one by the hash of it.
+    expect((await send(`${WEB_PROOF_PATH}?session=${sha(token)}&nonce=n1`)).status).toBe(401)
+
+    host.setSignInRequired(false)
+    const temporary = await send(WEB_SESSION_PATH, { method: "POST", headers: { Origin: origin() } })
+    const { token: lent } = JSON.parse(temporary.body) as { token: string }
+    expect(JSON.parse((await prove(lent)).body)).toEqual({ proof: proofFor(lent) })
+    host.setSignInRequired(true)
+    expect((await prove(lent)).status).toBe(401)
+
+    now += 31 * 24 * 60 * 60 * 1000
+    expect((await prove(token)).status).toBe(401)
+  })
+
+  it("proves nothing under another name, or to a program of another user", async () => {
+    const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
+    const token = (await signIn()).Authorization.slice("Bearer ".length)
+    const path = `${WEB_PROOF_PATH}?session=${sha(sha(token))}&nonce=n1`
+
+    expect((await send(path, { headers: { Host: `evil.test:${port()}` } })).status).toBe(421)
+    vi.mocked(isOwnUser).mockResolvedValueOnce(false)
+    expect((await send(path)).status).toBe(403)
+    expect((await send(path)).status).toBe(200)
   })
 
   it("stores no token a browser could sign in with", async () => {

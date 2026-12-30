@@ -574,11 +574,13 @@ browser, and a wildcard host entry is skipped there.
   browser keeps for each site itself, such as zoom, starts again.
 - **Safari needs macOS 26 or later**, the first version that resolves
   `.localhost` names. Some Linux systems do not resolve them for every program.
-- **An open tab is not safe to leave behind.** When APIWeave is not running and
-  another program takes its port, **Try again** in a tab that is still open can
-  send that program the tab's sign-in, and reloading the tab shows that program's
-  page, which can read what the tab keeps, such as copied nodes. Close its tabs
-  before you quit APIWeave on a computer that you share.
+- **An open tab is not safe to reload.** When APIWeave is not running and
+  another program takes its port, reloading a tab that is still open shows that
+  program's page, which can read what the tab keeps, such as its sign-in and
+  copied nodes. A tab that stays open asks who answers only once it has
+  noticed that APIWeave is gone, so a request in the instant before can still
+  reach that program. Close its tabs before you quit APIWeave on a computer
+  that you share.
 - **A tab cannot reach APIWeave after it was restarted.** Changes it had not
   saved can be downloaded from it and imported again.
 - **Two open tabs do not see each other's changes to view settings** until they

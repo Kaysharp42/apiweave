@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { confirmCloseAll } from "../../stores/PendingEditsStore";
-import { connectionGivenUp } from "../../utils/webConnection";
+import { connectionLost } from "../../utils/webConnection";
 
 vi.mock("../../stores/PendingEditsStore", () => ({
   confirmCloseAll: vi.fn(),
@@ -55,7 +55,7 @@ describe("ErrorBoundary", () => {
   });
 
   it("keeps Try again for such a part while Reload is not offered, and it brings Reload", async () => {
-    vi.mocked(connectionGivenUp).mockReturnValue(true);
+    vi.mocked(connectionLost).mockReturnValue(true);
     render(
       <ErrorBoundary name="page">
         <NotLoaded />
@@ -64,7 +64,7 @@ describe("ErrorBoundary", () => {
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
 
     // Connected again.
-    vi.mocked(connectionGivenUp).mockReturnValue(false);
+    vi.mocked(connectionLost).mockReturnValue(false);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();

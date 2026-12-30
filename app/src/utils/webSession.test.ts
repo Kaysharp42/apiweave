@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface";
+import { WEB_SESSION_STORAGE_KEY, WEB_SIGNED_OUT_PATH } from "@shared/constants/webInterface";
 import { requireWebSession, sessionToken } from "./webSession";
+import { signedInHost } from "./__tests__/signed_in_host";
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const none = () => new Response(null, { status: 204 });
@@ -109,5 +110,74 @@ describe("requireWebSession", () => {
       Authorization: "Bearer temporary",
     });
     expect(sessionToken()).toBe("temporary");
+  });
+});
+
+describe("proveHost", () => {
+  let proveHost: typeof import("./webSession").proveHost;
+  beforeEach(async () => {
+    // A module of its own: one that was lent a token above goes on using it.
+    vi.resetModules();
+    ({ proveHost } = await import("./webSession"));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const answering = (answer: (path: string, init?: RequestInit) => Promise<Response>) => {
+    const fetched = vi.fn(answer);
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+
+  it("asks nothing for a page that holds no sign-in, and counts as refused", async () => {
+    const fetched = answering(signedInHost().proof);
+
+    expect(await proveHost()).toBe("refused");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("takes the word of the host that holds the sign-in, and sends it nothing to sign in with", async () => {
+    const host = signedInHost();
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.token);
+    const fetched = answering(host.proof);
+
+    expect(await proveHost()).toBe("proven");
+    expect(await proveHost()).toBe("proven");
+
+    const [first, second] = fetched.mock.calls.map(([path]) => String(path));
+    // A new number each time, and neither the token nor a header that could carry it.
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(host.token);
+    expect(fetched.mock.calls[0]?.[1]).toEqual({ credentials: "omit", signal: expect.any(AbortSignal) });
+  });
+
+  it("takes nobody else's word: not another host's, and not an answer given before", async () => {
+    const host = signedInHost();
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.token);
+    let recorded: Response | undefined;
+    answering(async (path) => {
+      const answer = await host.proof(String(path));
+      recorded = answer.clone();
+      return answer;
+    });
+    await proveHost();
+
+    answering(async () => recorded!.clone());
+    expect(await proveHost()).toBe("other");
+    answering(async () => Response.json({ proof: "0".repeat(64) }));
+    expect(await proveHost()).toBe("other");
+    answering(async () => new Response("<html></html>"));
+    expect(await proveHost()).toBe("other");
+    answering(signedInHost().proof);
+    expect(await proveHost()).toBe("refused");
+    // Says who may connect, not that the sign-in has ended: asking again can mend it.
+    answering(async () => new Response(null, { status: 403 }));
+    expect(await proveHost()).toBe("other");
+    answering(async () => new Response(null, { status: 421 }));
+    expect(await proveHost()).toBe("restarted");
+    answering(async () => Promise.reject(new TypeError("offline")));
+    expect(await proveHost()).toBe("silent");
   });
 });

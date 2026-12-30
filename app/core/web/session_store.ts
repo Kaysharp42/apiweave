@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto"
+import { createHash, createHmac, randomBytes } from "node:crypto"
 import { z } from "zod"
 
 const SIGN_IN_CODE_TTL_MS = 60_000
@@ -22,7 +22,8 @@ const newToken = (): string => randomBytes(32).toString("base64url")
 
 /**
  * Which browsers are signed in. Only a session token's hash is stored, so the
- * database never holds anything a browser could sign in with.
+ * database never holds anything a browser could sign in with. The hash is also
+ * what shows a tab that it talks to the host it signed in to.
  */
 export class WebSessionStore {
   private state: State | null
@@ -87,6 +88,19 @@ export class WebSessionStore {
       signedIn: [...live, { hash: hashOf(token), expiresAt: this.now() + SESSION_TTL_MS }],
     })
     return token
+  }
+
+  /**
+   * `nonce` signed with the hash of the sign-in that `id` names, which is the hash of that hash: the
+   * tab can check it, and nobody who holds neither token nor hash can make it. Null for a sign-in
+   * this host does not hold.
+   */
+  prove(id: string, nonce: string): string | null {
+    const held = this.state?.signedIn.filter((session) => session.expiresAt > this.now()).map((session) => session.hash) ?? []
+    if (this.temporaryToken !== null) held.push(hashOf(this.temporaryToken))
+    // `id` opens nothing, so how long the comparison takes tells nobody anything of use.
+    const key = held.find((hash) => hashOf(hash) === id)
+    return key === undefined ? null : createHmac("sha256", key).update(nonce).digest("hex")
   }
 
   isSignedIn(token: string | undefined): boolean {

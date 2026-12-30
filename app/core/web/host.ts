@@ -9,6 +9,7 @@ import {
   WEB_INVOKE_PATH,
   WEB_NAME_META,
   WEB_OFFERS_META,
+  WEB_PROOF_PATH,
   WEB_SESSION_PATH,
   WEB_SIGN_INS_END_META,
   WEB_SIGNED_OUT_PATH,
@@ -227,6 +228,11 @@ export class WebHost {
     const url = requestUrl(req)
     if (url.pathname === SIGN_IN_PATH) return this.signIn(res, url)
     if (url.pathname === WEB_SIGNED_OUT_PATH) return sendPage(res, 401, SIGNED_OUT_CSP, signedOutPage(this.options.signedOutText, this.options.signInsEndWithHost))
+    if (url.pathname === WEB_PROOF_PATH) {
+      const proof = this.sessions.prove(url.searchParams.get("session") ?? "", url.searchParams.get("nonce") ?? "")
+      if (proof === null) throw new HttpError(401, "This browser is signed out")
+      return sendJson(res, 200, { proof })
+    }
     if (url.pathname === WEB_SESSION_PATH) {
       if (!this.sessions.isSignedIn(bearerToken(req))) {
         const token = this.sessions.automaticSession

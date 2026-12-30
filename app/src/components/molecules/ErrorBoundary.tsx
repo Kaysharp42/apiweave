@@ -4,7 +4,7 @@ import { Button } from "../atoms/Button";
 import { EmptyState } from "./EmptyState";
 import { getLogger } from "../../utils/logger";
 import { confirmCloseAll } from "../../stores/PendingEditsStore";
-import { connectionGivenUp, loadsNoScripts } from "../../utils/webConnection";
+import { connectionLost, loadsNoScripts } from "../../utils/webConnection";
 import type { ErrorBoundaryProps } from "../../types";
 
 const log = getLogger("ErrorBoundary");
@@ -64,7 +64,7 @@ export class ErrorBoundary extends React.Component<
 
     const notLoaded = NOT_LOADED.test(error.message);
     // A reload now would load the page from whatever holds the port.
-    const reloadable = !connectionGivenUp();
+    const reloadable = !connectionLost();
 
     return (
       <div role="alert" className="flex h-full w-full items-center justify-center">

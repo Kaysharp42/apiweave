@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
+- **A web interface tab that lost its connection sends its sign-in again only after APIWeave has shown that it holds it.** It says so when its sign-in is no longer accepted. The check starts when the tab notices the loss, and does not cover a reload.
 
 ### Changed
 
@@ -21,6 +22,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The message about a lost connection in the web interface is shown to its end**, also in a narrow window.
 - **The buttons of a page that could not be shown can be clicked.** The canvas lay over its **Try again** and **Reload**, and other pages could then not be opened either. The message now stands where the page would, and opening another page leaves it behind. For a part that did not load it offers **Reload**, and no **Try again**, which could not load it.
 
 ## [1.8.2] — 2026-12-30

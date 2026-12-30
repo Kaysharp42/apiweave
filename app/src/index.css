@@ -982,6 +982,9 @@ div.sash::before {
 
 [data-sonner-toaster] [data-sonner-toast].aw-toast-two-buttons [data-content] {
   flex-basis: calc(100% - 1.5rem);
+  /* Every word of this one has to be read, so it scrolls only in a window that
+     cannot hold it with its buttons. */
+  max-height: calc(100dvh - 10rem);
 }
 
 /* ──────────────────────────────────────────────
