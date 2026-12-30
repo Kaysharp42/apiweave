@@ -7,6 +7,7 @@ import { Card } from "../molecules/Card";
 import { FigureStrip } from "../molecules/FigureStrip";
 import { ListRow } from "../molecules/ListRow";
 import { RowList } from "../molecules/RowList";
+import { RunWaitingLine } from "../molecules/RunWaitingLine";
 import { StatusBadge } from "../molecules/StatusBadge";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
 import { formatDuration } from "../../utils/formatNodeMetrics";
@@ -118,6 +119,7 @@ export function ProjectRunCards({ run: state, onOpenRun, onWatch }: ProjectRunCa
           </>
         }
       >
+        <RunWaitingLine waitingFor={state.waitingFor} announce className="[&>*]:mx-4 [&>*]:mt-1 [&>*]:mb-2" />
         <div className="space-y-2">
           <div className="px-4 pt-1">
             <FigureStrip items={runFigures(selected)} />

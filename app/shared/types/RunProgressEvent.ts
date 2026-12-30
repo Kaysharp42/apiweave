@@ -6,13 +6,15 @@ export type RunTerminalStatus = "completed" | "failed" | "cancelled" | "interrup
 /**
  * A raw run transition as emitted by the scheduler/executor — before the
  * {@link RunEventBroker} stamps it with a monotonic sequence and timestamp
- * (Phase 6). Three honest kinds replace the old single `node.completed` (which
+ * (Phase 6). Honest kinds replace the old single `node.completed` (which
  * was emitted even for a `running` transition):
  *
  * - `run.started` — the run left the queue and began executing.
  * - `node.status` — one node status transition (pending → running →
  *   passed/failed). Carries a tiny failure summary when a node fails.
  *   Variables and full request/response bodies stay out.
+ * - `run.waiting` — the run began or stopped waiting for a person's answer,
+ *   with the host's words for it; `null` when it waits no more.
  * - `run.finished` — the terminal event: the run reached a terminal status.
  */
 export type RunEvent =
@@ -28,6 +30,11 @@ export type RunEvent =
       readonly error?: string
       readonly message?: string
       readonly statusCode?: number
+    }
+  | {
+      readonly kind: "run.waiting"
+      readonly runId: string
+      readonly waitingFor: string | null
     }
   | {
       readonly kind: "run.finished"

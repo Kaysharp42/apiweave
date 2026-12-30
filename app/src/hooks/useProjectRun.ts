@@ -6,6 +6,7 @@ import type { ReportFormat } from "@shared/types/ReportFormat";
 import useEnvironmentStore from "../stores/EnvironmentStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
+import { useRunWaiting } from "./useRunWaiting";
 import { apiweave, onProjectRunChanged } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
 import { refusedRunInputs } from "../utils/refusedRunInputs";
@@ -186,6 +187,12 @@ export function useProjectRun(
   const selected =
     runs.find((run) => run.projectRunId === selectedRunId) ?? runs[0] ?? null;
   const isRunning = runs.some((run) => run.status === "running");
+  // The workflows run one after another, so at most one of them waits.
+  const runningRunId =
+    selected?.status === "running"
+      ? (selected.items.find((item) => item.status === "running")?.runId ?? null)
+      : null;
+  const waitingFor = useRunWaiting(workspaceId || null, runningRunId);
 
   const startRun = async (): Promise<void> => {
     if (!canStartProjectRun(isStarting || isRunning, workspaceId, projectId)) {
@@ -238,6 +245,7 @@ export function useProjectRun(
     selectRun: setSelectedRunId,
     isStarting,
     isRunning,
+    waitingFor,
     startRun,
     cancelRun,
     exportReport,

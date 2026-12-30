@@ -24,10 +24,12 @@ export interface HostRunFiles {
    * and send them to `destinations`. Failing is a no. So is a string, which the
    * run's error ends with: for a host that asks somewhere else than the run is
    * watched, and answers before the person has. `signal` aborts when the
-   * run is cancelled, which is a no as well. Runs with the same
+   * run is cancelled, which is a no as well. A host that makes a person wait
+   * calls `waiting` with words that say for what and where to answer; the run
+   * shows them until this settles. Runs with the same
    * `startedTogether` belong to one answer: each of them asks.
    */
-  ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean | string>
+  ask(request: RunFilesQuestion, signal: AbortSignal, waiting: (words: string) => void): Promise<boolean | string>
 }
 
 /**
@@ -36,12 +38,12 @@ export interface HostRunFiles {
  * unless the run's own repository is checked out there and the file is its.
  */
 export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string): NonNullable<SchedulerDeps["allowFiles"]> {
-  return async (request, signal) => {
+  return async (request, signal, waiting) => {
     if (runFiles === undefined || (await anyKept(dataDir, request.workspaceId, request.files))) return false
     const inFolder = await folderTest(runFiles, request.workspaceId)
     // Already the files that are read, with links followed: a second look could find another.
     const files = request.files.filter((file) => inFolder?.(file) !== true)
-    return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal), signal)
+    return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal, waiting), signal)
   }
 }
 

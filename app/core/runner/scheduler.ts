@@ -136,6 +136,8 @@ export interface RunFilesQuestion extends RunFilesRequest {
   readonly environment?: { readonly environmentId: string; readonly variables: Readonly<Record<string, unknown>> }
   /** The run reads a row of a data-driven start, which can fill in an address too. The row itself is not passed on. */
   readonly dataRow?: true
+  /** Asked while the run is going, before a sending that the question at its start did not cover. */
+  readonly late?: true
 }
 
 export interface SchedulerDeps {
@@ -174,7 +176,7 @@ export interface SchedulerDeps {
    * file goes to a host that was not in the question. Absent: it may read none.
    * A string is a no as well, which the run's error then ends with.
    */
-  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean | string>
+  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal, waiting: (words: string) => void) => Promise<boolean | string>
   /**
    * Whether a run may tell what is at a path: that nothing is there, or that it is inside a git folder.
    * Absent: it may. Where it may not, it answers as for a file it was not allowed.
@@ -271,6 +273,13 @@ export interface EnqueueRequest {
   readonly replay?: RunReplay
 }
 
+/** What a host says about a wait, as it is shown: one line of plain text, of at most 200 characters. */
+function waitingWords(words: string): string {
+  const line = words.replace(/\p{Bidi_Control}/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim()
+  const characters = [...line]
+  return characters.length > 200 ? `${characters.slice(0, 199).join("")}…` : line
+}
+
 /**
  * In-process async run scheduler: a single-process queue with a concurrency cap.
  *
@@ -302,6 +311,8 @@ export class RunScheduler {
   private readonly queue: string[] = []
   /** runId → callers of {@link whenFinished} still waiting on it. */
   private readonly finishWaiters = new Map<string, ((status: RunTerminalStatus) => void)[]>()
+  /** For each run that waits for an answer about files: the words of its open questions, in the order they came. */
+  private readonly waits = new Map<string, Map<symbol, string>>()
   private draining = false
   private cap: number
 
@@ -443,6 +454,11 @@ export class RunScheduler {
   // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
   public pruneHistory(workflowId: string): void {
     this.deps.runs.pruneHistory(workflowId)
+  }
+
+  /** What `runId` waits for, in the host's words; undefined when it does not wait. */
+  public waitingFor(runId: string): string | undefined {
+    return [...(this.waits.get(runId)?.values() ?? [])].at(-1)
   }
 
   public cancel(runId: string, as: "cancelled" | "interrupted" = "cancelled"): boolean {
@@ -844,7 +860,33 @@ export class RunScheduler {
     return "failed"
   }
 
+  private publishWaiting(runId: string): void {
+    this.deps.emitProgress?.(runId, { kind: "run.waiting", runId, waitingFor: this.waitingFor(runId) ?? null })
+  }
+
+  /** Ask the host about files. The run waits from when the host says so until it has answered. */
+  private async askAboutFiles(runId: string, question: RunFilesQuestion, signal: AbortSignal): Promise<boolean | string | undefined> {
+    const asked = Symbol()
+    let open = true
+    try {
+      return await this.deps.allowFiles?.(question, signal, (words) => {
+        if (!open || signal.aborted) return
+        this.waits.set(runId, (this.waits.get(runId) ?? new Map<symbol, string>()).set(asked, waitingWords(words)))
+        this.publishWaiting(runId)
+      })
+    } finally {
+      open = false
+      const waits = this.waits.get(runId)
+      if (waits?.delete(asked)) {
+        if (waits.size === 0) this.waits.delete(runId)
+        this.publishWaiting(runId)
+      }
+    }
+  }
+
   private emitFinished(runId: string, status: RunTerminalStatus): void {
+    // A shutdown can end a run whose question is still open: it waits no more, and says so first.
+    if (this.waits.delete(runId)) this.publishWaiting(runId)
     this.deps.emitProgress?.(runId, { kind: "run.finished", runId, status })
     const waiters = this.finishWaiters.get(runId)
     this.finishWaiters.delete(runId)
@@ -989,13 +1031,13 @@ export class RunScheduler {
     /** Every file that a path which was not there at the question has led to when it was read. */
     const late = new Map<string, Set<string>>()
     /** `read` pairs each file with the path the workflow names it by: another path to it is asked about again. */
-    const authorize = async (read: readonly (readonly [string, string])[], destinations: readonly string[]): Promise<boolean> => {
+    const authorize = async (read: readonly (readonly [string, string])[], destinations: readonly string[], whileGoing?: true): Promise<boolean> => {
       const sendings = read.flatMap(([named, file]) => destinations.map((destination) => JSON.stringify([named, file, destination])))
       if (sendings.every((sending) => allowed.has(sending))) return true
       const files = [...new Set(read.map(([, file]) => file))]
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
       if (!denied) {
-        const answer = !files.some(isInGitFolder) && (await this.deps.allowFiles?.({ ...question, files, destinations }, signal))
+        const answer = !files.some(isInGitFolder) && (await this.askAboutFiles(run.runId, { ...question, files, destinations, ...(whileGoing ? { late: whileGoing } : {}) }, signal))
         denied = answer !== true
         if (typeof answer === "string") why = answer
       }
@@ -1020,7 +1062,7 @@ export class RunScheduler {
           return known === undefined ? [...(late.get(name) ?? [name])].map((file) => [name, file] as const) : [[known, known] as const]
         })
         const sent = read.map(([, file]) => file).join(", ")
-        if (!(await authorize(read, [destination]))) throw new Error(withReason(`Not sent: this run was not allowed to send ${sent} to ${destination}`, why))
+        if (!(await authorize(read, [destination], true))) throw new Error(withReason(`Not sent: this run was not allowed to send ${sent} to ${destination}`, why))
       },
     }
   }

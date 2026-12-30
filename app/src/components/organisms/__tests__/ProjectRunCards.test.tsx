@@ -35,6 +35,7 @@ function runState(overrides: Partial<ProjectRunState> = {}): ProjectRunState {
     selectRun: vi.fn(),
     isStarting: false,
     isRunning: selected.status === "running",
+    waitingFor: null,
     startRun: vi.fn(),
     cancelRun: vi.fn(),
     exportReport: vi.fn(),

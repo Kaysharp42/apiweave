@@ -31,6 +31,7 @@ import { describeMissingRunInputs } from "./run_input_check"
  */
 export interface RunTrigger extends IterationScheduler, LoadScheduler {
   cancel(runId: string): boolean
+  waitingFor(runId: string): string | undefined
 }
 
 /**
@@ -346,7 +347,9 @@ export class RunService {
 
   async get(workspaceId: string, runId: string): Promise<Run> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    return this.mustGet(workspaceId, runId)
+    const run = this.mustGet(workspaceId, runId)
+    const waitingFor = this.trigger?.waitingFor(runId)
+    return waitingFor === undefined ? run : { ...run, waitingFor }
   }
 
   /** Metadata-only snapshot for the MCP run resource; same authorization and not-found hiding as `get`. */

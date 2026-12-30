@@ -14,6 +14,8 @@ export const RunSchema = z
     workflowId: z.string().min(1),
     selectedEnvironmentId: z.string().nullable().optional(),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
+    /** Set on a running run that waits for a person's answer: the host's words, which may be empty. Never stored. */
+    waitingFor: z.string().optional(),
     trigger: z.enum(["manual", "schedule"]),
     /** Who started the run: the user, an agent, a project run or a calling run. Null on a run recorded before it was tracked. */
     startedBy: RunStartedBySchema.nullable().optional(),

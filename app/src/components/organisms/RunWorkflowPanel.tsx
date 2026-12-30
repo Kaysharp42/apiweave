@@ -11,6 +11,7 @@ import { RunChart } from "../molecules/RunChart";
 import { RunMarkList } from "../molecules/RunMarkList";
 import { AgentLaunchButton } from "./AgentLaunchButton";
 import { LastPassCompareDialog } from "./LastPassCompareDialog";
+import { RunWaitingLine } from "../molecules/RunWaitingLine";
 import { RunTimeline } from "./RunTimeline";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
 import { useOpenAgentSession } from "../../hooks/useAgentDockControls";
@@ -193,6 +194,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
               {chosen.failureMessage}
             </div>
           )}
+          <RunWaitingLine waitingFor={record.run?.waitingFor ?? null} className="empty:hidden [&>*]:m-3" />
           <RunTimeline
             run={record.run}
             loading={record.loading || (record.run === null && record.error === null)}

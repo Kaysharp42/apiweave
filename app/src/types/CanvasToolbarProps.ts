@@ -33,6 +33,8 @@ export interface CanvasToolbarProps {
   /** Run from one of the latest failed run's failed steps. */
   onRunFromFailedNode?: (nodeId: string) => void;
   isRunning?: boolean;
+  /** What the run on screen waits for, shown under the toolbar; null when it does not wait. */
+  waitingFor?: string | null;
   /** The data-driven run iteration on screen, shown beside Run while it runs. */
   iteration?: RunIteration | null;
   environments: Array<{ environmentId: string; name: string }>;

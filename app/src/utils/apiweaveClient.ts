@@ -134,6 +134,7 @@ import { appName } from "@shared/utils/appName";
 type Environment = ScopedEnvironment;
 type JsonValue = unknown;
 type IpcRun = Run & {
+  readonly waitingFor?: string;
   readonly workspaceId?: string;
   readonly selectedEnvironmentId?: string | null;
   readonly failedNodes?: readonly string[] | null;

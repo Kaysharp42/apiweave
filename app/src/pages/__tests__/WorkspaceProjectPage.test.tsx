@@ -11,7 +11,7 @@ import type { ScopedEnvironment } from "../../types";
 
 type Listener = (run: ProjectRun) => void;
 
-const { apiMock, listeners, workspaceFixture } = vi.hoisted(() => ({
+const { apiMock, listeners, progress, workspaceFixture } = vi.hoisted(() => ({
   apiMock: {
     projects: {
       get: vi.fn(),
@@ -24,7 +24,9 @@ const { apiMock, listeners, workspaceFixture } = vi.hoisted(() => ({
     },
     workflows: { listItems: vi.fn(), create: vi.fn(), get: vi.fn() },
     environments: { list: vi.fn() },
+    runs: { get: vi.fn().mockResolvedValue({ waitingFor: "Answer in the terminal." }) },
   },
+  progress: new Map<string, (event: unknown) => void>(),
   listeners: [] as ((run: ProjectRun) => void)[],
   // A stable object per call: the page's load callback is keyed on the workspace.
   workspaceFixture: {
@@ -41,6 +43,10 @@ const { apiMock, listeners, workspaceFixture } = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../../utils/apiweaveClient", () => ({
   apiweave: apiMock,
+  onRunProgress: (runId: string, callback: (event: unknown) => void) => {
+    progress.set(runId, callback);
+    return () => progress.delete(runId);
+  },
   onProjectRunChanged: (callback: Listener) => {
     listeners.push(callback);
     return () => listeners.splice(listeners.indexOf(callback), 1);
@@ -246,6 +252,14 @@ describe("WorkspaceProjectPage", () => {
     expect(within(list).getByText("Pending")).toBeInTheDocument();
     // One run at a time per project.
     expect(screen.getByRole("button", { name: /Run project/ })).toBeDisabled();
+
+    // The workflow that runs waits: read from its run, which holds what began before, and then followed.
+    expect(await screen.findByText("Waiting: Answer in the terminal.")).toBeInTheDocument();
+    expect(apiMock.runs.get).toHaveBeenCalledWith("ws-1", "run-auth");
+    act(() => progress.get("run-auth")!({ kind: "run.waiting", runId: "run-auth", waitingFor: "" }));
+    expect(screen.getByText("Waiting for an answer").closest('[role="status"]')).not.toBeNull();
+    act(() => progress.get("run-auth")!({ kind: "run.waiting", runId: "run-auth", waitingFor: null }));
+    expect(screen.queryByText(/^Waiting/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(apiMock.projects.cancelRun).toHaveBeenCalledWith("ws-1", "pr-1");
