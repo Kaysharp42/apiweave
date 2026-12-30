@@ -21,8 +21,10 @@ vi.mock("../components/layout/sidebar/SidebarRowDialogs", () => ({ SidebarRowDia
 
 const inProject = { workflowId: "wf-1", workspaceId: "ws-1", name: "Checkout", collectionId: "proj-1" } as WorkflowListItem;
 
-/** `list` answers `workflows.listItems`; everything else is empty. */
-function sidebar(list: (includeAttached: boolean) => WorkflowListItem[]) {
+const shop = () => [{ collectionId: "proj-1", workspaceId: "ws-1", name: "Shop" }];
+
+/** `list` answers `workflows.listItems` and `projects` answers `projects.list`; everything else is empty. */
+function sidebar(list: (includeAttached: boolean) => WorkflowListItem[], projects: () => unknown[] = shop) {
   vi.stubGlobal("__APIWEAVE_IPC__", {
     invoke: async (domain: string, action: string, input: { includeAttached?: boolean }) => ({
       ok: true,
@@ -31,7 +33,7 @@ function sidebar(list: (includeAttached: boolean) => WorkflowListItem[]) {
           `${domain}.${action}` === "workflows.listItems"
             ? list(input.includeAttached === true)
             : `${domain}.${action}` === "projects.list"
-              ? [{ collectionId: "proj-1", workspaceId: "ws-1", name: "Shop" }]
+              ? projects()
               : [],
         total: 0,
       },
@@ -84,5 +86,26 @@ describe("an empty list of workflows in the sidebar", () => {
 
     expect(screen.getByText("Could not load")).toBeInTheDocument();
     expect(screen.queryByText("No workflows yet")).not.toBeInTheDocument();
+    // Nor a count of workflows that were never read.
+    expect(screen.getByRole("button", { name: /^Shop/ })).toHaveTextContent(/^Shop$/);
+  });
+
+  it("says so for the projects, and reads them again on Try again", async () => {
+    useNavigationStore.setState({ selectedNavVal: "projects" });
+    let works = false;
+    sidebar(
+      () => [],
+      () => {
+        if (!works) throw new Error("disk");
+        return [];
+      },
+    );
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("Projects could not be loaded")).toBeInTheDocument();
+    works = true;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("No projects yet")).toBeInTheDocument();
   });
 });
