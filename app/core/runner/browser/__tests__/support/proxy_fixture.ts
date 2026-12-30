@@ -106,9 +106,9 @@ export function leaked(requests: readonly SiteRequest[], username: string, passw
 }
 
 /** Raw bytes in and out until the peer closes. */
-export function rawRequest(port: number, request: string | Buffer): Promise<Buffer> {
+export function rawRequest(port: number, request: string | Buffer, host = "127.0.0.1"): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const socket = net.connect(port, "127.0.0.1")
+    const socket = net.connect(port, host)
     const chunks: Buffer[] = []
     socket.setTimeout(5_000, () => socket.destroy(new Error("raw request timed out")))
     socket.on("connect", () => socket.write(request))

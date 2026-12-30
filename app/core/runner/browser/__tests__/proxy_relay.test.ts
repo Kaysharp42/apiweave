@@ -389,6 +389,36 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       expect([call.username, call.password]).toEqual([undefined, undefined])
     }
   })
+  // Another user of the computer can connect to a loopback port. Here the app is the one that runs as somebody else.
+  it.runIf(process.platform === "linux")("serves no other user of this computer, over an IPv4 or an IPv6 socket", async () => {
+    let connected = 0
+    const upstream = net.createServer((socket) => {
+      connected += 1
+      socket.once("data", () => socket.end("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"))
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve))
+    cleanups.push(() => new Promise<void>((resolve) => upstream.close(() => resolve())))
+    const port = relayPort((await openRelay(login({ url: `http://127.0.0.1:${(upstream.address() as net.AddressInfo).port}` }))).server)
+    const user = vi.spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1)
+    try {
+      for (const host of ["127.0.0.1", "::ffff:127.0.0.1"]) {
+        for (const request of ["GET http://a.test/ HTTP/1.1\r\nHost: a.test\r\n\r\n", "CONNECT a.test:443 HTTP/1.1\r\nHost: a.test:443\r\n\r\n"]) {
+          // Closed or reset, without a byte of answer.
+          const answer = await rawRequest(port, request, host).catch((error: NodeJS.ErrnoException) => Buffer.from(error.code === "ECONNRESET" ? "" : String(error)))
+          expect(answer.toString()).toBe("")
+        }
+      }
+      expect(connected).toBe(0)
+    } finally {
+      user.mockRestore()
+    }
+    // A refused connection does not end the relay.
+    for (const host of ["127.0.0.1", "::ffff:127.0.0.1"]) {
+      const answer = await rawRequest(port, "GET http://a.test/ HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n", host)
+      expect(answer.toString()).toMatch(/^HTTP\/1\.1 200 .*ok$/s)
+    }
+    expect(connected).toBe(2)
+  })
   it("verifies an HTTPS upstream proxy with the configured CA", async () => {
     const proxy = await openProxy({ https: true, username: PROXY_USER, password: PROXY_PASS, respond: (_q, r) => r.writeHead(200).end("ok") })
     const trusted = await openRelay(login(proxy), [fixture("ca.pem").toString("utf8")])
