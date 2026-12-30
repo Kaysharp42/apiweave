@@ -64,7 +64,7 @@ export const GIT_FILES_ERROR = "Not run: files inside a git folder are never sen
 
 /** Whether the user's answer stopped a run. */
 export function isDeniedByUser(run: Pick<Run, "error">): boolean {
-  return run.error === AGENT_RUN_DENIED_ERROR || run.error === RUN_FILES_DENIED_ERROR
+  return run.error === AGENT_RUN_DENIED_ERROR || run.error?.startsWith(RUN_FILES_DENIED_ERROR) === true
 }
 
 /**
@@ -164,8 +164,9 @@ export interface SchedulerDeps {
    * Whether a run may read these files on this computer and send them to these
    * hosts, each with its scheme. Asked before its first step, whoever started it, and again before a
    * file goes to a host that was not in the question. Absent: it may read none.
+   * A string is a no as well, which the run's error then ends with.
    */
-  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean>
+  readonly allowFiles?: (request: RunFilesQuestion, signal: AbortSignal) => Promise<boolean | string>
   /**
    * Whether a run may tell what is at a path: that nothing is there, or that it is inside a git folder.
    * Absent: it may. Where it may not, it answers as for a file it was not allowed.
@@ -942,7 +943,8 @@ export class RunScheduler {
       if ((await this.deps.mayTellAbout?.(workspaceId, found ?? file)) === false) untold.add(file)
     }
     // One untold file, and the refusal is one sentence whatever is at any of them: another would tell that it is there.
-    const refusal = (files: readonly string[]) => new RunDenied(untold.size === 0 && files.some(isInGitFolder) ? GIT_FILES_ERROR : RUN_FILES_DENIED_ERROR)
+    const refusal = (files: readonly string[], why?: string) =>
+      new RunDenied(untold.size === 0 && files.some(isInGitFolder) ? GIT_FILES_ERROR : withReason(RUN_FILES_DENIED_ERROR, why))
     const refused = named.find((file) => this.deps.mayTellAbout !== undefined && !real.has(file) && (untold.has(file) || isInGitFolder(path.resolve(file))))
     if (refused !== undefined) throw refusal([path.resolve(refused)])
     return { real, refusal }
@@ -965,6 +967,8 @@ export class RunScheduler {
     const startedTogether = project ?? run.iteration?.groupId ?? run.runId
     const allowed = new Set<string>()
     let denied = false
+    /** What the host said with its no. */
+    let why: string | undefined
     const question = { ...shown, startedTogether, workspaceId: run.workspaceId, workflowId: run.workflowId, nodes }
     /** Every file that a path which was not there at the question has led to when it was read. */
     const late = new Map<string, Set<string>>()
@@ -974,13 +978,17 @@ export class RunScheduler {
       if (sendings.every((sending) => allowed.has(sending))) return true
       const files = [...new Set(read.map(([, file]) => file))]
       // One no is enough: a workflow that goes on after a failed step must not ask again and again.
-      denied ||= files.some(isInGitFolder) || (await this.deps.allowFiles?.({ ...question, files, destinations }, signal)) !== true
+      if (!denied) {
+        const answer = !files.some(isInGitFolder) && (await this.deps.allowFiles?.({ ...question, files, destinations }, signal))
+        denied = answer !== true
+        if (typeof answer === "string") why = answer
+      }
       if (signal.aborted) throw new Error("cancelled")
       if (!denied) for (const sending of sendings) allowed.add(sending)
       return !denied
     }
     const files = [...new Set(real.values())]
-    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw refusal(files)
+    if (!(await authorize(files.map((file) => [file, file]), shown.destinations))) throw refusal(files, why)
     return {
       // A path the question resolved must still lead to that very file, not to another the user also allowed.
       readFile: (file) =>
@@ -996,7 +1004,7 @@ export class RunScheduler {
           return known === undefined ? [...(late.get(name) ?? [name])].map((file) => [name, file] as const) : [[known, known] as const]
         })
         const sent = read.map(([, file]) => file).join(", ")
-        if (!(await authorize(read, [destination]))) throw new Error(`Not sent: this run was not allowed to send ${sent} to ${destination}`)
+        if (!(await authorize(read, [destination]))) throw new Error(withReason(`Not sent: this run was not allowed to send ${sent} to ${destination}`, why))
       },
     }
   }
@@ -1119,6 +1127,8 @@ export class RunScheduler {
     if (result !== undefined) this.deps.runs.upsertNodeResult(runId, result)
   }
 }
+
+const withReason = (message: string, why: string | undefined): string => (why === undefined ? message : `${message}. ${why}`)
 
 /** A run the user did not allow. The message is the run's error. */
 class RunDenied extends Error {}
