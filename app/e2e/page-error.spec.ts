@@ -17,15 +17,16 @@ test.beforeEach(async ({ page }) => {
 
 // Beside the sidebar, and in the narrow layout, which builds the content area its own way.
 for (const [width, height] of [[1280, 720], [375, 667]] as const) {
-  test(`a page that does not load has buttons that can be clicked at ${width}x${height}`, async ({ page }) => {
+  test(`a page that does not load can be reloaded at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await navigateDesktop(page, PATH);
 
-    // A click fails when something else would take it.
-    await failure(page).getByRole("button", { name: "Try again" }).click();
-    await expect(failure(page)).toBeVisible();
+    const reload = failure(page).getByRole("button", { name: "Reload" });
+    await expect(reload).toBeVisible();
+    await expect(failure(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
     await page.unroute(PAGE_MODULE);
-    await failure(page).getByRole("button", { name: "Reload" }).click();
+    // A click fails when something else would take it.
+    await reload.click();
     await expect(page.getByRole("heading", { name: "Environments", level: 1 })).toBeVisible();
   });
 }
