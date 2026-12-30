@@ -9,7 +9,7 @@ import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../../re
 import { DynamicFunctions } from "../../runner/dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/providers"
 import { SafeHttp } from "../../runner/safe_http"
-import { GIT_FILES_ERROR, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
+import { GIT_FILES_ERROR, isDeniedByUser, RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { startServer, type TestServer } from "../../runner/__tests__/auth_test_servers"
 import { hostMayTell, hostRunFiles, type HostRunFiles } from "../run_files_rule"
 
@@ -334,12 +334,20 @@ describe("the files a run of a host may send", () => {
     expect(api.received).toEqual([])
   })
 
+  it("ends the run's error with what a host said with its no", async () => {
+    ask.mockResolvedValue("Answer in the terminal, then run again.")
+    const refused = await run(sends([outside]))
+    expect(refused).toMatchObject({ status: "failed", error: `${RUN_FILES_DENIED_ERROR}. Answer in the terminal, then run again.` })
+    expect(isDeniedByUser(refused)).toBe(true)
+    expect(api.received).toEqual([])
+  })
+
   it("takes a question that fails, or is answered by anything but true, for a no", async () => {
     const answers: HostRunFiles["ask"][] = [
       () => {
         throw new Error("the host is gone")
       },
-      async () => "no" as never,
+      async () => 1 as never,
     ]
     for (const answer of answers) {
       ask.mockImplementation(answer)

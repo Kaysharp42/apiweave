@@ -21,11 +21,13 @@ export interface HostRunFiles {
   folder(workspaceId: string): string | undefined
   /**
    * Whether a run may read `files`, each an absolute path with links followed,
-   * and send them to `destinations`. Failing is a no. `signal` aborts when the
+   * and send them to `destinations`. Failing is a no. So is a string, which the
+   * run's error ends with: for a host that asks somewhere else than the run is
+   * watched, and answers before the person has. `signal` aborts when the
    * run is cancelled, which is a no as well. Runs with the same
    * `startedTogether` belong to one answer: each of them asks.
    */
-  ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean>
+  ask(request: RunFilesQuestion, signal: AbortSignal): Promise<boolean | string>
 }
 
 /**
@@ -97,14 +99,14 @@ async function anyKept(dataDir: string, workspaceId: string, files: readonly str
 }
 
 /** A yes only when `ask` says so before the run is cancelled; it may never answer. */
-function answer(ask: () => Promise<boolean>, signal: AbortSignal): Promise<boolean> {
+function answer(ask: () => Promise<boolean | string>, signal: AbortSignal): Promise<boolean | string> {
   if (signal.aborted) return Promise.resolve(false)
   return new Promise((resolve) => {
     const cancelled = (): void => resolve(false)
     signal.addEventListener("abort", cancelled, { once: true })
-    void new Promise<boolean>((settle) => settle(ask()))
+    void new Promise<boolean | string>((settle) => settle(ask()))
       .then(
-        (allowed) => resolve(allowed === true),
+        (allowed) => resolve(typeof allowed === "string" ? allowed : allowed === true),
         (error: unknown) => {
           log.warn("could not ask whether a run may read files", error)
           resolve(false)
