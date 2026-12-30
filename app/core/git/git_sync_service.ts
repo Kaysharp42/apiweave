@@ -40,6 +40,7 @@ import type { GitMergeTreeResult } from "@shared/git-merge/tree"
 import { ATTRIBUTES_FILE, FORMAT_FILE, FormatFileSchema, isAppWritten, RecordIdSchema, WORKSPACE_FILE, WorkspaceFileSchema, issueText } from "@shared/workspace-repo/format"
 import { assertNoSecretValues } from "@shared/workspace-repo/secret_storage"
 import { canonicalizeRecord, recordIdOf } from "@shared/conflict-diff/canonicalize"
+import { generateId } from "../id"
 import { AppError, ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { getLogger } from "../logging/logger"
 import type {
@@ -1816,12 +1817,15 @@ export class GitSyncService {
    * Open the repository at `url` for a host that starts on one. The workspace
    * here that is connected to it is used again. Else the one its files hold is
    * opened, as {@link openFromGit} opens it, and a repository with no branch
-   * gets a new workspace of its name, with a first project. Nothing is
-   * committed or pushed.
+   * gets a new workspace of its name, with a first project. The call itself
+   * commits and pushes nothing; a workspace in `auto` mode then syncs as it
+   * always does.
    *
    * `branch` is opened in place of another one unless the workspace holds work
    * that exists only here: edits not committed, commits not pushed or a merge
-   * that waits. The answer names the branch that is open.
+   * that waits. A workspace that is here stays on its branch too when the one
+   * asked for cannot be opened. The answer names the branch that is open, and
+   * why it stayed.
    */
   public openRepository(url: string, branch?: string): Promise<OpenedRepository> {
     return this.inOpenQueue(() => this.openRepositoryNow(url, branch))
@@ -2579,30 +2583,55 @@ export class GitSyncService {
     return { workspaceId, slug, name, branch: this.trackedBinding(workspaceId).branch, warnings }
   }
 
-  /** The workspace here that is connected to the repository, on `branch` when nothing of it exists only here. */
+  /** The workspace here that is connected to the repository, on `branch` when it can be. */
   private async reopen({ workspaceId, slug, name }: Workspace, branch: string | undefined): Promise<OpenedRepository> {
-    const directory = this.cloneDir(workspaceId)
-    const open = await this.exclusive(workspaceId, async () => {
+    return this.exclusive(workspaceId, async () => {
       const binding = this.trackedBinding(workspaceId)
-      if (branch === undefined || branch === binding.branch) return binding.branch
-      this.options.settleEdits?.(workspaceId)
-      const writes = this.writeCount(workspaceId)
-      if (await this.holdsOwnWork(directory, binding)) return binding.branch
-      // What the database held at that count is what HEAD holds, so the move below needs no commit.
-      this.committedWrites.set(workspaceId, writes)
-      const target = await this.remoteSpelling(binding, directory, branch)
-      const tip = await this.branchTip(binding, directory, target)
+      const open = { workspaceId, slug, name, branch: binding.branch, warnings: [] }
+      if (branch === undefined || branch === binding.branch) return open
+      const moved = await this.moveWithoutCommit(binding, branch)
+      return "stayed" in moved ? { ...open, stayed: moved.stayed } : { ...open, branch: moved.branch }
+    })
+  }
+
+  /** Opens `branch` in place of the open one when that loses nothing and commits nothing. */
+  private async moveWithoutCommit(
+    binding: WorkspaceGitBinding,
+    branch: string,
+  ): Promise<{ readonly branch: string } | { readonly stayed: NonNullable<OpenedRepository["stayed"]> }> {
+    const { workspaceId } = binding
+    const directory = this.cloneDir(workspaceId)
+    this.options.settleEdits?.(workspaceId)
+    const writes = this.writeCount(workspaceId)
+    if (await this.holdsOwnWork(directory, binding)) return { stayed: "own_work" }
+    // What the database held at that count is what HEAD holds, so the move below needs no commit.
+    this.committedWrites.set(workspaceId, writes)
+    const target = await this.remoteSpelling(binding, directory, branch)
+    // A failure of git or of the app's own rules leaves the workspace usable where it is; a bug is thrown.
+    const stay = (error: unknown, stayed: "branch_gone" | "no_answer" | "unusable") => {
+      if (!(error instanceof GitError || error instanceof AppError)) throw error
+      log.warn(`workspace ${workspaceId} stays on ${binding.branch}: ${target} could not be opened`, error)
+      return { stayed }
+    }
+    let tip: string
+    try {
+      tip = await this.branchTip(binding, directory, target)
+    } catch (error) {
+      return stay(error, error instanceof ConflictError ? "branch_gone" : "no_answer")
+    }
+    try {
       await this.assertNewLocalName(workspaceId, directory, target)
       await this.assertSameWorkspaceAt(workspaceId, directory, tip)
       this.assertNotBusy(workspaceId)
       this.options.settleEdits?.(workspaceId)
       // Not openAt, which commits what waits for a commit: here an edit that just landed keeps the branch as it is.
-      if (!(await this.moveOnto(workspaceId, directory, target, tip))) return binding.branch
-      await this.settleOpened(workspaceId, directory, target, tip)
-      await this.announce(workspaceId)
-      return target
-    })
-    return { workspaceId, slug, name, branch: open, warnings: [] }
+      if (!(await this.moveOnto(workspaceId, directory, target, tip))) return { stayed: "own_work" }
+    } catch (error) {
+      return stay(error, "unusable")
+    }
+    await this.settleOpened(workspaceId, directory, target, tip)
+    await this.announce(workspaceId)
+    return { branch: target }
   }
 
   /** Whether the open branch holds something no other copy has. What cannot be told counts as held. */
@@ -2618,28 +2647,50 @@ export class GitSyncService {
   private async openEmpty(url: string, branch: string): Promise<OpenedRepository> {
     const { workspaces, collections, workspaceGit } = this.repositories
     const name = repositoryName(url)
-    const slug = uniqueWorkspaceSlug(workspaces, name)
-    this.assertNotDisposed()
-    const { workspaceId } = workspaces.transaction(() => {
-      const created = workspaces.create({ name, slug })
-      collections.create({ workspaceId: created.workspaceId, name })
-      workspaceGit.insert(created.workspaceId, this.startMode)
-      workspaceGit.setRemote(created.workspaceId, url, branch, null)
-      workspaceGit.setBaseBranch(created.workspaceId, branch)
-      return created
-    })
+    const workspaceId = generateId()
     const directory = this.cloneDir(workspaceId)
-    await this.exclusive(workspaceId, async () => {
-      await this.prepareClone(workspaceId, directory, branch, {})
-      await this.pointOriginAt(directory, url)
-      await this.seedUncommitted(workspaceId, directory, branch)
-    })
+    const scratch = path.join(this.options.cloneRoot, `${OPEN_SCRATCH_PREFIX}${randomUUID()}`)
+    let slug: string
+    // As a clone that is opened: whole, in its place and marked before a row names it, so that
+    // a failure or a crash leaves no workspace, and nothing that is not swept at the next start.
+    try {
+      await this.git.init(scratch, { initialBranch: branch })
+      await this.git.remoteAdd(scratch, ORIGIN, url)
+      await writeFile(openMarker(scratch), "")
+      await this.statusFacts.write(() => moveIntoPlace(scratch, directory))
+      this.assertNotDisposed()
+      slug = uniqueWorkspaceSlug(workspaces, name)
+      workspaces.transaction(() => {
+        workspaces.create({ workspaceId, name, slug })
+        collections.create({ workspaceId, name })
+        workspaceGit.insert(workspaceId, this.startMode)
+        workspaceGit.setRemote(workspaceId, url, branch, null)
+        workspaceGit.setBaseBranch(workspaceId, branch)
+      })
+    } catch (error) {
+      for (const left of [scratch, directory]) {
+        await this.removeClone(left).catch((cleanupError: unknown) => {
+          log.warn(`could not remove ${left} after a failed open`, cleanupError)
+        })
+      }
+      throw error
+    }
+    await this.exclusive(workspaceId, () => this.seedUncommitted(workspaceId, directory, branch))
+    await this.finishOpen(workspaceId, directory)
+    return { workspaceId, slug, name, branch, warnings: [] }
+  }
+
+  /** Once rows claim the clone at `directory`: the observer hears of the open, and the marker goes. */
+  private async finishOpen(workspaceId: string, directory: string): Promise<void> {
     try {
       this.options.onOpened?.(workspaceId)
     } catch (error) {
       log.error("open observer failed for workspace", workspaceId, error)
     }
-    return { workspaceId, slug, name, branch, warnings: [] }
+    // A marker that will not go is removed by the next reconcile.
+    await rm(openMarker(directory), { force: true }).catch((cleanupError: unknown) => {
+      log.warn(`could not remove the open marker from the clone of workspace ${workspaceId}`, cleanupError)
+    })
   }
 
   private async openFromScratch(remoteUrl: string, account: GitAccountRef | null, scratch: string, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
@@ -2683,15 +2734,7 @@ export class GitSyncService {
       })
       // The import announced its writes; the clone already holds what they wrote.
       this.committedWrites.set(workspaceId, this.writes.get(workspaceId) ?? 0)
-      try {
-        this.options.onOpened?.(workspaceId)
-      } catch (error) {
-        log.error("open observer failed for workspace", workspaceId, error)
-      }
-      // The rows claim the clone now; a marker that will not go is removed by the next reconcile.
-      await rm(openMarker(directory), { force: true }).catch((cleanupError: unknown) => {
-        log.warn(`could not remove the open marker from the clone of workspace ${workspaceId}`, cleanupError)
-      })
+      await this.finishOpen(workspaceId, directory)
       return { kind: "opened", workspaceId, slug, name, warnings }
     } catch (error) {
       // Only the clone this call moved into place: another writer may have won the id in the meantime.

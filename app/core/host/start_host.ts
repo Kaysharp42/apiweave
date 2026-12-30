@@ -120,7 +120,7 @@ export interface Host {
   signInUrl(): string
   /**
    * Opens a repository with the user's own git, as `GitSyncService.openRepository` describes.
-   * Nothing is committed or pushed. Call it before the link is handed out: a page
+   * The call commits and pushes nothing. Call it before the link is handed out: a page
    * that is open already does not list a new workspace until it is reloaded.
    */
   openRepository(url: string, branch?: string): Promise<OpenedRepository>

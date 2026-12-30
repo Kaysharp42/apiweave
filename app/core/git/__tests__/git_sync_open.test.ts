@@ -645,13 +645,62 @@ describe("GitSyncService.openRepository", () => {
     target.repositories.environments.create({ environmentId: "env-mine", workspaceId, name: "Mine" })
     await target.restart()
     const before = head()
-    expect(await open("feature")).toBe("main")
+    expect((await target.sync.openRepository(url, "feature")).stayed).toBe("own_work")
     expect(head()).toBe(before)
     expect(target.repositories.environments.getById("env-mine")).toBeDefined()
 
     await target.sync.commitLocal(workspaceId)
     expect(await open("feature")).toBe("main")
     expect(refs(bare, source.sandbox.env)).toBe(published)
+  })
+
+  it("stays on the open branch, and says why, when the one asked for cannot be opened", async () => {
+    const { source, url, bare } = await publishedWorkspace()
+    const work = path.join(source.sandbox.root, "code-work")
+    await source.git.clone(url, work)
+    rawGit(work, source.sandbox.env, "checkout", "--quiet", "--orphan", "code")
+    rawGit(work, source.sandbox.env, "rm", "--quiet", "-rf", ".")
+    fs.writeFileSync(path.join(work, "README.md"), "code\n")
+    await source.git.add(work, ["."])
+    await source.git.commit(work, "code only")
+    await source.git.push(work, "origin", "code")
+    const target = manual()
+    await target.sync.openRepository(url)
+    const open = (branch: string) => target.sync.openRepository(url, branch)
+
+    expect(await open("merged-and-deleted")).toMatchObject({ branch: "main", stayed: "branch_gone" })
+    expect(await open("code")).toMatchObject({ branch: "main", stayed: "unusable" })
+    fs.renameSync(bare, `${bare}.away`)
+    expect(await open("never-fetched")).toMatchObject({ branch: "main", stayed: "no_answer" })
+    expect(await open("main")).not.toHaveProperty("stayed")
+  })
+
+  it.each(["git", "the database"])("leaves nothing when %s fails while an empty repository becomes a workspace, and the next open works", async (where) => {
+    let fail = true
+    const once = (): void => {
+      if (!fail) return
+      fail = false
+      throw new Error("planted")
+    }
+    const target = openHarness({
+      startMode: "manual",
+      wrap: (git) => ({
+        ...passthrough(git),
+        remoteAdd: async (...args) => {
+          if (where === "git") once()
+          await git.remoteAdd(...args)
+        },
+      }),
+    })
+    if (where === "the database") vi.spyOn(target.repositories.collections, "create").mockImplementationOnce(once as never)
+    const remote = makeBareRemote(target.sandbox, "shop-tests.git")
+
+    await expect(target.sync.openRepository(remote.url)).rejects.toThrow("planted")
+
+    expectNothingCreated(target)
+    const { workspaceId } = await target.sync.openRepository(remote.url)
+    await target.sync.syncNow(workspaceId, { message: "First test" })
+    expect(refs(remote.dir, target.sandbox.env)).toContain("refs/heads/main")
   })
 
   it("refuses the same workspace from another address, and leaves the one here as it is", async () => {
