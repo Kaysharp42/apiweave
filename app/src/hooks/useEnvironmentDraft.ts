@@ -13,6 +13,24 @@ const EMPTY_FORM: EnvironmentFormData = {
   variables: {},
 };
 
+type VariableEdit = { variables: Record<string, string> } | { error: string };
+
+function withTyped(
+  variables: Record<string, string>,
+  key: string,
+  value: string,
+): VariableEdit {
+  const trimmedKey = key.trim();
+  if (!trimmedKey && value === "") return { variables };
+  if (!trimmedKey || value === "") {
+    return { error: "Give the new variable a name and a value, or clear both" };
+  }
+  if (Object.prototype.hasOwnProperty.call(variables, trimmedKey)) {
+    return { error: "Variable already exists" };
+  }
+  return { variables: { ...variables, [trimmedKey]: value } };
+}
+
 /**
  * What the environment form holds before it is saved: its fields and the
  * variable being added or edited. Changes count as the workspace's unsaved work.
@@ -130,26 +148,70 @@ export function useEnvironmentDraft(
     }
   }
 
-  function saveEditVariable() {
+  function withEdited(variables: Record<string, string>): VariableEdit {
+    if (editingKey === null) return { variables };
     const trimmedKey = editKey.trim();
-    if (!trimmedKey || !editValue || editingKey === null) return;
-
+    if (!trimmedKey || !editValue) {
+      return { error: "Give the variable a name and a value" };
+    }
     if (
       trimmedKey !== editingKey &&
-      Object.prototype.hasOwnProperty.call(form.variables, trimmedKey)
+      Object.prototype.hasOwnProperty.call(variables, trimmedKey)
     ) {
-      toast.error("Variable already exists");
+      return { error: "Variable already exists" };
+    }
+    const updated = { ...variables };
+    delete updated[editingKey];
+    updated[trimmedKey] = editValue;
+    return { variables: updated };
+  }
+
+  function saveEditVariable() {
+    if (editingKey === null) return;
+    const result = withEdited(form.variables);
+    if ("error" in result) {
+      toast.error(result.error);
       return;
     }
-
-    setChanged(true);
-    setForm((prev) => {
-      const updatedVariables = { ...prev.variables };
-      delete updatedVariables[editingKey];
-      updatedVariables[trimmedKey] = editValue;
-      return { ...prev, variables: updatedVariables };
-    });
+    updateField("variables", result.variables);
     setEditingKey(null);
+  }
+
+  function completed(): EnvironmentFormData | null {
+    let variables = form.variables;
+    const typed = withTyped(variables, newVarKey, newVarValue);
+    if ("error" in typed) {
+      toast.error(typed.error);
+      return null;
+    }
+    const added = typed.variables !== variables;
+    variables = typed.variables;
+
+    let edited = false;
+    if (
+      editingKey !== null &&
+      (editKey !== editingKey || editValue !== form.variables[editingKey])
+    ) {
+      const result = withEdited(variables);
+      if ("error" in result) {
+        toast.error(result.error);
+        return null;
+      }
+      variables = result.variables;
+      edited = true;
+    }
+
+    if (added) {
+      setNewVarKey("");
+      setNewVarValue("");
+    }
+    if (edited) {
+      setEditingKey(null);
+    }
+    if (added || edited) {
+      updateField("variables", variables);
+    }
+    return { ...form, variables };
   }
 
   return {
@@ -172,5 +234,6 @@ export function useEnvironmentDraft(
     cancelEditVariable,
     saveEditVariable,
     handleEditVariableKeyDown,
+    completed,
   };
 }

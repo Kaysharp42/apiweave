@@ -51,6 +51,7 @@ export function EnvironmentForm({
     cancelEditVariable,
     saveEditVariable,
     handleEditVariableKeyDown,
+    completed,
   } = draft;
   const [showSecretsPanel, setShowSecretsPanel] = useState<boolean>(false);
   const [showImport, setShowImport] = useState<boolean>(false);
@@ -88,7 +89,9 @@ export function EnvironmentForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!validate()) return;
-    await onSubmit(form);
+    const whole = completed();
+    if (!whole) return;
+    await onSubmit(whole);
   }
 
   const actions = (
