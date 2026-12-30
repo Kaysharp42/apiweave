@@ -5,7 +5,7 @@ import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview"
 import type { PostmanRequiredSecret } from "@shared/types/PostmanRequiredSecret"
 import { ValidationError } from "../ipc/errors"
 import { asked, chainRequests, UNPLACED } from "./import_parsers"
-import { importGuard, scopedReference } from "./import_references"
+import { importGuard, mapStrings, scopedReference } from "./import_references"
 import { SCHEMA_VERSION, type ExportedEnvironment, type ExportedWorkflow, type ProjectBundle } from "./project_export_service"
 import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
 import { ROW_GAP } from "@shared/layout/wrapRows"
@@ -912,13 +912,6 @@ class PostmanConverter {
 
 function placeholderNames(text: string): string[] {
   return [...text.matchAll(PLACEHOLDER_RE)].map((match) => match[1]!.trim()).filter((name) => !name.startsWith("$"))
-}
-
-function mapStrings(value: JsonValue, map: (text: string) => string): JsonValue {
-  if (typeof value === "string") return map(value)
-  if (Array.isArray(value)) return value.map((item) => mapStrings(item, map))
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item as JsonValue, map)]))
-  return value
 }
 
 function eventScript(event: PostmanEvent): string {

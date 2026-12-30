@@ -87,21 +87,27 @@ function decodedName(inner: string): string {
   return view.text
 }
 
+/** `text` with the references that `view` shows replaced, `undefined` when it shows none to replace. */
+function replaceSeen(text: string, view: View, stays: (reference: string) => boolean): string | undefined {
+  let result = ""
+  let done = 0
+  for (const found of findPlaceholders(view.text)) {
+    const reference = ownReference(decodedName(found[1]!))
+    if (reference === undefined || stays(reference)) continue
+    const end = found.index + found[0].length
+    // No braces in the marker, or it could be read as a reference itself; nothing that would end or break a JSON string.
+    result += `${text.slice(done, view.at?.[found.index] ?? found.index)}[not imported: ${reference.replace(/[{}"\\\p{Cc}]/gu, "")}]`
+    done = view.at?.[end] ?? end
+  }
+  return done > 0 ? result + text.slice(done) : undefined
+}
+
 /** `text` with the references of the least decoded layer that has any replaced, and every other character as it was. */
 function replaceShallowest(text: string, stays: (reference: string) => boolean): string {
   let view: View | undefined = { text }
   for (let layer = 0; view !== undefined && layer <= MAX_ENCODINGS; layer++) {
-    let result = ""
-    let done = 0
-    for (const found of findPlaceholders(view.text)) {
-      const reference = ownReference(decodedName(found[1]!))
-      if (reference === undefined || stays(reference)) continue
-      const end = found.index + found[0].length
-      // No braces in the marker, or it could be read as a reference itself; nothing that would end or break a JSON string.
-      result += `${text.slice(done, view.at?.[found.index] ?? found.index)}[not imported: ${reference.replace(/[{}"\\\p{Cc}]/gu, "")}]`
-      done = view.at?.[end] ?? end
-    }
-    if (done > 0) return result + text.slice(done)
+    const replaced = replaceSeen(text, view, stays)
+    if (replaced !== undefined) return replaced
     view = decodeOnce(view)
   }
   return text
@@ -117,12 +123,12 @@ function withoutReferences(text: string, stays: (reference: string) => boolean):
   }
 }
 
-/** Every string in `value`, keys included: a `name=value` list is split apart again later. */
-function mapText(value: unknown, map: (text: string) => string): unknown {
+/** `value` with every string in it mapped, and the keys of its objects by `ofKey`. */
+export function mapStrings(value: unknown, map: (text: string) => string, ofKey: (key: string) => string = (key) => key): unknown {
   if (typeof value === "string") return map(value)
-  if (Array.isArray(value)) return value.map((item) => mapText(item, map))
+  if (Array.isArray(value)) return value.map((item) => mapStrings(item, map, ofKey))
   if (!isRecord(value)) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [map(key), mapText(item, map)]))
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [ofKey(key), mapStrings(item, map, ofKey)]))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -187,46 +193,59 @@ interface Asked {
   readonly unknownServer: Set<unknown>
 }
 
+/** A value of a request without what was not kept; `hosts` are the servers the value is sent to. */
+type Clean = (place: Place, value: unknown, hosts?: readonly (string | undefined)[]) => unknown
+
+/** The start of the address that the person typed stays as it is. */
+function cleanAddress(url: string, typedUrl: string | undefined, clean: Clean): string {
+  const typed = typedUrl !== undefined && url.startsWith(typedUrl) ? typedUrl : ""
+  return typed + String(clean("address", url.slice(typed.length)))
+}
+
+/** Each OAuth 2.0 field goes to its own server. */
+function cleanOAuth2(oauth2: Record<string, unknown>, sent: Record<string, unknown>, clean: Clean): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(oauth2).map(([field, text]) => [field, clean("headers", text, oauth2Hosts(field, sent))]))
+}
+
+/** One field of a request's configuration, without what was not kept. */
+function cleanField(key: string, value: unknown, sent: Record<string, unknown>, typedUrl: string | undefined, clean: Clean): unknown {
+  const place = PLACES[key]
+  if (place === undefined) return value
+  if (key === "url" && typeof value === "string") return cleanAddress(value, typedUrl, clean)
+  if (key === "auth" && isRecord(value) && isRecord(value["oauth2"])) return { ...value, oauth2: cleanOAuth2(value["oauth2"], sent, clean) }
+  return clean(place, value)
+}
+
 /** One import: what to keep, and what was asked for. `keep` holds names such as `secrets.API_TOKEN`. */
 export function importGuard(keep: readonly string[] = []) {
   const kept = new Set(keep)
   const found = new Map<string, Asked>()
 
+  /** Notes that a request asks for `reference`, and says whether it stays. */
+  function ask(reference: string, place: Place, id: unknown, hosts: readonly (string | undefined)[]): boolean {
+    const entry = found.get(reference) ?? { places: new Set<Place>(), requests: new Set(), hosts: new Set<string>(), unknownServer: new Set() }
+    found.set(reference, entry)
+    entry.places.add(place)
+    entry.requests.add(id)
+    for (const name of hosts) {
+      if (name === undefined) entry.unknownServer.add(id)
+      else entry.hosts.add(name)
+    }
+    return kept.has(reference)
+  }
+
   function request<T extends object>(config: T, from: RequestOrigin = {}): T {
     const id = from.id ?? Symbol()
-    const result: Record<string, unknown> = { ...(config as Record<string, unknown>) }
     const sent = (from.sent ?? config) as Record<string, unknown>
     const host = hostOf(sent["url"])
-
-    const clean = (place: Place, value: unknown, hosts: readonly (string | undefined)[] = [host]): unknown =>
-      mapText(value, (text) => withoutReferences(text, (reference) => {
-        if (from.files?.(reference)) return true
-        const entry = found.get(reference) ?? { places: new Set<Place>(), requests: new Set(), hosts: new Set<string>(), unknownServer: new Set() }
-        found.set(reference, entry)
-        entry.places.add(place)
-        entry.requests.add(id)
-        for (const name of hosts) {
-          if (name === undefined) entry.unknownServer.add(id)
-          else entry.hosts.add(name)
-        }
-        return kept.has(reference)
-      }))
-
-    for (const [key, value] of Object.entries(result)) {
-      const place = PLACES[key]
-      if (place === undefined) continue
-      const oauth2 = key === "auth" ? oauth2Of(result) : undefined
-      if (key === "url" && typeof value === "string") {
-        const typed = from.typedUrl !== undefined && value.startsWith(from.typedUrl) ? from.typedUrl : ""
-        result[key] = typed + String(clean(place, value.slice(typed.length)))
-      } else if (oauth2 !== undefined) {
-        const fields = Object.entries(oauth2).map(([field, text]) => [field, clean(place, text, oauth2Hosts(field, sent))])
-        result[key] = { ...(value as object), oauth2: Object.fromEntries(fields) }
-      } else {
-        result[key] = clean(place, value)
-      }
+    const clean: Clean = (place, value, hosts = [host]) => {
+      const strip = (text: string): string =>
+        withoutReferences(text, (reference) => from.files?.(reference) === true || ask(reference, place, id, hosts))
+      // Keys too: a `name=value` list is split apart again later.
+      return mapStrings(value, strip, strip)
     }
-    return result as T
+    const fields = Object.entries(config as Record<string, unknown>).map(([key, value]) => [key, cleanField(key, value, sent, from.typedUrl, clean)])
+    return Object.fromEntries(fields) as T
   }
 
   return {

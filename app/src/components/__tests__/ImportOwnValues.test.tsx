@@ -35,7 +35,8 @@ type Input = Record<string, unknown>;
 
 /** The importers answer with an address that tells whether they were given something to keep. */
 function installBridge(servers: (spec: string) => string[] = () => []) {
-  const url = (input: Input) => (input["keep"] ? "kept" : "marked");
+  const keeps = (input: Input) => Boolean((input["keep"] as string[] | undefined)?.length);
+  const url = (input: Input) => (keeps(input) ? "kept" : "marked");
   const node = (input: Input) => ({ type: "http-request", label: "a", config: { method: "GET", url: url(input) } });
   const answers: Record<string, (input: Input) => unknown> = {
     "workflows.importOpenapi": (input) => ({
@@ -59,7 +60,7 @@ function installBridge(servers: (spec: string) => string[] = () => []) {
   };
   const invoke = vi.fn(async (domain: string, action: string, input?: unknown) => {
     // A read with the ticks takes a moment, as a real one does: long enough for a second click.
-    if ((input as Input | undefined)?.["keep"]) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (input && keeps(input as Input)) await new Promise((resolve) => setTimeout(resolve, 50));
     return { ok: true, data: answers[`${domain}.${action}`]?.(input as Input) ?? { items: [], total: 0 } };
   });
   vi.stubGlobal("__APIWEAVE_IPC__", { invoke, onRunProgress: () => () => undefined });
@@ -174,7 +175,7 @@ describe("an import that asks for the person's own values", () => {
 
   it("draws the first 300 of a very long list and says how many it left out", async () => {
     const many = Array.from({ length: 305 }, (_, index) => ({ ...references[0]!, reference: `secrets.N${index}` }));
-    render(<ImportOwnValues values={{ references: many, keep: [], found: () => {}, toggle: () => {}, reset: () => {} }} />);
+    render(<ImportOwnValues values={{ references: many, keep: [], found: () => {}, toggle: () => {}, reset: () => {}, chosen: async (preview) => preview }} />);
 
     expect(screen.getAllByRole("checkbox")).toHaveLength(300);
     expect(screen.getByText("Not listed here, and not taken over: 5 more.")).toBeInTheDocument();

@@ -249,17 +249,8 @@ export class OAuthService {
       // The text is read once, as a run reads it: what comes out of a variable is never read as a placeholder.
       const values = new Map<string, string>()
       for (const [match, variable, secret] of text.matchAll(placeholder)) {
-        if (secret !== undefined) {
-          const { plaintext } = await this.deps.secrets.resolvePlaintext(secret, chain)
-          if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${secret} is not set`)
-          values.set(match, plaintext)
-          continue
-        }
-        const value = env[variable!]
-        if (typeof value === "string" && value.includes("{{")) {
-          throw new OAuthError(`OAuth 2.0: ${match} holds a placeholder, which Get token does not fill`)
-        }
-        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") values.set(match, String(value))
+        const value = secret === undefined ? environmentText(match, env[variable!]) : await this.secretText(secret, chain)
+        if (value !== undefined) values.set(match, value)
       }
       if (text.replace(placeholder, (match) => (values.has(match) ? "" : match)).includes("{{")) {
         throw new OAuthError("OAuth 2.0: Get token fills only {{env.*}} and {{secrets.*}} placeholders")
@@ -267,6 +258,20 @@ export class OAuthService {
       return text.replace(placeholder, (match) => values.get(match)!)
     }
   }
+
+  private async secretText(name: string, chain: { readonly workspaceId: string; readonly environmentId?: string }): Promise<string> {
+    const { plaintext } = await this.deps.secrets.resolvePlaintext(name, chain)
+    if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
+    return plaintext
+  }
+}
+
+/** An environment value as Get token writes it, `undefined` when it has no text. `match` is the placeholder that reads it. */
+function environmentText(match: string, value: unknown): string | undefined {
+  if (typeof value === "string" && value.includes("{{")) {
+    throw new OAuthError(`OAuth 2.0: ${match} holds a placeholder, which Get token does not fill`)
+  }
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : undefined
 }
 
 function toStatus(token: OAuthToken | null): OAuthTokenStatus {

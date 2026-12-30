@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
-import type { Project } from "./Project";
 import type { ProjectFileImportKind } from "./ProjectFileImportKind";
+import type { ProjectImportTargetSelectProps } from "./ProjectImportTargetSelectProps";
 
 export interface ProjectFileImportTabProps {
   kind: ProjectFileImportKind;
-  projects: Project[];
-  selectedProjectId: string | null;
-  onSelectProject: (projectId: string | null) => void;
+  /** The project to import into, and the choices. */
+  projectSelect: Omit<ProjectImportTargetSelectProps, "id">;
   sanitize: boolean;
   onSanitizeChange: (sanitize: boolean) => void;
   hasFile: boolean;

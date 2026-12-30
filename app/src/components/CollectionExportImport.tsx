@@ -472,6 +472,12 @@ export function CollectionExportImport({
     return null;
   }
 
+  const projectSelect = {
+    projects,
+    value: selectedTargetProject,
+    onChange: setSelectedTargetProject,
+  };
+
   return (
     <Modal
       isOpen
@@ -680,9 +686,7 @@ export function CollectionExportImport({
         {fileImportKind && (
           <ProjectFileImportTab
             kind={fileImportKind}
-            projects={projects}
-            selectedProjectId={selectedTargetProject}
-            onSelectProject={setSelectedTargetProject}
+            projectSelect={projectSelect}
             sanitize={sanitize}
             onSanitizeChange={setSanitize}
             hasFile={!!uploadedFile}
@@ -711,9 +715,7 @@ export function CollectionExportImport({
 
             <ProjectImportTargetSelect
               id="collection-curl-select"
-              value={selectedTargetProject}
-              onChange={setSelectedTargetProject}
-              projects={projects}
+              {...projectSelect}
             />
 
             {/* cURL Input */}

@@ -216,6 +216,25 @@ export function arrangeImported<N extends ChapterNode>(nodes: readonly N[], edge
   return layoutWorkflowNodes(regroupFor(layout, nodes, edges, newId), edges, layout)
 }
 
+/** What an importer hands back: its requests as one chain, named after where they came from and when. */
+function importedWorkflow(
+  from: string,
+  description: string,
+  tag: string,
+  requests: readonly HttpRequestNode[],
+  references: ImportReference[] = [],
+): ParsedWorkflow {
+  const now = new Date().toISOString().replace("T", " ").slice(0, 16)
+  return {
+    name: `Imported from ${from} - ${now}`,
+    description,
+    ...chainRequests(requests),
+    variables: {},
+    tags: [tag],
+    ...asked(references),
+  }
+}
+
 // ── cURL ──────────────────────────────────────────────────────────────────────
 
 export function parseCurlCommands(input: string, opts: CurlParseOptions = {}): ParsedWorkflow {
@@ -228,17 +247,7 @@ export function parseCurlCommands(input: string, opts: CurlParseOptions = {}): P
     const node = parseOneCurl(commands[i]!, sanitize)
     if (node) httpNodes.push(node)
   }
-  const { nodes, edges } = chainRequests(httpNodes)
-
-  const now = new Date().toISOString().replace("T", " ").slice(0, 16)
-  return {
-    name: `Imported from curl - ${now}`,
-    description: `Imported ${httpNodes.length} HTTP requests from curl commands`,
-    nodes,
-    edges,
-    variables: {},
-    tags: ["curl-import"],
-  }
+  return importedWorkflow("curl", `Imported ${httpNodes.length} HTTP requests from curl commands`, "curl-import", httpNodes)
 }
 
 function splitCurlCommands(input: string): string[] {
@@ -513,18 +522,7 @@ export function parseHarData(data: Record<string, unknown>, opts: HarParseOption
     return { ...node, config: guard.request(node.config) }
   })
 
-  const { nodes, edges } = chainRequests(httpNodes)
-
-  const now = new Date().toISOString().replace("T", " ").slice(0, 16)
-  return {
-    name: `Imported from HAR - ${now}`,
-    description: `Imported ${entries.length} HTTP requests from HAR file`,
-    nodes,
-    edges,
-    variables: {},
-    tags: ["har-import"],
-    ...asked(guard.references()),
-  }
+  return importedWorkflow("HAR", `Imported ${entries.length} HTTP requests from HAR file`, "har-import", httpNodes, guard.references())
 }
 
 export function harDryRun(data: Record<string, unknown>, opts: HarParseOptions = {}): HarDryRunResult {
@@ -682,20 +680,9 @@ export function parseOpenApiSpec(
     }
   }
 
-  const { nodes, edges } = chainRequests(httpNodes)
-
   const info = (spec["info"] ?? {}) as Record<string, unknown>
   const apiTitle = (info["title"] as string) ?? "API"
-  const now = new Date().toISOString().replace("T", " ").slice(0, 16)
-  return {
-    name: `Imported from OpenAPI - ${apiTitle} - ${now}`,
-    description: `Imported ${httpNodes.length} endpoints from OpenAPI specification`,
-    nodes,
-    edges,
-    variables: {},
-    tags: ["openapi-import"],
-    ...asked(guard.references()),
-  }
+  return importedWorkflow(`OpenAPI - ${apiTitle}`, `Imported ${httpNodes.length} endpoints from OpenAPI specification`, "openapi-import", httpNodes, guard.references())
 }
 
 export function openApiPreview(
@@ -980,15 +967,13 @@ export function mergeParsedWorkflows(
       httpNodes.push({ ...node, label: `[${part.name}] ${node.label}`, position: UNPLACED })
     }
   }
-  const now = new Date().toISOString().replace("T", " ").slice(0, 16)
-  return {
-    name: `Imported from OpenAPI - Multiple APIs - ${now}`,
-    description: `Imported ${httpNodes.length} endpoints from ${parts.length} OpenAPI definitions`,
-    ...chainRequests(httpNodes),
-    variables: {},
-    tags: ["openapi-import"],
-    ...asked(mergeReferences(parts.map((part) => part.workflow.references))),
-  }
+  return importedWorkflow(
+    "OpenAPI - Multiple APIs",
+    `Imported ${httpNodes.length} endpoints from ${parts.length} OpenAPI definitions`,
+    "openapi-import",
+    httpNodes,
+    mergeReferences(parts.map((part) => part.workflow.references)),
+  )
 }
 
 /** Merge per-definition previews into one, labelling nodes by definition. */

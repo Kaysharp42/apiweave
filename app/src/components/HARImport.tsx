@@ -91,14 +91,14 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
 
   const dryRun = async (
     data: Record<string, unknown>,
-    keep?: readonly string[],
+    keep: readonly string[] = [],
   ): Promise<HARImportDryRunResult> =>
     (await apiweave.workflows.importHar({
       workspaceId: workspaceId || "",
       data,
       sanitize,
       dryRun: true,
-      ...(keep?.length ? { keep } : {}),
+      keep,
     })) as HARImportDryRunResult;
 
   const handlePreview = async () => {
@@ -135,9 +135,9 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
     setImporting(true);
     try {
       // The preview took nothing over; ask again for what was ticked since.
-      const chosen = own.keep?.length
-        ? await dryRun(harJson, own.keep)
-        : dryRunResult;
+      const chosen = await own.chosen(dryRunResult, (keep) =>
+        dryRun(harJson, keep),
+      );
       const items = chosen.items.map((entry) => ({
         label: `[${entry.method}] ${entry.url}`,
         method: entry.method || "GET",

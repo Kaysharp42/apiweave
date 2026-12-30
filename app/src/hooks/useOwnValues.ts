@@ -45,5 +45,10 @@ export function useOwnValues(input: unknown) {
           },
       ),
     reset: (): void => setQuestion(null),
+    /** What to import: the preview, or when something is ticked a second read that keeps it. */
+    chosen: async <T>(
+      preview: T,
+      read: (keep: readonly string[]) => Promise<T>,
+    ): Promise<T> => (current?.keep.length ? read(current.keep) : preview),
   };
 }

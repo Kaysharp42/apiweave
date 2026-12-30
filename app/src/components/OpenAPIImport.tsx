@@ -93,7 +93,7 @@ export function OpenAPIImport({
 
   const dryRun = async (
     file: File,
-    keep?: readonly string[],
+    keep: readonly string[] = [],
   ): Promise<PreviewData> =>
     (await apiweave.workflows.importOpenapi({
       workspaceId: workspaceId || "",
@@ -103,7 +103,7 @@ export function OpenAPIImport({
       sanitize,
       schemaAssertions,
       dryRun: true,
-      ...(keep?.length ? { keep } : {}),
+      keep,
     })) as PreviewData;
 
   const handlePreview = async () => {
@@ -151,9 +151,9 @@ export function OpenAPIImport({
     setIsLoading(true);
     try {
       // The preview took nothing over; ask again for what was ticked since.
-      const chosen = own.keep?.length
-        ? await dryRun(openapiFile, own.keep)
-        : preview;
+      const chosen = await own.chosen(preview, (keep) =>
+        dryRun(openapiFile, keep),
+      );
       const items: ImportedItem[] = (chosen.nodes || [])
         .filter((n): n is PreviewNode => n.type === "http-request")
         .map((n) => ({
