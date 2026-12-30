@@ -93,6 +93,7 @@ export function Sidebar({
   const projects = useSidebarStore((s) => s.projects);
   const environments = useEnvironmentStore((s) => s.environments);
   const isRefreshing = useSidebarStore((s) => s.isRefreshing);
+  const workflowsFailed = useSidebarStore((s) => s.workflowsFailed);
   const searchQuery = useSidebarStore((s) => s.searchQuery);
   const closeTab = useTabStore((s) => s.closeTab);
   const workflowVersion = useSidebarStore((s) => s.workflowVersion);
@@ -453,6 +454,9 @@ export function Sidebar({
                   selectedWorkflowId={selectedWorkflowId}
                   isRefreshing={isRefreshing}
                   searchQuery={searchQuery}
+                  loadFailed={workflowsFailed && workflows.length === 0}
+                  allInProjects={workflows.length === 0 && allWorkflows.length > 0}
+                  onRetry={() => void refreshAll(selectedNav)}
                   onWorkflowClick={handleWorkflowClick}
                   onExportWorkflow={handleExportWorkflow}
                   onDeleteWorkflow={(workflowId: string, name: string) =>
@@ -482,6 +486,7 @@ export function Sidebar({
                   selectedWorkflowId={selectedWorkflowId}
                   isRefreshing={isRefreshing}
                   searchQuery={searchQuery}
+                  loadFailed={workflowsFailed && allWorkflows.length === 0}
                   expandedProjects={expandedProjects}
                   onToggleProject={toggleProject}
                   onOpenProject={(projectId) => {

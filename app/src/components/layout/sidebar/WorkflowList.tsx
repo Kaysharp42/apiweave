@@ -1,5 +1,7 @@
 import { FileText } from "lucide-react";
+import { Button } from "../../atoms/Button";
 import { Skeleton } from "../../atoms/Skeleton";
+import { EmptyState } from "../../molecules/EmptyState";
 import { SidebarListEmptyState } from "./SidebarListEmptyState";
 import { WorkflowItem } from "./WorkflowItem";
 import { useRowReorder } from "../../../hooks/useRowReorder";
@@ -14,6 +16,9 @@ export function WorkflowList({
   selectedWorkflowId,
   isRefreshing,
   searchQuery,
+  loadFailed,
+  allInProjects,
+  onRetry,
   onWorkflowClick,
   onExportWorkflow,
   onDeleteWorkflow,
@@ -43,12 +48,38 @@ export function WorkflowList({
     );
   }
 
+  if (workflows.length === 0 && loadFailed) {
+    return (
+      <EmptyState
+        icon={
+          <FileText className="w-12 h-12 text-text-muted" strokeWidth={1.5} />
+        }
+        title="Workflows could not be loaded"
+        description="Reading them failed."
+        action={
+          <Button
+            variant="primary"
+            intent="default"
+            size="sm"
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+
   if (workflows.length === 0) {
     return (
       <SidebarListEmptyState
         icon={FileText}
-        items="workflows"
-        emptyDescription="Create your first workflow to get started"
+        items={allInProjects ? "workflows outside projects" : "workflows"}
+        emptyDescription={
+          allInProjects
+            ? "Your workflows are in projects. Find them under Projects."
+            : "Create your first workflow to get started"
+        }
         createLabel="Create workflow"
         searchQuery={searchQuery}
         onCreate={onCreateWorkflow}

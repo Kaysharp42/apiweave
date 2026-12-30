@@ -135,6 +135,16 @@ describe("SidebarStore.applyWorkflowChange", () => {
     expect(state.allWorkflows[0]?.collectionId).toBe("project-1");
   });
 
+  it("keeps a row that joined a project in the full list, also when that was never read", () => {
+    useSidebarStore.setState({ workflows: [makeItem()], allWorkflows: [] });
+
+    useSidebarStore
+      .getState()
+      .applyWorkflowChange(makeWorkflow({ collectionId: "project-1", rev: 2 }));
+
+    expect(useSidebarStore.getState().allWorkflows).toHaveLength(1);
+  });
+
   it("drops a row that moved to another workspace from both lists", () => {
     const cached = makeItem();
     useSidebarStore.setState({ workflows: [cached], allWorkflows: [cached] });

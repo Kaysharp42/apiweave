@@ -9,6 +9,8 @@ export interface ProjectListProps {
   selectedWorkflowId: string | null;
   isRefreshing?: boolean;
   searchQuery: string;
+  /** Reading the workflows failed. */
+  loadFailed: boolean;
   expandedProjects: Set<string>;
   onToggleProject: (projectId: string) => void;
   onOpenProject: (projectId: string) => void;

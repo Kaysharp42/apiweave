@@ -13,6 +13,7 @@ export function ProjectWorkflowList({
   onAddWorkflowToProject,
   onAssignWorkflowToProject,
   onReorderProjectWorkflows,
+  loadFailed,
   ...workflowHandlers
 }: ProjectWorkflowListProps) {
   const { listProps, rowReorder } = useRowReorder(
@@ -42,7 +43,7 @@ export function ProjectWorkflowList({
         {workflows.length === 0 && (
           <>
             <span className="min-w-0 truncate text-xs text-text-secondary">
-              No workflows yet
+              {loadFailed ? "Could not load" : "No workflows yet"}
             </span>
             <span
               aria-hidden="true"
