@@ -346,11 +346,25 @@ class PostmanConverter {
     }
   }
 
+  /** Two Postman names can become one APIWeave name, so one of their values cannot be kept. */
+  private warnNameClashes(): void {
+    const seen = new Map<string, string>()
+    for (const name of this.values.keys()) {
+      const safe = safeName(name)
+      const kind = this.isSecretVariable(name) ? "secrets" : "env"
+      const key = `${kind}.${safe}`
+      const first = seen.get(key)
+      if (first === undefined) seen.set(key, name)
+      else this.warnings.add(`Variables {{${first}}} and {{${name}}} both become ${safe}: they share one value after import`)
+    }
+  }
+
   convert(): PostmanConversion {
     const name = this.collection.info.name.trim() || "Postman collection"
     const plans = this.plan(this.collection.item, [], this.ownerOf(this.collection.auth, `collection "${name}"`, null), name, "")
     if (plans.length === 0) throw new ValidationError("The Postman collection has no requests to import")
     const built = plans.map((plan) => this.buildWorkflow(plan))
+    this.warnNameClashes()
     // Credential variables are only all known once every request is built.
     const workflows = built.map((workflow) => this.resolvePlaceholders(workflow))
 
