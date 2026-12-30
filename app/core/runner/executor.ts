@@ -25,6 +25,7 @@ import type { Validator } from "@cfworker/json-schema"
 import { ASSERTION_VALUE_TYPES, parseSchemaValue } from "@shared/analysis/assertion_expected"
 import type { SchemaViolation } from "@shared/types/SchemaViolation"
 import { SECRET_PLACEHOLDER, extractSecretRefsFromString, scriptSecretNames } from "../services/secret_utils"
+import { SCOPE_RE, findPlaceholders, isPrevReference, readPlaceholder, replacePlaceholders } from "./placeholders"
 import { createSecretMasker, withoutCutSecret, type SecretMasker } from "./secret_masker"
 import { isMasked, type ResumeSeed } from "./resume"
 import { MAX_RESPONSE_BODY_BYTES } from "../db"
@@ -291,8 +292,6 @@ export interface RunArtifactInput {
   readonly body: Buffer
 }
 
-const PLACEHOLDER_RE = /\{\{([^}]+)\}\}/g
-
 /**
  * Substitute placeholders in a JSON template. A placeholder inside a string
  * literal (`"name": "{{variables.name}}"`) has its value JSON-string-escaped,
@@ -308,7 +307,7 @@ function substituteJsonTemplate(text: string, resolve: (match: string, rawPath: 
   let inString = false
   let escaped = false
   let last = 0
-  for (const placeholder of text.matchAll(PLACEHOLDER_RE)) {
+  for (const placeholder of findPlaceholders(text)) {
     const literal = text.slice(last, placeholder.index)
     for (const ch of literal) {
       if (escaped) escaped = false
@@ -3502,7 +3501,7 @@ export class WorkflowExecutor {
     const inputVariables: Record<string, unknown> = {}
     for (const [targetVarName, sourceExpr] of Object.entries(inputMapping)) {
       let unresolved: string | undefined
-      const text = sourceExpr.replace(PLACEHOLDER_RE, (placeholder) => {
+      const text = replacePlaceholders(sourceExpr, (placeholder) => {
         const value = this.substituteVariables(placeholder, { allowSecrets: false })
         if (value === placeholder) unresolved ??= placeholder
         return value
@@ -3550,7 +3549,7 @@ export class WorkflowExecutor {
 
   /** The raw (un-stringified) value a `{{...}}` path resolves to, or undefined. */
   private resolvePlaceholderValue(varPath: string): unknown {
-    const scope = /^(env|variables|data)\.(.*)$/s.exec(varPath)
+    const scope = SCOPE_RE.exec(varPath)
     if (scope) return this.readScopedValue(scope[1]!, scope[2]!)
     if (isPrevReference(varPath)) {
       const entry = this.prevEntry(varPath)
@@ -3664,50 +3663,38 @@ export class WorkflowExecutor {
 
     const resolve = (match: string, rawPath: string): string => {
       const varPath = rawPath.trim()
+      const read = readPlaceholder(varPath, this.deps.functions)
 
-      const called = this.callPlaceholderFunction(varPath)
-      if (called !== undefined) return called
-
-      // Secrets
-      if (varPath.startsWith("secrets.")) {
-        if (!allowSecrets) {
-          throw new Error("Secret substitution not allowed in URL/query/path contexts")
+      switch (read.kind) {
+        // A function that rejects its arguments fails the node with its own
+        // message rather than sending the placeholder text verbatim.
+        case "call":
+          return String(read.make(...read.args))
+        case "secrets": {
+          if (!allowSecrets) {
+            throw new Error("Secret substitution not allowed in URL/query/path contexts")
+          }
+          const value = this.deps.secrets?.[read.name]
+          return value !== undefined ? value : match
         }
-        const value = this.deps.secrets?.[varPath.slice(8)]
-        return value !== undefined ? value : match
+        case "env":
+        case "variables":
+        case "data": {
+          const value = this.readScopedValue(read.kind, read.path)
+          return value !== undefined && value !== null ? placeholderText(value) : match
+        }
+        case "prev":
+          return this.resolvePrevPlaceholder(varPath, match)
+        // Direct node ID access
+        case "node": {
+          const { nodeId, path } = splitNodePath(varPath)
+          const nodeResult = this.results.get(nodeId)
+          return nodeResult ? this.readResult(nodeId, nodeResult, path, match) : match
+        }
       }
-
-      // Environment variables, workflow variables, the iteration's data row
-      const scope = /^(env|variables|data)\.(.*)$/s.exec(varPath)
-      if (scope) {
-        const value = this.readScopedValue(scope[1]!, scope[2]!)
-        return value !== undefined && value !== null ? placeholderText(value) : match
-      }
-
-      if (isPrevReference(varPath)) return this.resolvePrevPlaceholder(varPath, match)
-
-      // Direct node ID access
-      const { nodeId, path } = splitNodePath(varPath)
-      const nodeResult = this.results.get(nodeId)
-      return nodeResult ? this.readResult(nodeId, nodeResult, path, match) : match
     }
 
-    return options.json ? substituteJsonTemplate(text, resolve) : text.replace(PLACEHOLDER_RE, resolve)
-  }
-
-  /** A `name(args)` placeholder's value; undefined when `varPath` is no call to a known function. */
-  private callPlaceholderFunction(varPath: string): string | undefined {
-    const funcMatch = varPath.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\((.*)\)$/)
-    if (!funcMatch) return undefined
-    const func = this.deps.functions.getFunction(funcMatch[1]!)
-    if (!func) return undefined
-    // A function that rejects its arguments fails the node with its own
-    // message rather than sending the placeholder text verbatim.
-    const params = funcMatch[2]!.trim()
-    const paramList = params
-      ? params.split(",").map((p) => p.trim().replace(/^["']|["']$/g, ""))
-      : []
-    return String(func(...paramList))
+    return options.json ? substituteJsonTemplate(text, resolve) : replacePlaceholders(text, resolve)
   }
 
   /**
@@ -4456,15 +4443,6 @@ export function effectiveContract(config: Readonly<Record<string, unknown>> | un
   const configured = config?.["contract"]
   if (configured === "off" || configured === "warn" || configured === "fail") return configured
   return config?.["openapiMeta"] !== undefined ? "fail" : "off"
-}
-
-/**
- * Whether a placeholder path is a `{{prev…}}` reference: `prev` itself,
- * `prev.…` or `prev[i]…`. A node id that merely begins with "prev" (`preview`,
- * `prev_node`) is a direct node reference, not the previous result.
- */
-function isPrevReference(varPath: string): boolean {
-  return /^prev(?:$|[.[])/.test(varPath)
 }
 
 function toAssertionSource(value: string | undefined): AssertionSource {

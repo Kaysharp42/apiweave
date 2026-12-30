@@ -12,10 +12,12 @@ import type { ImportedItem } from "../types/ImportedItem";
 import type { SwaggerRefreshResult } from "../types/SwaggerRefreshResult";
 import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats";
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { ImportReference } from "@shared/types/ImportReference";
 
 interface SwaggerImportPayload {
   nodes?: Array<{ type?: string; label?: string; config?: Record<string, unknown> }>;
   stats: SwaggerRefreshStats;
+  references?: ImportReference[];
 }
 
 // Every open workflow gets its own useSwaggerRefresh instance, but a Swagger
@@ -46,6 +48,7 @@ export function swaggerCacheKey(workspaceId: string, swaggerDocUrl: string) {
 // node) even though nothing had changed. Module scope survives the remount,
 // so an unchanged signature is skipped for real.
 const MAX_SWAGGER_SIGNATURE_ENTRIES = 100;
+const NAMES_IN_NOTICE = 20;
 const swaggerAppliedSignatureByWorkflow = new Map<string, string>();
 
 function rememberSwaggerSignature(workflowKey: string, signature: string) {
@@ -415,6 +418,16 @@ export function useSwaggerRefresh({
           });
           return didChange ? nextNodes : currentNodes;
         });
+
+        // Nobody is asked here, so none of them were taken over.
+        if (result.references?.length) {
+          const names = result.references.map((item) => item.reference);
+          // A specification can ask for thousands: the first few say what kind they are.
+          const rest = names.length - NAMES_IN_NOTICE;
+          toast.warning(
+            `This specification asks for your own values. They were not taken over: ${names.slice(0, NAMES_IN_NOTICE).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`,
+          );
+        }
 
         if (showSuccessToast) {
           const summary = buildSwaggerRefreshSummary(result.stats);

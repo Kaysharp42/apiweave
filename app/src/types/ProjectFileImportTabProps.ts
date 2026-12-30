@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Project } from "./Project";
 import type { ProjectFileImportKind } from "./ProjectFileImportKind";
 
@@ -12,4 +13,6 @@ export interface ProjectFileImportTabProps {
   isLoading: boolean;
   onFileSelect: (file: File) => void;
   onImport: () => void;
+  /** What the file asks of the person's own values, shown before the button. */
+  question?: ReactNode;
 }

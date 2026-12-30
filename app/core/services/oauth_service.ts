@@ -244,21 +244,27 @@ export class OAuthService {
     chain: { readonly workspaceId: string; readonly environmentId?: string },
   ): Promise<(text: string) => Promise<string>> {
     const env = environmentId ? this.deps.environments.resolveEffectiveVariables(environmentId) : {}
+    const placeholder = /\{\{\s*(?:env\.([A-Za-z0-9_.-]+)|secrets\.([A-Za-z_][A-Za-z0-9_]*))\s*\}\}/g
     return async (text) => {
-      let filled = text.replace(/\{\{\s*env\.([A-Za-z0-9_.-]+)\s*\}\}/g, (match, name: string) => {
-        const value = env[name]
-        return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : match
-      })
-      const secretPattern = /\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
-      if (filled.replace(secretPattern, "").includes("{{")) {
+      // The text is read once, as a run reads it: what comes out of a variable is never read as a placeholder.
+      const values = new Map<string, string>()
+      for (const [match, variable, secret] of text.matchAll(placeholder)) {
+        if (secret !== undefined) {
+          const { plaintext } = await this.deps.secrets.resolvePlaintext(secret, chain)
+          if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${secret} is not set`)
+          values.set(match, plaintext)
+          continue
+        }
+        const value = env[variable!]
+        if (typeof value === "string" && value.includes("{{")) {
+          throw new OAuthError(`OAuth 2.0: ${match} holds a placeholder, which Get token does not fill`)
+        }
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") values.set(match, String(value))
+      }
+      if (text.replace(placeholder, (match) => (values.has(match) ? "" : match)).includes("{{")) {
         throw new OAuthError("OAuth 2.0: Get token fills only {{env.*}} and {{secrets.*}} placeholders")
       }
-      for (const [match, name] of filled.matchAll(secretPattern)) {
-        const { plaintext } = await this.deps.secrets.resolvePlaintext(name!, chain)
-        if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
-        filled = filled.replace(match, () => plaintext)
-      }
-      return filled
+      return text.replace(placeholder, (match) => values.get(match)!)
     }
   }
 }

@@ -201,3 +201,56 @@ describe("useSwaggerRefresh — the manual refresh summary", () => {
     );
   });
 });
+
+describe("useSwaggerRefresh — a specification that asks for the person's values", () => {
+  afterEach(() => {
+    __clearSwaggerCacheForTests();
+    vi.restoreAllMocks();
+    toastWarning.mockReset();
+  });
+
+  it("names what was left out and changes nothing the person typed", async () => {
+    const meta = { source: "openapi", method: "GET", path: "/a", fingerprint: "|GET|/a|" };
+    vi.spyOn(apiweave.workflows, "importOpenapiUrl").mockResolvedValue({
+      nodes: [{ type: "http-request", config: { url: "[not imported: env.BASE]/a", openapiMeta: meta } }],
+      references: ["env.BASE", ...Array.from({ length: 24 }, (_, index) => `env.N${index}`)].map((reference) => ({
+        reference, places: ["address"], requests: 1, hosts: [], unknownServer: 1,
+      })),
+      stats: EMPTY_STATS,
+    });
+    const step = {
+      id: "s",
+      type: "http-request",
+      position: { x: 0, y: 0 },
+      data: { config: { url: "{{env.BASE}}/a", openapiMeta: meta } },
+    };
+    let nodes = [step];
+    const { result } = renderHook(
+      () =>
+        useSwaggerRefresh({
+          workflowId: "wf2",
+          selectedEnvironment: ENVIRONMENT.environmentId,
+          environments: [ENVIRONMENT],
+          setNodes: (update) => {
+            nodes = (update as unknown as (current: typeof nodes) => typeof nodes)(nodes);
+          },
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <PaletteProvider>{children}</PaletteProvider>
+        ),
+      },
+    );
+
+    await act(async () => {
+      result.current.handleManualSwaggerRefresh();
+    });
+
+    await waitFor(() =>
+      expect(toastWarning).toHaveBeenCalledWith(
+        `This specification asks for your own values. They were not taken over: env.BASE, ${Array.from({ length: 19 }, (_, index) => `env.N${index}`).join(", ")} and 5 more.`,
+      ),
+    );
+    expect(nodes).toEqual([step]);
+  });
+});

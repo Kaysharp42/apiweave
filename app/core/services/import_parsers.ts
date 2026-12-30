@@ -5,6 +5,8 @@ import type { OpenApiNodeMeta } from "@shared/types/OpenApiNodeMeta"
 import { isCredentialFreeReference, isReferenceOnlyValue } from "@shared/credentials/credentials"
 import { detectSecretsInValue, redactBodyLeaves } from "./secret_utils"
 import { openApiResponseSchemas } from "./openapi_response_schemas"
+import { importGuard, mergeReferences } from "./import_references"
+import type { ImportReference } from "@shared/types/ImportReference"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
 import { regroupFor } from "@shared/layout/chapters"
 import type { ChapterNode } from "@shared/types/ChapterNode"
@@ -71,12 +73,16 @@ export interface ParsedWorkflow {
   readonly edges: readonly ImportedEdge[]
   readonly variables: Record<string, never>
   readonly tags: readonly string[]
+  /** The person's own values the file asks for, kept or not. Absent when it asks for none. */
+  readonly references?: ImportReference[] | undefined
 }
 
 export interface OpenApiParseOptions {
   readonly baseUrl?: string
   readonly tagFilter?: readonly string[]
   readonly sanitize?: boolean
+  /** The file's references to take over, by name (`env.BASE_URL`). None by default. */
+  readonly keep?: readonly string[] | undefined
   /** Attach each operation's response body schemas as `responseSchemas` (default true). */
   readonly schemaAssertions?: boolean
   /** Which discovered Swagger definition this spec came from (multi-definition UIs). */
@@ -100,6 +106,7 @@ export interface OpenApiDefinition {
 export interface HarParseOptions {
   readonly importMode?: "linear" | "grouped"
   readonly sanitize?: boolean
+  readonly keep?: readonly string[] | undefined
 }
 
 export interface CurlParseOptions {
@@ -118,6 +125,7 @@ export interface HarDryRunResult {
   readonly stats: { readonly totalEntries: number; readonly nodes: number; readonly edges: number }
   readonly preview: readonly HarPreviewEntry[]
   readonly items: readonly HarPreviewEntry[]
+  readonly references?: ImportReference[] | undefined
 }
 
 export interface CurlDryRunResult {
@@ -140,6 +148,7 @@ export interface OpenApiPreviewData {
   readonly workflow: { readonly nodeCount: number }
   /** Definitions that were discovered but could not be fetched/parsed. */
   readonly warnings?: readonly string[] | undefined
+  readonly references?: ImportReference[] | undefined
 }
 
 /** What a Swagger UI page (or its initializer script / swagger-config JSON) points at. */
@@ -158,6 +167,11 @@ function newId(): string {
 
 export function resetIdCounter(): void {
   idCounter = 0
+}
+
+/** The `references` field of a result: left out when the file asks for nothing. */
+export function asked(references: ImportReference[]): { references?: ImportReference[] } {
+  return references.length > 0 ? { references } : {}
 }
 
 /** Where a node sits until `chainRequests` arranges the finished graph. */
@@ -493,7 +507,11 @@ export function parseHarData(data: Record<string, unknown>, opts: HarParseOption
   const entries = ((log?.["entries"]) as Record<string, unknown>[] | undefined) ?? []
   if (entries.length === 0) throw new Error("HAR file contains no entries")
 
-  const httpNodes = entries.map((entry) => harEntryToHttpNode(entry, sanitize))
+  const guard = importGuard(opts.keep)
+  const httpNodes = entries.map((entry) => {
+    const node = harEntryToHttpNode(entry, sanitize)
+    return { ...node, config: guard.request(node.config) }
+  })
 
   const { nodes, edges } = chainRequests(httpNodes)
 
@@ -505,6 +523,7 @@ export function parseHarData(data: Record<string, unknown>, opts: HarParseOption
     edges,
     variables: {},
     tags: ["har-import"],
+    ...asked(guard.references()),
   }
 }
 
@@ -513,6 +532,7 @@ export function harDryRun(data: Record<string, unknown>, opts: HarParseOptions =
   const log = data["log"] as Record<string, unknown> | undefined
   const entries = ((log?.["entries"]) as Record<string, unknown>[] | undefined) ?? []
 
+  const guard = importGuard(opts.keep)
   const toPreviewEntry = (entry: Record<string, unknown>): HarPreviewEntry => {
     const request = (entry["request"] ?? {}) as Record<string, unknown>
     const method = (request["method"] as string) ?? "GET"
@@ -523,9 +543,8 @@ export function harDryRun(data: Record<string, unknown>, opts: HarParseOptions =
 
     return {
       method,
-      url,
-      headers: kvToString(headers),
-      body,
+      // The headers as the one text they are imported as, so nothing comes together afterwards.
+      ...guard.request({ url, headers: kvToString(headers), body }),
       time: (entry["time"] as number) ?? 0,
     }
   }
@@ -535,10 +554,22 @@ export function harDryRun(data: Record<string, unknown>, opts: HarParseOptions =
     stats: { totalEntries: entries.length, nodes: entries.length + 2, edges: entries.length + 1 },
     preview: items.slice(0, 10),
     items,
+    ...asked(guard.references()),
   }
 }
 
 // ── OpenAPI ───────────────────────────────────────────────────────────────────
+
+interface SpecServer {
+  readonly url: string
+  readonly description?: string
+}
+
+/** The entries of a document's `servers` list that give an address as text. */
+function serversOf(spec: Record<string, unknown>): readonly SpecServer[] {
+  const list: unknown = spec["servers"]
+  return Array.isArray(list) ? list.filter((each): each is SpecServer => typeof (each as { url?: unknown } | null)?.url === "string") : []
+}
 
 export function parseOpenApiSpec(
   spec: Record<string, unknown>,
@@ -548,28 +579,28 @@ export function parseOpenApiSpec(
   const paths = (spec["paths"] ?? {}) as Record<string, Record<string, unknown>>
   if (Object.keys(paths).length === 0) throw new Error("OpenAPI spec contains no paths")
 
-  let baseUrl = opts.baseUrl ?? ""
-  if (!baseUrl) {
-    const servers = (spec["servers"] as { url?: string }[]) ?? []
-    if (servers.length > 0 && servers[0]?.url) baseUrl = servers[0].url
-    else {
-      const host = spec["host"] as string | undefined
-      const basePath = (spec["basePath"] as string) ?? ""
-      const schemes = (spec["schemes"] as string[]) ?? ["https"]
-      if (host) baseUrl = `${schemes[0] ?? "https"}://${host}${basePath}`
-    }
-  }
+  const servers = serversOf(spec)
+  const host = spec["host"] as string | undefined
+  const schemes = (spec["schemes"] as string[]) ?? ["https"]
+  const hostUrl = host ? `${schemes[0] ?? "https"}://${host}${(spec["basePath"] as string) ?? ""}` : ""
+  // Blank is no address at all.
+  const askedBase = opts.baseUrl?.trim()
+  let baseUrl = askedBase || servers[0]?.url || hostUrl
+  // An address the file does not name is one the person typed, and theirs to fill.
+  const typedBase = Boolean(askedBase) && askedBase !== hostUrl && !servers.some((server) => server.url.trim() === askedBase)
   // A relative `servers` entry (springdoc's default is "/") is relative to wherever
   // the spec was served from, so requests must point at that host, not at "//path".
   if (baseUrl.startsWith("/") && opts.source?.definitionSpecUrl) {
     const absolute = safeUrl(new URL(baseUrl, opts.source.definitionSpecUrl).toString())
     if (absolute) baseUrl = absolute.toString()
   }
-  baseUrl = baseUrl.replace(/\/+$/, "")
+  // The lookbehind starts a run of slashes once; without it the time grows with its square.
+  baseUrl = baseUrl.replace(/(?<!\/)\/+$/, "")
 
   const tagFilter = opts.tagFilter && opts.tagFilter.length > 0 ? new Set(opts.tagFilter) : null
 
   const httpNodes: HttpRequestNode[] = []
+  const guard = importGuard(opts.keep)
 
   const methods = ["get", "post", "put", "patch", "delete", "head", "options"] as const
   for (const [path, pathItem] of Object.entries(paths)) {
@@ -646,7 +677,7 @@ export function parseOpenApiSpec(
         type: "http-request",
         label,
         position: UNPLACED,
-        config,
+        config: guard.request(config, typedBase ? { typedUrl: baseUrl } : {}),
       })
     }
   }
@@ -663,6 +694,7 @@ export function parseOpenApiSpec(
     edges,
     variables: {},
     tags: ["openapi-import"],
+    ...asked(guard.references()),
   }
 }
 
@@ -674,8 +706,8 @@ export function openApiPreview(
   const httpNodes = parsed.nodes.filter((n): n is HttpRequestNode => n.type === "http-request")
   const info = (spec["info"] ?? {}) as Record<string, unknown>
 
-  const servers = ((spec["servers"] as { url?: string; description?: string }[]) ?? []).map((s) => ({
-    url: s.url ?? "",
+  const servers = serversOf(spec).map((s) => ({
+    url: s.url,
     description: s.description ?? "",
   }))
 
@@ -702,6 +734,7 @@ export function openApiPreview(
       totalEndpoints: httpNodes.length,
     },
     workflow: { nodeCount: parsed.nodes.length },
+    ...asked(parsed.references ?? []),
   }
 }
 
@@ -836,11 +869,14 @@ function safeUrl(url: string): URL | null {
 // separate `swagger-initializer.js`, or behind a `configUrl` that returns JSON —
 // so the same regexes have to run over HTML, JS and JSON alike.
 const CONFIG_URL_RE = /["']?configUrl["']?\s*[:=]\s*["']([^"']+)["']/g
-const URLS_ARRAY_RE = /["']?urls["']?\s*[:=]\s*\[([\s\S]*?)\]/
+// A page is a stranger's text, so a pattern may not take time that grows with the square of its size:
+// a list is matched to the end of the text when nothing closes it, what stands before `src` in a tag
+// has a limit, and a link is looked through once for the words that make it one.
+const URLS_ARRAY_RE = /["']?urls["']?\s*[:=]\s*\[([^\]]*)(\]|$)/
 const URL_ENTRY_RE = /\{[^{}]*\}/g
 const SINGLE_URL_RE = /["']?url["']?\s*[:=]\s*["']([^"']+)["']/g
-const SCRIPT_SRC_RE = /<script[^>]+src\s*=\s*["']([^"']+)["']/gi
-const SPEC_LINK_RE = /(?:href|src)\s*=\s*["']([^"']*(?:swagger|openapi|api-docs)[^"']*(?:\.(?:json|ya?ml))?)["']/gi
+const SCRIPT_SRC_RE = /<script[^>]{1,2000}src\s*=\s*["']([^"']+)["']/gi
+const SPEC_LINK_RE = /(?:href|src)\s*=\s*["'](?=[^"']*(?:swagger|openapi|api-docs))([^"']*)["']/gi
 // swagger-ui's own bundles are megabytes of library code with no config in them.
 const UI_ASSET_RE = /swagger-ui(-bundle|-standalone-preset|-es-bundle[\w-]*)?\.js$/i
 
@@ -859,10 +895,16 @@ function collectSpecUrls(text: string, pattern: RegExp, baseUrl: string): Set<st
   return urls
 }
 
+/** The `urls: [...]` block of a page, when the list is closed. */
+function urlsBlockOf(text: string): RegExpMatchArray | null {
+  const block = text.match(URLS_ARRAY_RE)
+  return block?.[2] === "]" ? block : null
+}
+
 function collectDefinitions(text: string, baseUrl: string): { name: string; specUrl: string }[] {
   // The `urls: [...]` array is the multi-definition dropdown; pull it out first
   // so the single-`url` match below can't pick up one of its entries.
-  const urlsBlock = text.match(URLS_ARRAY_RE)
+  const urlsBlock = urlsBlockOf(text)
   const definitions: { name: string; specUrl: string }[] = []
   for (const entry of (urlsBlock?.[1] ?? "").match(URL_ENTRY_RE) ?? []) {
     const urlMatch = entry.match(/["']?url["']?\s*:\s*["']([^"']+)["']/)
@@ -880,7 +922,7 @@ export function extractSwaggerHints(text: string, baseUrl: string): SwaggerHints
 
   // Strip the `urls: [...]` block before the single-`url` scan so its entries
   // can't be picked up as a lone definition.
-  const urlsBlock = text.match(URLS_ARRAY_RE)
+  const urlsBlock = urlsBlockOf(text)
   const rest = urlsBlock ? text.replace(urlsBlock[0], "") : text
   const specUrls = collectSpecUrls(rest, SINGLE_URL_RE, baseUrl)
   for (const url of collectSpecUrls(text, SPEC_LINK_RE, baseUrl)) specUrls.add(url)
@@ -945,6 +987,7 @@ export function mergeParsedWorkflows(
     ...chainRequests(httpNodes),
     variables: {},
     tags: ["openapi-import"],
+    ...asked(mergeReferences(parts.map((part) => part.workflow.references))),
   }
 }
 
@@ -963,6 +1006,7 @@ export function mergeOpenApiPreviews(
     availableTags: [...tags].map(([name, description]) => ({ name, description })),
     stats: { apiTitle: "Multiple APIs", apiVersion: "", totalEndpoints: nodes.length },
     workflow: { nodeCount: nodes.length + 2 },
+    ...asked(mergeReferences(parts.map((part) => part.preview.references))),
   }
 }
 

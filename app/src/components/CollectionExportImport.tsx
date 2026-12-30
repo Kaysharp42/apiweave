@@ -37,6 +37,9 @@ import { apiweave } from "../utils/apiweaveClient";
 import { downloadTextFile } from "../utils/downloadFile";
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { PostmanImportPanel } from "./PostmanImportPanel";
+import { ImportOwnValues } from "./molecules/ImportOwnValues";
+import { useOwnValues } from "../hooks/useOwnValues";
+import type { ImportReference } from "@shared/types/ImportReference";
 import type { Workflow } from "../types/Workflow";
 import type { ProjectImportDryRunResult } from "../types/ProjectImportDryRunResult";
 
@@ -269,6 +272,7 @@ export function CollectionExportImport({
   };
 
   const bundleContent = pastedJson || uploadedFile;
+  const own = useOwnValues(`${sanitize}\n${bundleContent}`);
 
   const handleValidateCollectionImport = async (): Promise<void> => {
     await runWorkspaceAction(
@@ -376,13 +380,23 @@ export function CollectionExportImport({
                 workspaceId,
                 spec: bundleContent,
                 sanitize,
+                ...(own.keep?.length ? { keep: own.keep } : {}),
               })
             : await apiweave.workflows.importHar({
                 workspaceId,
                 data: bundleData,
                 sanitize,
+                ...(own.keep?.length ? { keep: own.keep } : {}),
               })
-        ) as { nodes?: Workflow["nodeTemplates"] };
+        ) as {
+          nodes?: Workflow["nodeTemplates"];
+          references?: ImportReference[];
+        };
+        // Ask first: the next click imports with what was ticked.
+        if (own.keep === undefined && parseResult.references?.length) {
+          own.found(parseResult.references);
+          return;
+        }
         // The parse answers a workflow-shaped graph; Start and End are not
         // requests and do not belong in the palette's template list.
         const nodeTemplates = (parseResult.nodes ?? []).filter(
@@ -402,6 +416,7 @@ export function CollectionExportImport({
           variables: {},
           tags: ["imported"],
         });
+        own.reset();
         setUploadedFile(null);
         setSelectedTargetProject(null);
         finishImport(
@@ -674,6 +689,7 @@ export function CollectionExportImport({
             isLoading={isLoading}
             onFileSelect={handleFileSelect}
             onImport={handleImportWorkflowToCollection}
+            question={<ImportOwnValues values={own} />}
           />
         )}
 

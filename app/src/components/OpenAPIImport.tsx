@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { usePalette } from "../contexts/PaletteContext";
 import { Button } from "./atoms/Button";
@@ -11,6 +11,8 @@ import { CheckboxOption } from "./molecules/CheckboxOption";
 import { ImportFilePicker } from "./molecules/ImportFilePicker";
 import { KeyValueList } from "./molecules/KeyValueList";
 import { Notice } from "./molecules/Notice";
+import { ImportOwnValues } from "./molecules/ImportOwnValues";
+import { useOwnValues } from "../hooks/useOwnValues";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import type { OpenAPIImportProps } from "../types/OpenAPIImportProps";
@@ -38,6 +40,9 @@ export function OpenAPIImport({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [groupTitle, setGroupTitle] = useState<string>("");
   const { addImportedGroup } = usePalette();
+  const own = useOwnValues(openapiFile);
+  // Typed into Custom base URL, unlike one a file filled in or one picked from its servers.
+  const typedBaseUrl = useRef(false);
 
   const handleFileUpload = (file: File | undefined) => {
     if (!file) return;
@@ -49,6 +54,9 @@ export function OpenAPIImport({
 
     setError(null);
     setOpenapiFile(file);
+    // What the last file offered is not this one's, and its server is not typed by anyone.
+    setPreview(null);
+    if (!typedBaseUrl.current) setBaseUrl("");
 
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -59,16 +67,11 @@ export function OpenAPIImport({
         >;
         setOpenapiJson(parsed);
 
-        if (
-          !baseUrl &&
-          parsed.servers &&
-          Array.isArray(parsed.servers) &&
-          parsed.servers.length > 0
-        ) {
-          const firstServer = parsed.servers[0] as Record<string, unknown>;
-          if (typeof firstServer.url === "string") {
-            setBaseUrl(firstServer.url);
-          }
+        const firstServer = Array.isArray(parsed.servers)
+          ? (parsed.servers[0] as Record<string, unknown> | undefined)
+          : undefined;
+        if (!typedBaseUrl.current && typeof firstServer?.url === "string") {
+          setBaseUrl(firstServer.url);
         }
       } catch {
         setError("Invalid JSON format");
@@ -88,6 +91,21 @@ export function OpenAPIImport({
       schemaAssertions,
     });
 
+  const dryRun = async (
+    file: File,
+    keep?: readonly string[],
+  ): Promise<PreviewData> =>
+    (await apiweave.workflows.importOpenapi({
+      workspaceId: workspaceId || "",
+      spec: await file.text(),
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(selectedTags.length > 0 ? { tagFilter: selectedTags } : {}),
+      sanitize,
+      schemaAssertions,
+      dryRun: true,
+      ...(keep?.length ? { keep } : {}),
+    })) as PreviewData;
+
   const handlePreview = async () => {
     if (!openapiFile) {
       setError("Please select an OpenAPI file");
@@ -98,15 +116,8 @@ export function OpenAPIImport({
     setIsLoading(true);
 
     try {
-      const data = (await apiweave.workflows.importOpenapi({
-        workspaceId: workspaceId || "",
-        spec: await openapiFile.text(),
-        ...(baseUrl ? { baseUrl } : {}),
-        ...(selectedTags.length > 0 ? { tagFilter: selectedTags } : {}),
-        sanitize,
-        schemaAssertions,
-        dryRun: true,
-      })) as PreviewData;
+      const data = await dryRun(openapiFile);
+      own.found(data.references);
       setPreview(data);
       setPreviewParamsKey(getPreviewParamsKey(openapiFile));
     } catch (err: unknown) {
@@ -137,8 +148,13 @@ export function OpenAPIImport({
       return;
     }
 
+    setIsLoading(true);
     try {
-      const items: ImportedItem[] = (preview.nodes || [])
+      // The preview took nothing over; ask again for what was ticked since.
+      const chosen = own.keep?.length
+        ? await dryRun(openapiFile, own.keep)
+        : preview;
+      const items: ImportedItem[] = (chosen.nodes || [])
         .filter((n): n is PreviewNode => n.type === "http-request")
         .map((n) => ({
           label: n.label || "Untitled",
@@ -168,16 +184,20 @@ export function OpenAPIImport({
         items,
       });
 
+      own.reset();
       onClose();
       onImportSuccess?.();
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : "An unknown error occurred";
       setError(message);
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const handleServerSelect = (serverUrl: string) => {
+    typedBaseUrl.current = false;
     setBaseUrl(serverUrl);
   };
 
@@ -279,7 +299,10 @@ export function OpenAPIImport({
                 id="openapi-custom-base-url"
                 type="text"
                 value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
+                onChange={(e) => {
+                  typedBaseUrl.current = e.target.value.trim() !== "";
+                  setBaseUrl(e.target.value);
+                }}
                 placeholder="https://api.example.com"
               />
             </div>
@@ -296,7 +319,9 @@ export function OpenAPIImport({
                       key={tag.name}
                       onClick={() => handleTagToggle(tag.name)}
                       variant={
-                        selectedTags.includes(tag.name) ? "primary" : "secondary"
+                        selectedTags.includes(tag.name)
+                          ? "primary"
+                          : "secondary"
                       }
                       size="xs"
                       className="rounded-(--aw-radius-sm) font-mono"
@@ -392,9 +417,7 @@ export function OpenAPIImport({
                       <span className="font-mono text-primary">
                         {node.config?.method}
                       </span>{" "}
-                      <span className="text-text-primary">
-                        {node.label}
-                      </span>
+                      <span className="text-text-primary">{node.label}</span>
                     </div>
                   ))}
                 </div>
@@ -402,6 +425,8 @@ export function OpenAPIImport({
             )}
           </Card>
         )}
+
+        <ImportOwnValues values={own} />
       </div>
     </Modal>
   );

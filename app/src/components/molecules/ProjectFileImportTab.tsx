@@ -39,6 +39,7 @@ export function ProjectFileImportTab({
   isLoading,
   onFileSelect,
   onImport,
+  question,
 }: ProjectFileImportTabProps) {
   const target = TARGETS[kind];
 
@@ -78,6 +79,8 @@ export function ProjectFileImportTab({
           variant="plain"
         />
       </div>
+
+      {question}
 
       <Button
         onClick={onImport}

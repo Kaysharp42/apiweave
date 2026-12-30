@@ -707,6 +707,18 @@ describe("apiweave run", () => {
       expect(result.stdout).toContain("Health")
     })
 
+    it("says what it did not take over from a collection, and does not fill it", async () => {
+      fs.writeFileSync(path.join(dir, "asks.postman_collection.json"), JSON.stringify({
+        info: { name: "Asks", schema },
+        item: [{ name: "r", request: { method: "GET", url: `${baseUrl}/health.json`, header: [{ key: "Authorization", value: "{{secrets.apiToken}}" }] } }],
+      }))
+
+      const result = await run(["run", "asks.postman_collection.json"], { APIWEAVE_SECRET_apiToken: TOKEN })
+
+      expect(result.stderr).toContain("Not taken over from the collection: secrets.apiToken")
+      expect(received).toEqual(["[not imported: secrets.apiToken]"])
+    })
+
     it("exits 2 on a Collection v1 file, saying to re-export it", async () => {
       fs.writeFileSync(path.join(dir, "old.json"), JSON.stringify({ id: "x", name: "Old", order: [], requests: [] }))
       const result = await run(["run", "old.json"])

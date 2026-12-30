@@ -90,7 +90,9 @@ const ADVERTISED_NODE_INPUT: ReadonlyMap<string, { readonly field: string; reado
  * advertises, ready to pass to workflows_create/workflows_patch.
  */
 const ADVERTISED_INPUT_OMITTED: ReadonlyMap<string, readonly string[]> = new Map([
-  ["workflows_importOpenapi", ["dryRun"]],
+  // `keep` is the person's tick in the dialog, so an agent takes over none.
+  ["workflows_importOpenapi", ["dryRun", "keep"]],
+  ["workflows_importWsdl", ["keep"]],
   // `workflows_layout` is the only way an agent arranges a canvas.
   ["workflows_create", ["canvasLayout"]],
 ])

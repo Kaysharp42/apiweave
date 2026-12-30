@@ -280,6 +280,44 @@ describe("IPC import handlers — Postman", () => {
     expect(project.name).toBe("Shop (migrated)")
   })
 
+  const asking = "https://a.example.com/{{env.KEPT}}/{{env.LEFT}}"
+  const taken = "https://a.example.com/{{env.KEPT}}/[not imported: env.LEFT]"
+
+  it.each([
+    ["a HAR", "importHar", { data: { log: { entries: [{ request: { method: "GET", url: asking } }] } } }],
+    ["an OpenAPI document", "importOpenapi", { spec: JSON.stringify({ servers: [{ url: asking }], paths: { "": { get: {} } } }) }],
+    ["a WSDL document", "importWsdl", { wsdlText: `<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:o"><binding name="B"><operation name="One"><soap:operation soapAction="s"/></operation></binding><service name="S"><port binding="B"><soap:address location="${asking}"/></port></service></definitions>` }],
+  ])("takes over from %s only what keep names", async (_name, action, input) => {
+    const parsed = await ok<{ nodes: { type: string; config: { url?: string } }[] }>("workflows", action, { workspaceId: wsId, ...input, keep: ["env.KEPT"] })
+    expect(parsed.nodes.find((node) => node.type === "http-request")!.config.url).toBe(taken)
+  })
+
+  it("takes over from a Postman collection only what keep names", async () => {
+    const collection = {
+      info: { name: "C", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+      item: [{ name: "r", request: { method: "GET", url: asking } }],
+    }
+    await ok("projects", "importPostman", { workspaceId: wsId, collection, keep: ["env.KEPT"] })
+    const [workflow] = workflows.listByWorkspace(wsId, true).items
+    expect(workflow!.nodes.find((node) => node.type === "http-request")!.config).toMatchObject({ url: taken })
+  })
+
+  it("treats a secret that only an environment holds as one the person has", async () => {
+    interface Preview {
+      requiredSecrets: { name: string }[]
+      references?: { reference: string }[]
+    }
+    const payload = { workspaceId: wsId, collection: fixture("shop.postman_collection.json") }
+    const name = (await ok<Preview>("projects", "previewPostman", payload)).requiredSecrets[0]!.name
+    const { environmentId } = await ok<{ environmentId: string }>("environments", "create", { workspaceId: wsId, name: "Staging" })
+    await ok("secrets", "set", { workspaceId: wsId, scopeType: "environment", scopeId: environmentId, name, keyId: "k", sealed: new Uint8Array([1]) })
+
+    const preview = await ok<Preview>("projects", "previewPostman", payload)
+
+    expect(preview.requiredSecrets.map((secret) => secret.name)).not.toContain(name)
+    expect(preview.references?.map((item) => item.reference)).toContain(`secrets.${name}`)
+  })
+
   describe("into an existing project", () => {
     interface ProjectRow {
       readonly collectionId: string

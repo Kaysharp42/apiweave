@@ -8,6 +8,9 @@ import { CheckboxOption } from "./molecules/CheckboxOption";
 import { ImportFilePicker } from "./molecules/ImportFilePicker";
 import { Input } from "./atoms/Input";
 import { Notice } from "./molecules/Notice";
+import { ImportOwnValues } from "./molecules/ImportOwnValues";
+import { useOwnValues } from "../hooks/useOwnValues";
+import type { ImportReference } from "@shared/types/ImportReference";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import { getLogger } from "../utils/logger";
@@ -32,6 +35,7 @@ interface HARImportDryRunResult {
   stats: HARImportDryRunStats;
   preview: HARPreviewEntry[];
   items: HARPreviewEntry[];
+  references?: ImportReference[];
 }
 
 interface HARImportProps {
@@ -64,6 +68,8 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
   const [error, setError] = useState<string | null>(null);
   const [groupTitle, setGroupTitle] = useState("");
   const { addImportedGroup } = usePalette();
+  const own = useOwnValues(harJson);
+  const [importing, setImporting] = useState(false);
 
   const handleFileSelect = (file: File) => {
     setHarFile(file);
@@ -83,6 +89,18 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
     reader.readAsText(file);
   };
 
+  const dryRun = async (
+    data: Record<string, unknown>,
+    keep?: readonly string[],
+  ): Promise<HARImportDryRunResult> =>
+    (await apiweave.workflows.importHar({
+      workspaceId: workspaceId || "",
+      data,
+      sanitize,
+      dryRun: true,
+      ...(keep?.length ? { keep } : {}),
+    })) as HARImportDryRunResult;
+
   const handlePreview = async () => {
     if (!harJson) {
       setError("Please select a HAR file first");
@@ -94,12 +112,8 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
 
     // fallow-ignore-next-line code-duplication -- the preview handlers of the three import dialogs share their setState preamble and try/catch by design; each calls its own IPC import with its own payload, so there is no shared behaviour to extract.
     try {
-      const result = (await apiweave.workflows.importHar({
-        workspaceId: workspaceId || "",
-        data: harJson,
-        sanitize,
-        dryRun: true,
-      })) as HARImportDryRunResult;
+      const result = await dryRun(harJson);
+      own.found(result.references);
       setDryRunResult(result);
     } catch (err) {
       harImportLog.error("Preview error:", err);
@@ -112,13 +126,19 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
       setError("Please select a HAR file first");
       return;
     }
-    if (!dryRunResult || !Array.isArray(dryRunResult.items)) {
+    if (!harJson || !dryRunResult || !Array.isArray(dryRunResult.items)) {
       setError("Please run Preview first");
       return;
     }
 
+    // The second read takes a while: one click adds one group.
+    setImporting(true);
     try {
-      const items = dryRunResult.items.map((entry) => ({
+      // The preview took nothing over; ask again for what was ticked since.
+      const chosen = own.keep?.length
+        ? await dryRun(harJson, own.keep)
+        : dryRunResult;
+      const items = chosen.items.map((entry) => ({
         label: `[${entry.method}] ${entry.url}`,
         method: entry.method || "GET",
         url: entry.url || "",
@@ -142,10 +162,13 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
         items,
       });
 
-      onImportSuccess?.(dryRunResult);
+      onImportSuccess?.(chosen);
+      own.reset();
       onClose();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -200,17 +223,13 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                     <p className="text-figure font-semibold text-text-primary">
                       {dryRunResult.stats?.nodes || 0}
                     </p>
-                    <p className="text-xs text-text-secondary">
-                      Nodes
-                    </p>
+                    <p className="text-xs text-text-secondary">Nodes</p>
                   </div>
                   <div>
                     <p className="text-figure font-semibold text-text-primary">
                       {dryRunResult.stats?.edges || 0}
                     </p>
-                    <p className="text-xs text-text-secondary">
-                      Edges
-                    </p>
+                    <p className="text-xs text-text-secondary">Edges</p>
                   </div>
                 </div>
 
@@ -259,6 +278,8 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
             </div>
           )}
 
+          <ImportOwnValues values={own} />
+
           {/* Error */}
           {error && <Notice tone="error">{error}</Notice>}
 
@@ -275,7 +296,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
             </Button>
             <Button
               onClick={handleImport}
-              disabled={!harJson}
+              disabled={!harJson || importing}
               variant="primary"
               icon={<Upload className="w-4 h-4" />}
               fullWidth
