@@ -21,6 +21,7 @@ const NOT_LOADED = /dynamically imported module|module script|preload CSS/i;
  *
  * React boundaries never reset themselves, so the fallback always gets a way
  * to try again: most throws come from data a re-render or reload replaces.
+ * One that guards a place where the content changes also takes a `resetKey`.
  */
 export class ErrorBoundary extends React.Component<
   ErrorBoundaryProps,
@@ -38,6 +39,11 @@ export class ErrorBoundary extends React.Component<
       error.stack,
       info.componentStack,
     );
+  }
+
+  componentDidUpdate(previous: ErrorBoundaryProps, before: { error: Error | null }): void {
+    // Only a failure that already stood: one of this very update belongs to the new key.
+    if (before.error !== null && previous.resetKey !== this.props.resetKey) this.reset();
   }
 
   private readonly reset = (): void => this.setState({ error: null });

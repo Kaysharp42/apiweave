@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The buttons of a page that could not be shown can be clicked.** The canvas lay over its **Try again** and **Reload**, and other pages could then not be opened either. The message now stands where the page would, and opening another page leaves it behind.
+
 ## [1.8.2] — 2026-12-30
 
 > **On a Mac:** download the new version and replace the app yourself. When macOS asks for your keychain password, enter it and choose **Always Allow**. If APIWeave says that your stored secrets cannot be decrypted, choose **Quit**, not **Delete stored secrets and continue**.
