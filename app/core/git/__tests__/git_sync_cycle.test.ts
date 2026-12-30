@@ -45,6 +45,41 @@ describe("the sync cycle", () => {
     expect(await subjectsOf(b, opened)).toEqual(await subjectsOf(a, workspaceId))
   })
 
+  it("works against the remote's branch when the clone has a tag called origin/main", async () => {
+    fakeTimers()
+    const sandbox = makeSandbox()
+    const a = openDevice(sandbox, "a")
+    const remote = makeBareRemote(sandbox, "shared.git")
+    const workspaceId = await publish(a, sandbox, remote)
+    const b = openDevice(sandbox, "b")
+    const opened = await openFromRemote(b, remote.url)
+    /** The tag, moved to where B's clone stands. */
+    const tagHere = (): string => rawGit(dirOf(b, opened), b.env, "tag", "--force", "origin/main", "HEAD")
+
+    // Pull.
+    a.repositories.workflows.create({ workspaceId, name: "Login" })
+    await a.sync.syncNow(workspaceId, { message: "Add login" })
+    tagHere()
+    await b.sync.syncNow(opened)
+    expect(headOf(b, opened)).toBe(remoteHead(sandbox, remote.dir))
+
+    // Push.
+    b.repositories.workflows.create({ workspaceId: opened, name: "From B" })
+    await b.sync.commitLocal(opened, { message: "Add from B" })
+    tagHere()
+    expect(await b.sync.status(opened)).toMatchObject({ outgoing: 1 })
+    await b.sync.syncNow(opened)
+    expect(remoteHead(sandbox, remote.dir)).toBe(headOf(b, opened))
+
+    // Discard.
+    const pushed = headOf(b, opened)
+    b.repositories.workflows.create({ workspaceId: opened, name: "Not wanted" })
+    await b.sync.commitLocal(opened, { message: "Add one to discard" })
+    tagHere()
+    await b.sync.discardLocalChanges(opened)
+    expect(headOf(b, opened)).toBe(pushed)
+  })
+
   it("fetches but integrates nothing in manual mode, and reports the incoming count", async () => {
     fakeTimers()
     const sandbox = makeSandbox()

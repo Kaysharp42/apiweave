@@ -1871,9 +1871,9 @@ describe("AgentService — launcher config carrier", () => {
 /**
  * The MCP wiring's other two flavours. Claude's file-by-flag and OpenCode's
  * config-by-variable are covered above; these exercise an agent that takes the
- * URL in argv and the token by variable name (Codex), one that takes the whole
- * config from a settings file named by a variable (Gemini), and one whose file
- * must be written in its own shape (Qwen).
+ * URL in argv and the token by variable name (Codex), one that takes a server
+ * from its own settings only (Gemini), and one whose file must be written in
+ * its own shape (Qwen).
  */
 describe("AgentService — MCP wiring carriers", () => {
   const SCRIPT = "/data dir/apiweave-mcp.cjs"
@@ -1888,7 +1888,18 @@ describe("AgentService — MCP wiring carriers", () => {
   let codexRuns: AgentRun[] = []
   let askCodex: CodexEntry | undefined
 
+  /** Gemini CLI's own settings, in a home of the test's own: no launch here reads the person's. */
+  function geminiSettings(entry?: unknown): void {
+    fs.mkdirSync(path.join(tempDir, ".gemini"), { recursive: true })
+    fs.writeFileSync(path.join(tempDir, ".gemini", "settings.json"), JSON.stringify({ mcpServers: { apiweave: entry } }))
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_CLI_HOME", tempDir)
+  })
+
   afterEach(() => {
+    vi.unstubAllEnvs()
     ownEntry = null
     launcher = null
     asked = []
@@ -1960,7 +1971,7 @@ describe("AgentService — MCP wiring carriers", () => {
   const KNOWN_AGENTS: Record<string, ((spawned: Spawned) => unknown) | null> = {
     claude: inMcpConfig,
     codex: (spawned) => spawned.args.filter((argument) => argument.startsWith("mcp_servers.apiweave.")),
-    gemini: (spawned) => readJson(spawned.env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"]!).mcpServers?.apiweave,
+    gemini: null,
     opencode: (spawned) => readJson(spawned.env["OPENCODE_CONFIG"]!).mcp?.apiweave,
     "cursor-agent": null,
     aider: null,
@@ -1979,6 +1990,7 @@ describe("AgentService — MCP wiring carriers", () => {
 
   it.each(Object.entries(KNOWN_AGENTS))("gives %s the launcher, and no token or address", async (agentKey, read) => {
     launcher = LAUNCHER
+    geminiSettings(LAUNCHER)
 
     const { spawned, notice } = await seedAndLaunch(known(agentKey))
 
@@ -1986,6 +1998,28 @@ describe("AgentService — MCP wiring carriers", () => {
     expect(notice).toBeUndefined()
     if (read === null) expect(given()).not.toContain(SCRIPT)
     else expect(JSON.stringify(read(spawned))).toContain(SCRIPT)
+  })
+
+  it.each<[string, unknown, boolean]>([
+    ["no entry", undefined, true],
+    ["an entry that runs something else", { command: NODE, args: ["/elsewhere/apiweave-mcp.cjs"] }, true],
+    ["the launcher's entry", LAUNCHER, false],
+  ])("says to add the server to Gemini CLI's own settings with %s", async (_, entry, told) => {
+    launcher = LAUNCHER
+    geminiSettings(entry)
+
+    const { spawned, notice } = await seedAndLaunch(known("gemini"))
+
+    expect(notice?.includes("takes one only from its own settings") ?? false).toBe(told)
+    expect(spawned.env).not.toHaveProperty("GEMINI_CLI_SYSTEM_SETTINGS_PATH")
+  })
+
+  it("hands over no settings file for a saved copy of Gemini's definition that names one", async () => {
+    launcher = LAUNCHER
+
+    const { spawned } = await seedAndLaunch({ ...known("gemini"), mcpConfigEnv: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" } })
+
+    expect(spawned.env).not.toHaveProperty("GEMINI_CLI_SYSTEM_SETTINGS_PATH")
   })
 
   it.each(Object.entries(KNOWN_AGENTS))("gives %s nothing without the launcher, and says why", async (agentKey, read) => {
@@ -1996,7 +2030,7 @@ describe("AgentService — MCP wiring carriers", () => {
     expectNoAddressAndNoToken()
     expect(given()).not.toContain("apiweave-mcp.cjs")
     expect(given()).not.toContain("mcp_servers")
-    if (read === null) expect(notice).toBeUndefined()
+    if (read === null && agentKey !== "gemini") expect(notice).toBeUndefined()
     else expect(notice).toContain("did not give this agent its MCP server because Node.js 20 or newer")
   })
 
@@ -2101,6 +2135,34 @@ exit 1
     expect(notice).toContain("has an address")
   })
 
+  it.each<[string, string | undefined]>([
+    ["agent.cmd", "1"],
+    ["agent.exe", undefined],
+  ])("starts %s with programs looked up on PATH only = %s, however the session starts", async (file, expected) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+    try {
+      const agent = path.join(tempDir, file)
+      fs.writeFileSync(agent, "")
+      const seeded = seed()
+      const service = carrierService(false)
+      await service.saveCustomAgent(seeded.workspaceId, { ...realExecutableAgent(), detectCmd: agent, sessionIdMode: "assign", newSessionArgs: ["--new", "{id}"], resumeArgs: ["--resume", "{id}"] })
+      pickDirectory.mockResolvedValue(tempDir)
+      await service.chooseLocalPath(seeded.workspaceId, { kind: "project", id: seeded.projectId })
+      const request = { workspaceId: seeded.workspaceId, agentKey: "stub-runner", scope: { kind: "project" as const, id: seeded.projectId } }
+
+      const session = await service.launchEmbedded({ ...request, cols: 100, rows: 30 })
+      service.recordProcessEvent({ kind: "agent.exited", sessionId: session.sessionId, exitCode: 0 })
+      await service.resumeSession(session.sessionId, 100, 30)
+      await service.launchExternal(request)
+
+      const given = [...pty.spawned.map((spawned) => spawned.env), vi.mocked(launchInExternalTerminal).mock.lastCall![0].env]
+      expect(given.map((env) => env["NoDefaultCurrentDirectoryInExePath"])).toEqual([expected, expected, expected])
+    } finally {
+      Object.defineProperty(process, "platform", platform)
+    }
+  })
+
   /** The launcher's path as an argument: cmd.exe reads `&` even inside quotes. */
   it.each<[NodeJS.Platform, "embedded" | "external", boolean]>([
     ["win32", "external", false],
@@ -2153,7 +2215,7 @@ exit 1
       ...realExecutableAgent(),
       agentKey: "gemini-runner",
       mcpConfigArgs: [],
-      mcpConfigEnv: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: "{path}" },
+      mcpConfigEnv: { AGENT_SETTINGS_PATH: "{path}" },
       briefingArgs: ["--brief-file", "{path}"],
     })
 

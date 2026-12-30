@@ -2,12 +2,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { parse as parseToml } from "smol-toml"
 import { resolveExecutable } from "../../agents/executable"
+import { geminiSettingsPath } from "../../agents/gemini_settings"
 import { SERVER_NAME, type ConnectorContext, type ConnectorReading, type LauncherEntry, type McpClientConnector } from "./connector"
 import { UnreadableConfigError, readJsoncEntry } from "./jsonc_file"
 import { isRecord, jsonConnector, lastString, readStdioEntry } from "./json_connector"
 
 /**
- * The six clients Connect your agents can register the launcher with. Every
+ * The seven clients Connect your agents can register the launcher with. Every
  * path and command here is the client's documented user-level config:
  * project-level configs are repositories, and APIWeave never writes there.
  */
@@ -108,6 +109,19 @@ const codex: McpClientConnector = {
 }
 
 // ---------------------------------------------------------------------------
+// Gemini CLI: settings.json in its user folder. JSON with comments.
+// ---------------------------------------------------------------------------
+const geminiCli = jsonConnector({
+  clientId: "gemini-cli",
+  name: "Gemini CLI",
+  configPath: (context) => geminiSettingsPath(context.env, context.home),
+  serversKey: "mcpServers",
+  entry: argsEntry,
+  launcherOf: argsLauncher,
+  installedHints: () => ({ commands: ["gemini"] }),
+})
+
+// ---------------------------------------------------------------------------
 // OpenCode: the global opencode.jsonc or opencode.json under
 // $OPENCODE_CONFIG_DIR, else $XDG_CONFIG_HOME/opencode, on every platform.
 // When both files exist the .jsonc one wins, so that is the one edited. The
@@ -184,7 +198,7 @@ const claudeDesktop = jsonConnector({
   installedHints: (context) => ({ paths: [claudeDesktopDir(context)] }),
 })
 
-export const MCP_CLIENT_CONNECTORS: readonly McpClientConnector[] = [claudeCode, codex, openCode, cursor, vsCode, claudeDesktop]
+export const MCP_CLIENT_CONNECTORS: readonly McpClientConnector[] = [claudeCode, codex, geminiCli, openCode, cursor, vsCode, claudeDesktop]
 
 function listDir(dir: string): readonly string[] {
   try {

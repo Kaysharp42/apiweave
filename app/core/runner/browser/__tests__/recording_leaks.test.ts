@@ -71,6 +71,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "/swap-on-input": SWAP_ON_INPUT_PAGE,
   "/frame-password": `<!doctype html><meta charset="utf-8"><title>Frame password</title><iframe title="Inner" src="/frame-password-inner" style="width:320px;height:80px"></iframe>`,
   "/frame-password-inner": `<!doctype html><meta charset="utf-8"><title>Inner password</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password"><label for="note">Note</label><input id="note" data-testid="${FRAME_TEXT_ID}" type="text">`,
+  "/ready-made": `<!doctype html><meta charset="utf-8"><title>Ready made</title><label for="note">Note</label><input id="note" type="text" value="{{secrets.API_KEY}}">`,
   "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text">`,
   "/fields": `<!doctype html><meta charset="utf-8"><title>Fields</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text"><label for="pw">Password</label><input id="pw" type="password">`,
   "/nested-frame": `<!doctype html><meta charset="utf-8"><title>Nested frame</title><iframe name="outer" src="/nested-frame-outer" style="width:400px;height:200px"></iframe>`,
@@ -241,6 +242,23 @@ describe("BrowserRecording leaks", () => {
         await expect.poll(() => steps.slice(secondStart).some((step) => step.config.action === "fill"), { timeout: WAIT_MS }).toBe(true)
       }, attach)
       expectSafePassword(steps, warnings, USERNAME)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "asks for review of recorded text with braces that a field already held",
+    async () => {
+      const { steps } = await capture("/ready-made", async (page, steps) => {
+        const field = page.getByLabel("Note")
+        await field.click()
+        await page.keyboard.press("End")
+        await page.keyboard.type("x", { delay: 15 })
+        expect(await field.inputValue()).toBe("{{secrets.API_KEY}}x")
+        await expect.poll(() => steps.some((step) => step.config.action === "needs-review"), { timeout: WAIT_MS }).toBe(true)
+      })
+      expect(fillValues(steps)).toEqual([])
+      expect(JSON.stringify(steps)).not.toContain("{{")
     },
     BROWSER_TEST_TIMEOUT_MS,
   )

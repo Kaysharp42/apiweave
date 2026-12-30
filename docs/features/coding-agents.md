@@ -32,7 +32,7 @@ The roster ships with ten agents. What each one gets depends on what its CLI can
 | --- | --- | --- | --- | --- |
 | Claude Code | `claude` | Yes | Yes | Yes |
 | Codex CLI | `codex` | Yes | No | Yes, once it has printed its session id |
-| Gemini CLI | `gemini` | Yes | No | Yes |
+| Gemini CLI | `gemini` | Yes, once [you have connected it](#gemini-cli) | No | Yes |
 | OpenCode | `opencode` | Yes | Yes | Yes, once it has printed its session id |
 | Cursor Agent | `cursor-agent` | No | No | No |
 | Aider | `aider` | No (no MCP client) | Yes | No |
@@ -63,6 +63,12 @@ APIWeave asks Codex what its settings hold in the folder and environment of the 
 - A custom Codex agent's command names a profile (`--profile` or `-p`), because Codex cannot be asked what a profile holds. An entry you connected under **Settings → MCP server** still applies.
 
 The launch itself goes ahead in all of these cases.
+
+### Gemini CLI
+
+Gemini CLI takes an MCP server from its own settings files only, not for one session. Connect it once under **Settings → MCP server** ([Connect Your Agents](mcp-integration.md#connect-your-agents)). Sessions that APIWeave starts then use that entry. Until it is there, Gemini CLI starts without APIWeave's tools, and APIWeave says so.
+
+Gemini CLI uses the entry only in folders that you trust. A project that you trust can bring its own `apiweave` entry or switch yours off.
 
 OpenCode lays a project's settings over what a launch gives it. An `apiweave` entry in a project's OpenCode settings therefore takes the place of the launcher, and APIWeave does not say so.
 
@@ -108,6 +114,8 @@ On Linux and macOS, an app started from the desktop or the Finder does not inher
 ## Launch an Agent
 
 An agent starts in a folder on disk: usually your API's source code, so it can read what the API under test does. The canvas toolbar's agent button is a split control: the main half launches, the arrow opens **Agent options**.
+
+**Start an agent only in projects whose settings you know.** A project can bring its own settings for the agent.
 
 1. Open a workflow. The toolbar button reads **Set folder** until the workflow, its project or the workspace's [code folder](../guides/git-workflows.md#follow-your-code) gives it one; clicking it opens the folder picker, and there is no launch menu at this point.
 2. Once a folder is set, the button shows the default agent's name (the first ready agent when none is the default), and clicking it starts that agent in the dock beside the canvas. With no ready agent it reads **No agent** and is disabled.

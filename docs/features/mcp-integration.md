@@ -1005,6 +1005,7 @@ again.
 | Claude Code | Runs `claude mcp add --scope user apiweave -- <node> <launcher>`. Any old user-scope `apiweave` entry is removed first. |
 | Codex | Runs `codex mcp add apiweave -- <node> <launcher>`, which writes `[mcp_servers.apiweave]` in `config.toml`. |
 | OpenCode | Edits `opencode.jsonc` or `opencode.json` in `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, Windows included), entry `mcp.apiweave`. |
+| Gemini CLI | Edits `~/.gemini/settings.json` (under `GEMINI_CLI_HOME` when it is set), entry `mcpServers.apiweave`. |
 | Cursor | Edits `~/.cursor/mcp.json`, entry `mcpServers.apiweave`. |
 | VS Code | Edits `mcp.json` in the default profile's user folder, entry `servers.apiweave`. |
 | Claude Desktop | Edits `claude_desktop_config.json`, entry `mcpServers.apiweave`. On Windows, the Microsoft Store/MSIX install reads a copy under `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude`, and that copy is the one edited when it exists. |
@@ -1023,6 +1024,8 @@ again.
   `apiweave` server, because both would merge the two entries into one that
   neither accepts. Claude Code sessions are unaffected, because their
   per-session config replaces the user's.
+- **Gemini CLI uses the entry only in folders that you trust.** A project that
+  you trust can bring its own `apiweave` entry or switch yours off.
 - Connecting needs Node.js 20 or newer, like the launcher itself.
 
 ## Client Configuration

@@ -48,6 +48,18 @@ export function decideMcpWiring({ own, launcher, namesToken, cmdWouldRead }: Wir
   return cmdWouldRead ? none("Windows would read part of the launcher's path as a command; launch it in the embedded terminal") : { kind: "launcher", launcher }
 }
 
+/**
+ * For an agent that takes a server for one session from nowhere: wired where its own settings
+ * already start the launcher, and told to add it where they do not.
+ */
+export function decideOwnSettingsWiring(launcher: LauncherLookup | null, there: (found: LauncherCommand) => boolean): McpWiring {
+  if (launcher === null) return { kind: "none", notice: null }
+  if ("missing" in launcher) return none(MISSING[launcher.missing])
+  return there(launcher)
+    ? { kind: "launcher", launcher }
+    : none("Gemini CLI takes one only from its own settings; first connect Gemini CLI under Settings → MCP server → Connect your agents, then launch it again")
+}
+
 const MISSING = {
   node: "Node.js 20 or newer was not found; install it and launch the agent again",
   launcher: "the launcher could not be installed; restart the app, and see its log if it happens again",

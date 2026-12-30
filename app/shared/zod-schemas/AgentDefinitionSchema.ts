@@ -73,9 +73,8 @@ export const AgentDefinitionSchema = z
      * the bridge's bearer token. Empty means no variables are set.
      *
      * The env twin of `mcpConfigArgs`, for CLIs with no flag to point at a
-     * config (Gemini reads MCP servers from a settings.json named by
-     * `GEMINI_CLI_SYSTEM_SETTINGS_PATH`). No built-in agent names `{token}`:
-     * a custom one that does holds the token itself.
+     * config. No built-in agent sets it, and a custom one that names `{token}`
+     * holds the token itself.
      */
     mcpConfigEnv: z.record(z.string(), z.string()).default({}),
     /**

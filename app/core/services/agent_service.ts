@@ -16,7 +16,7 @@ import type { McpClientConfig } from "@shared/types/McpClientConfig"
 import { BUILTIN_AGENTS, DEFAULT_AGENT_KEY } from "@shared/agents/builtin-agents"
 import { AgentDefinitionSchema } from "@shared/zod-schemas/AgentDefinitionSchema"
 import { detectAgents } from "../agents/agent_detection"
-import { cmdWouldInterpret, ptyArgs, resolveExecutable, spawnCommandFor } from "../agents/executable"
+import { cmdWouldInterpret, isBatchShim, ptyArgs, resolveExecutable, searchProgramsOnPathOnly, spawnCommandFor } from "../agents/executable"
 import {
   LAUNCHER_SCRATCH,
   launchInExternalTerminal,
@@ -35,9 +35,11 @@ import {
 import type { AgentRun, CodexEntry } from "../agents/mcp_ask"
 import {
   decideMcpWiring,
+  decideOwnSettingsWiring,
   type LauncherLookup,
   type McpWiring,
 } from "../agents/mcp_wiring"
+import { geminiRunsLauncher } from "../agents/gemini_settings"
 import {
   BRIEFING_SCRATCH,
   briefingPathFor,
@@ -726,7 +728,8 @@ export class AgentService {
     const wired = [definition.mcpConfigArgs, Object.keys(definition.mcpConfigEnv), Object.keys(definition.configEnv)].some(
       (carrier) => carrier.length > 0,
     )
-    if (!wired || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
+    if (!wired) return this.ownSettingsWiring(definition, run)
+    if (this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
 
     const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
     const rewritten = forLauncher(definition.mcpConfigArgs, definition.mcpConfigEnv, { command: "", args: [], env: {} })
@@ -745,6 +748,13 @@ export class AgentService {
     })
     if (wiring.kind !== "launcher" && wiring.notice !== null) log.warn(`${definition.name}: ${wiring.notice}`)
     return wiring
+  }
+
+  /** For an agent that is given nothing: Gemini CLI still has the server where its own settings name it. */
+  private async ownSettingsWiring(definition: AgentDefinition, run: AgentRun): Promise<McpWiring> {
+    if (definition.expectedProcess !== "gemini" || this.environment.getMcpConfig() === null) return { kind: "none", notice: null }
+    const launcher = (await this.environment.getMcpLauncher?.(run.cwd)) ?? null
+    return decideOwnSettingsWiring(launcher, (found) => geminiRunsLauncher(run.env, found))
   }
 
   /**
@@ -866,7 +876,10 @@ export class AgentService {
     }
     // Also read by the stdio launcher, so that an agent connected through its own
     // config is the same client to the branch guard as the one bound at launch.
-    return { ...launchers, ...prepared.env, APIWEAVE_SESSION_ID: sessionId }
+    const env = { ...launchers, ...prepared.env, APIWEAVE_SESSION_ID: sessionId }
+    // A batch shim, as npm installs an agent, starts `node` by its name in the project folder.
+    if (isBatchShim(prepared.executablePath)) searchProgramsOnPathOnly(env)
+    return env
   }
 
   /**
@@ -1224,8 +1237,8 @@ export class AgentService {
   /**
    * The environment half of the MCP wiring — the config file's path for agents
    * that take their MCP servers from a settings file named by a variable
-   * (Gemini) rather than a flag, and the token where a custom agent's own
-   * variables name it.
+   * rather than a flag, and the token where a custom agent's own variables
+   * name it.
    *
    * Merged under `prepared.env` by {@link envFor}, for the same anti-spoof
    * reason the launcher-config carrier is: these templates are user-editable.
@@ -1326,6 +1339,12 @@ function clampDimension(value: number, minimum: number): number {
   return Math.min(MAX_TERMINAL_DIMENSION, Math.max(minimum, Math.floor(value)))
 }
 
+/** Gemini CLI skips a settings file that root does not own, so a saved copy of this template only makes it complain. */
+function withoutSkippedFile(env: Record<string, string>): Record<string, string> {
+  const { GEMINI_CLI_SYSTEM_SETTINGS_PATH: file, ...rest } = env
+  return file === "{path}" ? rest : env
+}
+
 function toDefinition(stored: AgentDefinition): AgentDefinition {
   return {
     agentKey: stored.agentKey,
@@ -1337,7 +1356,7 @@ function toDefinition(stored: AgentDefinition): AgentDefinition {
     promptMode: stored.promptMode,
     promptFlag: stored.promptFlag ?? null,
     mcpConfigArgs: stored.mcpConfigArgs,
-    mcpConfigEnv: stored.mcpConfigEnv,
+    mcpConfigEnv: withoutSkippedFile(stored.mcpConfigEnv),
     briefingArgs: stored.briefingArgs,
     configEnv: stored.configEnv,
     unsupportedPlatforms: stored.unsupportedPlatforms,
