@@ -113,7 +113,7 @@ Postman's `{{name}}` becomes one of APIWeave's placeholder namespaces:
 | A variable a test script in the same workflow sets | `{{variables.name}}`, a workflow variable filled by an extractor (see Scripts). |
 | A variable used but defined nowhere (a Postman global, or from an environment you did not import) | `{{env.name}}`, added to the environment with an empty value and a warning, for you to fill. |
 
-Names are normalized to letters, digits and underscores (`base-url` becomes `base_url`), with a warning.
+Names are normalized to letters, digits and underscores (`base-url` becomes `base_url`), with a warning. When two different names become one, the import warns and keeps only the later value.
 
 **Variables do not pass between workflows.** In Postman, a token a login request stores in the environment is visible to every later request in the run. In APIWeave, an extracted variable lives in the workflow that extracted it. A request in another workflow that reads a variable a script in a different folder sets reads the environment or secret of that name instead, and the import warns. Either keep the login and the requests that need it in one folder, or turn on **One workflow per request** and connect them with a [Call workflow](../features/nodes/call-workflow.md) node.
 

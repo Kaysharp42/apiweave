@@ -402,6 +402,51 @@ describe("Postman collection and the person's own values", () => {
 
     expect(variables).toEqual({ base_url: "https://second.example.com" })
     expect(preview.references).toMatchObject([{ hosts: ["second.example.com"], unknownServer: 0 }])
+    expect(preview.warnings).toContain("Variables {{base.url}} and {{base_url}} are both named base_url after import")
+  })
+
+  it("warns when two variables take one name after import, names both old names and the new one, and holds no value", () => {
+    const { preview, variables, config } = only({
+      variable: [
+        { key: "base-url", value: "https://first.example.com/secret-path" },
+        { key: "base_url", value: "https://second.example.com/other-path" },
+      ],
+      item: [get("{{base-url}}/x")],
+    })
+
+    expect(variables).toEqual({ base_url: "https://second.example.com/other-path" })
+    expect(config["url"]).toBe("{{env.base_url}}/x")
+    const clash = preview.warnings.find((warning) => warning.includes("both named"))
+    expect(clash).toBe("Variables {{base-url}} and {{base_url}} are both named base_url after import")
+    expect(clash).not.toContain("first.example.com")
+    expect(clash).not.toContain("second.example.com")
+  })
+
+  it("does not warn about a name when no other variable takes it", () => {
+    const { preview, variables, config } = only({
+      variable: [{ key: "base-url", value: "https://a.example.com" }],
+      item: [get("{{base-url}}/x")],
+    })
+
+    expect(variables).toEqual({ base_url: "https://a.example.com" })
+    expect(config["url"]).toBe("{{env.base_url}}/x")
+    expect(preview.warnings).toEqual([
+      "Variable {{base-url}} is renamed base_url: APIWeave names use letters, digits and underscores",
+    ])
+  })
+
+  it("keeps the later value of the same variable name twice without warning", () => {
+    const { preview, variables, config } = only({
+      variable: [
+        { key: "base_url", value: "https://first.example.com" },
+        { key: "base_url", value: "https://second.example.com" },
+      ],
+      item: [get("{{base_url}}/x")],
+    })
+
+    expect(variables).toEqual({ base_url: "https://second.example.com" })
+    expect(config["url"]).toBe("{{env.base_url}}/x")
+    expect(preview.warnings).toEqual([])
   })
 
   it("keeps a value of the collection that an undefined name would share", () => {

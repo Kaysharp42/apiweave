@@ -344,6 +344,18 @@ class PostmanConverter {
       this.values.set(value.key, toJsonScalar(value.value))
       if (value.type === "secret") this.secretTyped.add(value.key)
     }
+    this.warnNameClashes()
+  }
+
+  /** Two Postman names can become one APIWeave name, so one of their values cannot be kept. */
+  private warnNameClashes(): void {
+    const seen = new Map<string, string>()
+    for (const name of this.values.keys()) {
+      const safe = safeName(name)
+      const first = seen.get(safe)
+      if (first === undefined) seen.set(safe, name)
+      else if (first !== name) this.warnings.add(`Variables {{${first}}} and {{${name}}} are both named ${safe} after import`)
+    }
   }
 
   convert(): PostmanConversion {
