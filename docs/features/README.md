@@ -48,7 +48,7 @@ These pages cover the per-environment values a workflow reads at run time, the p
 
 These guides cover how APIWeave works with other tools on your machine: the coding agents it launches, the MCP server any local agent can drive it through, and upstream API definitions.
 
-- [Coding Agents](coding-agents.md): launch an installed agent CLI (Claude Code, Codex CLI, OpenCode and others) beside the canvas, already connected to the MCP server and briefed on the workflow. Covers Settings → Agents, the dock, busy and idle status, Resume, external terminals, and keeping APIWeave running in the tray.
+- [Coding Agents](coding-agents.md): launch an installed agent CLI (Claude Code, Codex CLI, Gemini CLI, OpenCode and others) beside the canvas, already connected to the MCP server and briefed on the workflow. Covers Settings → Agents, the dock, busy and idle status, Resume, external terminals, and keeping APIWeave running in the tray.
 - [MCP Integration](mcp-integration.md): drive APIWeave from AI agents through the Model Context Protocol. Covers the local loopback HTTP bridge, the per-install bearer token (regenerable from Settings), and setup recipes for five major agents. See also [Giving the agent a map of your code](mcp-integration.md#giving-the-agent-a-map-of-your-code) for graphify-based code maps.
 - [Import OpenAPI, HAR, cURL and WSDL](import.md): turn a spec, a browser capture or a copied command into request templates and workflows, with the environment-linked OpenAPI refresh and the **Check the API** warning.
 
