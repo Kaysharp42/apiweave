@@ -28,6 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Get token fills a placeholder once, as a run does.** When an environment value holds a `{{…}}` of its own, Get token says so and does not fill it.
 - **The message about a lost connection in the web interface is shown to its end**, also in a narrow window.
 - **The buttons of a page that could not be shown can be clicked.** The canvas lay over its **Try again** and **Reload**, and other pages could then not be opened either. The message now stands where the page would, and opening another page leaves it behind. For a part that did not load it offers **Reload**, and no **Try again**, which could not load it.
+- **An empty list of workflows in the sidebar says why.** When all your workflows are in projects, it says so. When they could not be loaded, it says that and offers **Try again**.
 
 ## [1.8.2] — 2026-12-30
 

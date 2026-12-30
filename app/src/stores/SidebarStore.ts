@@ -14,6 +14,7 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
   projects: [],
 
   isRefreshing: false,
+  workflowsFailed: false,
   searchQuery: "",
 
   workflowVersion: 0,
@@ -62,9 +63,12 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
         workflows: inWorkflows
           ? merge(s.workflows, belongsInWorkflows)
           : s.workflows,
+        // A row that moved into a project is what tells why the flat list is empty.
         allWorkflows: inAllWorkflows
           ? merge(s.allWorkflows, inWorkspace)
-          : s.allWorkflows,
+          : inWorkspace && !belongsInWorkflows
+            ? [...s.allWorkflows, row]
+            : s.allWorkflows,
       };
     }),
 
@@ -80,6 +84,7 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       allWorkflows: [],
       projects: [],
       isRefreshing: false,
+      workflowsFailed: false,
     });
     if (workspaceId) {
       void get().fetchProjects();
@@ -98,12 +103,19 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
 
     try {
       const data = await apiweave.workflows.listItems(activeWorkspaceId, false);
+      // An empty list may only mean that every workflow is in a project.
+      const all = data.items.length === 0 ? await apiweave.workflows.listItems(activeWorkspaceId, true) : null;
       // Switched workspace while this was in flight: its rows belong to the old one.
       if (get().activeWorkspaceId !== activeWorkspaceId) return;
-      set({ workflows: [...data.items], isRefreshing: false });
+      set({
+        workflows: [...data.items],
+        ...(all && { allWorkflows: [...all.items] }),
+        workflowsFailed: false,
+        isRefreshing: false,
+      });
     } catch (err) {
       sidebarLog.error("error fetching workflows", err);
-      set({ isRefreshing: false });
+      if (get().activeWorkspaceId === activeWorkspaceId) set({ workflowsFailed: true, isRefreshing: false });
     }
   },
 
@@ -145,10 +157,10 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       const data = await apiweave.workflows.listItems(activeWorkspaceId, true);
       // Switched workspace while this was in flight: its rows belong to the old one.
       if (get().activeWorkspaceId !== activeWorkspaceId) return;
-      set({ allWorkflows: [...data.items], isRefreshing: false });
+      set({ allWorkflows: [...data.items], workflowsFailed: false, isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching workflows", err);
-      set({ isRefreshing: false });
+      if (get().activeWorkspaceId === activeWorkspaceId) set({ workflowsFailed: true, isRefreshing: false });
     }
   },
 

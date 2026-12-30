@@ -7,6 +7,7 @@ export interface ProjectWorkflowListProps
     ProjectItemProps,
     | "environments"
     | "selectedWorkflowId"
+    | "loadFailed"
     | "onWorkflowClick"
     | "onExportWorkflow"
     | "onDeleteWorkflow"
