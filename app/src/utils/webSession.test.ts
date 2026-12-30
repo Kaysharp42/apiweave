@@ -131,6 +131,13 @@ describe("proveHost", () => {
     return fetched;
   };
 
+  it("asks nothing for a page that holds no sign-in, and counts as refused", async () => {
+    const fetched = answering(signedInHost().proof);
+
+    expect(await proveHost()).toBe("refused");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it("takes the word of the host that holds the sign-in, and sends it nothing to sign in with", async () => {
     const host = signedInHost();
     localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.token);

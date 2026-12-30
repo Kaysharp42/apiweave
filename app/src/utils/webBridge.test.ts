@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { cleanup, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -258,6 +259,32 @@ describe("installWebBridge", () => {
     expect(toast.error).toHaveBeenCalledTimes(messages);
     expect(sockets).toHaveLength(2);
     expect(fetched).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens no socket while the browser holds no sign-in, and one after a new sign-in", async () => {
+    sockets[0]?.onopen?.();
+    localStorage.clear();
+    // An answer that would pass if the page asked.
+    const answered = vi.fn(async (path: string) => {
+      const nonce = new URL(path, "http://host.localhost").searchParams.get("nonce")!;
+      const key = createHash("sha256").update("none").digest("hex");
+      return Response.json({ proof: createHmac("sha256", key).update(nonce).digest("hex") });
+    });
+    vi.stubGlobal("fetch", answered);
+    sockets[0]?.onclose?.();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(lastMessage()?.description).toContain("no longer accepts"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(answered).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(1);
+
+    // As another tab of this browser stores one.
+    vi.stubGlobal("fetch", vi.fn(host.proof));
+    localStorage.setItem(WEB_SESSION_STORAGE_KEY, host.signIn());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]?.onopen?.();
   });
 
   it("sends its sign-in to nobody who cannot show that it is the host it lost", async () => {

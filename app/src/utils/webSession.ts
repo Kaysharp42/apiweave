@@ -9,8 +9,10 @@ import type { HostAnswer } from "../types/HostAnswer";
 
 let temporaryToken: string | undefined;
 
+const heldToken = (): string | null => temporaryToken ?? window.localStorage.getItem(WEB_SESSION_STORAGE_KEY);
+
 export function sessionToken(): string {
-  return temporaryToken ?? window.localStorage.getItem(WEB_SESSION_STORAGE_KEY) ?? "none";
+  return heldToken() ?? "none";
 }
 
 export function sessionHeaders(): Record<string, string> {
@@ -36,7 +38,10 @@ const sha256 = async (text: string): Promise<string> => toHex(await crypto.subtl
  * answer is good for this one number only.
  */
 export async function proveHost(): Promise<HostAnswer> {
-  const hash = await sha256(sessionToken());
+  const token = heldToken();
+  // An answer can only show that a sign-in is held, so without one there is nothing to ask.
+  if (!token) return "refused";
+  const hash = await sha256(token);
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const answer = await fetch(`${WEB_PROOF_PATH}?session=${await sha256(hash)}&nonce=${nonce}`, {
     // Not for cookies, there are none. A browser keeps requests without its credentials on
