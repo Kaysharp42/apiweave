@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto"
+import { runInNewContext } from "node:vm"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -242,6 +243,20 @@ describe("WebHost access", () => {
     host = createHost([stopped])
     await host.start()
     expect(await session({ Authorization: `Bearer ${token}` })).toBe(401)
+  })
+
+  it("goes on to the place of the page that the link names, and to no other address", async () => {
+    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec((await send(signInPath())).body)![1]!
+    const goesTo = (hash: string): URL => {
+      let to = ""
+      runInNewContext(script, { localStorage: { setItem: () => undefined }, location: { hash, replace: (url: string) => (to = url) } })
+      return new URL(to, `${origin()}/sign-in`)
+    }
+    expect(goesTo("#/acme/workflows/wf-1").href).toBe(`${origin()}/#/acme/workflows/wf-1`)
+    expect(goesTo("").href).toBe(`${origin()}/`)
+    for (const hash of ["#//other.invalid/x", "#https://other.invalid", "#@other.invalid", "#\\other.invalid"]) {
+      expect(goesTo(hash)).toMatchObject({ origin: origin(), pathname: "/" })
+    }
   })
 
   it("writes no sign-in down when sign-ins end with it, and drops those written before", async () => {

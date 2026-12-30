@@ -10,6 +10,7 @@ import { AGENT_WRITE_CHANNEL } from "../ipc/channels"
 import { IpcRouter } from "../ipc/router"
 import { getLogger } from "../logging/logger"
 import { AppSettingsRepository } from "../repositories"
+import type { OpenedRepository } from "@shared/types"
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import { setAppName } from "@shared/utils/appName"
 import { openKeyfile } from "../secrets/keyfile"
@@ -111,8 +112,18 @@ function readBrand({ name, logo }: NonNullable<HostOptions["brand"]>) {
 }
 
 export interface Host {
-  /** A link that signs in whichever browser opens it first, for one minute. */
+  /**
+   * A link that signs in whichever browser opens it first, for one minute. A
+   * host may add a `#/…` place of the interface to it, which the browser is on
+   * once signed in.
+   */
   signInUrl(): string
+  /**
+   * Opens a repository with the user's own git, as `GitSyncService.openRepository` describes.
+   * The call commits and pushes nothing. Call it before the link is handed out: a page
+   * that is open already does not list a new workspace until it is reloaded.
+   */
+  openRepository(url: string, branch?: string): Promise<OpenedRepository>
   /** The handlers the interface calls. */
   readonly router: IpcRouter
   /**
@@ -261,7 +272,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 
     const started = web
     let stopped: Promise<void> | null = null
-    return { router, signInUrl: () => started.signInUrl(), stop: () => (stopped ??= close()) }
+    return {
+      router,
+      signInUrl: () => started.signInUrl(),
+      openRepository: (url, branch) => gitSync.openRepository(url, branch),
+      stop: () => (stopped ??= close()),
+    }
   } catch (error) {
     await close()
     setAppName(nameBefore)

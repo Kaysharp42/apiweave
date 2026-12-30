@@ -3,6 +3,7 @@ import http, { type ClientRequest, type IncomingHttpHeaders } from "node:http"
 import https from "node:https"
 import { pipeline, type Duplex } from "node:stream"
 import type { TLSSocket } from "node:tls"
+import { isOwnUser } from "../../web/peer_user"
 import type { BrowserProxy } from "./session"
 
 /** A loopback proxy that adds the real proxy's login and refuses upstream 407s. */
@@ -114,7 +115,17 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
     return request
   }
 
-  const server = http.createServer({ maxHeaderSize: MAX_HEADER_SIZE }, (request, response) => {
+  // Any user of the computer can connect to a loopback port, and the relay adds the proxy login.
+  const ownUser = new WeakMap<Duplex, Promise<boolean>>()
+  /** Nothing is answered or connected before it is known that the connection is this user's. */
+  const forOwnUser = (socket: Duplex, serve: () => void): void => {
+    void ownUser.get(socket)?.then((own) => {
+      if (!own) socket.destroy()
+      else if (!socket.destroyed) serve()
+    })
+  }
+
+  const server = http.createServer({ maxHeaderSize: MAX_HEADER_SIZE }, (request, response) => forOwnUser(request.socket, () => {
     const url = request.url ?? ""
     if (!/^http:\/\//i.test(url)) {
       request.socket.destroy()
@@ -158,9 +169,9 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
       request.resume()
     })
     request.pipe(upstream)
-  })
+  }))
 
-  server.on("connect", (request, clientSocket, clientHead) => {
+  server.on("connect", (request, clientSocket, clientHead) => forOwnUser(clientSocket, () => {
     const target = request.url ?? ""
     if (target === "") {
       clientSocket.destroy()
@@ -199,11 +210,15 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
     upstream.on("close", () => { if (!answered && !clientSocket.destroyed) reject() })
     clientSocket.on("close", () => { if (!answered) upstream.destroy() })
     upstream.end()
-  })
+  }))
 
   server.requestTimeout = 0
   server.on("clientError", (_error, socket) => socket.destroy())
-  server.on("connection", track)
+  server.on("connection", (socket) => {
+    track(socket)
+    // Asked as the connection arrives, while the kernel still lists both of its ends.
+    ownUser.set(socket, isOwnUser(socket))
+  })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   server.on("error", () => undefined)

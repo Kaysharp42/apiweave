@@ -50,7 +50,8 @@ export function signedInPage(token: string, nonce: string): { readonly csp: stri
     <title>${asText(appName())}</title>
     <script nonce="${nonce}">
       localStorage.setItem("${WEB_SESSION_STORAGE_KEY}", "${token}");
-      location.replace("/");
+      // The "#…" of the link is a place inside the page. Behind "/" it can name no other address.
+      location.replace("/" + location.hash);
     </script>
   </head>
 </html>

@@ -16,6 +16,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
 - **A web interface tab that lost its connection sends its sign-in again only after APIWeave has shown that it holds it.** It says so when its sign-in is no longer accepted. The check starts when the tab notices the loss, and does not cover a reload.
 
+### Changed
+
+- **On Linux, the relay for a proxy with a login answers only programs of your user.**
+
 ### Fixed
 
 - **The message about a lost connection in the web interface is shown to its end**, also in a narrow window.
