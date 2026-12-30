@@ -12,6 +12,9 @@ import { FormField } from "./molecules/FormField";
 import { ImportMessageNotice } from "./molecules/ImportMessageNotice";
 import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
+import { ImportOwnValues } from "./molecules/ImportOwnValues";
+import { useOwnValues } from "../hooks/useOwnValues";
+import type { ImportReference } from "@shared/types/ImportReference";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { getLogger } from "../utils/logger";
@@ -85,15 +88,26 @@ const REQUEST_SOURCE = {
 /** Each tab's import call; a throw (a HAR that is not JSON) is the caller's to report. */
 const IMPORT_CALLS: Record<
   ActiveTab,
-  (workspaceId: string, input: string, sanitize: boolean) => Promise<unknown>
+  (
+    workspaceId: string,
+    input: string,
+    sanitize: boolean,
+    keep?: readonly string[],
+  ) => Promise<unknown>
 > = {
-  openapi: (workspaceId, spec, sanitize) =>
-    apiweave.workflows.importOpenapi({ workspaceId, spec, sanitize }),
-  har: (workspaceId, input, sanitize) =>
+  openapi: (workspaceId, spec, sanitize, keep) =>
+    apiweave.workflows.importOpenapi({
+      workspaceId,
+      spec,
+      sanitize,
+      ...(keep ? { keep } : {}),
+    }),
+  har: (workspaceId, input, sanitize, keep) =>
     apiweave.workflows.importHar({
       workspaceId,
       data: JSON.parse(input) as Record<string, unknown>,
       sanitize,
+      ...(keep ? { keep } : {}),
     }),
   curl: (workspaceId, curlCommand, sanitize) =>
     apiweave.workflows.importCurl({
@@ -102,8 +116,12 @@ const IMPORT_CALLS: Record<
       sanitize,
       parseOnly: true,
     }),
-  wsdl: (workspaceId, wsdlText) =>
-    apiweave.workflows.importWsdl({ workspaceId, wsdlText }),
+  wsdl: (workspaceId, wsdlText, _sanitize, keep) =>
+    apiweave.workflows.importWsdl({
+      workspaceId,
+      wsdlText,
+      ...(keep ? { keep } : {}),
+    }),
 };
 
 const IMPORT_SOURCES: Record<ActiveTab, NodeImportSource> = {
@@ -265,6 +283,9 @@ export function ImportToNodesPanel({
   const [uploadedFile, setUploadedFile] = useState<string | null>(null);
   const [pastedText, setPastedText] = useState<string>("");
   const [sanitize, setSanitize] = useState<boolean>(true);
+  const own = useOwnValues(
+    `${activeTab}\n${sanitize}\n${pastedText || uploadedFile || ""}`,
+  );
 
   if (!isOpen) return null;
 
@@ -344,7 +365,13 @@ export function ImportToNodesPanel({
         workspaceId || "",
         importInput,
         sanitize,
-      )) as { nodes?: Node[] };
+        own.keep,
+      )) as { nodes?: Node[]; references?: ImportReference[] };
+      // Ask first: the next click imports with what was ticked.
+      if (own.keep === undefined && result.references?.length) {
+        own.found(result.references);
+        return;
+      }
       // Every importer answers a workflow-shaped graph, Start and End included.
       // Only the request nodes belong in the palette and in the saved templates.
       const requestNodes = (result.nodes || []).filter(
@@ -361,6 +388,7 @@ export function ImportToNodesPanel({
       }
 
       await saveTemplatesToWorkflow(requestNodes);
+      own.reset();
       addImportedGroup({
         title: source.groupTitle,
         id: `${activeTab}-${workflowId}`,
@@ -436,6 +464,8 @@ export function ImportToNodesPanel({
               <SanitizeCheckbox checked={sanitize} onChange={setSanitize} />
             </div>
           )}
+
+          <ImportOwnValues values={own} />
 
           <ImportActionButton
             disabled={isLoading || isBlankInput(activeSource)}

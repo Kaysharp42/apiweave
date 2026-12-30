@@ -9,6 +9,8 @@ import {
   extractSwaggerHints,
   definitionsFromSwaggerConfig,
   resetIdCounter,
+  mergeOpenApiPreviews,
+  mergeParsedWorkflows,
 } from "../import_parsers"
 
 beforeEach(() => {
@@ -293,6 +295,18 @@ describe("parseOpenApiSpec edge cases", () => {
 })
 
 describe("extractSwaggerHints", () => {
+  // The time has to grow in line with the page, not with its square.
+  it.each([
+    ["urls:[", (piece: string) => piece.repeat(60_000)],
+    ["<script ", (piece: string) => piece.repeat(50_000)],
+    ["swagger", (piece: string) => `href="${piece.repeat(60_000)}`],
+  ])("reads a large page full of %s in linear time", { timeout: 60_000 }, (piece, page) => {
+    const text = page(piece)
+    const started = performance.now()
+    expect(extractSwaggerHints(text, "https://example.com")).toEqual({ configUrls: [], definitions: [], specUrls: [], scriptUrls: [] })
+    expect(performance.now() - started).toBeLessThan(3_000)
+  })
+
   it("extracts url from SwaggerUIBundle config", () => {
     const html = `<script>SwaggerUIBundle({ url: "https://petstore.swagger.io/v2/swagger.json" })</script>`
     const hints = extractSwaggerHints(html, "https://petstore.swagger.io")
@@ -377,7 +391,7 @@ describe("reference-aware import sanitization", () => {
         queryString: [],
         postData: { text: '{"password":"abc1234","user":"{{variables.token}}"}' },
       }),
-      { sanitize: true },
+      { sanitize: true, keep: ["variables.token"] },
     )
     const body = bodyOf(result)
     expect(body).not.toContain("abc1234")
@@ -410,7 +424,7 @@ describe("reference-aware import sanitization", () => {
         queryString: [],
         postData: { text: "{{variables.payload}}" },
       }),
-      { sanitize: true },
+      { sanitize: true, keep: ["variables.payload"] },
     )
     expect(bodyOf(result)).toBe("{{variables.payload}}")
   })
@@ -427,12 +441,125 @@ describe("reference-aware import sanitization", () => {
         cookies: [],
         queryString: [],
       }),
-      { sanitize: true },
+      { sanitize: true, keep: ["secrets.TOKEN"] },
     )
     const http = result.nodes.find((node) => node.type === "http-request")
     expect(http && http.type === "http-request" ? http.config.headers : undefined).toEqual([
       { key: "Authorization", value: "Bearer {{secrets.TOKEN}}" },
       { key: "X-Api-Key", value: "[FILTERED]" },
+    ])
+  })
+})
+
+describe("what a file asks of the person's values", () => {
+  const har = {
+    log: {
+      entries: [
+        {
+          request: {
+            method: "GET",
+            url: "https://api.example.com/items?page={{env.PAGE}}",
+            headers: [{ name: "Authorization", value: "Bearer {{secrets.TOKEN}}" }],
+          },
+        },
+      ],
+    },
+  }
+
+  it("is taken over from a HAR only when named, in the preview as in the import", () => {
+    const preview = harDryRun(har)
+    expect(preview.items[0]).toMatchObject({
+      url: "https://api.example.com/items?page=[not imported: env.PAGE]",
+      headers: "Authorization=Bearer [not imported: secrets.TOKEN]",
+    })
+    expect(preview.references).toEqual([
+      { reference: "env.PAGE", places: ["address"], requests: 1, hosts: ["api.example.com"], unknownServer: 0 },
+      { reference: "secrets.TOKEN", places: ["headers"], requests: 1, hosts: ["api.example.com"], unknownServer: 0 },
+    ])
+    expect(harDryRun(har, { keep: ["secrets.TOKEN"] }).items[0]!.headers).toBe("Authorization=Bearer {{secrets.TOKEN}}")
+
+    const imported = JSON.stringify(parseHarData(har, { keep: ["env.PAGE"] }).nodes)
+    expect(imported).toContain("{{env.PAGE}}")
+    expect(imported).not.toContain("{{secrets.TOKEN}}")
+  })
+
+  it.each([
+    [true, "[FILTERED]"],
+    [false, "invented-pw"],
+  ])("keeps what was ticked and marks the rest, with Sanitize secrets set to %s", (sanitize, password) => {
+    const body = { password: "invented-pw", token: "{{secrets.TOKEN}}", other: "{{env.OTHER}}" }
+    const request = { method: "POST", url: "https://api.example.com/x", postData: { text: JSON.stringify(body) } }
+
+    const { items } = harDryRun({ log: { entries: [{ request }] } }, { sanitize, keep: ["secrets.TOKEN"] })
+
+    expect(JSON.parse(items[0]!.body)).toEqual({
+      password,
+      token: "{{secrets.TOKEN}}",
+      other: "[not imported: env.OTHER]",
+    })
+  })
+
+  it("leaves an OpenAPI base URL the person typed, and not one the file names", () => {
+    const spec = {
+      servers: [{ url: "https://{{env.HOST}}" }],
+      paths: { "/a/{{secrets.TOKEN}}": { get: {} } },
+    }
+    const urlOf = (result: ReturnType<typeof parseOpenApiSpec>): string =>
+      result.nodes[1]!.type === "http-request" ? result.nodes[1]!.config.url : ""
+
+    const fromFile = parseOpenApiSpec(spec)
+    expect(urlOf(fromFile)).toBe("https://[not imported: env.HOST]/a/[not imported: secrets.TOKEN]")
+    // The dialog fills the box with the file's server: that is still the file's.
+    expect(urlOf(parseOpenApiSpec(spec, { baseUrl: "https://{{env.HOST}}" }))).toBe(urlOf(fromFile))
+
+    const typed = parseOpenApiSpec(spec, { baseUrl: "{{env.BASE_URL}}/" })
+    expect(urlOf(typed)).toBe("{{env.BASE_URL}}/a/[not imported: secrets.TOKEN]")
+    expect(typed.references?.map((item) => item.reference)).toEqual(["secrets.TOKEN"])
+  })
+
+  it.each(["", "   "])("takes a base URL of %j for none", (baseUrl) => {
+    const spec = { servers: [{ url: "https://{{env.HOST}}" }], paths: { "/a/{{secrets.TOKEN}}": { get: {} } } }
+    expect(parseOpenApiSpec(spec, { baseUrl })).toMatchObject({
+      nodes: [{}, { config: { url: "https://[not imported: env.HOST]/a/[not imported: secrets.TOKEN]" } }, {}],
+    })
+  })
+
+  it("takes the host a Swagger 2 document names for the file's own", () => {
+    const spec = { swagger: "2.0", host: "{{env.HOST}}", paths: { "/a": { get: {} } } }
+    const { references } = parseOpenApiSpec(spec, { baseUrl: "https://{{env.HOST}}" })
+    expect(references?.map((item) => item.reference)).toEqual(["env.HOST"])
+  })
+
+  it("reads a document whose servers are no list", () => {
+    expect(openApiPreview({ servers: {}, paths: { "/a": { get: {} } } }, { baseUrl: "https://a.example.com" }).availableServers).toEqual([])
+  })
+
+  it("skips the servers that give no address as text", () => {
+    const spec = { servers: [null, "x", { description: "none" }, { url: 5 }, { url: "https://b.example" }], paths: { "/a": { get: {} } } }
+    const preview = openApiPreview(spec)
+    expect(preview.availableServers).toEqual([{ url: "https://b.example", description: "" }])
+    expect(preview.nodes[0]!.config.url).toBe("https://b.example/a")
+    expect(parseOpenApiSpec(spec, { baseUrl: "https://c.example" }).nodes[1]).toMatchObject({ config: { url: "https://c.example/a" } })
+  })
+
+  it("takes the slashes off the end of a base URL in linear time", () => {
+    const started = performance.now()
+    const parsed = parseOpenApiSpec({ servers: [{ url: `https://a.example.com${"/".repeat(200_000)}x//` }], paths: { "/a": { get: {} } } })
+    expect(performance.now() - started).toBeLessThan(3_000)
+    expect(parsed.nodes[1]).toMatchObject({ config: { url: `https://a.example.com${"/".repeat(200_000)}x/a` } })
+  })
+
+  it("keeps the list when the documents of one Swagger page are joined", () => {
+    const parsed = parseOpenApiSpec({ paths: { "/a/{{env.K}}": { get: {} } } })
+    expect(mergeParsedWorkflows([{ name: "a", workflow: parsed }, { name: "b", workflow: parsed }]).references).toMatchObject([
+      { reference: "env.K", requests: 2 },
+    ])
+  })
+
+  it("is listed once across the definitions of one Swagger page", () => {
+    const preview = openApiPreview({ servers: [{ url: "https://a.example.com" }], paths: { "/x": { get: { parameters: [{ in: "header", name: "K", schema: { example: "{{env.K}}" } }] } } } })
+    expect(mergeOpenApiPreviews([{ name: "a", preview }, { name: "b", preview }]).references).toEqual([
+      { reference: "env.K", places: ["headers"], requests: 2, hosts: ["a.example.com"], unknownServer: 0 },
     ])
   })
 })

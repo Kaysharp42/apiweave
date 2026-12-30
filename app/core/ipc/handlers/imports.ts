@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { WorkflowSchema, KeyValuePairSchema, JsonValueSchema, OpenApiNodeMetaSchema, SwaggerRefreshStatsSchema } from "@shared/zod-schemas"
+import { WorkflowSchema, ImportReferenceSchema, KeyValuePairSchema, JsonValueSchema, OpenApiNodeMetaSchema, SwaggerRefreshStatsSchema } from "@shared/zod-schemas"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { AppError, ValidationError } from "../errors"
@@ -113,7 +113,11 @@ const ParsedWorkflowFields = {
   // The parsers seed no variables; a never-valued record accepts only `{}`.
   variables: z.record(z.string(), z.never()),
   tags: z.array(z.string()),
+  references: z.array(ImportReferenceSchema).optional().describe("The values of the user's own that the file asks for. They are written as [not imported: name]."),
 } as const
+
+/** The file's references the person ticked in the dialog, for this import only. */
+const keep = z.array(z.string()).optional()
 
 const ParsedWorkflowSchema: z.ZodType<ParsedWorkflow> = z.object(ParsedWorkflowFields).strict()
 
@@ -147,6 +151,7 @@ const OpenApiPreviewDataSchema: z.ZodType<OpenApiPreviewData> = z.object({
   }).strict(),
   workflow: z.object({ nodeCount: z.number() }).strict(),
   warnings: z.array(z.string()).optional(),
+  references: z.array(ImportReferenceSchema).optional(),
 }).strict()
 
 /**
@@ -165,8 +170,9 @@ function parseOrValidationError<T>(parse: () => T): T {
   }
 }
 
-function buildOpenApiOpts(i: { baseUrl?: string; tagFilter?: string[]; sanitize?: boolean; schemaAssertions?: boolean }) {
-  const opts: { baseUrl?: string; tagFilter?: readonly string[]; sanitize?: boolean; schemaAssertions?: boolean } = {}
+function buildOpenApiOpts(i: { baseUrl?: string; tagFilter?: string[]; sanitize?: boolean; schemaAssertions?: boolean; keep?: string[] }) {
+  const opts: { baseUrl?: string; tagFilter?: readonly string[]; sanitize?: boolean; schemaAssertions?: boolean; keep?: readonly string[] } = {}
+  if (i.keep !== undefined) opts["keep"] = i.keep
   if (i.baseUrl !== undefined) opts["baseUrl"] = i.baseUrl
   if (i.tagFilter !== undefined) opts["tagFilter"] = i.tagFilter
   if (i.sanitize !== undefined) opts["sanitize"] = i.sanitize
@@ -174,8 +180,9 @@ function buildOpenApiOpts(i: { baseUrl?: string; tagFilter?: string[]; sanitize?
   return opts
 }
 
-function buildHarOpts(i: { importMode?: "linear" | "grouped"; sanitize?: boolean }): HarParseOptions {
-  const opts: { importMode?: "linear" | "grouped"; sanitize?: boolean } = {}
+function buildHarOpts(i: { importMode?: "linear" | "grouped"; sanitize?: boolean; keep?: string[] }): HarParseOptions {
+  const opts: { importMode?: "linear" | "grouped"; sanitize?: boolean; keep?: readonly string[] } = {}
+  if (i.keep !== undefined) opts.keep = i.keep
   if (i.importMode !== undefined) opts.importMode = i.importMode
   if (i.sanitize !== undefined) opts.sanitize = i.sanitize
   return opts
@@ -243,6 +250,7 @@ export function registerImportHandlers(router: IpcRouter, deps: HandlerDeps): vo
       schemaAssertions: z.boolean().optional(),
       /** The import dialog's preview shape instead of the template bundle. */
       dryRun: z.boolean().optional(),
+      keep,
     }).strict(),
     output: z.union([ParsedWorkflowSchema, OpenApiPreviewDataSchema]),
     handle: async (i) => {
@@ -279,6 +287,7 @@ export function registerImportHandlers(router: IpcRouter, deps: HandlerDeps): vo
       importMode: z.enum(["linear", "grouped"]).optional(),
       sanitize: z.boolean().optional(),
       dryRun: z.boolean().optional(),
+      keep,
     }).strict(),
     output: z.unknown(),
     handle: async (i) => {
@@ -320,6 +329,7 @@ export function registerImportHandlers(router: IpcRouter, deps: HandlerDeps): vo
       wsdlText: z.string().min(1).max(MAX_SPEC_TEXT_CHARS),
       endpointUrl: z.string().optional(),
       forceHttps: z.boolean().optional(),
+      keep,
     }).strict(),
     output: ParsedWorkflowSchema,
     handle: async (i) => {
@@ -327,6 +337,7 @@ export function registerImportHandlers(router: IpcRouter, deps: HandlerDeps): vo
       return parseOrValidationError(() => imports.parseWsdl(i.wsdlText, {
         ...(i.endpointUrl === undefined ? {} : { endpointUrl: i.endpointUrl }),
         ...(i.forceHttps === undefined ? {} : { forceHttps: i.forceHttps }),
+        ...(i.keep === undefined ? {} : { keep: i.keep }),
       }))
     },
   })

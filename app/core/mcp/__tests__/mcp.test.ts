@@ -2761,6 +2761,17 @@ describe("MCP imports — spec/WSDL text in, node templates out, nothing written
     return JSON.parse(text) as Record<string, unknown>
   }
 
+  it("workflows_importOpenapi takes a blank baseUrl for none, so the file's address brings nothing with it", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const parsed = await callToolJson("workflows_importOpenapi", {
+      workspaceId: workspace.workspaceId,
+      spec: JSON.stringify({ servers: [{ url: "https://{{env.HOST}}" }], paths: { "/a": { get: {} } } }),
+      baseUrl: "",
+    }) as ImportedBundle
+
+    expect(parsed.nodes[1]!.config["url"]).toBe("https://[not imported: env.HOST]/a")
+  })
+
   it("workflows_importOpenapi returns templates carrying responseSchemas and openapiMeta, and writes nothing", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const parsed = await callToolJson("workflows_importOpenapi", {
@@ -2850,6 +2861,13 @@ describe("MCP imports — spec/WSDL text in, node templates out, nothing written
     })
     expect((preview as { isError?: boolean }).isError).toBe(true)
     expect(textOf(preview as { content: Array<{ type: string; text?: string }> })).toContain("dryRun")
+
+    // `keep` is the person's tick in the dialog, so neither importer offers it to an agent.
+    for (const [name, input] of [["workflows_importOpenapi", { spec: OPENAPI_SPEC }], ["workflows_importWsdl", { wsdlText: WSDL }]] as const) {
+      const kept = await client.callTool({ name, arguments: { workspaceId: workspace.workspaceId, ...input, keep: ["secrets.TOKEN"] } })
+      expect((kept as { isError?: boolean }).isError, name).toBe(true)
+      expect(textOf(kept as { content: Array<{ type: string; text?: string }> }), name).toContain("keep")
+    }
 
     // Existence parity with every other workspace-scoped read.
     const foreign = await client.callTool({

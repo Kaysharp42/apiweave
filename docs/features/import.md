@@ -23,6 +23,7 @@
   - [Import OpenAPI](#import-openapi)
   - [Import HAR File](#import-har-file)
   - [Import cURL Commands](#import-curl-commands)
+- [Your Own Values in an Imported File](#your-own-values-in-an-imported-file)
 - [Environment-Linked OpenAPI Sync](#environment-linked-openapi-sync)
   - [Pin the Spec URL on an Environment](#pin-the-spec-url-on-an-environment)
   - [Refresh from OpenAPI Spec](#refresh-from-openapi-spec)
@@ -163,6 +164,18 @@ The group is named after the title with the request count, or `@<file name witho
 
 A new workflow is named `Imported from curl - <date time>`. An append chains the new requests after the workflow's last node, and before its End node when it has one. A new workflow is arranged with your default layout, set in **Settings › Canvas**; a workflow that already has a layout is arranged again with it. Empty input reports `Please enter a cURL command`.
 
+## Your Own Values in an Imported File
+
+A HAR, OpenAPI, Swagger, WSDL or Postman file can hold a placeholder that reads one of your own values: `{{secrets.…}}`, `{{env.…}}`, `{{variables.…}}`, `{{data.…}}`, or the result of an earlier step. A bare `{{name}}` is one too, because a run fills it with the answer of a step called `name`. Only a function, such as `{{uuid()}}`, makes its own value. A run would put your value in the placeholder's place and send it to that request's server, so an import does not take such a placeholder over by itself.
+
+The dialog lists each one under **This file asks for your own values**, with the parts of the requests that use it and the servers it is sent to. For an OAuth 2.0 secret that is the token server. Where the file does not settle which server is asked, for example because a placeholder stands in the server part of the address, the line says **server unknown**. Nothing is ticked. Tick what you expect the file to use. The choice holds for this one import. On a tab without a preview, the first click on **Add to nodes** or **Import to project** shows the list, and the second click imports.
+
+What you leave unticked is written as `[not imported: name]`, for example `[not imported: secrets.API_TOKEN]`. Nothing fills that text in. Replace it on the node if you want the value after all.
+
+An address you type yourself into **Custom base URL** stays as you typed it. A Postman collection's own variables, such as `{{baseUrl}}`, are converted as before, and so is every other bare name in a collection. A secret you already have is used by an imported collection only when you tick it.
+
+The environment-linked refresh below and the MCP import tools have no one to ask: they take none over. A pasted cURL command, a workflow file, a project bundle and a workspace from git keep their placeholders as written.
+
 ## Environment-Linked OpenAPI Sync
 
 An environment can carry the URL of one OpenAPI or Swagger document. When a workflow selects that environment, APIWeave fetches the document and turns its operations into request templates. This is the only import that stays linked to a source, and the only one that flags nodes when the source changes.
@@ -201,7 +214,7 @@ The automatic fetch on selecting an environment can reuse a result fetched in th
 
 Placeholders such as `{{env.BASE_URL}}` and `{{secrets.API_KEY}}` work in every field. The imported URL is not rewritten to an environment variable, so point it at the right host or replace it with a placeholder.
 
-A refresh adds or updates the templates. It never overwrites a node you already placed or edited. Treat the templates as a starting point: add auth, extractors and assertions as you would on any HTTP request node.
+A refresh adds or updates the templates. It never overwrites a node you already placed or edited. It takes over none of the [values of your own](#your-own-values-in-an-imported-file) that the document asks for, and a notice names them. Treat the templates as a starting point: add auth, extractors and assertions as you would on any HTTP request node.
 
 ## The Check the API Warning
 

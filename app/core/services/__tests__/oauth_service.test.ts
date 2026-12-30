@@ -240,6 +240,24 @@ describe("OAuthService", () => {
     expect(await secrets.resolve(workspaceId, chain, "API_TOKEN")).toBeNull()
   })
 
+  it("fills a placeholder once, so a variable that holds one is not filled again", async () => {
+    await secrets.storePlaintext(workspaceId, { scopeType: "workspace", scopeId: workspaceId, name: "HELD", value: "held-value" })
+    const environments = new EnvironmentRepository(db.kvStore)
+    const other = environments.create({ workspaceId, name: "Other", variables: { ID: "{{secrets.HELD}}" } }).environmentId
+    const browser = fakeBrowser()
+    const service = new OAuthService({ http: new SafeHttp(), secrets, environments, openExternal: browser.openExternal })
+    const oauth2 = {
+      grantType: "authorization_code" as const,
+      authorizationUrl: `${server.url}/authorize`,
+      tokenUrl: `${server.url}/token`,
+      clientId: "{{env.ID}}",
+      tokenSecret: "{{secrets.API_TOKEN}}",
+    }
+
+    await expect(service.authorize({ workspaceId, environmentId: other, oauth2 })).rejects.toThrow("{{env.ID}} holds a placeholder")
+    expect(browser.opened).toHaveLength(0)
+  })
+
   it("refuses a client-credentials config and a missing token secret before opening a browser", async () => {
     const browser = fakeBrowser()
     const service = new OAuthService({ http: new SafeHttp(), secrets, environments: new EnvironmentRepository(db.kvStore), openExternal: browser.openExternal })

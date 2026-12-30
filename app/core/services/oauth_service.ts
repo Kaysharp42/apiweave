@@ -244,23 +244,34 @@ export class OAuthService {
     chain: { readonly workspaceId: string; readonly environmentId?: string },
   ): Promise<(text: string) => Promise<string>> {
     const env = environmentId ? this.deps.environments.resolveEffectiveVariables(environmentId) : {}
+    const placeholder = /\{\{\s*(?:env\.([A-Za-z0-9_.-]+)|secrets\.([A-Za-z_][A-Za-z0-9_]*))\s*\}\}/g
     return async (text) => {
-      let filled = text.replace(/\{\{\s*env\.([A-Za-z0-9_.-]+)\s*\}\}/g, (match, name: string) => {
-        const value = env[name]
-        return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : match
-      })
-      const secretPattern = /\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
-      if (filled.replace(secretPattern, "").includes("{{")) {
+      // The text is read once, as a run reads it: what comes out of a variable is never read as a placeholder.
+      const values = new Map<string, string>()
+      for (const [match, variable, secret] of text.matchAll(placeholder)) {
+        const value = secret === undefined ? environmentText(match, env[variable!]) : await this.secretText(secret, chain)
+        if (value !== undefined) values.set(match, value)
+      }
+      if (text.replace(placeholder, (match) => (values.has(match) ? "" : match)).includes("{{")) {
         throw new OAuthError("OAuth 2.0: Get token fills only {{env.*}} and {{secrets.*}} placeholders")
       }
-      for (const [match, name] of filled.matchAll(secretPattern)) {
-        const { plaintext } = await this.deps.secrets.resolvePlaintext(name!, chain)
-        if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
-        filled = filled.replace(match, () => plaintext)
-      }
-      return filled
+      return text.replace(placeholder, (match) => values.get(match)!)
     }
   }
+
+  private async secretText(name: string, chain: { readonly workspaceId: string; readonly environmentId?: string }): Promise<string> {
+    const { plaintext } = await this.deps.secrets.resolvePlaintext(name, chain)
+    if (plaintext === null) throw new OAuthError(`OAuth 2.0: secret ${name} is not set`)
+    return plaintext
+  }
+}
+
+/** An environment value as Get token writes it, `undefined` when it has no text. `match` is the placeholder that reads it. */
+function environmentText(match: string, value: unknown): string | undefined {
+  if (typeof value === "string" && value.includes("{{")) {
+    throw new OAuthError(`OAuth 2.0: ${match} holds a placeholder, which Get token does not fill`)
+  }
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : undefined
 }
 
 function toStatus(token: OAuthToken | null): OAuthTokenStatus {

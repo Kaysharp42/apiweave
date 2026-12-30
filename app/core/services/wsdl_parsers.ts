@@ -1,6 +1,8 @@
 import type { Document, Element } from "@xmldom/xmldom"
 import { parseXmlDocument } from "@shared/extractors/xmlDocument"
+import { importGuard } from "./import_references"
 import {
+  asked,
   chainRequests,
   UNPLACED,
   type HttpRequestNode,
@@ -30,6 +32,8 @@ export interface WsdlImportOptions {
   readonly endpointUrl?: string
   /** Turns `http://` addresses into `https://` without touching the rest. */
   readonly forceHttps?: boolean
+  /** The file's references to take over, by name. None by default. */
+  readonly keep?: readonly string[] | undefined
 }
 
 interface WsdlOperation {
@@ -137,6 +141,7 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
   const targetNamespace = definitions.getAttribute("targetNamespace") ?? undefined
   const serviceName = byName(definitions, "service")[0]?.getAttribute("name") ?? "WSDL"
 
+  const guard = importGuard(opts.keep)
   const httpNodes: HttpRequestNode[] = operations.map((operation, index) => {
     const declared = opts.endpointUrl ?? operation.address
     const url = opts.forceHttps === true ? declared.replace(/^http:/, "https:") : declared
@@ -145,7 +150,7 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
       type: "http-request",
       label: operation.name,
       position: UNPLACED,
-      config: {
+      config: guard.request<HttpRequestNode["config"]>({
         method: "POST",
         url,
         headers: [],
@@ -160,7 +165,7 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
         timeout: 30,
         followRedirects: true,
         extractors: {},
-      },
+      }, opts.endpointUrl === undefined ? {} : { typedUrl: url }),
     }
   })
   return {
@@ -169,5 +174,6 @@ export function parseWsdlSpec(wsdlText: string, opts: WsdlImportOptions = {}): P
     ...chainRequests(httpNodes),
     variables: {},
     tags: [],
+    ...asked(guard.references()),
   }
 }

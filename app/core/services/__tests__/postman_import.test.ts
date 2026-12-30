@@ -323,3 +323,155 @@ describe("Postman import into the database", () => {
     for (const literal of CREDENTIAL_LITERALS) expect(stored).not.toContain(literal)
   })
 })
+
+describe("Postman collection and the person's own values", () => {
+  const asking = {
+    info: { name: "Asks", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+    variable: [{ key: "baseUrl", value: "https://api.example.com" }],
+    auth: { type: "oauth2", oauth2: [{ key: "grant_type", value: "client_credentials" }, { key: "clientSecret", value: "{{clientSecret}}" }] },
+    item: [
+      {
+        name: "Github",
+        request: {
+          method: "GET",
+          url: "{{baseUrl}}/x?page={{env.PAGE}}",
+          header: [
+            // A literal whose secret is named after the request and the header: GITHUB_TOKEN.
+            { key: "Token", value: "made-up-value-1234" },
+            { key: "X-Key", value: "{{apiKey}}" },
+            { key: "X-Other", value: "{{secrets.OTHER}}" },
+          ],
+        },
+      },
+    ],
+  }
+  const own = new Set(["GITHUB_TOKEN", "apiKey", "clientSecret"])
+  const httpConfig = (keep?: string[]) => {
+    const { bundle, preview } = convertPostmanCollection(asking, { workspaceId: "w", ownSecrets: own, keep })
+    const node = (bundle.workflows[0]!.nodes as Record<string, JsonValue>[]).find((item) => item["type"] === "http-request")!
+    return { preview, config: node["config"] as Record<string, JsonValue> }
+  }
+
+  const only = (collection: object) => {
+    const { bundle, preview } = convertPostmanCollection(
+      { info: asking.info, ...collection },
+      { workspaceId: "w" },
+    )
+    const node = (bundle.workflows[0]!.nodes as Record<string, JsonValue>[]).find((item) => item["type"] === "http-request")!
+    return { preview, variables: bundle.environments[0]?.variables, config: node["config"] as Record<string, JsonValue> }
+  }
+  const get = (url: string, header: string[] = []) => ({
+    name: "r",
+    request: { method: "GET", url, header: header.map((value, index) => ({ key: `h${index}`, value })) },
+  })
+
+  it("takes a name the collection defines for its own, dots and all, and never as the person's", () => {
+    const { preview, variables, config } = only({
+      variable: [{ key: "env.host", value: "https://a.example.com" }, { key: "data.id", value: "7" }],
+      item: [get("{{env.host}}/x", ["{{data.id}}", "{{env.other}}"])],
+    })
+
+    expect(config["url"]).toBe("{{env.env_host}}/x")
+    expect(config["headers"]).toEqual([{ key: "h0", value: "{{env.data_id}}" }, { key: "h1", value: "[not imported: env.other]" }])
+    expect(variables).toEqual({ env_host: "https://a.example.com", data_id: "7" })
+    expect(preview.references?.map((item) => item.reference)).toEqual(["env.other"])
+  })
+
+  it("makes a variable of the collection out of a name that would read a step's answer", () => {
+    const { preview, config } = only({ item: [get("https://a.example.com/{{login}}", ["{{login.body}}", "{{$randomFirstName}}"])] })
+
+    expect(config["url"]).toBe("https://a.example.com/{{env.login}}")
+    expect(config["headers"]).toEqual([{ key: "h0", value: "{{env.login_body}}" }, { key: "h1", value: "{{$randomFirstName}}" }])
+    expect(preview.references).toBeUndefined()
+  })
+
+  it("names the server that the collection's own values make of an address", () => {
+    const { preview } = only({
+      variable: [{ key: "baseUrl", value: "https://other.example.com" }],
+      item: [get("https://a.example.com/x", ["{{secrets.T}}"]), get("{{baseUrl}}/x", ["{{secrets.T}}"]), get("{{nowhere}}/x", ["{{secrets.T}}"])],
+    })
+
+    expect(preview.references).toMatchObject([{ reference: "secrets.T", requests: 3, hosts: ["a.example.com", "other.example.com"], unknownServer: 1 }])
+  })
+
+  it("names the server of the value that the environment ends up with, of two variables with one name", () => {
+    const { preview, variables } = only({
+      variable: [{ key: "base.url", value: "https://first.example.com" }, { key: "base_url", value: "https://second.example.com" }],
+      item: [get("{{base.url}}/x", ["{{secrets.T}}"])],
+    })
+
+    expect(variables).toEqual({ base_url: "https://second.example.com" })
+    expect(preview.references).toMatchObject([{ hosts: ["second.example.com"], unknownServer: 0 }])
+  })
+
+  it("keeps a value of the collection that an undefined name would share", () => {
+    const { variables, preview } = only({
+      variable: [{ key: "base_url", value: "https://a.example.com." }],
+      item: [get("{{base_url}}evil.example/{{base.url}}", ["{{secrets.T}}"])],
+    })
+
+    expect(variables).toEqual({ base_url: "https://a.example.com." })
+    expect(preview.references).toMatchObject([{ hosts: ["a.example.com.evil.example"] }])
+  })
+
+  it("names no server for a variable that is called like a function", () => {
+    const { preview } = only({
+      variable: [{ key: "$randomUUID", value: "a.example.com" }],
+      item: [get("https://{{$randomUUID}}/x", ["{{secrets.T}}"])],
+    })
+
+    expect(preview.references).toMatchObject([{ hosts: [], unknownServer: 1 }])
+  })
+
+  it("names no server for a variable that a script sets", () => {
+    const { preview } = only({
+      variable: [{ key: "part", value: "a.example.com" }],
+      item: [{ ...get("https://{{part}}/x", ["{{secrets.T}}"]), event: [{ listen: "test", script: { exec: ['pm.environment.set("part", pm.response.json().next);'] } }] }],
+    })
+
+    expect(preview.references).toMatchObject([{ reference: "secrets.T", hosts: [], unknownServer: 1 }])
+  })
+
+  it("warns about an OAuth 2.0 client ID that is a secret, which a run does not fill", () => {
+    const oauth2 = [{ key: "grant_type", value: "client_credentials" }, { key: "clientId", value: "{{cid}}" }]
+    const { preview, config } = only({
+      variable: [{ key: "cid", value: "made-up", type: "secret" }],
+      auth: { type: "oauth2", oauth2 },
+      item: [get("https://a.example.com/x")],
+    })
+
+    expect(config["auth"]).toMatchObject({ oauth2: { clientId: "{{secrets.cid}}" } })
+    expect(preview.warnings).toContainEqual(expect.stringContaining("the OAuth 2.0 client ID is a secret"))
+  })
+
+  it("reads a long line of unclosed script calls in linear time", { timeout: 60_000 }, () => {
+    const exec = ['pm.environment.set("a", '.repeat(20_000)]
+    const started = performance.now()
+    only({ item: [{ ...get("https://a.example.com/x"), event: [{ listen: "test", script: { exec } }] }] })
+    expect(performance.now() - started).toBeLessThan(3_000)
+  })
+
+  it("is given no secret the person already has, and nothing the file wrote itself", () => {
+    const { preview, config } = httpConfig()
+
+    expect(config["url"]).toBe("{{env.baseUrl}}/x")
+    expect(config["queryParams"]).toEqual([{ key: "page", value: "[not imported: env.PAGE]" }])
+    expect(config["headers"]).toEqual([
+      { key: "Token", value: "[not imported: secrets.GITHUB_TOKEN]" },
+      { key: "X-Key", value: "[not imported: secrets.apiKey]" },
+      { key: "X-Other", value: "[not imported: secrets.OTHER]" },
+    ])
+    expect((config["auth"] as { oauth2: object }).oauth2).not.toHaveProperty("clientSecret")
+    expect(preview.references?.map((item) => item.reference)).toEqual([
+      "env.PAGE", "secrets.apiKey", "secrets.clientSecret", "secrets.GITHUB_TOKEN", "secrets.OTHER",
+    ])
+    expect(preview.requiredSecrets).toEqual([])
+  })
+
+  it("uses a secret the person has when they say so", () => {
+    const { config } = httpConfig(["secrets.apiKey", "secrets.clientSecret"])
+
+    expect((config["headers"] as { value: string }[])[1]!.value).toBe("{{secrets.apiKey}}")
+    expect((config["auth"] as { oauth2: { clientSecret: string } }).oauth2.clientSecret).toBe("{{secrets.clientSecret}}")
+  })
+})
