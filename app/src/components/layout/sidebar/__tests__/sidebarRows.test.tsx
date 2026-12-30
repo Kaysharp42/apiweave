@@ -70,6 +70,7 @@ function renderProjectItem(
       workflows={workflows}
       environments={[]}
       selectedWorkflowId={null}
+      loadFailed={false}
       onToggle={handlers.onToggle ?? noop}
       onOpenProject={handlers.onOpenProject ?? noop}
       onWorkflowClick={noop}

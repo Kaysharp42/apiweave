@@ -11,6 +11,8 @@ export interface ProjectItemProps {
   workflows: WorkflowListItem[];
   environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
+  /** Reading the workflows failed. */
+  loadFailed: boolean;
   onToggle: (projectId: string) => void;
   /** Opens the project's page — Run project, its run cards and history. */
   onOpenProject: (projectId: string) => void;

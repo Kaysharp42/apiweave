@@ -8,6 +8,8 @@ export interface SidebarState {
   /** Workspace-scoped projects (fetched from /api/workspaces/{id}/projects). */
   projects: Project[];
   isRefreshing: boolean;
+  /** The last read of the workflows failed, so an empty list says nothing about what there is. */
+  workflowsFailed: boolean;
   searchQuery: string;
   workflowVersion: number;
   projectVersion: number;

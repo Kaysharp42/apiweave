@@ -5,6 +5,11 @@ export interface WorkflowListProps {
   selectedWorkflowId: string | null;
   isRefreshing: boolean;
   searchQuery: string;
+  /** Reading the workflows failed. */
+  loadFailed: boolean;
+  /** There are workflows, all of them in projects. */
+  allInProjects: boolean;
+  onRetry: () => void;
   onWorkflowClick: (workflow: WorkflowListItem) => void;
   onExportWorkflow: (workflow: WorkflowListItem) => void;
   onDeleteWorkflow: (workflowId: string, name: string) => void;

@@ -398,13 +398,13 @@ export function OpenAPIImport({
             />
 
             {/* Node Preview */}
-            {preview.nodes && preview.nodes.length > 2 && (
+            {preview.nodes && preview.nodes.length > 0 && (
               <div className="mt-4">
                 <h4 className="text-xs font-semibold text-text-primary mb-2">
                   Sample endpoints (first 5):
                 </h4>
                 <div className="space-y-1">
-                  {preview.nodes.slice(1, 6).map((node) => (
+                  {preview.nodes.slice(0, 5).map((node) => (
                     <div
                       key={
                         node.label ??
