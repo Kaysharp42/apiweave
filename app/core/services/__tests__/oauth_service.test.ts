@@ -258,6 +258,32 @@ describe("OAuthService", () => {
     expect(browser.opened).toHaveLength(0)
   })
 
+  it.each([
+    ["authorizationUrl", "authorization URL"],
+    ["tokenUrl", "token URL"],
+    ["clientId", "client ID"],
+    ["scope", "scope"],
+    ["audience", "audience"],
+  ])("takes no secret in %s, and says where it stands", async (field, name) => {
+    await secrets.storePlaintext(workspaceId, { scopeType: "workspace", scopeId: workspaceId, name: "HELD", value: "held-value" })
+    const browser = fakeBrowser()
+    const service = new OAuthService({ http: new SafeHttp(), secrets, environments: new EnvironmentRepository(db.kvStore), openExternal: browser.openExternal })
+    const oauth2 = {
+      grantType: "authorization_code" as const,
+      authorizationUrl: `${server.url}/authorize`,
+      tokenUrl: `${server.url}/token`,
+      clientId: "c",
+      clientSecret: "{{secrets.HELD}}",
+      tokenSecret: "{{secrets.API_TOKEN}}",
+      [field]: `${server.url}/{{secrets.HELD}}`,
+    }
+
+    await expect(service.authorize({ workspaceId, environmentId: null, oauth2 })).rejects.toThrow(
+      `only the client secret can use a secret. Take {{secrets.HELD}} out of the ${name}. Use a plain value or {{env.…}}`,
+    )
+    expect(browser.opened).toHaveLength(0)
+  })
+
   it("refuses a client-credentials config and a missing token secret before opening a browser", async () => {
     const browser = fakeBrowser()
     const service = new OAuthService({ http: new SafeHttp(), secrets, environments: new EnvironmentRepository(db.kvStore), openExternal: browser.openExternal })

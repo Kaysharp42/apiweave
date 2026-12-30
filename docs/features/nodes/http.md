@@ -102,7 +102,7 @@ Fields that are not secret names accept ordinary values or placeholders, such as
 
 **Client authentication** sends the client ID and secret as an HTTP Basic header (**Basic auth header**, the default) or as `client_id`/`client_secret` form fields (**Client ID and secret in body**).
 
-The client secret and the token secret are secret *names*, stored in the workflow as `{{secrets.NAME}}`. A literal value is refused, so neither ever reaches the workflow file or an export. The token URL, client ID, scope and audience accept placeholders; **Get token** fills only `{{env.*}}` and `{{secrets.*}}`, since it runs outside a workflow run. Get token stores the token in the environment selected for the workflow, or in the workspace when none is.
+The client secret and the token secret are secret *names*, stored in the workflow as `{{secrets.NAME}}`. A literal value is refused, so neither ever reaches the workflow file or an export. The authorization URL, token URL, client ID, scope and audience accept placeholders, but no `{{secrets.*}}`: only the client secret can use a secret. In these fields **Get token** fills only `{{env.*}}`, since it runs outside a workflow run. Get token stores the token in the environment selected for the workflow, or in the workspace when none is.
 
 During a run:
 

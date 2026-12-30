@@ -19,6 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **On Linux, the relay for a proxy with a login answers only programs of your user.**
+- **In OAuth 2.0 settings, only the client secret can use a secret.** **Get token** names the field to change when another one holds `{{secrets.…}}`. A run refuses it there too.
 - **An imported file asks before it uses your own values.** A HAR, OpenAPI, Swagger, WSDL or Postman file can name a secret, an environment value, a variable or an earlier result, also as a bare `{{name}}`, which reads the step of that name. The import dialog lists each one, unticked, with the servers it is sent to, or **server unknown**. What you do not tick is written as `[not imported: name]` and is not filled in. The same holds for a secret you already have that a Postman collection would use. The refresh from an environment's specification URL and the MCP import tools take none over, and the refresh names what it left out. `apiweave run` on a Postman collection uses a secret you supply for a variable of the same name, and does not fill a `{{secrets.…}}` written in the collection. Steps you already have are not changed.
 
 ### Fixed
