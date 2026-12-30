@@ -134,6 +134,8 @@ export interface RunFilesQuestion extends RunFilesRequest {
   readonly variables: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** The environment of the run, with the variables read from it. */
   readonly environment?: { readonly environmentId: string; readonly variables: Readonly<Record<string, unknown>> }
+  /** The run reads a row of a data-driven start, which can fill in an address too. The row itself is not passed on. */
+  readonly dataRow?: true
 }
 
 export interface SchedulerDeps {
@@ -661,6 +663,7 @@ export class RunScheduler {
         edges: [...reachable.workflows.values()].flatMap(({ edges }) => edges),
         variables: Object.fromEntries([...reachable.workflows].map(([id, called]) => [id, id === workflow.workflowId ? mergedVariables : called.variables ?? {}])),
         ...(selectedEnvironmentId ? { environment: { environmentId: selectedEnvironmentId, variables: environmentVariables ?? {} } } : {}),
+        ...(data && Object.keys(data).length > 0 ? { dataRow: true as const } : {}),
       }
       const files = await this.authorizeFiles(run, read, {
         workflowName: workflow.name,
@@ -970,7 +973,7 @@ export class RunScheduler {
    */
   private async authorizeFiles(
     run: Run,
-    read: Pick<RunFilesQuestion, "nodes" | "edges" | "variables" | "environment">,
+    read: Pick<RunFilesQuestion, "nodes" | "edges" | "variables" | "environment" | "dataRow">,
     shown: Pick<RunFilesRequest, "workflowName" | "agent" | "destinations">,
     signal: AbortSignal,
   ): Promise<Required<Pick<ExecutorDeps, "readFile" | "beforeSendingFiles">>> {

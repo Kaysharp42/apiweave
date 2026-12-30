@@ -140,8 +140,10 @@ describe("the files a run of a host may send", () => {
     workflows.update(parent, { variables: { repo: "saved", kept: "saved" } })
     const { environmentId } = new EnvironmentRepository(db.kvStore).create({ workspaceId, name: "dev", variables: { host: "dev.invalid" } })
     const on = scheduler()
-    const runId = on.enqueue({ workspaceId, workflowId: parent, selectedEnvironmentId: environmentId, variables: { repo: "given" } })
-    await on.whenFinished(runId)
+    const start = { workspaceId, workflowId: parent, selectedEnvironmentId: environmentId, variables: { repo: "given" } }
+    // The empty row is what a load run without a data file reads.
+    for (const data of [{}, { column: "value" }]) await on.whenFinished(on.enqueue({ ...start, data }))
+    expect(ask.mock.calls.map(([asked]) => asked.dataRow)).toEqual([undefined, true])
     const question = ask.mock.calls[0]![0]
     expect(question.edges.map((edge) => edge.edgeId).sort()).toEqual(["e", "start-call"])
     expect(question.variables).toEqual({ [parent]: { repo: "given", kept: "saved" }, [child]: { repo: "child" } })
