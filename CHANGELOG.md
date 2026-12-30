@@ -24,7 +24,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **A Postman import warns when two variables get the same name.** It names both old names and the new one, and keeps only the later value.
+- **A Postman import warns when two variables become one name.** They share one value after the import, the later one.
 - **The OpenAPI import preview lists endpoints from the first one.** A file with one or two endpoints shows them too.
 - **Get token fills a placeholder once, as a run does.** When an environment value holds a `{{…}}` of its own, Get token says so and does not fill it.
 - **A connection that fails after a redirect names the server that failed.** The message says that it came after a redirect.
