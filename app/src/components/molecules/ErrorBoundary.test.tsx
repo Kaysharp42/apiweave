@@ -3,13 +3,20 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { confirmCloseAll } from "../../stores/PendingEditsStore";
+import { connectionGivenUp } from "../../utils/webConnection";
 
 vi.mock("../../stores/PendingEditsStore", () => ({
   confirmCloseAll: vi.fn(),
 }));
+vi.mock("../../utils/webConnection", { spy: true });
 
 function Boom(): never {
   throw new Error("inspector exploded");
+}
+
+/** What Chromium says when `React.lazy` cannot fetch a part. */
+function NotLoaded(): never {
+  throw new Error("Failed to fetch dynamically imported module: http://localhost/Page.js");
 }
 
 describe("ErrorBoundary", () => {
@@ -34,6 +41,33 @@ describe("ErrorBoundary", () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  it("offers Reload, and no Try again, for a part that could not be loaded", () => {
+    render(
+      <ErrorBoundary name="page">
+        <NotLoaded />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole("button", { name: "Reload" })).toHaveClass("bg-(--aw-primary)");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps Try again for such a part while Reload is not offered, and it brings Reload", async () => {
+    vi.mocked(connectionGivenUp).mockReturnValue(true);
+    render(
+      <ErrorBoundary name="page">
+        <NotLoaded />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+
+    // Connected again.
+    vi.mocked(connectionGivenUp).mockReturnValue(false);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 
   describe("Reload", () => {
