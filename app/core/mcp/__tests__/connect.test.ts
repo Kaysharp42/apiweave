@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { AgentMcpConnectService } from "../connect/service"
@@ -100,6 +100,20 @@ describe("Connect your agents — JSON configs", () => {
     expect(readFileSync(join(home, ".cursor", "mcp.json"), "utf8")).toBe("{ broken")
     const cursor = (await service().list()).clients.find((client) => client.clientId === "cursor")
     expect(cursor?.detail).toMatch(/not valid JSON/)
+  })
+
+  it("adds Gemini CLI's entry to the settings under GEMINI_CLI_HOME, keeping their comments", async () => {
+    env["GEMINI_CLI_HOME"] = join(root, "gemini")
+    mkdirSync(join(root, "gemini", ".gemini"), { recursive: true })
+    const settings = join(root, "gemini", ".gemini", "settings.json")
+    writeFileSync(settings, '{\n  // mine\n  "theme": "dark"\n}\n')
+
+    await service().connect("gemini-cli")
+
+    expect(readFileSync(settings, "utf8")).toContain("// mine")
+    expect(readFileSync(settings, "utf8")).toContain(JSON.stringify(launcherPath))
+    expect(await stateOf("gemini-cli")).toBe("connected")
+    expect(existsSync(join(home, ".gemini"))).toBe(false)
   })
 
   it("reports a client with no sign of it on the machine as not installed", async () => {
