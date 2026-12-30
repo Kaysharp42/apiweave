@@ -5,7 +5,7 @@ import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { initDatabase, type InitializedDatabase } from "../../db"
-import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import { EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { DynamicFunctions } from "../../runner/dynamic_functions"
 import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/providers"
 import { SafeHttp } from "../../runner/safe_http"
@@ -64,7 +64,7 @@ function scheduler(allowFiles = hostRunFiles({ folder, ask }, data), stop?: Abor
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new RunScheduler({
-    runs, workflows, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
+    runs, workflows, environments: new EnvironmentRepository(db.kvStore), http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
     allowFiles, ...(stop === undefined ? {} : { stop }), ...(mayTellAbout === undefined ? {} : { mayTellAbout }),
   })
 }
@@ -131,6 +131,23 @@ describe("the files a run of a host may send", () => {
     expect(folder).toHaveBeenCalledWith(workspaceId)
     expect(sent()).toContain("MARKfixture")
     expect(sent()).toContain("MARKprivate")
+  })
+
+  it("asks with what else fills in an address: edges, the variables of each workflow and the environment's", async () => {
+    const { workflowId: child } = sends([outside])
+    workflows.update(child, { variables: { repo: "child" } })
+    const { workflowId: parent } = flow([["start", { nodeId: "call", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: child } } as never]])
+    workflows.update(parent, { variables: { repo: "saved", kept: "saved" } })
+    const { environmentId } = new EnvironmentRepository(db.kvStore).create({ workspaceId, name: "dev", variables: { host: "dev.invalid" } })
+    const on = scheduler()
+    const start = { workspaceId, workflowId: parent, selectedEnvironmentId: environmentId, variables: { repo: "given" } }
+    // The empty row is what a load run without a data file reads.
+    for (const data of [{}, { column: "value" }]) await on.whenFinished(on.enqueue({ ...start, data }))
+    expect(ask.mock.calls.map(([asked]) => asked.dataRow)).toEqual([undefined, true])
+    const question = ask.mock.calls[0]![0]
+    expect(question.edges.map((edge) => edge.edgeId).sort()).toEqual(["e", "start-call"])
+    expect(question.variables).toEqual({ [parent]: { repo: "given", kept: "saved" }, [child]: { repo: "child" } })
+    expect(question.environment).toEqual({ environmentId, variables: { host: "dev.invalid" } })
   })
 
   it("asks with the real path for a link in the folder that leads out", async () => {
