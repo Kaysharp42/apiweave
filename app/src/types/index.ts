@@ -243,6 +243,7 @@ export type { ProjectDeleteDialogProps } from "./ProjectDeleteDialogProps";
 export type { ProjectItemProps } from "./ProjectItemProps";
 export type { ProjectListProps } from "./ProjectListProps";
 export type { SidebarListEmptyStateProps } from "./SidebarListEmptyStateProps";
+export type { SidebarLoadFailedProps } from "./SidebarLoadFailedProps";
 export type { ProjectRunCardsProps } from "./ProjectRunCardsProps";
 export type { ProjectRunState } from "./ProjectRunState";
 export type { SettingsContentProps } from "./SettingsContentProps";

@@ -22,6 +22,8 @@ export interface ProjectRunState {
   readonly isStarting: boolean;
   /** Any run of this project is still going: one run at a time per project. */
   readonly isRunning: boolean;
+  /** What the running workflow of the run on screen waits for; null when it does not wait. */
+  readonly waitingFor: string | null;
   readonly startRun: () => Promise<void>;
   readonly cancelRun: (projectRunId: string) => Promise<void>;
   readonly exportReport: (

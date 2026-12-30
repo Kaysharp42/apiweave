@@ -306,3 +306,26 @@ describe("WorkflowCanvas draft revision", () => {
     });
   });
 });
+
+describe("WorkflowCanvas and a run that waits", () => {
+  it("shows under the toolbar what the run waits for", async () => {
+    const invoke = (globalThis as unknown as { __APIWEAVE_IPC__: { invoke: ReturnType<typeof vi.fn> } }).__APIWEAVE_IPC__.invoke;
+    const other = invoke.getMockImplementation() as (domain: string, action: string, payload: Record<string, unknown>) => Promise<unknown>;
+    invoke.mockImplementation(async (domain: string, action: string, payload: Record<string, unknown>) => {
+      if (domain === "runs" && action === "checkInputs") return { ok: true, data: { missing: [] } };
+      if (domain === "runs" && action === "create") return { ok: true, data: { runId: "run-1" } };
+      if (domain === "runs" && action === "get") {
+        return { ok: true, data: { runId: "run-1", status: "running", results: [], waitingFor: "Answer in the terminal." } };
+      }
+      return other(domain, action, payload);
+    });
+    server = makeWorkflow();
+    openTabs(["wf1"], false);
+    render(<App />);
+    await settle();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    expect(await screen.findByText("Waiting: Answer in the terminal.")).toBeInTheDocument();
+  });
+});

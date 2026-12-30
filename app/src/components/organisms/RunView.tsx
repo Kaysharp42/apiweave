@@ -5,6 +5,7 @@ import type { RunViewProps } from "../../types";
 import { Button } from "../atoms/Button";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { Notice } from "../molecules/Notice";
+import { RunWaitingLine } from "../molecules/RunWaitingLine";
 import { RunTimeline } from "./RunTimeline";
 import { RunViewHeader } from "./RunViewHeader";
 
@@ -42,6 +43,8 @@ export function RunView(props: RunViewProps) {
       {history.error !== null && <Notice tone="error">{history.error}</Notice>}
 
       {props.notice !== null && <Notice tone="info">{props.notice}</Notice>}
+
+      <RunWaitingLine waitingFor={fullRun?.waitingFor ?? null} className="empty:hidden" />
 
       <RunTimeline
         run={fullRun}

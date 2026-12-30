@@ -179,6 +179,9 @@ describe("RunsPanel", () => {
   });
 
   it("selects a run, asks the canvas to load it and shows its timeline", async () => {
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) => ({ ...record(runId), waitingFor: "Answer in the terminal." }) as never,
+    );
     render(<RunsPanel />);
     await screen.findByRole("list", { name: "Run history" });
 
@@ -193,6 +196,7 @@ describe("RunsPanel", () => {
     // FigureStrip: duration, nodes and failed.
     expect(screen.getByText("Nodes")).toBeInTheDocument();
     expect(screen.getByText("Secrets")).toBeInTheDocument();
+    expect(screen.getByText("Waiting: Answer in the terminal.")).toBeInTheDocument();
   });
 
   it("returns to the list with focus on the row it came from", async () => {

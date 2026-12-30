@@ -15,6 +15,7 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
 
   isRefreshing: false,
   workflowsFailed: false,
+  projectsFailed: false,
   searchQuery: "",
 
   workflowVersion: 0,
@@ -85,6 +86,7 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       projects: [],
       isRefreshing: false,
       workflowsFailed: false,
+      projectsFailed: false,
     });
     if (workspaceId) {
       void get().fetchProjects();
@@ -126,10 +128,10 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       const data = await apiweave.projects.list(activeWorkspaceId);
       // Switched workspace while this was in flight: its rows belong to the old one.
       if (get().activeWorkspaceId !== activeWorkspaceId) return;
-      set({ projects: [...data.items], isRefreshing: false });
+      set({ projects: [...data.items], projectsFailed: false, isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching projects", err);
-      set({ isRefreshing: false });
+      if (get().activeWorkspaceId === activeWorkspaceId) set({ projectsFailed: true, isRefreshing: false });
     }
   },
 

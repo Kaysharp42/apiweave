@@ -163,6 +163,8 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
   });
 
   it("publishes its run to the footer's status store", async () => {
+    const unsubscribe = vi.fn();
+    onRunProgressMock.mockReturnValue(unsubscribe);
     const listener = captureRunStarted();
     const { result } = setup();
 
@@ -180,6 +182,12 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
       runId: string;
       status: string;
     }) => void;
+    // Only the end ends it: not a wait, nor an event this page does not know.
+    await act(async () => {
+      for (const kind of ["run.waiting", "run.unknown"]) progress({ kind, runId: "run-footer", status: "" });
+    });
+    expect(unsubscribe).not.toHaveBeenCalled();
+
     await act(async () => {
       progress({ kind: "run.finished", runId: "run-footer", status: "failed" });
     });

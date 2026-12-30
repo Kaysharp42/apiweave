@@ -90,6 +90,18 @@ describe("useRunRecord", () => {
     vi.useRealTimers();
   });
 
+  it("reads a running run again when it starts or stops waiting", async () => {
+    vi.mocked(apiweave.runs.get).mockResolvedValue(record("run-1", "running") as never);
+    renderHook(() => useRunRecord("ws-1", "run-1"));
+    await waitFor(() => expect(onRunProgress).toHaveBeenCalled());
+
+    await act(async () => {
+      vi.mocked(onRunProgress).mock.calls[0]![1]({ kind: "run.waiting", runId: "run-1", waitingFor: "x", seq: 1, ts: "2026-09-16T10:00:01.000Z" });
+    });
+
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+  });
+
   it("fetches the run named by the ids", async () => {
     vi.mocked(apiweave.runs.get).mockResolvedValue(record("run-1") as never);
 

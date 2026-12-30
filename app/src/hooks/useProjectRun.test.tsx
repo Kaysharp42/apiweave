@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal";
 
@@ -9,6 +9,7 @@ const refusal: RunInputsRefusal = {
 };
 
 const show = vi.fn();
+const { reconnects } = vi.hoisted(() => ({ reconnects: [] as (() => void)[] }));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../stores/MissingRunInputsStore", () => ({
@@ -31,8 +32,14 @@ vi.mock("../utils/apiweaveClient", () => ({
       run: vi.fn(),
       listRuns: vi.fn(async () => ({ items: [] })),
     },
+    runs: { get: vi.fn(async () => ({ waitingFor: "Answer in the terminal." })) },
   },
   onProjectRunChanged: () => () => undefined,
+  onRunProgress: () => () => undefined,
+  onReconnect: (callback: () => void) => {
+    reconnects.push(callback);
+    return () => reconnects.splice(reconnects.indexOf(callback), 1);
+  },
 }));
 vi.mock("../utils/refusedRunInputs", () => ({
   refusedRunInputs: () => refusal,
@@ -71,5 +78,24 @@ describe("useProjectRun", () => {
 
     expect(show).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("reads the project's runs again when a lost connection is back", async () => {
+    const run = (status: "running" | "completed") => ({
+      projectRunId: "pr-1",
+      projectId: "p-1",
+      status,
+      items: [{ runId: "run-1", status }],
+    });
+    vi.mocked(apiweave.projects.listRuns)
+      .mockResolvedValueOnce({ items: [run("running")] } as never)
+      .mockResolvedValueOnce({ items: [run("completed")] } as never);
+    const { result } = renderHook(() => useProjectRun("ws-1", "p-1"));
+    await waitFor(() => expect(result.current.waitingFor).toBe("Answer in the terminal."));
+
+    act(() => reconnects.forEach((again) => again()));
+
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    expect(result.current.waitingFor).toBeNull();
   });
 });

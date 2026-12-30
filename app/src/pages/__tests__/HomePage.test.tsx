@@ -350,6 +350,19 @@ describe("HomePage", () => {
     expect(screen.queryByRole("region", { name: "Why it failed" })).not.toBeInTheDocument();
   });
 
+  it("announces what a run waits for, and then does not say that it waits for a node", async () => {
+    apiMock.runs.get.mockImplementation(async (_workspaceId: string, runId: string) => ({
+      runId, status: "running", results: [], nodeStatuses: {}, waitingFor: "Answer in the terminal.",
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+
+    const line = await screen.findByText("Waiting: Answer in the terminal.");
+    expect(line.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText("Waiting for the first node to finish…")).not.toBeInTheDocument();
+  });
+
   it("opens the chosen run from its own Open on canvas button", async () => {
     const user = userEvent.setup();
     renderPage();
