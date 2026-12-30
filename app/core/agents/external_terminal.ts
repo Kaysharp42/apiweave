@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { assertNoCmdMetacharacters, isBatchShim, resolveExecutable, type SpawnCommand } from "./executable"
+import { assertNoCmdMetacharacters, commandInterpreter, isBatchShim, resolveExecutable, usersEnvironment, type SpawnCommand } from "./executable"
 import { scratchFileKind } from "./scratch_files"
 
 export interface ExternalLaunch {
@@ -181,8 +181,8 @@ const WINDOWS_TERMINALS: readonly WindowsTerminal[] = [
 ]
 
 async function launchWindows(launch: ExternalLaunch): Promise<void> {
-  const env = { ...process.env, ...launch.env }
-  const comspec = env["COMSPEC"] ?? "cmd.exe"
+  const env = { ...usersEnvironment(), ...launch.env }
+  const comspec = commandInterpreter(env)
   // A `.cmd` shim runs through cmd.exe inside whichever emulator opens it, and
   // that emulator builds its own command line from this argv — the verbatim
   // escaping the embedded path uses would be re-quoted on the way. So the
@@ -240,7 +240,7 @@ function escapeWindowsTerminalArg(value: string): string {
  * be wrong for whichever emulator was not tested.
  */
 async function launchPosix(launch: ExternalLaunch): Promise<void> {
-  const env = { ...process.env, ...launch.env }
+  const env = { ...usersEnvironment(), ...launch.env }
   const scriptPath = writeLauncherScript(launch)
   try {
     if (process.platform === "darwin") {

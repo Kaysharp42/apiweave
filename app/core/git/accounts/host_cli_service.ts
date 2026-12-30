@@ -16,7 +16,7 @@ import { GitCreateRepositoryRequestSchema } from "@shared/zod-schemas/GitCreateR
 import { resolveExecutable, spawnCommandFor } from "../../agents/executable"
 import { ConflictError, ValidationError } from "../../ipc/errors"
 import { GitAccountUnavailableError, redactCredentials } from "../git_errors"
-import { execGit, type GitExecOutcome } from "../git_process"
+import { execGit, PROGRAM_NOT_FOUND, type GitExecOutcome } from "../git_process"
 import type { GitAccountToken } from "../git_types"
 import {
   APIWEAVE_REPOSITORY_TOPIC,
@@ -137,8 +137,6 @@ export function hostCliEnvironment(command: HostCliCommand, base: NodeJS.Process
   return { ...Object.fromEntries(kept), ...QUIET_ENVIRONMENT, ...set, ...extra }
 }
 
-const NOT_FOUND: GitExecOutcome = { status: "spawn_failed", exitCode: undefined, errorCode: "ENOENT", stdout: "", stderr: "" }
-
 /**
  * Runs the tool as the user's shell would find it — `process.env`'s PATH,
  * which main hydrates from the login shell before anything starts — with no
@@ -149,7 +147,7 @@ const NOT_FOUND: GitExecOutcome = { status: "spawn_failed", exitCode: undefined,
 export function hostCliRunner(env: NodeJS.ProcessEnv = process.env): HostCliRunner {
   return async (command, args, options) => {
     const executable = resolveExecutable(command, env)
-    if (executable === undefined) return NOT_FOUND
+    if (executable === undefined) return PROGRAM_NOT_FOUND
     const spawn = spawnCommandFor(executable, args, env)
     return execGit(spawn.file, spawn.args, {
       cwd: os.tmpdir(),

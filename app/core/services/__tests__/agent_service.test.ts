@@ -2135,6 +2135,34 @@ exit 1
     expect(notice).toContain("has an address")
   })
 
+  it.each<[string, string | undefined]>([
+    ["agent.cmd", "1"],
+    ["agent.exe", undefined],
+  ])("starts %s with programs looked up on PATH only = %s, however the session starts", async (file, expected) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+    try {
+      const agent = path.join(tempDir, file)
+      fs.writeFileSync(agent, "")
+      const seeded = seed()
+      const service = carrierService(false)
+      await service.saveCustomAgent(seeded.workspaceId, { ...realExecutableAgent(), detectCmd: agent, sessionIdMode: "assign", newSessionArgs: ["--new", "{id}"], resumeArgs: ["--resume", "{id}"] })
+      pickDirectory.mockResolvedValue(tempDir)
+      await service.chooseLocalPath(seeded.workspaceId, { kind: "project", id: seeded.projectId })
+      const request = { workspaceId: seeded.workspaceId, agentKey: "stub-runner", scope: { kind: "project" as const, id: seeded.projectId } }
+
+      const session = await service.launchEmbedded({ ...request, cols: 100, rows: 30 })
+      service.recordProcessEvent({ kind: "agent.exited", sessionId: session.sessionId, exitCode: 0 })
+      await service.resumeSession(session.sessionId, 100, 30)
+      await service.launchExternal(request)
+
+      const given = [...pty.spawned.map((spawned) => spawned.env), vi.mocked(launchInExternalTerminal).mock.lastCall![0].env]
+      expect(given.map((env) => env["NoDefaultCurrentDirectoryInExePath"])).toEqual([expected, expected, expected])
+    } finally {
+      Object.defineProperty(process, "platform", platform)
+    }
+  })
+
   /** The launcher's path as an argument: cmd.exe reads `&` even inside quotes. */
   it.each<[NodeJS.Platform, "embedded" | "external", boolean]>([
     ["win32", "external", false],

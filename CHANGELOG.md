@@ -14,17 +14,29 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
+
+## [1.8.2] — 2026-12-30
+
+> **On a Mac:** download the new version and replace the app yourself. When macOS asks for your keychain password, enter it and choose **Always Allow**. If APIWeave says that your stored secrets cannot be decrypted, choose **Quit**, not **Delete stored secrets and continue**.
+
+### Added
+
 - **Unsaved work in a browser tab can be taken out without APIWeave.** A tab that lost its connection has **Download unsaved changes**, which saves each such workflow as a file that **Import** reads. APIWeave also asks before it quits, or restarts to install an update, while a tab holds unsaved changes.
 
 ### Changed
 
-- **The web interface has a new address at each start.** Sign in to the web interface again after APIWeave was restarted, or after 30 days. Use **Open in browser** in the tray; bookmarks of the old address no longer work.
+- **The web interface has a new address at each start.** Open it with **Open in browser** in the tray; bookmarks of the old address no longer work. Sign in again after APIWeave was restarted, or after 30 days.
 - **Your browsers share the web interface's view settings**, such as the theme and auto-save, and APIWeave keeps them. They start from their defaults once: set them again.
 - **Gemini CLI takes APIWeave's MCP server from its own settings.** Add the entry from **Settings → MCP server → Manual setup** to them once. Sessions that APIWeave starts then use it, in folders that you trust.
 
 ### Fixed
 
-- **The macOS app is signed ad hoc.** A downloaded copy can be allowed with **Open Anyway**, and stored secrets stay readable after a restart. After each update, macOS asks once for your keychain password.
+- **On a Mac, a downloaded copy can be allowed with Open Anyway, and stored secrets stay readable after a restart.** The app now carries a free, ad hoc signature. After each update, macOS asks once for your keychain password.
+- **APIWeave starts git from the folders on your PATH, by its full path.**
+- **On Windows, in a session of an agent installed by npm, a program in the current folder is started by its path**, such as `.\gradlew`.
+- **Sync names branches in full**, so a branch or tag of any name is told apart from the others.
+- **The sync status shows the last commit also in a repository with a file called `HEAD`.**
+- **Recording marks a step as Needs review when its text, its address or its element holds `{{`.**
 - **A secret that is part of a date or time, such as the current year, no longer makes a run lose the results of its steps.**
 - **An agent whose session you removed from the list is asked which branch it works on.** After APIWeave restarts, its first change is refused once, and it is asked to call `branches_use`.
 - **The `.deb` and `.pacman` packages bring the libraries the app needs**: the sound library, and in the `.deb` also the graphics buffer library. The app also starts on a system that did not have them yet.

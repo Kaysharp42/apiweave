@@ -35,7 +35,9 @@ export function resolveExecutable(command: string, env: NodeJS.ProcessEnv = proc
   // Absolute entries only: an empty or relative one (`.`, `bin`) is resolved
   // against main's working directory, where a planted `gh.exe` would be run —
   // and handed a token.
-  const searchDirs = (env["PATH"] ?? env["Path"] ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry))
+  // Windows accepts an entry in quotes.
+  const entries = (env["PATH"] ?? env["Path"] ?? "").split(path.delimiter).map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+  const searchDirs = entries.filter((entry) => path.isAbsolute(entry))
   const candidates = candidateNames(command, env)
 
   for (const dir of searchDirs) {
@@ -47,6 +49,45 @@ export function resolveExecutable(command: string, env: NodeJS.ProcessEnv = proc
     }
   }
   return undefined
+}
+
+/** A program that comes with Windows, by its full path. */
+export function windowsSystemProgram(name: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.win32.join(env["SystemRoot"] ?? "C:\\Windows", "System32", name)
+}
+
+/** The interpreter Windows names, by its full path. A copy of an environment is case-sensitive, so both spellings. */
+export function commandInterpreter(env: NodeJS.ProcessEnv = process.env): string {
+  return env["ComSpec"] ?? env["COMSPEC"] ?? windowsSystemProgram("cmd.exe", env)
+}
+
+const PATH_ONLY = "NoDefaultCurrentDirectoryInExePath"
+/** Set beside it when we set it, so that a program of ours that inherits both still knows. */
+const SET_BY_US = "APIWEAVE_SET_PATH_ONLY"
+
+/**
+ * From this call on, Windows looks a program's name up on PATH only, not also
+ * in the folder the program is started in: for this process and everything it
+ * starts, except what gets {@link usersEnvironment}. Other systems do not read it.
+ */
+export function searchProgramsOnPathOnly(env: NodeJS.ProcessEnv = process.env): void {
+  if (env[PATH_ONLY] !== undefined) return
+  env[PATH_ONLY] = "1"
+  env[SET_BY_US] = "1"
+}
+
+/**
+ * The environment of what is the user's own, a terminal or an agent session:
+ * without what {@link searchProgramsOnPathOnly} set. There `gradlew` must go on
+ * meaning the one in the current folder. What the user set stays.
+ */
+export function usersEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const theirs = { ...env }
+  if (theirs[SET_BY_US] !== undefined) {
+    delete theirs[PATH_ONLY]
+    delete theirs[SET_BY_US]
+  }
+  return theirs
 }
 
 /**
@@ -127,7 +168,7 @@ export function spawnCommandFor(
   // `/d` skips AutoRun commands; `/s` with the outer quotes makes cmd strip
   // exactly those two and leave the escaped line inside alone.
   return {
-    file: env["COMSPEC"] ?? "cmd.exe",
+    file: commandInterpreter(env),
     args: ["/d", "/s", "/c", `"${cmdCommandLine(executablePath, args)}"`],
     verbatim: true,
   }
