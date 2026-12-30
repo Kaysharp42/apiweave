@@ -7,6 +7,7 @@ import tls from "node:tls"
 import { pathToFileURL } from "node:url"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitSyncService } from "../../git/git_sync_service"
+import { SafeHttp } from "../../runner/safe_http"
 import { RUN_FILES_DENIED_ERROR, RunScheduler } from "../../runner/scheduler"
 import { BrowserRecordingService, StorageService } from "../../services"
 import { WEB_CONTENT_SECURITY_POLICY } from "../../web/content_security"
@@ -412,7 +413,9 @@ describe("a host of the web interface", () => {
       return end.call(this)
     })
     const storage = vi.spyOn(StorageService.prototype, "dispose")
+    const connections = vi.spyOn(SafeHttp.prototype, "destroy")
     await host.stop()
+    expect(connections).toHaveBeenCalledOnce()
     expect(recording).toHaveBeenCalledOnce()
     expect(tabDuringShutdown).toBe(204)
     expect(storage).toHaveBeenCalledOnce()

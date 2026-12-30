@@ -1,7 +1,8 @@
+import { setImmediate as nextTurn } from "node:timers/promises"
 import type { CookieJar } from "tough-cookie"
 import type { SentCookie } from "@shared/types/SentCookie"
-import { Headers, fetch, getGlobalDispatcher, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
-import { NetworkDispatchers, type NetworkConfig, type TlsClientOptions } from "./network"
+import { Headers, fetch, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
+import { KEEP_ALIVE_THRESHOLD_MS, NetworkDispatchers, type NetworkConfig, type TlsClientOptions } from "./network"
 
 /**
  * The outbound HTTP client for the runner (HTTP request nodes) and URL imports.
@@ -140,19 +141,24 @@ export class SafeHttp {
     return restricted
   }
 
-  /** Close the connection pools a network config opened (the global agent is not ours). */
+  /** Close the connection pools, once the requests on them have ended. */
   public close(): Promise<void> {
     return this.network.close()
   }
 
+  /** Cut the connections, also those with a request on them: for a program that is stopping. */
+  public destroy(): Promise<void> {
+    return this.network.destroy()
+  }
+
   /**
    * The dispatcher (proxy, trusted CAs, client certificate) for a request to
-   * `url` (an http(s) URL), or undefined for undici's global agent. Exposed so
+   * `url` (an http(s) URL). Exposed so
    * a non-fetch protocol (WebSocket) can reuse the same network settings.
    * A network-wide `rejectUnauthorized: false` turns verification off for
    * every caller, whatever it passed.
    */
-  public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
+  public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher {
     return this.network.dispatcherFor(url, rejectUnauthorized)
   }
 
@@ -246,6 +252,8 @@ export class SafeHttp {
         // The user may have been asked, and the time to answer is not the request's.
         requestInit = { ...requestInit, signal: composeAbortSignal(opts.timeoutMs ?? this.timeoutMs, init.signal) }
       }
+      // The last thing before the send that takes time.
+      await seeClosedConnections()
       const jar = opts.cookieJar
       // Per hop: a redirect to another host may need another client certificate, or bypass the proxy.
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)
@@ -253,7 +261,7 @@ export class SafeHttp {
       opts.onCookiesSent?.(sent)
       const via = opts.onSend ? watched(dispatcher, hopInit, currentUrl, opts.onSend) : dispatcher
       const ledTo = hop === 0 ? undefined : currentUrl
-      const response = await this.fetchImpl(currentUrl, via ? { ...hopInit, dispatcher: via } : hopInit).catch((error: unknown) => {
+      const response = await this.fetchImpl(currentUrl, { ...hopInit, dispatcher: via }).catch((error: unknown) => {
         throw atHop(error, ledTo)
       })
       if (jar) storeCookies(jar, response, currentUrl)
@@ -334,6 +342,38 @@ export class SafeHttp {
     const { bytes, truncated } = await this.readBodyCapped(response, maxBytes)
     return { text: bytes.toString("utf-8"), truncated }
   }
+}
+
+/**
+ * undici closes a kept connection itself, {@link KEEP_ALIVE_THRESHOLD_MS} before the server said it would.
+ * That is enough while the program is never held that long. It can be held twice over: while an answer
+ * arrives, so that undici's timer starts late, and again before the next send. So half of it for each.
+ */
+const UNREAD_LIMIT_MS = KEEP_ALIVE_THRESHOLD_MS / 2
+
+/** The loop has read its sockets at some time after this one. */
+let readSince = Number.NEGATIVE_INFINITY
+let looking = false
+
+/**
+ * A server may close a kept connection while the program is busy. undici then writes the next request on it
+ * before the close has been read, and the request fails. So a send first waits for the loop to read its
+ * sockets, unless it is known to have done so within {@link UNREAD_LIMIT_MS}. Not every time: waiting sends
+ * requests out in bunches, and cost a load run a third of its throughput. Nothing is sent twice.
+ */
+export async function seeClosedConnections(): Promise<void> {
+  if (performance.now() - readSince >= UNREAD_LIMIT_MS) await lookAtSockets()
+  else if (!looking) void lookAtSockets()
+}
+
+/** The loop reads its sockets between the two immediates. */
+async function lookAtSockets(): Promise<void> {
+  looking = true
+  await nextTurn()
+  const armed = performance.now()
+  await nextTurn()
+  readSince = armed
+  looking = false
 }
 
 export const HTTPS_DOWNGRADE_MESSAGE = "Refused redirect from HTTPS to HTTP"
@@ -450,12 +490,12 @@ function withJarCookies(init: RequestInit, jar: CookieJar | undefined, url: stri
  * arrives. The wrapper shares the dispatcher's connection pools.
  */
 function watched(
-  dispatcher: Dispatcher | undefined,
+  dispatcher: Dispatcher,
   init: RequestInit,
   url: string,
   onSend: (request: OutgoingRequest) => void,
 ): Dispatcher {
-  return (dispatcher ?? getGlobalDispatcher()).compose((dispatch) => (options, handler) => {
+  return dispatcher.compose((dispatch) => (options, handler) => {
     const request: OutgoingRequest = {
       url,
       method: (init.method ?? "GET").toUpperCase(),

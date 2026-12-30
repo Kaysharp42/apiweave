@@ -28,6 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **The OpenAPI import preview lists endpoints from the first one.** A file with one or two endpoints shows them too.
 - **Get token fills a placeholder once, as a run does.** When an environment value holds a `{{…}}` of its own, Get token says so and does not fill it.
 - **A connection that fails after a redirect names the server that failed.** The message says that it came after a redirect.
+- **A request no longer fails with "connection … was closed unexpectedly" because APIWeave was busy while the server closed an idle connection**, as could happen between the steps of a large run.
 - **The message about a lost connection in the web interface is shown to its end**, also in a narrow window.
 - **The buttons of a page that could not be shown can be clicked.** The canvas lay over its **Try again** and **Reload**, and other pages could then not be opened either. The message now stands where the page would, and opening another page leaves it behind. For a part that did not load it offers **Reload**, and no **Try again**, which could not load it.
 - **An empty list of workflows in the sidebar says why.** When all your workflows are in projects, it says so. When they could not be loaded, it says that and offers **Try again**.

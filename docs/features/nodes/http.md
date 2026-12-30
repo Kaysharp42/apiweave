@@ -308,7 +308,7 @@ See [Scripting](../scripting.md).
 
 ## The Response
 
-A request that never gets a response fails with its network cause, such as "Network error: could not resolve host api.example.com (ENOTFOUND)", "connection refused", or a TLS failure naming the certificate problem.
+A request that never gets a response fails with its network cause, such as "Network error: could not resolve host api.example.com (ENOTFOUND)", "connection refused", or a TLS failure naming the certificate problem. A server can also close a connection that it had kept open just as the next request is on its way to it; the step then fails with "Network error: connection to api.example.com was closed unexpectedly", and APIWeave does not send that request again unless [Retry](#retries-and-polling) tells it to.
 
 The response body is kept up to 1 MiB. A larger body is cut there, the output panel shows **Body truncated to first 1 MB**, and the full size is recorded when the server declared one. A body that is not UTF-8 text (an image, a PDF) is stored base64-encoded and marked **Binary body (base64)**. The output panel also offers **Copy as cURL** and **Copy as fetch** for the request that produced the result.
 
