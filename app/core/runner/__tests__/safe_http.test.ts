@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { SafeHttp, SafeUrlError, MAX_REDIRECT_HOPS, describeNetworkError, isHttpsUpgrade } from "../safe_http"
 import { Headers, Response, type RequestInit } from "undici"
+import { startServer } from "./auth_test_servers"
+import { iterateSseEvents } from "../streams/sse"
 
 const http = new SafeHttp()
 
@@ -319,5 +321,37 @@ describe("describeNetworkError", () => {
 
   it("returns null for an error with no system code", () => {
     expect(describeNetworkError(new Error("boom"), "https://nope.invalid/x")).toBeNull()
+  })
+})
+
+describe("a failure after a redirect", () => {
+  it("names the server that failed, not the one that redirected", async () => {
+    const gone = await startServer(() => {})
+    await gone.close()
+    const cuts = await startServer((_request, response) => {
+      response.writeHead(200, { "content-length": "100" })
+      response.write("part", () => response.destroy())
+    })
+    const first = await startServer((request, response) => response.writeHead(302, { location: `${request.url === "/gone" ? gone.base : cuts.base}/login` }).end())
+    const whole = (response: Response) => http.readBodyCapped(response, 1000)
+    const events = async (response: Response) => {
+      for await (const event of iterateSseEvents(response)) void event
+    }
+    const failure = async (url: string, read: (response: Response) => Promise<unknown> = whole): Promise<string | null> => {
+      const error = await http.safeFetch(url).then(read).then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      )
+      return describeNetworkError(error, url)
+    }
+    try {
+      expect(await failure(`${first.base}/gone`)).toBe(`Network error: after a redirect, connection refused by ${new URL(gone.base).host} (ECONNREFUSED)`)
+      const closed = `Network error: after a redirect, connection to ${new URL(cuts.base).host} was closed unexpectedly (UND_ERR_SOCKET)`
+      expect(await failure(`${first.base}/cut`)).toBe(closed)
+      expect(await failure(`${first.base}/cut`, events)).toBe(closed)
+    } finally {
+      await first.close()
+      await cuts.close()
+    }
   })
 })
