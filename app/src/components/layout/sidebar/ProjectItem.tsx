@@ -99,9 +99,12 @@ export function ProjectItem({
           >
             {projectLabel}
           </span>
-          <Badge variant="ghost" size="xs" className="shrink-0">
-            {projectWorkflows.length}
-          </Badge>
+          {/* No count of workflows that were never read. */}
+          {!listProps.loadFailed && (
+            <Badge variant="ghost" size="xs" className="shrink-0">
+              {projectWorkflows.length}
+            </Badge>
+          )}
         </button>
 
         {/* Overlaid rather than inline so the project name gets the full row

@@ -10,6 +10,8 @@ export interface SidebarState {
   isRefreshing: boolean;
   /** The last read of the workflows failed, so an empty list says nothing about what there is. */
   workflowsFailed: boolean;
+  /** The same for the projects. */
+  projectsFailed: boolean;
   searchQuery: string;
   workflowVersion: number;
   projectVersion: number;

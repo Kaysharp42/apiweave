@@ -11,6 +11,9 @@ export interface ProjectListProps {
   searchQuery: string;
   /** Reading the workflows failed. */
   loadFailed: boolean;
+  /** Reading the projects failed. */
+  projectsFailed: boolean;
+  onRetry: () => void;
   expandedProjects: Set<string>;
   onToggleProject: (projectId: string) => void;
   onOpenProject: (projectId: string) => void;
