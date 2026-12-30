@@ -72,7 +72,7 @@ const TUTORIAL_PATH = "/ws/tutorials";
 /** Stands in for `App`'s `CanvasRoute`: a workflows path renders nothing. */
 const CanvasRoute = () => null;
 
-/** Stands in for `App`'s `WorkspacePageRoute` — the same jobs, through the real
+/** Stands in for `WorkspacePageRoute` — the same jobs, through the real
  * frame and page column so the field and the centred column are the ones the
  * app ships. */
 function PageSurface({ children }: { readonly children: ReactNode }) {
