@@ -38,6 +38,12 @@ export type SafeHttpOptions = {
   readonly network?: NetworkConfig
 }
 
+/**
+ * What a caller says about its request. Not the connections: `safeFetch` takes those from its own network
+ * settings. `never`, not only left out: without it a variable typed `RequestInit` would still be accepted.
+ */
+export type SafeRequestInit = Omit<RequestInit, "dispatcher"> & { readonly dispatcher?: never }
+
 export type SafeFetchOptions = {
   /** Follow 3xx redirects (default true). `false` returns the redirect response as-is. */
   readonly followRedirects?: boolean
@@ -233,7 +239,7 @@ export class SafeHttp {
    * HTTPS request is never downgraded to HTTP.
    */
   // fallow-ignore-next-line complexity -- one pass over the redirect hops, in the order the checks must run; CRAP is a coverage estimate.
-  public async safeFetch(url: string, init: RequestInit = {}, opts: SafeFetchOptions = {}): Promise<Response> {
+  public async safeFetch(url: string, init: SafeRequestInit = {}, opts: SafeFetchOptions = {}): Promise<Response> {
     this.validateUrl(url)
     // Compose our timeout with the caller's signal so node-level timeouts and
     // external cancellation aren't dropped. The timeout signal is never cleared,
@@ -298,7 +304,7 @@ export class SafeHttp {
   }
 
   /** GET — no redirect following, validates the URL once. */
-  public async safeGet(url: string, init: RequestInit = {}): Promise<Response> {
+  public async safeGet(url: string, init: SafeRequestInit = {}): Promise<Response> {
     return this.safeFetch(url, { ...init, method: "GET", redirect: "manual" })
   }
 

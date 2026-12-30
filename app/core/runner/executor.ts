@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { ClockProvider, RngProvider } from "./harness/providers"
-import { FormData as UndiciFormData, Response as UndiciResponse, type RequestInit as UndiciRequestInit } from "undici"
+import { FormData as UndiciFormData, Response as UndiciResponse } from "undici"
 import { DynamicFunctions } from "./dynamic_functions"
 import { filesSentBy } from "./run_files"
 import { CookieJar } from "tough-cookie"
-import { SafeHttp, SafeUrlError, describeNetworkError, type OutgoingRequest } from "./safe_http"
+import { SafeHttp, SafeUrlError, describeNetworkError, type OutgoingRequest, type SafeRequestInit } from "./safe_http"
 import { sentRequest, storedAddress } from "./sent_request"
 import { OAuthError, oauthAccessToken, type OAuthTokenCache } from "./oauth"
 import { AuthError } from "./auth_error"
@@ -1808,7 +1808,7 @@ export class WorkflowExecutor {
 
       // The node's timeout is the only deadline: SafeHttp composes it with the
       // cancel signal, and its own default applies to callers that set none.
-      const fetchInit: UndiciRequestInit = {
+      const fetchInit: SafeRequestInit = {
         method,
         headers,
         ...(cancelSignal ? { signal: cancelSignal } : {}),
