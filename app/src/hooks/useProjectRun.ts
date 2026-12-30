@@ -7,7 +7,7 @@ import useEnvironmentStore from "../stores/EnvironmentStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import useWorkspaceSwitcherStore from "../stores/WorkspaceSwitcherStore";
 import { useRunWaiting } from "./useRunWaiting";
-import { apiweave, onProjectRunChanged } from "../utils/apiweaveClient";
+import { apiweave, onProjectRunChanged, onReconnect } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
 import { refusedRunInputs } from "../utils/refusedRunInputs";
 import type { ProjectRunState } from "../types";
@@ -112,16 +112,23 @@ function useProjectRunFeed(
   useEffect(() => {
     if (workspaceId === "" || projectId === "") return;
     let current = true;
-    apiweave.projects.listRuns(workspaceId, projectId).then(
-      ({ items }) => {
-        if (current) setRuns([...items]);
-      },
-      () => {
-        if (current) setRuns([]);
-      },
-    );
+    const read = (failed: () => void) => {
+      apiweave.projects.listRuns(workspaceId, projectId).then(
+        ({ items }) => {
+          if (current) setRuns([...items]);
+        },
+        () => {
+          if (current) failed();
+        },
+      );
+    };
+    read(() => setRuns([]));
+    // A change sent while the connection was lost is gone. When reading again
+    // fails, what is shown stays.
+    const unsubscribe = onReconnect(() => read(() => undefined));
     return () => {
       current = false;
+      unsubscribe();
     };
   }, [workspaceId, projectId, setRuns, branch]);
 

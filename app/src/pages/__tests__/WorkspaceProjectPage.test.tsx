@@ -47,6 +47,7 @@ vi.mock("../../utils/apiweaveClient", () => ({
     progress.set(runId, callback);
     return () => progress.delete(runId);
   },
+  onReconnect: () => () => undefined,
   onProjectRunChanged: (callback: Listener) => {
     listeners.push(callback);
     return () => listeners.splice(listeners.indexOf(callback), 1);
@@ -235,6 +236,9 @@ describe("WorkspaceProjectPage", () => {
   });
 
   it("runs against the workspace default environment, follows progress live, and opens a workflow's run", async () => {
+    // A workflow that has finished comes first: the wait is read from the one that runs.
+    const done = { workflowId: "wf-seed", workflowName: "Seed", continueOnFail: false, runId: "run-seed", status: "completed" as const, durationMs: 100 };
+    apiMock.projects.run.mockResolvedValue(projectRun({ items: [done, ...projectRun().items] }));
     renderPage();
     await screen.findByRole("heading", { name: "Shop API" });
 

@@ -194,7 +194,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
               {chosen.failureMessage}
             </div>
           )}
-          <RunWaitingLine waitingFor={record.run?.waitingFor ?? null} className="empty:hidden [&>*]:m-3" />
+          <RunWaitingLine waitingFor={record.run?.waitingFor ?? null} announce className="[&>*]:m-3" />
           <RunTimeline
             run={record.run}
             loading={record.loading || (record.run === null && record.error === null)}

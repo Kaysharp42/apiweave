@@ -1101,6 +1101,17 @@ export function onAgentWrite(
   return getIpcBridge().onAgentWrite?.(callback) ?? (() => undefined);
 }
 
+/**
+ * Subscribe to the return of a lost connection. What was sent in that time is
+ * gone, so what follows events reads again. The browser's bridge says it once
+ * for every list it has read again (`webBridge.ts`); one of them is enough.
+ */
+export function onReconnect(callback: () => void): () => void {
+  return onAgentWrite((event) => {
+    if (event.action === "reconnect" && event.domain === "workflows") callback();
+  });
+}
+
 /** Subscribe to authoritative workflow writes made by another process or tab. */
 export function onWorkflowChanged(callback: (event: WorkflowChangedEvent) => void): () => void {
   return getIpcBridge().onWorkflowChanged?.(callback) ?? (() => undefined);

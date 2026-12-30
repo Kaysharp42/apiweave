@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiweave, onRunProgress } from "../utils/apiweaveClient";
+import { apiweave, onReconnect, onRunProgress } from "../utils/apiweaveClient";
 
 /** What `runId` waits for, in the host's words; null when it does not wait, or for no run. */
 export function useRunWaiting(
@@ -10,23 +10,31 @@ export function useRunWaiting(
 
   useEffect(() => {
     if (workspaceId === null || runId === null) return;
-    let told = false;
-    let left = false;
+    // Only the newest is shown: a read that an event, a later read or another
+    // run has overtaken is dropped.
+    let newest = 0;
     const unsubscribe = onRunProgress(runId, (event) => {
       if (event.kind !== "run.waiting" && event.kind !== "run.finished") return;
-      told = true;
+      newest += 1;
       setHeard({ runId, words: event.kind === "run.waiting" ? event.waitingFor : null });
     });
-    // Events are not kept: a wait that began before is read from the run.
-    void apiweave.runs.get(workspaceId, runId).then(
-      (run) => {
-        if (!left && !told) setHeard({ runId, words: run.waitingFor ?? null });
-      },
-      () => undefined,
-    );
+    // Events are not kept: a wait that began before, or ended while the
+    // connection was lost, is read from the run.
+    const read = () => {
+      const mine = ++newest;
+      void apiweave.runs.get(workspaceId, runId).then(
+        (run) => {
+          if (mine === newest) setHeard({ runId, words: run.waitingFor ?? null });
+        },
+        () => undefined,
+      );
+    };
+    read();
+    const unsubscribeReconnect = onReconnect(read);
     return () => {
-      left = true;
+      newest += 1;
       unsubscribe();
+      unsubscribeReconnect();
     };
   }, [workspaceId, runId]);
 

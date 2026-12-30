@@ -155,6 +155,8 @@ function TimelineError({
 
 function TimelineEmpty({ run }: { readonly run: Run | null }) {
   if (run !== null && (run.status === "running" || run.status === "pending")) {
+    // A run that waits for an answer says so above, and waits for no node.
+    if (run.waitingFor !== undefined) return null;
     // A live run has no results to show until its first node settles.
     // Neutral copy, no spinner: the run is real, just not reportable yet.
     return (

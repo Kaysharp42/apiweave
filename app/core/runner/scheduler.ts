@@ -275,7 +275,9 @@ export interface EnqueueRequest {
 
 /** What a host says about a wait, as it is shown: one line of plain text, of at most 200 characters. */
 function waitingWords(words: string): string {
-  const line = words.replace(/\p{Bidi_Control}/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim()
+  const line = words.toWellFormed().replace(/\p{Bidi_Control}/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim()
+  // Zero-width characters alone show nothing, so they are no words. Among others they stay: they join emoji.
+  if (/^[\p{Default_Ignorable_Code_Point}\s]*$/u.test(line)) return ""
   const characters = [...line]
   return characters.length > 200 ? `${characters.slice(0, 199).join("")}…` : line
 }
@@ -871,7 +873,10 @@ export class RunScheduler {
     try {
       return await this.deps.allowFiles?.(question, signal, (words) => {
         if (!open || signal.aborted) return
-        this.waits.set(runId, (this.waits.get(runId) ?? new Map<symbol, string>()).set(asked, waitingWords(words)))
+        const waits = this.waits.get(runId) ?? new Map<symbol, string>()
+        // Put back at the end, so that the newest words are the ones shown.
+        waits.delete(asked)
+        this.waits.set(runId, waits.set(asked, waitingWords(words)))
         this.publishWaiting(runId)
       })
     } finally {

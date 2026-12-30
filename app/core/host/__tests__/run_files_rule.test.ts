@@ -487,11 +487,12 @@ describe("a run that waits for an answer about a file", () => {
   it("shows the host's words as one line of plain text, of at most 200 characters", async () => {
     const { events, emit } = told()
     ask.mockImplementation(async (_question, _signal, waiting) => {
-      for (const words of [" Allow\u202e it\r\nin the\u2028terminal\u200f ", "\u{1d538}".repeat(300), "\u{1d538}".repeat(200), ""]) waiting(words)
+      // Also half of a pair, characters that show nothing, and two people joined into one sign.
+      for (const words of [" Allow\u202e it\r\nin the\u2028terminal\u200f ", "\u{1d538}".repeat(300), "\u{1d538}".repeat(200), "a\ud835", "\u200b\u2060", "\u{1f469}\u200d\u{1f4bb}"]) waiting(words)
       return false
     })
     await run(sends([outside]), scheduler(undefined, undefined, undefined, emit))
-    expect(events).toEqual(["Allow it in the terminal", `${"\u{1d538}".repeat(199)}…`, "\u{1d538}".repeat(200), "", null, "failed"])
+    expect(events).toEqual(["Allow it in the terminal", `${"\u{1d538}".repeat(199)}…`, "\u{1d538}".repeat(200), "a\ufffd", "", "\u{1f469}\u200d\u{1f4bb}", null, "failed"])
   })
 
   it("waits until every open question is answered, and says which were asked while the run was going", async () => {
@@ -499,23 +500,28 @@ describe("a run that waits for an answer about a file", () => {
       if (url.startsWith("/to")) response.writeHead(307, { Location: `${elsewhereApi.base}/got` })
       response.end("{}")
     }
-    const held: (() => void)[] = []
+    const held: { say: (words: string) => void; end: () => void }[] = []
     ask.mockImplementation(async (question, _signal, waiting) => {
       if (!question.late) return true
       waiting(`question ${held.length + 1}`)
-      await new Promise<void>((resolve) => held.push(resolve))
+      await new Promise<void>((end) => held.push({ say: waiting, end }))
       return true
     })
-    const on = scheduler()
+    const { events, emit } = told()
+    const on = scheduler(undefined, undefined, undefined, emit)
     const step = (at: string) => post(at, `/to-${at}`, [outside], { followRedirects: true })
     const runId = on.enqueue(flow([["start", step("a")], ["start", step("b")]]))
     await vi.waitFor(() => expect(held).toHaveLength(2))
     expect(ask.mock.calls.map(([question]) => question.late)).toEqual([undefined, true, true])
     expect(on.waitingFor(runId)).toBe("question 2")
-    held[1]!()
-    await vi.waitFor(() => expect(on.waitingFor(runId)).toBe("question 1"))
-    held[0]!()
+    // New words of the first question are now the newest.
+    held[0]!.say("question 1, still")
+    expect(on.waitingFor(runId)).toBe("question 1, still")
+    held[0]!.end()
+    await vi.waitFor(() => expect(on.waitingFor(runId)).toBe("question 2"))
+    held[1]!.end()
     expect((await on.whenFinished(runId))).toBe("completed")
     expect(on.waitingFor(runId)).toBeUndefined()
+    expect(events).toEqual(["question 1", "question 2", "question 1, still", "question 2", null, "completed"])
   })
 })
