@@ -3,21 +3,33 @@ import type { NodePreset } from "@shared/types/NodePreset"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { stableJson, toPlain } from "@shared/workspace-repo/format"
-import { findRedactedPlaceholders, SECRET_PLACEHOLDER, sanitizeExportValue, sanitizeExportValueBeforeCounts, sanitizeVariablesForExport } from "./secret_utils"
+import {
+  findRedactedPlaceholders,
+  SECRET_PLACEHOLDER,
+  sanitizeExportValue,
+  sanitizeExportValueBeforeCounts,
+  sanitizeExportValueBeforeFragments,
+  sanitizeVariablesForExport,
+  sanitizeVariablesWithoutFragments,
+} from "./secret_utils"
 
-/** Whether `incoming` is what an export of `stored` reads, today or before counts of tokens were kept. */
+/** Every way an export was written: today, without the `#…` part of addresses, and also without counts of tokens. */
+const EXPORTS = [sanitizeExportValue, sanitizeExportValueBeforeFragments, sanitizeExportValueBeforeCounts]
+
+/** Whether `incoming` is what an export of `stored` reads, today or in an older version. */
 function isExportOf(incoming: unknown, stored: unknown): boolean {
   const text = stableJson(incoming)
   const plain = toPlain(stored)
-  return stableJson(sanitizeExportValue(plain)) === text || stableJson(sanitizeExportValueBeforeCounts(plain)) === text
+  return EXPORTS.some((exportOf) => stableJson(exportOf(plain)) === text)
 }
 
 /** A withheld variable keeps its local literal only while the incoming value still matches its export. */
 export function keepWithheldVariables(stored: Record<string, JsonValue>, incoming: Record<string, JsonValue>): Record<string, JsonValue> {
-  const exported = sanitizeVariablesForExport(asRecord(toPlain(stored)))
+  const plain = asRecord(toPlain(stored))
+  const exports = [sanitizeVariablesForExport(plain), sanitizeVariablesWithoutFragments(plain)]
   return Object.fromEntries(Object.entries(incoming).map(([key, value]) => [
     key,
-    key in exported && stableJson(exported[key]) === stableJson(value) ? stored[key]! : value,
+    exports.some((exported) => key in exported && stableJson(exported[key]) === stableJson(value)) ? stored[key]! : value,
   ]))
 }
 

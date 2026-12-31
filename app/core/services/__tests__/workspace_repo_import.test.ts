@@ -404,6 +404,38 @@ it("WorkspaceRepoImporter keeps a stored request when a file written before coun
   expect(stored()).toEqual(kept)
 })
 
+it("WorkspaceRepoImporter keeps the local #… part of addresses when a file written without it is imported", () => {
+  const store = openStore()
+  seed(store)
+  const page = "https://app.test/#/login"
+  const config = { method: "POST" as const, url: "https://api.example.test/chat?max_tokens=5#/chat", body: '{"max_tokens":50,"password":"local-literal"}' }
+  const nodes = [...store.workflows.getById("wf-member")!.nodes, { nodeId: "chat", type: "http-request", position: { x: 1, y: 0 }, config } as WorkflowNode]
+  store.workflows.update("wf-member", { nodes, variables: { page }, nodeTemplates: [{ name: "Chat", type: "http-request", config }] })
+  store.presets.update("preset-main", { config })
+  store.environments.update("env-main", { variables: { page } })
+  const old = { method: config.method, url: "https://api.example.test/chat?max_tokens=5", body: JSON.stringify({ max_tokens: 50, password: "<SECRET>" }, null, 2) }
+  const oldPage = "https://app.test/"
+  const before = withSnapshot(snapshotOf(store), (draft) => {
+    const workflow = draft.workflows.find((item) => item.workflowId === "wf-member")!
+    for (const node of workflow.nodes as { type: string; config?: unknown }[]) if (node.type === "http-request") node.config = old
+    workflow.nodeTemplates = [{ name: "Chat", type: "http-request", config: old }]
+    workflow.variables = { page: oldPage }
+    draft.presets.find((item) => item.presetId === "preset-main")!.config = old
+    draft.environments.find((item) => item.environmentId === "env-main")!.variables = { page: oldPage }
+  })
+  const stored = (): unknown[] => [
+    store.workflows.getById("wf-member")!.nodes.find((node) => node.type === "http-request")!.config,
+    store.workflows.getById("wf-member")!.nodeTemplates,
+    store.workflows.getById("wf-member")!.variables,
+    store.presets.getById("preset-main")!.config,
+    store.environments.getById("env-main")!.variables,
+  ]
+  const kept = stored()
+
+  expect(store.importer.apply(store.workspaceId, before)).toEqual([])
+  expect(stored()).toEqual(kept)
+})
+
 it("WorkspaceRepoImporter detaches selections for deleted environments but preserves user-scoped selections", () => {
     const store = openStore()
     seed(store)
