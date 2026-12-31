@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { EnvironmentForm } from "../EnvironmentForm";
 import type { ScopedEnvironment } from "../../../types/ScopedEnvironment";
 import { downloadTextFile } from "../../../utils/downloadFile";
@@ -17,6 +18,11 @@ import { downloadTextFile } from "../../../utils/downloadFile";
 // IPC, and nothing under test here goes near secrets.
 vi.mock("../../SecretsPanel", () => ({ default: () => null }));
 vi.mock("../../../utils/downloadFile", () => ({ downloadTextFile: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 function env(overrides: Partial<ScopedEnvironment> = {}): ScopedEnvironment {
   return {
@@ -217,6 +223,114 @@ describe("EnvironmentForm — editing a variable", () => {
 
     expect(screen.getByText("a@kyra.local")).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Edit value")).not.toBeInTheDocument();
+  });
+});
+
+describe("EnvironmentForm: save with a typed variable", () => {
+  it("saves a variable that was typed but not added", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({ availableEnvironments: [] });
+
+    await user.type(screen.getByPlaceholderText("e.g. Production"), "New");
+    await user.type(screen.getByLabelText("Variable name"), "API_URL");
+    await user.type(screen.getByLabelText("Value"), "https://dev.test");
+    await user.click(
+      screen.getByRole("button", { name: "Create environment" }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variables: { API_URL: "https://dev.test" },
+      }),
+    );
+  });
+
+  it("saves a variable whose value is a single space", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({ availableEnvironments: [] });
+
+    await user.type(screen.getByPlaceholderText("e.g. Production"), "New");
+    await user.type(screen.getByLabelText("Variable name"), "SPACE");
+    await user.type(screen.getByLabelText("Value"), " ");
+    await user.click(
+      screen.getByRole("button", { name: "Create environment" }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variables: { SPACE: " " },
+      }),
+    );
+  });
+
+  it("refuses a variable with a name and no value", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({ availableEnvironments: [] });
+
+    await user.type(screen.getByPlaceholderText("e.g. Production"), "New");
+    await user.type(screen.getByLabelText("Variable name"), "API_URL");
+    await user.click(
+      screen.getByRole("button", { name: "Create environment" }),
+    );
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Give the new variable a name and a value, or clear both",
+    );
+  });
+
+  it("refuses a variable whose name already exists and keeps the old value", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      environment: env({ ...dev, variables: { API_URL: "old" } }),
+      availableEnvironments: [dev],
+    });
+
+    await user.type(screen.getByLabelText("Variable name"), "API_URL");
+    await user.type(screen.getByLabelText("Value"), "new");
+    await user.click(screen.getByText("Save changes"));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("old")).toBeInTheDocument();
+    expect(screen.queryByText("new")).not.toBeInTheDocument();
+  });
+
+  it("saves a row that was being edited and not confirmed", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      environment: env({ ...dev, variables: { EMAIL: "old@kyra.local" } }),
+      availableEnvironments: [dev],
+    });
+
+    await user.dblClick(screen.getByText("EMAIL"));
+    const valueInput = screen.getByPlaceholderText("Edit value");
+    await user.clear(valueInput);
+    await user.type(valueInput, "new@kyra.local");
+    await user.click(screen.getByText("Save changes"));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variables: { EMAIL: "new@kyra.local" },
+      }),
+    );
+  });
+
+  it("refuses an edited row whose value was cleared", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      environment: env({ ...dev, variables: { EMAIL: "old@kyra.local" } }),
+      availableEnvironments: [dev],
+    });
+
+    await user.dblClick(screen.getByText("EMAIL"));
+    const valueInput = screen.getByPlaceholderText("Edit value");
+    await user.clear(valueInput);
+    await user.click(screen.getByText("Save changes"));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Give the variable a name and a value",
+    );
   });
 });
 

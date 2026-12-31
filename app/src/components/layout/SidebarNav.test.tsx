@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import {
+  MemoryRouter,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SidebarNav } from "./SidebarNav";
+import { WorkspacePageRoute } from "./WorkspacePageRoute";
 import { UpdateStatusProvider } from "../../contexts/UpdateStatusContext";
 import useNavigationStore from "../../stores/NavigationStore";
 import useTabStore from "../../stores/TabStore";
@@ -185,6 +192,60 @@ describe("SidebarNav settings navigation", () => {
     expect(screen.getByTestId("location-probe").textContent).toBe(
       "/personal/personal/home",
     );
+  });
+
+  it("keeps the chosen section when Projects opens Home from Settings", async () => {
+    const user = userEvent.setup();
+    render(
+      <UpdateStatusProvider>
+        <MemoryRouter
+          initialEntries={["/personal/personal/settings/environments"]}
+        >
+          <Routes>
+            <Route
+              element={
+                <>
+                  <SidebarNav
+                    collapsed={false}
+                    onToggleCollapsed={() => undefined}
+                    onRevealSection={() => undefined}
+                  />
+                  <Outlet />
+                  <LocationProbe />
+                </>
+              }
+            >
+              <Route
+                path="/personal/personal/settings/environments"
+                element={
+                  <WorkspacePageRoute>
+                    <div />
+                  </WorkspacePageRoute>
+                }
+              />
+              <Route
+                path="/personal/personal/home"
+                element={
+                  <WorkspacePageRoute navState="home">
+                    <div />
+                  </WorkspacePageRoute>
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </UpdateStatusProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Projects" }));
+
+    expect(screen.getByTestId("location-probe").textContent).toBe(
+      "/personal/personal/home",
+    );
+    expect(useNavigationStore.getState().selectedNavVal).toBe("projects");
+
+    await user.click(screen.getByRole("button", { name: "Home" }));
+    expect(useNavigationStore.getState().selectedNavVal).toBe("home");
   });
 });
 

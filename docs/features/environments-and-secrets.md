@@ -66,7 +66,7 @@ Selecting **Edit** on an existing row opens the same form, whose Details card re
 - **Description**: optional text shown under the environment's name.
 - **Base environment**: another environment in the same workspace whose plain variables this one inherits. Defaults to **None**.
 - **Inherited variables**: read-only rows from the base chain, each labelled `from <name>` and marked `overridden below` when this environment defines the same name.
-- **Environment variables**: the key/value editor. Type a **Variable name** and **Value**, then click **Add variable** or press Enter. Double-click a row, or click its pencil button, to edit; Enter saves and Escape cancels. The X removes a row. A name that already exists is refused with "Variable already exists".
+- **Environment variables**: the key/value editor. Type a **Variable name** and **Value**, then click **Add variable** or press Enter. Saving the environment also takes a variable that is typed but not added yet. Double-click a row, or click its pencil button, to edit; Enter saves and Escape cancels. The X removes a row. A name that already exists is refused with "Variable already exists".
 - **Secrets**: only in the editor for an existing environment. The **Manage** button opens the environment's secret panel. See [Secret Scopes](#secret-scopes).
 - **Import variables…** and **Export .env**: **Import variables…** appears only for an existing environment; **Export .env** is also available while creating, once the form has a variable. See [Import and Export Variables](#import-and-export-variables).
 

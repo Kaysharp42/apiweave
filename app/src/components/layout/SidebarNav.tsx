@@ -94,11 +94,11 @@ function useSectionSelect(
     } else if (isOnPageRoute) {
       // The canvas section panels have nothing to stand over without a tab open,
       // so with none the section only switches the sidebar panel: Home stays put
-      // and another page gives way to Home.
+      // and another page gives way to Home, which keeps the section just chosen.
       if (activeTab) {
         navigate(shellPath);
       } else if (!isOnHomeRoute) {
-        navigate(homePath);
+        navigate(homePath, { state: { section: id } });
       }
     }
     // In the rail the section's own panel (the workflow or project

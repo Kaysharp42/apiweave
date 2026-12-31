@@ -2,7 +2,6 @@ import {
   lazy,
   useState,
   useEffect,
-  useLayoutEffect,
   useMemo,
 } from "react";
 import { HashRouter, Routes, Route, Navigate, Outlet } from "react-router";
@@ -12,7 +11,7 @@ import { WorkspaceProvider } from "./contexts/WorkspaceContext";
 import { Toast } from "./components/atoms/Toast";
 import { Spinner } from "./components/atoms/Spinner";
 import MainLayout from "./components/layout/MainLayout";
-import useNavigationStore from "./stores/NavigationStore";
+import { WorkspacePageRoute } from "./components/layout/WorkspacePageRoute";
 import useWindowChromeStore from "./stores/WindowChromeStore";
 import useOnboardingStore from "./stores/OnboardingStore";
 import { useAgentRunNotice } from "./hooks/useAgentRunNotice";
@@ -24,15 +23,12 @@ import { useWindowTitle } from "./hooks/useWindowTitle";
 import { apiweave, desktop } from "./utils/apiweaveClient";
 import { getLastWorkspaceSlug } from "./utils/workspacePreference";
 import type { Workspace } from "./types/Workspace";
-import useCanvasSurfaceStore from "./stores/CanvasSurfaceStore";
 import useCanvasSettingsStore from "./stores/CanvasSettingsStore";
 import { AppContext } from "./contexts/AppContext";
-import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
 import { interfaceThemeFor } from "./constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
-import { PageRouteFrame } from "./components/layout/PageRouteFrame";
 import { offers } from "./utils/offers";
 
 // The settings and tutorial screens are their own chunks: the canvas is the
@@ -225,46 +221,6 @@ function AppShellRoutes() {
  * elementless `<Route>`, which React Router warns about as a likely mistake.
  */
 const CanvasRoute = () => null;
-
-/**
- * A page that sits over the canvas: the settings pages and a project's page.
- *
- * It owns the two things a page has to say for itself now that the shell
- * outlives the route:
- *
- * - **Its nav section.** The shell was rebuilt on every navigation before, so
- *   claiming the section once per shell mount was enough. `MainLayout` still
- *   owns the way back out — it drops "settings" as soon as the path stops being
- *   a settings route.
- * - **That the canvas is covered.** `MainLayout` keeps one canvas mounted for
- *   the whole session; this is what tells it to stand down. `useLayoutEffect`
- *   rather than `useEffect` so the canvas is hidden in the same commit that
- *   paints this surface, with no frame showing both.
- *
- * The surface is absolute and opaque so the canvas keeps its own box underneath
- * and never sees a resize — see the note on `content` in `MainLayout` and on
- * `PageRouteFrame`, which also mounts the ASCII field for page routes only.
- */
-function WorkspacePageRoute({
-  children,
-  navState = "settings",
-}: WorkspacePageRouteProps) {
-  const setNavState = useNavigationStore((state) => state.setNavState);
-  const setCovered = useCanvasSurfaceStore((state) => state.setCovered);
-
-  useEffect(() => {
-    setNavState(navState);
-  }, [setNavState, navState]);
-
-  useLayoutEffect(() => {
-    setCovered(true);
-    return () => setCovered(false);
-  }, [setCovered]);
-
-  return (
-    <PageRouteFrame>{children}</PageRouteFrame>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // App
