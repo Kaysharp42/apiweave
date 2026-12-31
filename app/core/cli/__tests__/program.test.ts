@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FOOTAGE_MIME } from "@shared/browser/footage_file"
 import { ArtifactFiles } from "../artifact_files"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, USAGE, runCli } from "../cli"
-import type { CliProgram, FinishedRun, RunStart } from "../program"
+import type { CliProgram, FinishedRun, ProjectToRun, RunStart } from "../program"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import { FootageRecorder } from "../../runner/browser/footage"
 
@@ -393,6 +393,95 @@ runAsProcess("acme-check", (argv, io) => runCli(argv, io, { name: "acme-check", 
     expect([code, stderr]).toEqual([EXIT_FAILED, ""])
     expect(fs.readFileSync(path.join(dir, "note.txt"), "utf8")).toBe("false")
   }, 30_000)
+})
+
+describe("pickProjects", () => {
+  const REPOSITORY = path.join(__dirname, "..", "__fixtures__", "workspace-repo")
+  let asked: (readonly ProjectToRun[])[]
+
+  beforeEach(() => {
+    asked = []
+  })
+
+  /** A program like `acme`, whose output picks projects and remembers every list it was given. */
+  function picking(picked: readonly string[]): CliProgram {
+    return {
+      name: "acme-check",
+      version: "3.2.1",
+      output: {
+        options: {},
+        help: "",
+        prepare: async () => ({
+          pictures: false,
+          write: async (run) => {
+            runs.push(run)
+          },
+        }),
+        pickProjects: (_options, projects) => {
+          asked.push(projects)
+          return new Set(picked)
+        },
+      },
+    }
+  }
+
+  const repo = (url = baseUrl, ...more: string[]): string[] => ["run", REPOSITORY, "--env", "CI", "--var", `baseUrl=${url}`, ...more]
+
+  it("runs only the picked project, and marks the others filtered", async () => {
+    const result = await run(repo(baseUrl), picking(["prj_shop"]))
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(result.stderr).toContain("acme-check: runs 1 of the 2 projects")
+    expect(asked).toEqual([[{ projectId: "prj_billing", workflows: 1 }, { projectId: "prj_shop", workflows: 2 }]])
+    expect(received).toBe(2)
+    expect(runs).toMatchObject([{
+      passed: true,
+      input: { kind: "projects", projects: [{ kind: "project", projectName: "Shop API" }] },
+    }])
+    expect(runs[0]!.plan.find(({ name }) => name === "List invoices")).toMatchObject({ selected: false, reason: "filtered", enabled: true })
+  })
+
+  it("runs none and still writes when none is picked", async () => {
+    const result = await run(repo(baseUrl, "--reporter", "junit,html"), picking([]))
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(received).toBe(0)
+    expect(runs).toMatchObject([{ passed: true, input: { kind: "projects", projects: [] } }])
+    expect(fs.existsSync(path.join(dir, "apiweave-report.xml"))).toBe(true)
+    expect(fs.existsSync(path.join(dir, "apiweave-report.html"))).toBe(true)
+  })
+
+  it("says nothing about runs when all are picked", async () => {
+    const result = await run(repo(baseUrl), picking(["prj_billing", "prj_shop"]))
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(received).toBe(3)
+    expect(result.stderr).not.toContain("acme-check: runs")
+  })
+
+  it("is not asked when a project, a workflow or a file names what runs", async () => {
+    const cases = [
+      [repo(baseUrl, "--project", "Shop API"), 2, "Shop API · completed"],
+      [repo(baseUrl, "--workflow", "Health check"), 1, "Health check · completed"],
+      [["run", FIXTURE, "--env", "CI", "--var", `baseUrl=${baseUrl}`], 1, "CLI smoke · completed"],
+    ] as const
+    for (const [argv, requests, title] of cases) {
+      received = 0
+      const result = await run(argv, picking([]))
+      expect(result.code).toBe(EXIT_PASSED)
+      expect(result.stdout.split("\n")[0]).toBe(title)
+      expect(received).toBe(requests)
+    }
+    expect(asked).toEqual([])
+  })
+
+  it("ignores a picked id that is in no project", async () => {
+    const result = await run(repo(baseUrl), picking(["prj_nope"]))
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(received).toBe(0)
+    expect(runs).toMatchObject([{ passed: true, input: { kind: "projects", projects: [] } }])
+  })
 })
 
 describe("the pictures of a program built on the CLI", () => {

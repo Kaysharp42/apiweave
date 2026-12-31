@@ -30,11 +30,24 @@ export interface RunOutput {
   /** Their lines, added to the help as they are. */
   readonly help: string
   /**
+   * Picks the projects to run when a repository is run without `--project`,
+   * `--workflow` and data rows. Given those that would run, in their order.
+   * What it leaves out is in the plan as not selected. None at all is allowed.
+   * Absent: all of them.
+   */
+  pickProjects?(options: CliOptions, projects: readonly ProjectToRun[]): ReadonlySet<string>
+  /**
    * Called before any test runs, also when none of its options was given.
    * Undefined: there is nothing to write. What it throws is a usage error:
    * nothing runs, and the exit code is 2.
    */
   prepare(start: RunStart): Promise<PreparedOutput | undefined>
+}
+
+export interface ProjectToRun {
+  readonly projectId: string
+  /** How many workflows of it would run. */
+  readonly workflows: number
 }
 
 export interface PreparedOutput {

@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A program built on the CLI can choose which projects of a repository run.**
 - **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.
 - **A web interface tab that lost its connection sends its sign-in again only after APIWeave has shown that it holds it.** It says so when its sign-in is no longer accepted. The check starts when the tab notices the loss, and does not cover a reload.
 

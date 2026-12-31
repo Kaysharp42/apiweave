@@ -531,7 +531,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const workspaceId = createWorkspace(repos.workspaces, repository)
     const imported = repository === undefined
       ? await importFile(bundle, postmanEnvironment, options, workspaceId, repos)
-      : importRepository(repository, options, rows !== undefined, workspaceId, repos)
+      : importRepository(repository, options, rows !== undefined, workspaceId, repos, program.output)
     for (const note of imported.notes) io.stderr.write(logText`${program.name}: ${mask(note)}\n`)
     const { targets } = imported
 
@@ -845,6 +845,7 @@ function importRepository(
   iterating: boolean,
   workspaceId: string,
   { workspaces, workflows, environments, collections, presets }: CliRepositories,
+  output: RunOutput | undefined,
 ): CliImport {
   const warnings = new WorkspaceRepoImporter(workspaces, collections, workflows, environments, presets).apply(workspaceId, snapshot)
   const notes = warnings.map((warning) => `warning: ${warning}`)
@@ -858,16 +859,17 @@ function importRepository(
     return { notes, targets: [{ kind: "workflow", workflowId: workflow.workflowId }] }
   }
   const chosen = project === undefined ? snapshot.projects : [project]
-  const hasWork = (candidate: WorkspaceSnapshot["projects"][number]): boolean =>
-    planProjectRun(collections.getById(candidate.projectId)!, workflows.listByCollection(workspaceId, candidate.projectId).items).length > 0
-  const runnable = chosen.filter(hasWork)
+  const workflowsToRun = ({ projectId }: WorkspaceSnapshot["projects"][number]): number =>
+    planProjectRun(collections.getById(projectId)!, workflows.listByCollection(workspaceId, projectId).items).length
+  const runnable = chosen.filter((candidate) => workflowsToRun(candidate) > 0)
   notes.push(...chosen.filter((candidate) => !runnable.includes(candidate)).map((candidate) => `skipped project '${candidate.name}': it has no enabled workflows`))
   requireRunnable(runnable, project, iterating)
-  return {
-    notes,
-    targets: runnable.map((candidate) => ({ kind: "project", projectId: candidate.projectId })),
-    ...(project === undefined && !iterating ? { title: snapshot.workspace.name } : {}),
-  }
+  const asTargets = (projects: typeof runnable): CliTarget[] => projects.map(({ projectId }) => ({ kind: "project", projectId }))
+  if (project !== undefined || iterating) return { notes, targets: asTargets(runnable) }
+  const picked = output?.pickProjects?.(options, runnable.map((candidate) => ({ projectId: candidate.projectId, workflows: workflowsToRun(candidate) })))
+  const running = picked === undefined ? runnable : runnable.filter(({ projectId }) => picked.has(projectId))
+  if (running.length < runnable.length) notes.push(`runs ${running.length} of the ${runnable.length} projects`)
+  return { notes, targets: asTargets(running), title: snapshot.workspace.name }
 }
 
 /** A project run needs a project with work in it, and a data-driven one needs exactly one. */
