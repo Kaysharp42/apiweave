@@ -181,7 +181,7 @@ describe("sanitizeExportValue", () => {
     expect(sanitized["queryParams"]).toEqual([{ key: "filter", value: "active" }])
   })
 
-  it("redacts a body leaf by leaf and strips URL userinfo/fragment", () => {
+  it("redacts a body leaf by leaf, strips URL userinfo and withholds a token after #", () => {
     const config = {
       body: "{\"password\":\"secret\",\"phase_code\":\"INI\"}",
       url: "https://user:pass@example.test/a/b#access_token=abc123",
@@ -190,7 +190,7 @@ describe("sanitizeExportValue", () => {
     // The credential leaf is withheld; the rest of the request payload is
     // config and has to survive, or the bundle cannot rebuild the workflow.
     expect(JSON.parse(sanitized["body"] as string)).toEqual({ password: "<SECRET>", phase_code: "INI" })
-    expect(sanitized["url"]).toBe("https://example.test/a/b")
+    expect(sanitized["url"]).toBe("https://example.test/a/b#access_token=<SECRET>")
   })
 
   it("returns an export body with nothing to redact byte-for-byte", () => {
@@ -334,12 +334,12 @@ describe("sanitizeVariablesForExport", () => {
     expect(sanitized["COUNT"]).toBe("42")
   })
 
-  it("strips credentials/fragment from a tokenized URL value but leaves a plain URL untouched", () => {
+  it("strips credentials from a tokenized URL value but leaves a plain URL untouched", () => {
     const sanitized = sanitizeVariablesForExport({
       BASE_URL: "https://user:pass@api.example.com/v1#access_token=abc123",
       PLAIN_URL: "https://api.example.com",
     })
-    expect(sanitized["BASE_URL"]).toBe("https://api.example.com/v1")
+    expect(sanitized["BASE_URL"]).toBe("https://api.example.com/v1#access_token=<SECRET>")
     // No credentials/secrets present — must round-trip byte-for-byte, no reformatting.
     expect(sanitized["PLAIN_URL"]).toBe("https://api.example.com")
   })
@@ -460,6 +460,40 @@ describe("URL redaction regression fixes", () => {
     })
     expect(sanitized["CALLBACK"]).toContain("{{env.BASE_URL}}")
     expect(sanitized["CALLBACK"]).not.toContain("abc1234")
+  })
+})
+
+describe("the #… part of an address in an export", () => {
+  const exported = (url: string): unknown => (sanitizeExportValue({ url }) as { url: unknown }).url
+
+  it("is kept, and an address with nothing to withhold stays as it was typed", () => {
+    for (const url of [
+      "{{env.BASE_URL}}/#/login",
+      "https://App.test#/orders/7?tab=a%20b",
+      "https://app.test/docs#section-2",
+      "https://app.test/cb#access_token={{variables.token}}",
+    ]) {
+      expect(exported(url)).toBe(url)
+    }
+    expect(exported("https://user:pass@app.test/#/login")).toBe("https://app.test/#/login")
+    expect(sanitizeVariablesForExport({ PAGE: "https://app.test/#/login" })).toEqual({ PAGE: "https://app.test/#/login" })
+  })
+
+  it.each([
+    ["a parameter named like a credential", "#access_token=Zq9xKv2m&state=1", "#access_token=<SECRET>&state=1"],
+    ["a password in JSON", '#d={"password":"Zq9xKv2m"}', '#d={"password":"<SECRET>"}'],
+    ["a JWT in a route", "#/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sgn4ture", "#/reset/<SECRET>"],
+    ["a part that does not split into parameters", "#/cb/token=Zq9xKv2m", "#<SECRET>"],
+    ["a name that only an export withholds", "#auth_type=Zq9xKv2m", "#auth_type=<SECRET>"],
+    ["a key that a reference splits", "#sk_live_{{env.x}}Zq9xKv2m", "#<SECRET>"],
+    ["an encoded login", "#to=https%3A%2F%2Fada%3AZq9xKv2m%40app.test", "#<SECRET>"],
+    ["a key that a tab splits", "#/k/sk_li\tve_Zq9xKv2m", "#<SECRET>"],
+  ])("withholds %s", (_form, fragment, shown) => {
+    expect(exported(`https://app.test/a${fragment}`)).toBe(`https://app.test/a${shown}`)
+  })
+
+  it("withholds the rest of a password that holds a #", () => {
+    expect(exported("https://ada:12#Zq9xKv2m@app.test/x")).toBe("https://ada:12#<SECRET>")
   })
 })
 

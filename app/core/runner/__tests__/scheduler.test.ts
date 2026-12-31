@@ -1412,6 +1412,7 @@ describe("RunScheduler", () => {
       const workflowId = workflows.create({
         workspaceId: ws,
         name: "extractor-wf",
+        variables: { page: "https://app.test/a#/orders" },
         nodes: [
           { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
           {
@@ -1453,7 +1454,8 @@ describe("RunScheduler", () => {
       // Secret-looking keys are redacted and resolved secret values were masked
       // before storage; ordinary extracted values are kept — the runs_get
       // opt-in exposes exactly this stored set, still masked.
-      expect(completedRun?.variables).toMatchObject({ api_key: "<SECRET>", sessionId: "x7Q9aB3c" })
+      // A file keeps the `#…` part of an address; what a run stores of a variable does not.
+      expect(completedRun?.variables).toMatchObject({ api_key: "<SECRET>", sessionId: "x7Q9aB3c", page: "https://app.test/a" })
       expect(JSON.stringify(completedRun?.variables)).not.toContain("super-secret-value-xyz")
       expect(completedRun?.results.find((result) => result.nodeId === "http_1")?.extractorOutcomes).toEqual([
         {

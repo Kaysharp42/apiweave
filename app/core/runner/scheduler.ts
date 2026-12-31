@@ -26,7 +26,7 @@ import { SafeHttp } from "./safe_http"
 import { safeErrorClass } from "./stored_error"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { downstreamOf, maskedVariablesRead, resumeEntries, seedResults, seedVariables, withBrowserChainStart, type ResumeSeed } from "./resume"
-import { extractSecretRefsFromString, redactUrlForRunHistory, sanitizeVariablesForExport } from "../services/secret_utils"
+import { extractSecretRefsFromString, redactUrlForRunHistory, sanitizeVariablesWithoutFragments } from "../services/secret_utils"
 import { createSecretMasker } from "./secret_masker"
 import { ExecutorOutputShape, maskOwn, ProgressEventShape } from "./run_mask"
 import type { OAuthTokenCache } from "./oauth"
@@ -815,7 +815,7 @@ export class RunScheduler {
         if (existing) {
           this.deps.runs.updateExecutionEvidence(runId, {
             results: existing.results,
-            extractedVariables: sanitizeVariablesForExport(existing.variables),
+            extractedVariables: sanitizeVariablesWithoutFragments(existing.variables),
             failedNodes: existing.failedNodes ?? [],
             failureMessage: "Workflow execution failed",
           })
@@ -1284,7 +1284,7 @@ function sanitizeFinalVariables(output: Awaited<ReturnType<WorkflowExecutor["exe
   // opt-in reads back exactly this stored set, masked the same way. The failure
   // path below cannot reach this with a resolved secret — it re-stores the
   // caller-supplied starting variables (nothing mid-run writes that column).
-  return sanitizeVariablesForExport(output.extractedVariables as Record<string, JsonValue>)
+  return sanitizeVariablesWithoutFragments(output.extractedVariables as Record<string, JsonValue>)
 }
 
 function safeFailureMessage(failedNodes: readonly string[]): string | null {

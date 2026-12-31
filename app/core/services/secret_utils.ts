@@ -9,7 +9,7 @@
  */
 
 import type { JsonValue } from "@shared/types/JsonValue"
-import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isDigitTokenCount, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, isTokenCount, REF_SPAN_RE } from "@shared/credentials/credentials"
+import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isDigitTokenCount, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, isTokenCount, REF_SPAN_RE, runWithReferences } from "@shared/credentials/credentials"
 import { findMarkedPlaces, hideFragment, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
@@ -26,10 +26,12 @@ export const SECRET_PLACEHOLDER = "<SECRET>"
  * - `agent-read` — a read crossing the local MCP bridge. Keep the shape intact
  *   (redacted values in place, not missing keys) so an agent can diff what it
  *   wrote against what was stored.
- * - `export-before-counts` — `export` as it was while counts of tokens were
- *   withheld. Only to recognise what was written then.
+ * - `export-before-fragments` — `export` as it was while the `#…` part of an
+ *   address was dropped. Only to recognise what was written then.
+ * - `export-before-counts` — `export` as it was before that, while counts of
+ *   tokens were withheld too. Only to recognise what was written then.
  */
-export type SanitizeMode = "export" | "agent-read" | "export-before-counts"
+export type SanitizeMode = "export" | "agent-read" | "export-before-fragments" | "export-before-counts"
 
 /**
  * Value-level secret heuristic. Used by
@@ -300,22 +302,34 @@ export function scriptSecretNames(source: string): string[] {
  * secrets from URL-shaped strings.
  */
 export function sanitizeVariablesForExport(data: Record<string, JsonValue>): Record<string, JsonValue> {
-  return mapForbiddenKeyFilteredEntries(data, (key, value) => sanitizeExportVariableValue(value, key))
+  return sanitizeVariables(data, true)
+}
+
+/**
+ * {@link sanitizeVariablesForExport} with the `#…` part of an address dropped:
+ * what run history stores, and what a file held before that part was kept.
+ */
+export function sanitizeVariablesWithoutFragments(data: Record<string, JsonValue>): Record<string, JsonValue> {
+  return sanitizeVariables(data, false)
+}
+
+function sanitizeVariables(data: Record<string, JsonValue>, keepsFragments: boolean): Record<string, JsonValue> {
+  return mapForbiddenKeyFilteredEntries(data, (key, value) => sanitizeExportVariableValue(value, key, keepsFragments))
 }
 
 /** One variable value: refs survive, secret-named keys and secret-shaped values are redacted. */
-function sanitizeExportVariableValue(value: JsonValue, key: string | null): JsonValue {
+function sanitizeExportVariableValue(value: JsonValue, key: string | null, keepsFragments: boolean): JsonValue {
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeExportVariableValue(item, null))
+    return value.map((item) => sanitizeExportVariableValue(item, null, keepsFragments))
   }
   if (isRecord(value)) {
     return mapForbiddenKeyFilteredEntries(value, (nestedKey, nestedValue) =>
-      sanitizeExportVariableValue(nestedValue, nestedKey))
+      sanitizeExportVariableValue(nestedValue, nestedKey, keepsFragments))
   }
   if (typeof value !== "string") {
     return value
   }
-  return sanitizeExportVariableString(value, key)
+  return sanitizeExportVariableString(value, key, keepsFragments)
 }
 
 /**
@@ -337,8 +351,8 @@ function isLiteralSecretKeyUrl(value: string, key: string | null): boolean {
   return key !== null && isSecretKey(key) && !isCredentialFreeReference(value)
 }
 
-function sanitizeExportVariableString(value: string, key: string | null): JsonValue {
-  // URL-shaped: strip embedded credentials/fragment surgically rather than
+function sanitizeExportVariableString(value: string, key: string | null, keepsFragments: boolean): JsonValue {
+  // URL-shaped: strip embedded credentials surgically rather than
   // nuking the whole value — a URL commonly contains "token"-ish substrings
   // (e.g. an `access_token` fragment key) that aren't the full secret. A
   // base-reference template (`{{env.BASE_URL}}/login?password=...`) is a URL
@@ -350,7 +364,7 @@ function sanitizeExportVariableString(value: string, key: string | null): JsonVa
     if (isLiteralSecretKeyUrl(value, key)) {
       return SECRET_PLACEHOLDER
     }
-    return sanitizeUrlForExport(value)
+    return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, isSecretKey, "", keepsFragments)
   }
   // A `{{...}}` indirection is a reference, not the secret, so it must be
   // checked before the key-name heuristic: `{{variables.token}}` under a key
@@ -565,10 +579,11 @@ function sanitizeBodyForAgentRead(body: string): string {
  * {@link sanitizeUrlWithReferences}). A value that does not parse as a URL is
  * withheld whole only when it carries credential material.
  *
- * Applied to every field named `url` in an export, and to a browser step's
- * address-valued evidence in an agent read (`run_evidence.ts`). An agent read of
- * a `url` field marks what this drops, and reads the fragment instead.
- * `keepsCounts` leaves the digits of a token count in the query.
+ * Applied to a browser step's address-valued evidence in an agent read
+ * (`run_evidence.ts`). A file that leaves the app keeps the `#…` part instead
+ * ({@link sanitizeUrlWithReferences}), as an agent read of a `url` field does,
+ * which marks what this drops. `keepsCounts` leaves the digits of a token count
+ * in the query.
  */
 export function sanitizeUrlForExport(value: string, keepsCounts = false): string {
   return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, keepsCounts ? isSecretParameter : isSecretKey)
@@ -589,12 +604,17 @@ export function sanitizeUrlForExport(value: string, keepsCounts = false): string
  * A scheme-less template base (`{{env.BASE_URL}}/login?password=...`) is parsed
  * behind a throwaway `http://` scheme and that prefix is stripped again, so a
  * literal credential in a templated URL is redacted instead of preserved whole.
+ *
+ * `keepsFragment` is for a file: the `#…` part is judged by itself
+ * ({@link exportFragment}), and the address before it as without one. A marked
+ * copy (`removed`) always keeps it.
  */
 export function sanitizeUrlWithReferences(
   value: string,
   blank: string,
   isSensitiveKey: (key: string, value: string) => boolean,
   removed = "",
+  keepsFragment = false,
 ): string {
   // A marked copy is read and saved again: a route such as `#/login` has to survive it.
   const hash = removed === "" ? -1 : value.indexOf("#")
@@ -609,16 +629,49 @@ export function sanitizeUrlWithReferences(
   }
   const { url, syntheticScheme } = parsed
 
+  const cut = keepsFragment ? tokenized.indexOf("#") : -1
+  // So that dropping it does not count as a change: an address with nothing to withhold stays as typed.
+  if (cut >= 0) url.hash = ""
   const componentsChanged = redactUrlComponents(url, removed, restore)
   const queryChanged = redactUrlQueryParams(url, blank, isSensitiveKey, restore)
-  if (!componentsChanged && !queryChanged) {
-    return value
+  const typed = restore(cut < 0 ? tokenized : tokenized.slice(0, cut))
+  let address = typed
+  if (componentsChanged || queryChanged) {
+    const serialized = url.toString()
+    address = restore(syntheticScheme !== "" && serialized.startsWith(syntheticScheme)
+      ? serialized.slice(syntheticScheme.length)
+      : serialized)
   }
-  const serialized = url.toString()
-  const withoutSynthetic = syntheticScheme !== "" && serialized.startsWith(syntheticScheme)
-    ? serialized.slice(syntheticScheme.length)
-    : serialized
-  return restore(withoutSynthetic)
+  return cut < 0 ? address : address + exportFragment(typed, restore(tokenized.slice(cut)), isSensitiveKey)
+}
+
+/** One `name=value` of a `#…` part. */
+const FRAGMENT_PARAMETER_RE = new RegExp(`([?&#])([^=&#?]+)=(?=[^&#])(${runWithReferences("&#")})`, "g")
+
+/** `text` as a server would read it: `+` and `%XX` decoded, whatever else is around them. */
+function percentDecoded(text: string): string {
+  return text.replace(/\+/g, " ").replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+}
+
+/**
+ * The `#…` part of an address as a file holds it: what a copy made to be read
+ * shows of it, with `<SECRET>` for each credential. A file also withholds what
+ * the rest of an export does: a value under a secret-like parameter name, and a
+ * token that a reference splits. A credential that shows only once the part is
+ * percent-decoded takes the whole part.
+ */
+function exportFragment(address: string, fragment: string, isSensitiveKey: (key: string, value: string) => boolean): string {
+  const read = (text: string) => hideWorkflowCredentials(text, SECRET_PLACEHOLDER, "url") as string
+  const shown = read(hideFragment(address, fragment, SECRET_PLACEHOLDER))
+  const whole = `#${SECRET_PLACEHOLDER}`
+  // A URL parser drops tabs and line breaks, so they must not split a credential either.
+  const decoded = percentDecoded(fragment.replace(/[\t\n\r]/g, ""))
+  if (decoded !== fragment && read(`?${decoded.slice(1)}`) !== `?${percentDecoded(shown).slice(1)}`) return whole
+  const named = shown.replace(FRAGMENT_PARAMETER_RE, (all, separator: string, name: string, value: string) =>
+    value === SECRET_PLACEHOLDER || isCredentialFreeReference(value) || !isSensitiveKey(percentDecoded(name), value)
+      ? all
+      : `${separator}${name}=${SECRET_PLACEHOLDER}`)
+  return containsCredentialMaterial(named) ? whole : named
 }
 
 /** Swap `{{...}}` reference spans for per-call tokens a `URL` round-trip won't mangle. */
@@ -661,8 +714,8 @@ function parseTokenizedUrl(
 
 /**
  * Strip userinfo, fragment and any credential-looking path segment, putting
- * `mark` where a login or a segment was; a marked copy brings no fragment here,
- * and keeps a login made of references only.
+ * `mark` where a login or a segment was; a marked copy and a file bring no
+ * fragment here, and a marked copy keeps a login made of references only.
  * Returns whether it changed anything.
  */
 function redactUrlComponents(url: URL, mark: string, restore: (text: string) => string): boolean {
@@ -754,6 +807,15 @@ export function sanitizeExportValue(data: JsonValue): JsonValue {
 }
 
 /**
+ * {@link sanitizeExportValue} as it was before the `#…` part of an address was
+ * kept. A workspace repository may still hold files written that way, and an
+ * import must see that they are the stored value withheld, not a change to it.
+ */
+export function sanitizeExportValueBeforeFragments(data: JsonValue): JsonValue {
+  return sanitizeValue(data, "export-before-fragments")
+}
+
+/**
  * {@link sanitizeExportValue} as it was before counts of tokens were kept. A
  * workspace repository may still hold files written that way, and an import
  * must see that they are the stored value withheld, not a change to it.
@@ -817,7 +879,7 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // so it cannot ride an export bundle.
   extractors: (value) => (isRecord(value) ? sanitizeExtractorValues(value, SECRET_PLACEHOLDER) : undefined),
   url: (value, mode) => typeof value === "string"
-    ? sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, mode === "export-before-counts" ? isSecretKey : isSecretParameter, removedMark(mode))
+    ? sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, mode === "export-before-counts" ? isSecretKey : isSecretParameter, removedMark(mode), mode === "export")
     : undefined,
   // Export redacts a body leaf-by-leaf rather than flattening it to the
   // placeholder. A body is workflow config, and the bundle it lands in is what
@@ -828,7 +890,7 @@ const FIELD_SANITIZERS: Readonly<Record<string, (value: JsonValue, mode: Sanitiz
   // predicates decide what a body may carry as decide every other field.
   body: (value, mode) => {
     if (typeof value !== "string" || value.trim().length === 0) return undefined
-    return mode === "agent-read" ? sanitizeBodyForAgentRead(value) : redactBodyLeaves(value, SECRET_PLACEHOLDER, mode === "export")
+    return mode === "agent-read" ? sanitizeBodyForAgentRead(value) : redactBodyLeaves(value, SECRET_PLACEHOLDER, mode !== "export-before-counts")
   },
   // A GraphQL request's variables are JSON text, redacted the way a body is.
   graphql: (value, mode) => {
