@@ -1,5 +1,6 @@
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ScheduleTiming } from "@shared/types/ScheduleTiming";
+import { appName } from "@shared/utils/appName";
 
 const WEEKDAYS = [
   "Sunday",
@@ -69,7 +70,7 @@ export function missedText(missed: ProjectSchedule["missed"]): string | null {
   if (missed === null) return null;
   const at = dayTimeText(new Date(missed.at));
   if (missed.reason === "closed") {
-    return `Missed on ${at}: APIWeave was not running.`;
+    return `Missed on ${at}: ${appName()} was not running.`;
   }
   if (missed.reason === "running") {
     return `Missed on ${at}: the last run was still going.`;

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { SCHEDULE_SAVE_CONFLICT_MESSAGE } from "@shared/constants/schedule";
+import { appName } from "@shared/utils/appName";
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ProjectScheduleSave } from "@shared/types/ProjectScheduleSave";
 import type { ScheduleTiming } from "@shared/types/ScheduleTiming";
@@ -126,7 +127,7 @@ function ScheduleDialogFooter({
         ) : (
           error !== null && <p>Save is off until the list is read.</p>
         )}
-        {trayOff && <p>Runs only while APIWeave is open.</p>}
+        {trayOff && <p>Runs only while {appName()} is open.</p>}
       </div>
       <Button variant="ghost" onClick={onClose} disabled={saving}>
         Cancel

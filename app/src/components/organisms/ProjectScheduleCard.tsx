@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { appName } from "@shared/utils/appName";
 import { Button } from "../atoms/Button";
 import { Toggle } from "../atoms/Toggle";
 import { ActionMenu } from "../molecules/ActionMenu";
@@ -115,7 +116,7 @@ export function ProjectScheduleCard({
   const trayLine =
     tray?.off === true ? (
       <p className="text-xs text-text-secondary">
-        Runs only while APIWeave is open.{" "}
+        Runs only while {appName()} is open.{" "}
         {tray.link && (
           <Link className="text-primary underline underline-offset-2" to={backgroundHref}>
             Keep it in the tray
