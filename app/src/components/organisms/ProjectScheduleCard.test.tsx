@@ -1,5 +1,5 @@
 import "../../__tests__/setup";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,7 @@ const schedule = (over: Partial<ProjectSchedule> = {}): ProjectSchedule => ({
 });
 
 let getSchedule: ReturnType<typeof vi.fn>;
+let previewSchedule: ReturnType<typeof vi.fn>;
 let saveSchedule: ReturnType<typeof vi.fn>;
 let removeSchedule: ReturnType<typeof vi.fn>;
 let getBackground: ReturnType<typeof vi.fn>;
@@ -36,7 +37,7 @@ let getBackground: ReturnType<typeof vi.fn>;
 function installBridge() {
   vi.stubGlobal("__APIWEAVE_SCHEDULE__", {
     get: getSchedule,
-    preview: vi.fn(),
+    preview: previewSchedule,
     save: saveSchedule,
     remove: removeSchedule,
     onOpen: () => () => undefined,
@@ -53,8 +54,10 @@ function card(
       <ProjectScheduleCard
         workspaceId="ws-1"
         projectId="p-1"
+        projectName="Checkout API"
         environments={environments}
         environmentsLoaded={environmentsLoaded}
+        defaultEnvironmentId="env-1"
         backgroundHref="/personal/ws/settings/background"
       />
     </MemoryRouter>
@@ -72,6 +75,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2027, 0, 4, 7, 0));
   getSchedule = vi.fn().mockResolvedValue(null);
+  previewSchedule = vi.fn().mockResolvedValue([]);
   saveSchedule = vi.fn().mockImplementation(async (input) => schedule(input));
   removeSchedule = vi.fn().mockResolvedValue(undefined);
   getBackground = vi.fn().mockResolvedValue({ closeToTray: true, openAtLogin: false });
@@ -170,8 +174,9 @@ describe("ProjectScheduleCard", () => {
     expect(await screen.findByText("Its environment was deleted. Choose another one.")).toBeInTheDocument();
   });
 
-  it("switching on asks to open the dialog and sends nothing", async () => {
+  it("switching on opens the dialog and sends nothing", async () => {
     getSchedule.mockResolvedValue(schedule({ enabled: false, nextAt: null }));
+    getBackground.mockResolvedValue({ closeToTray: false, openAtLogin: false });
     const user = userEvent.setup();
     renderCard();
     await screen.findByText("Off", { selector: "p" });
@@ -179,6 +184,60 @@ describe("ProjectScheduleCard", () => {
     await user.click(screen.getByRole("switch", { name: "On" }));
     expect(saveSchedule).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Change…" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText('Schedule "Checkout API"')).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Runs only while APIWeave is open.")).toBeInTheDocument();
+    expect(previewSchedule).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      projectId: "p-1",
+      environmentId: "env-1",
+    });
+  });
+
+  it("returns focus to the switch after the first save replaces the button that opened the dialog", async () => {
+    getSchedule.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderCard();
+    await screen.findByText("This project runs only when you start it.");
+
+    await user.click(screen.getByRole("button", { name: "Schedule…" }));
+    await screen.findByText("These workflows send no secrets.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "On" })).toHaveFocus());
+  });
+
+  it("returns focus to the Change button that opened the dialog after a save", async () => {
+    getSchedule.mockResolvedValue(schedule());
+    const user = userEvent.setup();
+    renderCard();
+    await screen.findByText("Every weekday at 08:00 · Staging");
+
+    const change = screen.getByRole("button", { name: "Change…" });
+    await user.click(change);
+    await screen.findByText("These workflows send no secrets.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(change).toHaveFocus());
+  });
+
+  it("keeps the fields the person is filling in when a newer schedule read arrives", async () => {
+    getSchedule.mockResolvedValue(schedule());
+    const user = userEvent.setup();
+    renderCard();
+    await screen.findByText("Every weekday at 08:00 · Staging");
+    await user.click(screen.getByRole("button", { name: "Change…" }));
+    await screen.findByText("These workflows send no secrets.");
+
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:30" } });
+    getSchedule.mockResolvedValue(
+      schedule({ timing: { every: "weekday", hour: 7, minute: 0 } }),
+    );
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(getSchedule).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("Time")).toHaveValue("09:30");
   });
 
   it("turns off at once with enabled false and an empty shown list", async () => {

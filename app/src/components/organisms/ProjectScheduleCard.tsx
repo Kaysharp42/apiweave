@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -8,16 +8,20 @@ import { ActionMenu } from "../molecules/ActionMenu";
 import { Card } from "../molecules/Card";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { Notice } from "../molecules/Notice";
+import { ProjectScheduleDialog } from "./ProjectScheduleDialog";
 import { useProjectSchedule } from "../../hooks/useProjectSchedule";
 import { desktop } from "../../utils/apiweaveClient";
 import { missedText, nextText, timingText } from "../../utils/scheduleText";
+import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ScopedEnvironment } from "../../types";
 
 interface ProjectScheduleCardProps {
   readonly workspaceId: string;
   readonly projectId: string;
+  readonly projectName: string;
   readonly environments: readonly ScopedEnvironment[];
   readonly environmentsLoaded: boolean;
+  readonly defaultEnvironmentId: string | null;
   readonly backgroundHref: string;
 }
 
@@ -29,14 +33,39 @@ function errorMessage(error: unknown, fallback: string): string {
 export function ProjectScheduleCard({
   workspaceId,
   projectId,
+  projectName,
   environments,
   environmentsLoaded,
+  defaultEnvironmentId,
   backgroundHref,
 }: ProjectScheduleCardProps) {
   const { schedule, loaded, save, remove } = useProjectSchedule(workspaceId, projectId);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialog, setDialog] = useState<{ enabled: boolean; schedule: ProjectSchedule | null } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [tray, setTray] = useState<{ off: boolean; link: boolean } | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const switchArea = useRef<HTMLDivElement | null>(null);
+  const focusTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => {
+    if (focusTimer.current !== undefined) window.clearTimeout(focusTimer.current);
+  }, []);
+
+  const openDialog = (enabled: boolean, from?: HTMLElement | null) => {
+    opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setDialog({ enabled, schedule });
+  };
+
+  const savedDialog = () => {
+    setDialog(null);
+    const target = opener.current;
+    if (focusTimer.current !== undefined) window.clearTimeout(focusTimer.current);
+    // After the modal's own focus return, and after a first save replaces the opener with the switch.
+    focusTimer.current = window.setTimeout(() => {
+      const element = target?.isConnected ? target : switchArea.current?.querySelector<HTMLElement>('input[role="switch"]');
+      element?.focus({ preventScroll: true });
+    }, 250);
+  };
 
   useEffect(() => {
     if (!loaded) return;
@@ -95,6 +124,15 @@ export function ProjectScheduleCard({
       </p>
     ) : null;
 
+  const dialogElement = dialog === null ? null : (
+    <ProjectScheduleDialog
+      workspaceId={workspaceId} projectId={projectId} projectName={projectName}
+      environments={environments} defaultEnvironmentId={defaultEnvironmentId}
+      schedule={dialog.schedule} enabled={dialog.enabled} trayOff={tray?.off === true}
+      onSave={save} onSaved={savedDialog} onClose={() => setDialog(null)}
+    />
+  );
+
   if (schedule === null) {
     return (
       <Card title="Schedule">
@@ -105,13 +143,14 @@ export function ProjectScheduleCard({
               variant="secondary"
               size="sm"
               aria-haspopup="dialog"
-              aria-expanded={dialogOpen}
-              onClick={() => setDialogOpen(true)}
+              aria-expanded={dialog !== null}
+              onClick={(event) => openDialog(true, event.currentTarget)}
             >
               Schedule…
             </Button>
           </div>
         </div>
+        {dialogElement}
       </Card>
     );
   }
@@ -138,12 +177,12 @@ export function ProjectScheduleCard({
             <p className="text-body text-text-primary">{timing}</p>
             <p className="text-xs text-text-secondary">{next}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div ref={switchArea} className="flex flex-wrap items-center gap-2">
             <Toggle
               label="On"
               checked={schedule.enabled}
               onChange={(event) => {
-                if (event.target.checked) setDialogOpen(true);
+                if (event.target.checked) openDialog(true, event.target);
                 else void switchOff();
               }}
             />
@@ -151,8 +190,8 @@ export function ProjectScheduleCard({
               variant="secondary"
               size="sm"
               aria-haspopup="dialog"
-              aria-expanded={dialogOpen}
-              onClick={() => setDialogOpen(true)}
+              aria-expanded={dialog !== null}
+              onClick={(event) => openDialog(schedule.enabled, event.currentTarget)}
             >
               Change…
             </Button>
@@ -182,6 +221,7 @@ export function ProjectScheduleCard({
         confirmLabel="Remove"
         intent="warning"
       />
+      {dialogElement}
     </Card>
   );
 }

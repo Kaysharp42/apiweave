@@ -348,8 +348,10 @@ export function WorkspaceProjectPage() {
         <ProjectScheduleCard
           workspaceId={wsId}
           projectId={projectId ?? ""}
+          projectName={project.name}
           environments={projectRun.environments}
           environmentsLoaded={environmentsLoaded}
+          defaultEnvironmentId={projectRun.environmentId === NO_ENVIRONMENT ? null : projectRun.environmentId}
           backgroundHref={`/${orgSlugValue}/${wsSlugValue}/settings/background`}
         />
 
