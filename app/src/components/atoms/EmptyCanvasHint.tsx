@@ -16,7 +16,7 @@ export function EmptyCanvasHint() {
           Nothing here yet
         </p>
         <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-          Drag a node in from{" "}
+          Add a step with the plus on the line or from{" "}
           <span className="font-medium text-text-secondary">
             Add nodes
           </span>
@@ -30,5 +30,3 @@ export function EmptyCanvasHint() {
     </div>
   );
 }
-
-export default EmptyCanvasHint;

@@ -16,9 +16,29 @@ export function canStandOnLine(type: string): boolean {
   return !NOT_ON_A_LINE.has(type);
 }
 
+/**
+ * The one line of a workflow that has no step yet, Start to End: where a step
+ * added without naming a place goes.
+ */
+export function onlyLine(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]): string | null {
+  const steps = nodes.filter((node) => node.type !== "note" && node.type !== "group");
+  const [edge] = edges;
+  const typeOf = (id: string) => steps.find((node) => node.id === id)?.type;
+  const isNew = steps.length === 2 && edges.length === 1;
+  return isNew && typeOf(edge!.source) === "start" && typeOf(edge!.target) === "end" ? edge!.id : null;
+}
+
 const SIZE = { width: NODE_FALLBACK_WIDTH, height: NODE_FALLBACK_HEIGHT };
 
-const middle = (box: StepBox) => box.y + box.height / 2;
+/**
+ * The top that puts the new step's middle at the mean of the ends' middles, so
+ * the line stays straight. A closed step is lower than the room kept for it, so
+ * it is centred as high as its neighbours are, not as the room is.
+ */
+function levelWith(...ends: StepBox[]): number {
+  const height = Math.min(SIZE.height, ...ends.map((end) => end.height));
+  return ends.reduce((sum, end) => sum + end.y + end.height / 2, 0) / ends.length - height / 2;
+}
 
 /**
  * Where the new step goes between the boxes `from` and `to`, and what has to
@@ -28,16 +48,16 @@ function gapBetween(boxes: readonly StepBox[], from: StepBox | undefined, to: St
   const need = SIZE.width + 2 * RANK_GAP;
   if (!from) {
     const by = SIZE.width + RANK_GAP;
-    return { x: to!.x, y: middle(to!) - SIZE.height / 2, moved: pushRight(boxes, to!.id, by), by };
+    return { x: to!.x, y: levelWith(to!), moved: pushRight(boxes, to!.id, by), by };
   }
   const right = from.x + from.width;
   if (!to || to.x < right) {
-    return { x: right + RANK_GAP, y: middle(from) - SIZE.height / 2, moved: new Set<string>(), by: 0 };
+    return { x: right + RANK_GAP, y: levelWith(from), moved: new Set<string>(), by: 0 };
   }
   const by = Math.max(0, need - (to.x - right));
   return {
     x: right + (to.x + by - right - SIZE.width) / 2,
-    y: (middle(from) + middle(to)) / 2 - SIZE.height / 2,
+    y: levelWith(from, to),
     moved: by > 0 ? pushRight(boxes, to.id, by) : new Set<string>(),
     by,
   };

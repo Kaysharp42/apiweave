@@ -3,7 +3,7 @@ import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
 import { absoluteNodePosition, isFrameNode, nodesById, sizeWithFrames } from "./canvasGroups";
-import { insertOnEdge } from "./insertOnEdge";
+import { insertOnEdge, onlyLine } from "./insertOnEdge";
 import { standClear } from "./stepPlacement";
 
 function step(id: string, x: number, y: number, extra: Partial<CanvasNode> & { config?: object } = {}): CanvasNode {
@@ -64,25 +64,25 @@ const cases: Record<string, Case> = {
   "Start to End in a new workflow": {
     nodes: newWorkflow,
     edges: [line("s", "e")],
-    at: { x: 370, y: 78.5 },
+    at: { x: 370, y: 100 },
     moved: { e: [740, 100] },
     lines: plain,
   },
   "enough room, so nothing moves": {
     nodes: apart(step("b", 800, 0)),
     edges: [line("a", "b")],
-    at: { x: 385, y: -21.5 },
+    at: { x: 385, y: 0 },
   },
   "too little room, so the row behind moves as one": {
     nodes: [...apart(step("b", 340, 0)), step("c", 680, 0), step("other", 340, 300)],
     edges: [line("a", "b"), line("b", "c")],
-    at: { x: 340, y: -21.5 },
+    at: { x: 340, y: 0 },
     moved: { b: [710, 0], c: [1050, 0] },
   },
   "the target begins a new row": {
     nodes: apart(step("b", 0, 300)),
     edges: [line("a", "b")],
-    at: { x: 340, y: -21.5 },
+    at: { x: 340, y: 0 },
   },
   "a third step under the line": {
     nodes: [...apart(step("b", 800, 0)), step("c", 400, 0)],
@@ -92,7 +92,7 @@ const cases: Record<string, Case> = {
   "the Fail line of an assertion": {
     nodes: [step("a", 0, 0, { type: "assertion" }), step("b", 800, 0)],
     edges: [line("a", "b", { sourceHandle: "fail", label: "Fail" })],
-    at: { x: 385, y: -21.5 },
+    at: { x: 385, y: 0 },
     lines: [
       ["a", "fail", "new", "Fail"],
       ["new", null, "b", undefined],
@@ -102,7 +102,7 @@ const cases: Record<string, Case> = {
     nodes: newWorkflow,
     edges: [line("s", "e")],
     node: added("assertion"),
-    at: { x: 370, y: 78.5 },
+    at: { x: 370, y: 100 },
     moved: { e: [740, 100] },
     lines: [
       ["s", null, "new", undefined],
@@ -113,7 +113,7 @@ const cases: Record<string, Case> = {
     nodes: apart(step("b", 800, 0)),
     edges: [line("a", "b")],
     node: added("sse"),
-    at: { x: 385, y: -21.5 },
+    at: { x: 385, y: 0 },
     lines: [
       ["a", null, "new", undefined],
       ["new", "complete", "b", undefined],
@@ -123,7 +123,7 @@ const cases: Record<string, Case> = {
     nodes: apart(step("b", 800, 0)),
     edges: [line("a", "b", { targetHandle: "in" })],
     node: added("grpc", { callType: "server-streaming" }),
-    at: { x: 385, y: -21.5 },
+    at: { x: 385, y: 0 },
     lines: [
       ["a", null, "new", undefined],
       ["new", "complete", "b", undefined],
@@ -139,9 +139,9 @@ const cases: Record<string, Case> = {
     ],
     edges: [line("a", "b")],
     into: "f",
-    at: { x: 368, y: 28 },
+    at: { x: 368, y: 40 },
     moved: { b: [738, 40], beside: [1066, 20] },
-    grown: { f: [1016, 176] },
+    grown: { f: [1016, 188] },
   },
   "a frame that grows down pushes what is below it": {
     nodes: [
@@ -173,22 +173,22 @@ const cases: Record<string, Case> = {
     edges: [line("a", "b")],
     layout: "map",
     into: "f",
-    at: { x: 368, y: 38.5 },
-    grown: { f: [676, 200] },
+    at: { x: 368, y: 60 },
+    grown: { f: [676, 208] },
   },
   "in the Map it joins the chapter of the target when the source has none": {
     nodes: [frame("f", 500, 0, 400, 200), step("a", 0, 0), step("b", 28, 60, { parentId: "f" })],
     edges: [line("a", "b")],
     layout: "map",
     into: "f",
-    at: { x: 28, y: 38.5 },
+    at: { x: 28, y: 60 },
     moved: { b: [398, 60] },
-    grown: { f: [676, 200] },
+    grown: { f: [676, 208] },
   },
   "a note covers what it likes": {
     nodes: [...apart(step("b", 800, 0)), step("n", 385, 0, { type: "note" })],
     edges: [line("a", "b")],
-    at: { x: 385, y: -21.5 },
+    at: { x: 385, y: 0 },
   },
 };
 
@@ -280,6 +280,21 @@ describe("insertOnEdge", () => {
     ["nor can an End", "s>e", added("end")],
   ])("does nothing when %s", (_name, id, node) => {
     expect(insertOnEdge(newWorkflow, [line("s", "e")], id, node, "rows")).toBeNull();
+  });
+});
+
+describe("onlyLine", () => {
+  const more = [...newWorkflow, step("a", 300, 300)];
+  const framed = [...newWorkflow, step("n", 0, 300, { type: "note" }), frame("f", 0, 300, 400, 200)];
+  it.each([
+    ["a new workflow", newWorkflow, [line("s", "e")], "s>e"],
+    ["notes and frames do not count", framed, [line("s", "e")], "s>e"],
+    ["a step waits to be connected", more, [line("s", "e")], null],
+    ["Start and End are not connected", newWorkflow, [], null],
+    ["the line runs the wrong way", newWorkflow, [line("e", "s")], null],
+    ["there is a step on the line", more, [line("s", "a"), line("a", "e")], null],
+  ])("%s", (_name, nodes, edges, id) => {
+    expect(onlyLine(nodes, edges)).toBe(id);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   filterNodeSections,
   useNodePaletteSections,
 } from "../../hooks/useNodePaletteSections";
+import { canStandOnLine } from "../../utils/insertOnEdge";
 import type {
   CanvasNodeContextMenuProps,
   CanvasNodeMenuListProps,
@@ -175,6 +176,7 @@ export function CanvasNodeContextMenu({
   x,
   y,
   workspaceId,
+  onLine = false,
   onSelect,
   onClose,
   onCloseChapters,
@@ -215,10 +217,14 @@ export function CanvasNodeContextMenu({
   );
 
   const sections = useNodePaletteSections(workspaceId);
-  const visibleSections = useMemo(
-    () => rankNodeSections(filterNodeSections(sections, query), query),
-    [sections, query],
-  );
+  const visibleSections = useMemo(() => {
+    const offered = onLine
+      ? sections
+          .map((section) => ({ ...section, nodes: section.nodes.filter((node) => canStandOnLine(node.type)) }))
+          .filter((section) => section.nodes.length > 0)
+      : sections;
+    return rankNodeSections(filterNodeSections(offered, query), query);
+  }, [sections, query, onLine]);
   // One flat ordering so the arrow keys walk across section boundaries.
   const rows = useMemo(
     () => visibleSections.flatMap((section) => section.nodes),
@@ -267,7 +273,7 @@ export function CanvasNodeContextMenu({
     <div
       ref={containerRef}
       role="menu"
-      aria-label="Add node to canvas"
+      aria-label={onLine ? "Add a step on this line" : "Add node to canvas"}
       onKeyDown={onKeyDown}
       style={{
         left: placement.left,
