@@ -292,14 +292,14 @@ It recognises names and a few shapes, not every credential. A value under anothe
 
 ## Version History
 
-Undo covers the edits on the canvas since it opened. **Version history**, the clock-with-arrow button on the toolbar, goes further back and covers changes that did not come from the canvas: a bad auto-save, an agent's edit over MCP, an import into the workflow.
+Undo covers the edits on the canvas since it opened. **Version history**, the clock-with-arrow button on the toolbar, goes further back and covers changes that did not come from the canvas: a bad auto-save, an agent's edit over MCP, an import into the workflow, or a response-time check added on Home.
 
 ![The Version history dialog showing a version's Restore preview with its node changes](https://apiweave.app/media/screens/canvas-version-history.webp)
 
-Each version is the workflow as it was just **before** a change replaced it, labelled with that change: *Before canvas edits*, *Before agent Claude Code*, *Before import*, *Before restore*. A version is kept:
+Each version is the workflow as it was just **before** a change replaced it, labelled with that change: *Before canvas edits*, *Before Home*, *Before agent Claude Code*, *Before import*, *Before restore*. A version is kept:
 
 - while you edit on the canvas, at most once every 10 minutes, because auto-save runs every 700 ms and a version per save would bury the useful ones;
-- always before an agent, an import or a restore changes the workflow, and before the first canvas save after one of those;
+- always before an agent, an import, a restore or a Home check changes the workflow, and before the first canvas save after one of those;
 - never twice in a row with the same content, and never for a save that changes nothing: an unchanged save creates no version, moves no revision and notifies no other reader, so an agent's next edit is not refused as stale.
 
 Each workflow keeps its newest 50 versions, none older than 90 days. Versions are deleted with their workflow.

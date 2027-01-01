@@ -107,6 +107,7 @@ export type { RunOperationsState } from "./RunOperationsState";
 export type { RunOperationsFilter } from "./RunOperationsFilter";
 export type { RunOperationsFilterCounts } from "./RunOperationsFilterCounts";
 export type { RunOperationsTableProps } from "./RunOperationsTableProps";
+export type { ResponseTimeCheckDialogProps } from "./ResponseTimeCheckDialogProps";
 export type { RunLatencySparklineProps } from "./RunLatencySparklineProps";
 export type { RunMarkListProps } from "./RunMarkListProps";
 export type { RunChartProps } from "./RunChartProps";

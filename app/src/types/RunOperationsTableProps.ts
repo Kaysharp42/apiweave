@@ -11,4 +11,6 @@ export interface RunOperationsTableProps {
   readonly environmentName: (environmentId: string | null) => string | null;
   /** Open a workflow that calls an operation on the canvas. */
   readonly onOpenWorkflow: (workflowId: string) => void;
+  /** Open the response-time check dialog for an operation that got slower. */
+  readonly onAddCheck: (operation: RunOperation) => void;
 }
