@@ -12,6 +12,7 @@ function mark(runId: string, at: string): RunOverviewMark {
     runId,
     projectRunId: null,
     status: "completed",
+    trigger: "manual",
     at,
     durationMs: 1200,
     environmentId: null,

@@ -375,6 +375,20 @@ describe("the files a run of a host may send", () => {
     expect(api.received).toEqual([])
   })
 
+  it("asks nothing for a scheduled run, which reads only what is in the repository folder", async () => {
+    ask.mockResolvedValue(true)
+    const scheduled = async (file: string) => {
+      const on = scheduler()
+      const runId = on.enqueue({ ...sends([file]), consent: "none" })
+      await on.whenFinished(runId)
+      return runs.getById(runId)!
+    }
+    expect(await scheduled(path.join(repository, "fixture.txt"))).toMatchObject({ status: "completed", trigger: "schedule" })
+    expect(await scheduled(outside)).toMatchObject({ status: "failed", error: RUN_FILES_DENIED_ERROR })
+    expect(ask).not.toHaveBeenCalled()
+    expect(sent()).not.toContain("MARKprivate")
+  })
+
   it("takes a question that fails, or is answered by anything but true, for a no", async () => {
     const answers: HostRunFiles["ask"][] = [
       () => {

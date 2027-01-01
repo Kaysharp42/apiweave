@@ -152,6 +152,23 @@ describe("RunTimeline", () => {
     expect(screen.queryByText("No execution data")).toBeNull();
   });
 
+  it("shows a run's error instead of the no-results copy, as wrapped text, for any run", () => {
+    const error = "Not run: what this workflow sends <b>changed</b>, and https://a-very-long-host.example.test/callback";
+    render(
+      <RunTimeline
+        run={timelineRun({ trigger: "manual", status: "failed", results: [], duration: 4, error })}
+        loading={false}
+        error={null}
+      />,
+    );
+
+    expect(screen.queryByText("No execution data")).toBeNull();
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent(error);
+    expect(notice.querySelector("b")).toBeNull();
+    expect(screen.getByText(error)).toHaveClass("wrap-anywhere");
+  });
+
   it("keeps the no-results copy for a finished run", () => {
     render(
       <RunTimeline

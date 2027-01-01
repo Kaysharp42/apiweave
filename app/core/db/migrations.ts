@@ -36,6 +36,7 @@ export const CONTENT_TABLES: ReadonlySet<string> = new Set([
   "run_node_statuses",
   "run_artifacts",
   "project_runs",
+  "project_schedules",
   "node_presets",
   "agent_definitions",
   "agent_sessions",

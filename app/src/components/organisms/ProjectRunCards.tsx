@@ -70,6 +70,7 @@ export function ProjectRunCards({ run: state, onOpenRun, onWatch }: ProjectRunCa
             <span>
               {formatTimestamp(selected.startedAt)} ·{" "}
               {environmentName(selected.environmentId)}
+              {selected.trigger === "schedule" ? " · Schedule" : ""}
             </span>
           </span>
         }
@@ -185,7 +186,7 @@ export function ProjectRunCards({ run: state, onOpenRun, onWatch }: ProjectRunCa
                   selected={run.projectRunId === selected.projectRunId}
                   onSelect={() => selectRun(run.projectRunId)}
                   leading={<StatusBadge {...statusBadge(run.status)} size="xs" />}
-                  title={`${formatTimestamp(run.startedAt)} · ${environmentName(run.environmentId)}`}
+                  title={`${formatTimestamp(run.startedAt)} · ${environmentName(run.environmentId)}${run.trigger === "schedule" ? " · Schedule" : ""}`}
                   trailing={`${passed}/${run.items.length} passed`}
                 />
               );

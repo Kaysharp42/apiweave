@@ -13,6 +13,7 @@ import { ListRow } from "../components/molecules/ListRow";
 import { PromptDialog } from "../components/molecules/PromptDialog";
 import { RowList } from "../components/molecules/RowList";
 import { ProjectRunCards } from "../components/organisms/ProjectRunCards";
+import { ProjectScheduleCard } from "../components/organisms/ProjectScheduleCard";
 import { RunFilmDialog } from "../components/organisms/RunFilmDialog";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
@@ -22,6 +23,7 @@ import { NO_ENVIRONMENT, useProjectRun } from "../hooks/useProjectRun";
 import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
+import useEnvironmentStore from "../stores/EnvironmentStore";
 import { useShowWorkflow } from "../hooks/useShowWorkflow";
 import { toast } from "sonner";
 import useCanvasStore from "../stores/CanvasStore";
@@ -68,6 +70,9 @@ export function WorkspaceProjectPage() {
   const wsId = currentWorkspace?.workspaceId ?? "";
 
   const projectRun = useProjectRun(wsId, projectId ?? "");
+  const environmentsLoaded = useEnvironmentStore(
+    (state) => state.loadedWorkspaceId === wsId,
+  );
   const openWorkflow = useOpenWorkflowRun(wsId);
   const [watchedRunId, setWatchedRunId] = useState<string | null>(null);
 
@@ -339,6 +344,15 @@ export function WorkspaceProjectPage() {
               if (opened) useCanvasStore.getState().focusNode(workflowId, nodeId);
             });
           }}
+        />
+        <ProjectScheduleCard
+          workspaceId={wsId}
+          projectId={projectId ?? ""}
+          projectName={project.name}
+          environments={projectRun.environments}
+          environmentsLoaded={environmentsLoaded}
+          defaultEnvironmentId={projectRun.environmentId === NO_ENVIRONMENT ? null : projectRun.environmentId}
+          backgroundHref={`/${orgSlugValue}/${wsSlugValue}/settings/background`}
         />
 
         <Card

@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A project can run on a schedule.** Pick a time and environment; saving is the consent for the secrets, destinations and scripts shown, and a later change refuses the run until you save again. It runs only while APIWeave is running or in the tray, and nothing is caught up.
 - **Home adds a response-time check to an API call that got slower,** in every workflow that makes the call. The next run fails if it stays slow.
 - **A program built on the CLI can choose which projects of a repository run.**
 - **Connect your agents has Gemini CLI.** It adds APIWeave to Gemini CLI's own user settings.

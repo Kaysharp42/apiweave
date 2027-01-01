@@ -162,6 +162,7 @@ export function installWebBridge(): void {
   if (offers("web-interface")) window.__APIWEAVE_WEB__ = bridges.web;
   window.__APIWEAVE_BROWSER__ = bridges.browser;
   window.__APIWEAVE_GIT__ = bridges.git;
+  window.__APIWEAVE_SCHEDULE__ = bridges.schedule;
   followUnfinished();
   connect({ onReconnected: resync, download: downloadUnsavedWork });
   useTabStore.subscribe(() => tellUnsaved());

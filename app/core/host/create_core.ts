@@ -8,6 +8,9 @@ import { registerAllHandlers, type HandlerDeps } from "../ipc/handlers"
 import type { InitializedDatabase } from "../db"
 import { canonicalizeExistingWorkflows } from "../db/canonicalize_existing_workflows"
 import { registerStorageHandlers } from "./storage"
+import { registerScheduleHandlers } from "./schedule"
+import { ProjectScheduleService } from "../services/project_schedule_service"
+import type { ProjectRun } from "@shared/types/ProjectRun"
 import {
   AgentRepository,
   AgentRunApprovalRepository,
@@ -21,6 +24,7 @@ import {
   RunRetentionRepository,
   StorageSettingsRepository,
   ProjectRunRepository,
+  ProjectScheduleRepository,
   SecretRepository,
   SnapshotRepository,
   WorkflowRepository,
@@ -129,6 +133,8 @@ export interface CoreOptions {
   readonly hostCli: HostCliService | null
   /** Aborting cancels every run and any sign-in that is waiting. */
   readonly stop?: AbortSignal
+  /** For a host that can tell the person: a scheduled run ended `failed`. */
+  readonly scheduledRunFailed?: (projectRun: ProjectRun, projectName: string) => void
   /** For a host with coding agents. Without them an agent's run may use no secret, and the router has no agent tools. */
   readonly agents?: {
     readonly approveRun: NonNullable<SchedulerDeps["approveAgentRun"]>
@@ -306,6 +312,8 @@ export function createCore(options: CoreOptions) {
       } satisfies RunFinishedEvent)
     }
   })
+  const resolveSecret: NonNullable<SchedulerDeps["resolveSecret"]> = (name, chain) =>
+    secretService.resolvePlaintext(name, chain).then((r) => ({ plaintext: r.plaintext, scopeType: r.scopeType }))
   scheduler = new RunScheduler({
     runs,
     workflows,
@@ -314,8 +322,7 @@ export function createCore(options: CoreOptions) {
     functions,
     clock,
     rng,
-    resolveSecret: (name, chain) =>
-      secretService.resolvePlaintext(name, chain).then((r) => ({ plaintext: r.plaintext, scopeType: r.scopeType })),
+    resolveSecret,
     // One OAuth 2.0 token cache for the app session: client-credentials
     // tokens are reused across runs until they near expiry.
     oauthTokens: new Map(),
@@ -514,6 +521,19 @@ export function createCore(options: CoreOptions) {
 
   registerStorageHandlers(calls, storageService)
 
+  // A project's schedule. The host calls `start` once its interface is up, and `dispose` before it drains the runs.
+  const schedules = new ProjectScheduleService({
+    schedules: new ProjectScheduleRepository(database.kvStore),
+    projectRuns,
+    projectRunService,
+    runner: projectRunner,
+    collections,
+    scopeResolver,
+    sources: { workflows, environments, resolveSecret },
+    ...(options.scheduledRunFailed === undefined ? {} : { onFailed: options.scheduledRunFailed }),
+  })
+  registerScheduleHandlers(calls, schedules)
+
   // Version history. Each host registers its calls: the desktop all of them
   // (registerGitHandlers), one without git accounts those of history alone.
   const sync = createGitSync(
@@ -548,6 +568,6 @@ export function createCore(options: CoreOptions) {
 
   return {
     workspaces, collections, workflows, workspaceGit, agents, agentGuard, agentRunApprovals, scopeResolver, clock, runEvents, scheduler, pendingLayouts, browsersDir, browserLaunch,
-    networkConfig: (): NetworkConfig => networkConfig, storageService, recordingService, gitSync: sync, secrets: secretService, http,
+    networkConfig: (): NetworkConfig => networkConfig, schedules, storageService, recordingService, gitSync: sync, secrets: secretService, http,
   }
 }

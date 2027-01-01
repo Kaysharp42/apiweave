@@ -208,7 +208,7 @@ export function describeRunMark(
     isProject ? `Project run ${RUN_STATUS_BADGE[mark.status].label.toLowerCase()}` : mark.status === "skipped" ? "Not reached" : RUN_STATUS_BADGE[mark.status].label,
     formatRunClock(mark.at),
     mark.status === "skipped" ? null : formatRunDuration(mark.durationMs),
-    startedByLabel(mark.startedBy),
+    startedByLabel(mark.startedBy, mark.trigger),
     environmentName(mark.environmentId),
   ].filter((part): part is string => part !== null && part !== "—");
   const reason = mark.status === "failed" && mark.failureMessage !== null ? ` — ${mark.failureMessage}` : "";
@@ -216,7 +216,13 @@ export function describeRunMark(
 }
 
 /** Who started a run, in words; null on a run recorded before this was tracked. */
-export function startedByLabel(startedBy: RunStartedBy | null): string | null {
+export function startedByLabel(
+  startedBy: RunStartedBy | null,
+  trigger?: RunOverviewMark["trigger"],
+): string | null {
+  if (trigger === "schedule") {
+    return startedBy?.kind === "project" ? "Project run · schedule" : "Schedule";
+  }
   if (startedBy === null) return null;
   switch (startedBy.kind) {
     case "user":

@@ -9,6 +9,7 @@ import type { EnvironmentRepository } from "../repositories/EnvironmentRepositor
 import type { ProjectRunRepository } from "../repositories/ProjectRunRepository"
 import type { RunRepository } from "../repositories/RunRepository"
 import type { WorkflowRepository } from "../repositories/WorkflowRepository"
+import type { SecretConsent, SecretUse } from "./secret_use"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { projectOrder } from "@shared/order/project_order"
 
@@ -21,6 +22,7 @@ export interface ProjectRunScheduler {
     readonly agent?: string
     readonly projectRunId?: string
     readonly data?: Readonly<Record<string, JsonValue>>
+    readonly consent?: SecretConsent
   }): string
   cancel(runId: string): boolean
   whenFinished(runId: string): Promise<RunTerminalStatus>
@@ -46,6 +48,11 @@ export interface ProjectRunRequest {
   readonly agent?: string
   /** A data row every workflow of this project run reads as `{{data.<column>}}`: one iteration of a data-driven project run. */
   readonly data?: Readonly<Record<string, JsonValue>>
+  /**
+   * Set only by the project's schedule: what each workflow may send that is
+   * secret, by workflow id. One that is not listed may send none.
+   */
+  readonly consent?: ReadonlyMap<string, SecretUse>
 }
 
 export interface ProjectRunHandle {
@@ -109,7 +116,12 @@ export class ProjectRunner {
     }
     const items = this.plan(request.workspaceId, project)
 
-    const projectRun = this.deps.projectRuns.create({ projectId: project.collectionId, environmentId: request.environmentId ?? null, items })
+    const projectRun = this.deps.projectRuns.create({
+      projectId: project.collectionId,
+      environmentId: request.environmentId ?? null,
+      items,
+      trigger: request.consent === undefined ? "manual" : "schedule",
+    })
     const active: ActiveProjectRun = { controller: new AbortController(), currentRunId: null }
     this.active.set(projectRun.projectRunId, active)
     this.deps.onChange?.(projectRun)
@@ -174,6 +186,7 @@ export class ProjectRunner {
             ...(request.agent !== undefined ? { agent: request.agent } : {}),
             projectRunId: projectRun.projectRunId,
             ...(request.data !== undefined ? { data: request.data } : {}),
+            ...(request.consent !== undefined ? { consent: request.consent.get(item.workflowId) ?? "none" } : {}),
           })
           active.currentRunId = runId
           items[index] = { ...item, runId, status: "running" }

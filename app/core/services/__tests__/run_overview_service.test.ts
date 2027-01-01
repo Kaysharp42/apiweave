@@ -140,6 +140,63 @@ describe("RunOverviewService", () => {
     expect(neverRan).toMatchObject({ lastRunAt: null, marks: [] })
   })
 
+  it("marks scheduled project runs, their workflow runs and skipped marks with trigger schedule", async () => {
+    const workspaceId = workspaces.create({ name: "Scheduled", slug: "scheduled" }).workspaceId
+    const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+    const project = collections.create({ workspaceId, name: "Checkout" }).collectionId
+    const first = workflows.create({ workspaceId, name: "Create order", collectionId: project }).workflowId
+    const second = workflows.create({ workspaceId, name: "Refund", collectionId: project }).workflowId
+    collections.update(project, {
+      workflowOrder: [
+        { workflowId: first, order: 0, enabled: true, continueOnFail: false },
+        { workflowId: second, order: 1, enabled: true, continueOnFail: false },
+      ],
+    })
+    const { runId } = runs.create({
+      workspaceId,
+      workflowId: first,
+      selectedEnvironmentId: staging,
+      trigger: "schedule",
+      startedBy: { kind: "project", projectRunId: "pr-scheduled" },
+    })
+    runs.update(runId, { status: "completed", duration: 250 })
+    db.kvStore.set("UPDATE runs SET createdAt = ?, startedAt = ?, completedAt = ? WHERE id = ?", [
+      minutesAgo(10),
+      minutesAgo(10),
+      minutesAgo(9),
+      runId,
+    ])
+    const projectRun = projectRuns.create({
+      projectId: project,
+      environmentId: staging,
+      trigger: "schedule",
+      items: [
+        { workflowId: first, workflowName: "Create order", continueOnFail: false, runId, status: "completed", durationMs: 250 },
+        { workflowId: second, workflowName: "Refund", continueOnFail: false, runId: null, status: "skipped", durationMs: null },
+      ],
+    })
+    projectRuns.update(projectRun.projectRunId, "completed", projectRun.items)
+    db.kvStore.set("UPDATE project_runs SET startedAt = ?, finishedAt = ? WHERE id = ?", [
+      minutesAgo(10),
+      minutesAgo(9),
+      projectRun.projectRunId,
+    ])
+
+    const overview = await service.get(workspaceId, { environmentId: null })
+    const group = overview.groups.find((item) => item.name === "Checkout")!
+    expect(group.marks).toEqual([
+      expect.objectContaining({ projectRunId: projectRun.projectRunId, trigger: "schedule" }),
+    ])
+    const [createOrder, refund] = group.workflows
+    expect(createOrder?.marks).toEqual([
+      expect.objectContaining({ runId, trigger: "schedule", startedBy: { kind: "project", projectRunId: "pr-scheduled" } }),
+    ])
+    expect(refund?.marks).toEqual([expect.objectContaining({ status: "skipped", trigger: "schedule" })])
+
+    const detail = await service.workflowDetail(workspaceId, first, { environmentId: null })
+    expect(detail.marks).toEqual([expect.objectContaining({ runId, trigger: "schedule" })])
+  })
+
   it("covers every environment with environmentId null, and refuses one outside the workspace", async () => {
     const seeded = seedWorkspace()
     const all = await service.get(seeded.workspaceId, { environmentId: null })

@@ -9,6 +9,7 @@ export interface ProjectRunCreate {
   readonly projectId: string
   readonly environmentId: string | null
   readonly items: readonly ProjectRunItem[]
+  readonly trigger?: ProjectRun["trigger"]
 }
 
 /**
@@ -16,9 +17,9 @@ export interface ProjectRunCreate {
  * stores no workspace of its own (it moves with its project), so the workspace
  * is read from the project row it joins.
  */
-const COLUMNS = "id, project_id, workspace_id, environment_id, status, items_json, startedAt, finishedAt"
+const COLUMNS = "id, project_id, workspace_id, environment_id, \"trigger\", status, items_json, startedAt, finishedAt"
 const QUALIFIED_COLUMNS =
-  "p.id, p.project_id, c.workspace_id, p.environment_id, p.status, p.items_json, p.startedAt, p.finishedAt"
+  "p.id, p.project_id, c.workspace_id, p.environment_id, p.\"trigger\", p.status, p.items_json, p.startedAt, p.finishedAt"
 const FROM_PROJECT = "project_runs p JOIN collections c ON c.id = p.project_id"
 /** Leaves out project runs made on a branch other than the open one of the project's workspace, as run lists do. */
 const ON_OPEN_BRANCH = "(p.branch IS NULL OR p.branch = coalesce((SELECT branch FROM workspace_git WHERE workspace_id = c.workspace_id), p.branch))"
@@ -29,6 +30,7 @@ interface ProjectRunRow extends SqliteRow {
   readonly project_id: string
   readonly workspace_id: string
   readonly environment_id: string | null
+  readonly trigger: ProjectRun["trigger"]
   readonly status: string
   readonly items_json: string
   readonly startedAt: string
@@ -43,9 +45,9 @@ export class ProjectRunRepository {
     const id = generateId()
     return insertAndRead(
       this.store,
-      "INSERT INTO project_runs (id, project_id, environment_id, status, items_json, startedAt, branch) VALUES (?, ?, ?, 'running', ?, ?, " +
+      "INSERT INTO project_runs (id, project_id, environment_id, \"trigger\", status, items_json, startedAt, branch) VALUES (?, ?, ?, ?, 'running', ?, ?, " +
         "(SELECT g.branch FROM collections c JOIN workspace_git g ON g.workspace_id = c.workspace_id WHERE c.id = ?))",
-      [id, input.projectId, input.environmentId, toJson(input.items), new Date().toISOString(), input.projectId],
+      [id, input.projectId, input.environmentId, input.trigger ?? "manual", toJson(input.items), new Date().toISOString(), input.projectId],
       () => this.getById(id),
       `project run ${id} missing after insert`,
     )
@@ -125,6 +127,7 @@ function rowToProjectRun(row: ProjectRunRow): ProjectRun {
     projectId: row.project_id,
     workspaceId: row.workspace_id,
     environmentId: row.environment_id,
+    trigger: row.trigger,
     status: row.status as ProjectRun["status"],
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,

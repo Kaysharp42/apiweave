@@ -306,3 +306,18 @@ export const SCREEN_READER_ARG = "--apiweave-screen-reader"
 export const WINDOW_CLOSE_REQUEST_CHANNEL = "window:closeRequest"
 export const WINDOW_CLOSE_ACK_CHANNEL = "window:closeAck"
 export const WINDOW_CLOSE_REPLY_CHANNEL = "window:closeReply"
+
+/**
+ * A project's schedule. Privileged and off the router like `NETWORK_CHANNELS`:
+ * saving one allows secrets to be sent while nobody is there, which no local
+ * agent may do, read or imitate.
+ */
+export const SCHEDULE_CHANNELS = {
+  get: "schedule:get",
+  preview: "schedule:preview",
+  save: "schedule:save",
+  remove: "schedule:remove",
+} as const
+
+/** Open the project of a failed scheduled run, main → the window (`ScheduleOpenEvent`). */
+export const SCHEDULE_OPEN_CHANNEL = "apiweave:schedule-open"

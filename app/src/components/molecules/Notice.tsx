@@ -1,3 +1,4 @@
+import { forwardRef } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -37,19 +38,17 @@ const TONE: Record<NoticeTone, ToneStyle> = {
  * action. Success is an outcome the user caused (an import that landed), never
  * decoration.
  */
-export function Notice({
-  tone,
-  title,
-  children,
-  onDismiss,
-  action,
-  live = false,
-}: NoticeProps) {
+export const Notice = forwardRef<HTMLDivElement, NoticeProps>(function Notice(
+  { tone, title, children, onDismiss, action, live = false, tabIndex },
+  ref,
+) {
   const { icon: Icon, wash, ink } = TONE[tone];
   const role = tone === "error" ? "alert" : live ? "status" : undefined;
 
   return (
     <div
+      ref={ref}
+      tabIndex={tabIndex}
       role={role}
       className={`flex items-start gap-2 rounded-(--aw-radius-md) px-3 py-2 text-body ${wash}`}
     >
@@ -73,4 +72,4 @@ export function Notice({
       )}
     </div>
   );
-}
+});

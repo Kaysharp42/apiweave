@@ -52,6 +52,8 @@ vi.mock("../../utils/apiweaveClient", () => ({
     listeners.push(callback);
     return () => listeners.splice(listeners.indexOf(callback), 1);
   },
+  schedule: { isAvailable: () => false, get: vi.fn(), preview: vi.fn(), save: vi.fn(), remove: vi.fn() },
+  desktop: { getBackground: vi.fn().mockResolvedValue({ closeToTray: true, openAtLogin: false }) },
 }));
 vi.mock("../../utils/downloadFile", () => ({ downloadReport: vi.fn() }));
 // The page refreshes on agent writes; the subscription is not this test's job.
@@ -140,6 +142,7 @@ function projectRun(overrides: Partial<ProjectRun> = {}): ProjectRun {
     projectId: "p-1",
     workspaceId: "ws-1",
     environmentId: "env-staging",
+    trigger: "manual",
     status: "running",
     startedAt: "2026-10-07T10:00:00.000Z",
     finishedAt: null,

@@ -8,7 +8,7 @@ import { mergeRunOverview } from "./mergeRunOverview";
 const PACE = { usualMs: null, recentMs: null, slower: false, slowerSince: null, failingSince: null, flips: 0, flaky: false };
 
 const mark = (at: string, projectRunId: string | null = null): RunOverviewMark => ({
-  runId: projectRunId === null ? `run-${at}` : null, projectRunId, status: "completed", at, durationMs: 1, environmentId: null,
+  runId: projectRunId === null ? `run-${at}` : null, projectRunId, status: "completed", trigger: "manual", at, durationMs: 1, environmentId: null,
   startedBy: null, failureMessage: null, workflowRev: null, iterationCount: 1,
 });
 

@@ -16,6 +16,7 @@ import useWindowChromeStore from "./stores/WindowChromeStore";
 import useOnboardingStore from "./stores/OnboardingStore";
 import { useAgentRunNotice } from "./hooks/useAgentRunNotice";
 import { useRunInputsMissingNotice } from "./hooks/useRunInputsMissingNotice";
+import { useScheduleNotificationOpen } from "./hooks/useScheduleNotificationOpen";
 import { useAgentDataUpdates } from "./hooks/useAgentDataUpdates";
 import { AgentWorkspaceRepositoryPrompt } from "./components/organisms/AgentWorkspaceRepositoryPrompt";
 import { MissingRunInputsDialog } from "./components/organisms/MissingRunInputsDialog";
@@ -193,6 +194,8 @@ function AppShellRoutes() {
   // An agent's run refused for unset values: only the user can add a secret,
   // so they are shown what is missing wherever they are.
   useRunInputsMissingNotice();
+  // A click on the notification of a failed scheduled run.
+  useScheduleNotificationOpen();
   // Same reasoning, for everything an agent writes that is not a run: the
   // sidebar, environments and presets have to refetch wherever the user is.
   useAgentDataUpdates();

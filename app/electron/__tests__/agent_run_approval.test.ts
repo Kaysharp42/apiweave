@@ -4,7 +4,7 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "../agent_run_approval"
-import { requestDestinations } from "../../core/runner/scheduler"
+import { requestDestinations } from "../../core/runner/secret_use"
 
 describe("agentRunApprovalDecision", () => {
   it("maps each button to its answer and anything else to deny", () => {

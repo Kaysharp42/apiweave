@@ -11,6 +11,7 @@ const passed: RunOverviewMark = {
   runId: "r1",
   projectRunId: null,
   status: "completed",
+  trigger: "manual",
   at: "2026-12-15T10:00:00.000Z",
   durationMs: 100,
   environmentId: null,

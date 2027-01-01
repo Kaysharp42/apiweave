@@ -13,6 +13,7 @@ function projectRun(overrides: Partial<ProjectRun> = {}): ProjectRun {
     projectId: "p-1",
     workspaceId: "ws-1",
     environmentId: "env-staging",
+    trigger: "manual",
     status: "running",
     startedAt: "2026-10-07T10:00:00.000Z",
     finishedAt: null,
@@ -119,6 +120,42 @@ describe("ProjectRunCards", () => {
     expect(openButtons).toHaveLength(1);
     await userEvent.click(openButtons[0]!);
     expect(onOpenRun).toHaveBeenCalledWith("wf-auth", "run-auth");
+  });
+
+  it("says Schedule beside the time of a scheduled run and in the run history", () => {
+    const scheduled = projectRun({
+      trigger: "schedule",
+      status: "completed",
+      finishedAt: "2026-10-07T10:00:01.000Z",
+    });
+    const manual = projectRun({
+      projectRunId: "pr-0",
+      status: "cancelled",
+      finishedAt: "2026-10-07T09:00:01.000Z",
+      items: [
+        { workflowId: "wf-auth", workflowName: "Auth", continueOnFail: true, runId: "run-old", status: "cancelled", durationMs: 5 },
+      ],
+    });
+    const { rerender } = render(
+      <ProjectRunCards
+        run={runState({ selected: scheduled, runs: [scheduled] })}
+        onOpenRun={vi.fn()}
+        onWatch={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/staging · Schedule/)).toBeInTheDocument();
+
+    rerender(
+      <ProjectRunCards
+        run={runState({ selected: scheduled, runs: [scheduled, manual] })}
+        onOpenRun={vi.fn()}
+        onWatch={vi.fn()}
+      />,
+    );
+    const history = screen.getByRole("list", { name: "Project runs" });
+    const rows = within(history).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText(/Schedule/)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/Schedule/)).not.toBeInTheDocument();
   });
 
   it("cancels the shown run while it runs, and lists earlier runs to switch between", async () => {

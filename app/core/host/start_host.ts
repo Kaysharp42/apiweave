@@ -174,6 +174,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     await core?.recordingService.shutdown().catch((error: unknown) => log.warn("could not end the recording", error))
     await web?.stop({ signOut: false })
     if (core !== null) {
+      core.schedules.dispose()
       const { scheduler, gitSync, pendingLayouts, storageService, http } = core
       await Promise.allSettled([scheduler.shutdown(2000), gitSync.dispose()])
       // After the runs have ended. A request that still waits for its answer is cut: the program that embeds us goes on.
@@ -271,6 +272,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     })
     await web.start()
     void gitSync.start().catch((error: unknown) => log.warn("version history sync could not start", error))
+    core.schedules.start()
 
     const started = web
     let stopped: Promise<void> | null = null

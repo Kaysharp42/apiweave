@@ -30,7 +30,6 @@ const createInput = z
     workspaceId: ws,
     workflowId: z.string().min(1),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]).optional(),
-    trigger: z.enum(["manual", "schedule"]).optional(),
     variables: z.record(z.string(), JsonValueSchema).optional(),
     selectedEnvironmentId: z.string().nullable().optional(),
     nodeStatuses: z.record(z.string(), JsonValueSchema).optional(),

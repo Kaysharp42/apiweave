@@ -30,6 +30,7 @@ export type {
 } from "./RunRepository"
 export { ProjectRunRepository } from "./ProjectRunRepository"
 export type { ProjectRunCreate } from "./ProjectRunRepository"
+export { ProjectScheduleRepository } from "./ProjectScheduleRepository"
 export { EnvironmentRepository } from "./EnvironmentRepository"
 export type { EnvironmentCreate, EnvironmentUpdate } from "./EnvironmentRepository"
 export { CollectionRepository } from "./CollectionRepository"

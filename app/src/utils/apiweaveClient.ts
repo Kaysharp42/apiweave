@@ -60,6 +60,11 @@ import type { NetworkBridge } from "@shared/types/NetworkBridge";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
 import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate";
 import type { StorageBridge } from "@shared/types/StorageBridge";
+import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
+import type { ProjectScheduleSave } from "@shared/types/ProjectScheduleSave";
+import type { ScheduleBridge } from "@shared/types/ScheduleBridge";
+import type { ScheduleOpenEvent } from "@shared/types/ScheduleOpenEvent";
+import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse";
 import type { StorageDataKind } from "@shared/types/StorageDataKind";
 import type { StorageSettings } from "@shared/types/StorageSettings";
 import type { StorageUsage } from "@shared/types/StorageUsage";
@@ -202,6 +207,7 @@ declare global {
     __APIWEAVE_BROWSER__?: BrowserBridge;
     __APIWEAVE_GIT__?: GitBridge;
     __APIWEAVE_STORAGE__?: StorageBridge;
+    __APIWEAVE_SCHEDULE__?: ScheduleBridge;
     __APIWEAVE_WEB__?: WebInterfaceBridge;
     apiweave?: typeof apiweave;
   }
@@ -226,6 +232,7 @@ type GlobalWithApiweave = typeof globalThis & {
   __APIWEAVE_BROWSER__?: BrowserBridge;
   __APIWEAVE_GIT__?: GitBridge;
   __APIWEAVE_STORAGE__?: StorageBridge;
+  __APIWEAVE_SCHEDULE__?: ScheduleBridge;
   __APIWEAVE_WEB__?: WebInterfaceBridge;
 };
 
@@ -1491,6 +1498,37 @@ export const network = {
     getNetworkBridge()?.chooseFile().catch(unwrapRemoteError) ??
     networkDesktopOnly(),
 } as const;
+
+function getScheduleBridge(): ScheduleBridge | undefined {
+  return globalThis.window?.__APIWEAVE_SCHEDULE__ ?? globalApiweave.__APIWEAVE_SCHEDULE__;
+}
+
+const scheduleDesktopOnly = (): Promise<never> =>
+  Promise.reject(new Error("Schedules are only available in the desktop app"));
+
+/** A project's schedule, off the router facade: see `ScheduleBridge`. */
+export const schedule = {
+  isAvailable: (): boolean => getScheduleBridge() !== undefined,
+  get: (request: { workspaceId: string; projectId: string }): Promise<ProjectSchedule | null> =>
+    getScheduleBridge()?.get(request).catch(unwrapRemoteError) ?? scheduleDesktopOnly(),
+  preview: (request: {
+    workspaceId: string;
+    projectId: string;
+    environmentId: string | null;
+  }): Promise<readonly ScheduleSecretUse[]> =>
+    getScheduleBridge()?.preview(request).catch(unwrapRemoteError) ?? scheduleDesktopOnly(),
+  save: (request: ProjectScheduleSave): Promise<ProjectSchedule> =>
+    getScheduleBridge()?.save(request).catch(unwrapRemoteError) ?? scheduleDesktopOnly(),
+  remove: (request: { workspaceId: string; projectId: string }): Promise<void> =>
+    getScheduleBridge()?.remove(request).catch(unwrapRemoteError) ?? scheduleDesktopOnly(),
+} as const;
+
+/** Subscribe to the click on a failed scheduled run's notification, which only the window is told of. */
+export function onScheduleOpen(
+  callback: (event: ScheduleOpenEvent) => void,
+): () => void {
+  return getScheduleBridge()?.onOpen(callback) ?? (() => undefined);
+}
 
 function getStorageBridge(): StorageBridge | undefined {
   return (

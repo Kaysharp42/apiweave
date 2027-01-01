@@ -93,6 +93,7 @@ export interface RecentRunRow {
   readonly workflowId: string
   /** A group is running while any iteration is live, and failed when any failed. */
   readonly status: Run["status"]
+  readonly trigger: Run["trigger"]
   readonly createdAt: string
   readonly startedAt: string | null
   /** For a group: its first iteration's start to its last one's finish. */
@@ -533,6 +534,7 @@ export class RunRepository {
         "SELECT *, substr(pick_key, instr(pick_key, char(1)) + 1) AS pick_id, " +
         "row_number() OVER (PARTITION BY workflow_id ORDER BY group_created DESC, group_newest_id DESC) AS position FROM g" +
         ") SELECT x.id, p.workflow_id, x.status, x.createdAt, x.startedAt, x.workflow_rev, " +
+        "x.response_metadata_json ->> '$.trigger' AS trigger, " +
         "x.response_metadata_json ->> '$.duration' AS duration, x.response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
         "x.response_metadata_json ->> '$.failureMessage' AS failure_message, x.response_metadata_json ->> '$.error' AS error, " +
         "x.response_metadata_json -> '$.startedBy' AS started_by_json, " +
@@ -1310,6 +1312,7 @@ interface RecentRunQueryRow extends SqliteRow {
   readonly createdAt: string
   readonly startedAt: string | null
   readonly workflow_rev: number | null
+  readonly trigger: SqliteValue
   readonly duration: SqliteValue
   readonly environment_id: SqliteValue
   readonly failure_message: SqliteValue
@@ -1480,6 +1483,7 @@ function rowToRecentRun(row: RecentRunQueryRow): RecentRunRow {
     runId: row.id,
     workflowId: row.workflow_id,
     status,
+    trigger: row.trigger === "schedule" ? "schedule" : "manual",
     createdAt: row.createdAt,
     startedAt: grouped ? row.group_started : row.startedAt,
     duration: grouped ? groupDuration : ownDuration === null ? null : Math.max(0, ownDuration),
