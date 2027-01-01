@@ -167,6 +167,22 @@ function applyRunNodeStatuses(
   }
 }
 
+function storedRunComparedConfig(
+  workflowId: string,
+  run: { readonly workflowRev?: number | null },
+): ((node: Node) => unknown) | undefined {
+  const tab = useTabStore
+    .getState()
+    .tabs.find((candidate) => candidate.id === workflowId);
+  if (tab === undefined || tab.isDirty || tab.draft !== undefined) {
+    return undefined;
+  }
+  if (run.workflowRev == null || tab.workflow?.rev !== run.workflowRev) {
+    return undefined;
+  }
+  return (node) => (node.data as Record<string, unknown> | undefined)?.config;
+}
+
 function selectiveNodeUpdate(
   currentNodes: Node[],
   nodeStatuses: NodeStatuses,
@@ -1215,23 +1231,11 @@ export default function useWorkflowPolling({
         // it happen. Dropping the queue first stops a still-draining playback
         // from repainting over the run just loaded.
         choreography.reset();
-        const tab = useTabStore
-          .getState()
-          .tabs.find((candidate) => candidate.id === workflowId);
-        const cleanTab =
-          tab !== undefined && tab.draft === undefined && !tab.isDirty;
-        const sameRevision =
-          cleanTab &&
-          fullRun.workflowRev != null &&
-          tab.workflow?.rev === fullRun.workflowRev;
         setNodes((nds) =>
           selectiveNodeUpdate(
             nds,
             statuses,
-            sameRevision
-              ? (node) =>
-                  (node.data as Record<string, unknown> | undefined)?.config
-              : undefined,
+            storedRunComparedConfig(workflowId, fullRun),
           ),
         );
         setCurrentRunId(fullRun.runId);

@@ -65,21 +65,46 @@ describe("failureSentence", () => {
   it("hides secret names, cookie values and credential-shaped values", () => {
     const secretName = rule({ path: "response.body.password" })
     expect(failureSentence(secretName, config("Rose"), results({ password: "hunter2" }))).toBe(
-      "body.password: expected a hidden value, received a hidden value",
+      "body.password: the values differ. They are hidden because they can be secret.",
     )
     const cookie = rule({ source: "cookies", path: "session" })
-    expect(failureSentence(cookie, config("abc"), results({}, {})).replace("cookie session", "cookie session")).toBe(
-      "cookie session: expected a hidden value, received a hidden value",
+    expect(failureSentence(cookie, config("abc"), results({}, {}))).toBe(
+      "cookie session: the values differ. They are hidden because they can be secret.",
     )
     const token = failureSentence(rule({ path: "response.body.note" }), config("Rose"), results({ note: "Bearer abc123" }))
-    expect(token).toBe("body.note: expected a hidden value, received a hidden value")
+    expect(token).toBe(
+      "body.note: the values differ. They are hidden because they can be secret.",
+    )
     expect(token).not.toContain("Bearer")
+  })
+
+  it("says a missing secret has nothing, not a hidden received value", () => {
+    const secretName = rule({
+      path: "response.body.password",
+      actualState: "missing",
+      actualType: null,
+    })
+    expect(failureSentence(secretName, config("Rose"), results())).toBe(
+      "body.password: expected a hidden value, received nothing",
+    )
+  })
+
+  it("says a hidden failed operator check failed", () => {
+    const contains = rule({
+      path: "response.body.password",
+      operator: "contains",
+    })
+    expect(failureSentence(contains, config("Rose"), results({ password: "hunter2" }))).toBe(
+      "body.password: the check failed. The values are hidden because they can be secret.",
+    )
   })
 
   it("keeps a header secret in other letters hidden", () => {
     const header = rule({ source: "headers", path: "X-API-KEY" })
     const sentence = failureSentence(header, config("secret-key"), results({}, { "x-api-key": "abc123" }))
-    expect(sentence).toBe("header X-API-KEY: expected a hidden value, received a hidden value")
+    expect(sentence).toBe(
+      "header X-API-KEY: the values differ. They are hidden because they can be secret.",
+    )
     expect(sentence).not.toContain("abc123")
   })
 

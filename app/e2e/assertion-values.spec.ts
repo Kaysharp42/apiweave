@@ -239,7 +239,9 @@ test.describe("Assertion failure sentences", () => {
       reopened.getByText("body.name: expected Ivy, received Ivy"),
     ).toHaveCount(0);
 
-    await reopened.getByRole("button", { name: "Show in answer" }).click();
+    const show = reopened.getByRole("button", { name: "Show in answer" });
+    await expect(show).toHaveAttribute("title", "Open the answer of Get order");
+    await show.click();
     await expect(page.getByLabel("Node name")).toHaveValue("Get order");
   });
 
@@ -251,12 +253,12 @@ test.describe("Assertion failure sentences", () => {
       expected: "Rose",
       body: { password: "hunter2" },
       sentence:
-        "body.password: expected a hidden value, received a hidden value",
+        "body.password: the values differ. They are hidden because they can be secret.",
     });
 
     await expect(
       page.getByText(
-        "body.password: expected a hidden value, received a hidden value",
+        "body.password: the values differ. They are hidden because they can be secret.",
       ),
     ).toBeVisible();
     await expect(page.locator("body")).not.toContainText("hunter2");
@@ -266,7 +268,7 @@ test.describe("Assertion failure sentences", () => {
       page
         .getByRole("dialog")
         .getByText(
-          "body.password: expected a hidden value, received a hidden value",
+          "body.password: the values differ. They are hidden because they can be secret.",
         ),
     ).toBeVisible();
     await expect(page.locator("body")).not.toContainText("hunter2");

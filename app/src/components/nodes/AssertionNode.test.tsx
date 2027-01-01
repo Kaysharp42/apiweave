@@ -188,6 +188,8 @@ describe("AssertionNode", () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(lines[0]?.closest(`[title="${sentence}"]`)).not.toBeNull();
     expect(lines[0]?.className).toContain("line-clamp-2");
+    expect(lines[0]?.className).toContain("wrap-anywhere");
+    expect(lines[0]?.parentElement?.className).toContain("pr-2");
     // The chip says failed; the line no longer repeats the count.
     expect(container.textContent).not.toContain("1 failed  body.name");
   });
@@ -233,7 +235,7 @@ describe("AssertionNode", () => {
     );
     expect(
       screen.getAllByText(
-        "body.password: expected a hidden value, received a hidden value",
+        "body.password: the values differ. They are hidden because they can be secret.",
       ).length,
     ).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain("hunter2");
@@ -362,6 +364,17 @@ describe("AssertionNode", () => {
   it("shows no invalid line on a valid node", () => {
     renderNode({ config: { assertions: ASSERTIONS } });
     expect(screen.queryByText("Fix the highlighted assertion")).toBeNull();
+  });
+
+  it("puts the existing rules before the fields for a new one", () => {
+    renderNode({ config: { assertions: ASSERTIONS } });
+    expand();
+    const firstRule = screen.getByText("{{prev.body.id}}");
+    const addForm = screen.getByLabelText("Assert on");
+    expect(
+      firstRule.compareDocumentPosition(addForm) &
+        globalThis.Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("names each row's edit and delete buttons by position, and deletes the right row", () => {

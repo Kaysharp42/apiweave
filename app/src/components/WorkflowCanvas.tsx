@@ -386,6 +386,11 @@ function WorkflowCanvas({
         .executionResult,
     [],
   );
+  const getNodeLabel = useCallback((nodeId: string) => {
+    const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
+    const label = node?.data.label;
+    return typeof label === "string" && label.trim() !== "" ? label : undefined;
+  }, []);
   // What measures canvas distance reads these two: a framed node's `position`
   // is relative to its frame, and a map draws somewhere else entirely. Both are
   // filled in below, once the drawing is known.
@@ -2916,6 +2921,7 @@ function WorkflowCanvas({
               currentWorkflowId={workflowId ?? ""}
               getNodeOutput={getNodeOutput}
               onShowInAnswer={showInAnswer}
+              getNodeLabel={getNodeLabel}
             />
           </BrowserStepRepairContext.Provider>
         </Suspense>

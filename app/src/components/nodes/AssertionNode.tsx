@@ -480,8 +480,6 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
 
           {isExpanded && (
             <div className="space-y-2">
-              <AssertionForm onAdd={handleAddAssertion} />
-
               {data.config?.assertions && data.config.assertions.length > 0 ? (
                 <div className="space-y-1.5">
                   {data.config.assertions.map((assertion, index) => {
@@ -600,9 +598,11 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
                 </div>
               ) : (
                 <div className="py-2 text-xs text-(--aw-node-text-muted)">
-                  No assertions yet. Add one above.
+                  No assertions yet. Add one below.
                 </div>
               )}
+
+              <AssertionForm onAdd={handleAddAssertion} />
 
               <div className="space-y-1 text-xs text-(--aw-node-text-muted)">
                 <p>Connect Pass for all-pass, Fail for any failure.</p>

@@ -21,7 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **A failed check on the canvas and in the editor says what it expected and what came,** such as `body.name: expected Rose, received Ivy`. Secret values read **a hidden value**, and **Show in answer** opens the checked step.
+- **A failed check on the canvas and in the editor says what it expected and what came,** such as `body.name: expected Rose, received Ivy`, using the expected value the run compared. Hidden values say they are hidden because they can be secret, and **Show in answer** opens the checked step with its answer.
 - **A selected step shows an Edit button, and Enter opens its editor too.** Until now the editor opened only by a double-click, which still works. The arrow on a step now reads **Show settings here**, and on a small window the opened step moves into view.
 - **A run that would send nothing asks first.** When no step is connected to Start, **Run** names the steps and offers **Connect it** where there is one clear place, or **Run anyway**. When only some are left out, the run starts and the status bar says so first, in the warning colour instead of green. On the command line `apiweave run` prints a warning; its exit code stays.
 - **`Secure` cookies work as in a browser.** A server on `http://localhost` can set one and gets it back, so a local login works without `https`. One that another server sets over plain `http` is not kept.

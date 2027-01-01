@@ -36,6 +36,7 @@ export function AssertionConfigPanel({
   result,
   getNodeOutput,
   onShowInAnswer,
+  getNodeLabel,
 }: AssertionConfigPanelProps & NodePanelDraftProps) {
   const [assertions, setAssertions] = useState<AssertionItem[]>(
     initialConfig.assertions ?? [],
@@ -89,6 +90,7 @@ export function AssertionConfigPanel({
       evaluations={matchedEvaluations}
       failureSentenceFor={failureSentenceFor}
       onShowInAnswer={onShowInAnswer}
+      getNodeLabel={getNodeLabel}
     />
   );
 

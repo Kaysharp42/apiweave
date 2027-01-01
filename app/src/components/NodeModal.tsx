@@ -48,7 +48,13 @@ function NodeEditor({
   steps,
   ...scope
 }: NodeEditorProps) {
-  const { workspaceId, currentWorkflowId, getNodeOutput, onShowInAnswer } = scope;
+  const {
+    workspaceId,
+    currentWorkflowId,
+    getNodeOutput,
+    onShowInAnswer,
+    getNodeLabel,
+  } = scope;
   const draft = useNodeDraft(node, onSave);
   const { workingDataRef, applyDraft, httpConfig } = draft;
   const draftConfig = (workingDataRef.current.config ?? {}) as Record<
@@ -131,6 +137,7 @@ function NodeEditor({
         currentWorkflowId={currentWorkflowId}
         getNodeOutput={getNodeOutput}
         onShowInAnswer={onShowInAnswer}
+        getNodeLabel={getNodeLabel}
       />
     </NodeModalShell>
   );

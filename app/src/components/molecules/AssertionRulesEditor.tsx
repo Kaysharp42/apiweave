@@ -1,13 +1,15 @@
-import { CheckCircle2, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Plus, Trash2, X } from "lucide-react";
 import ButtonSelect from "../ButtonSelect";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { TextArea } from "../atoms/TextArea";
 import { ASSERTION_VALUE_TYPES } from "@shared/analysis/assertion_expected";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
 import { Notice } from "./Notice";
 import { FormField } from "./FormField";
+import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import type {
   AssertionItem,
   AssertionRulesEditorProps,
@@ -116,6 +118,14 @@ function CheckCircleCardIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={className} />;
 }
 
+function FailedCardBadge() {
+  return (
+    <NodeChip tone="error" icon={<X className="h-3 w-3" />} className="shrink-0">
+      Failed
+    </NodeChip>
+  );
+}
+
 function createEmptyRule(): AssertionItem {
   return {
     source: "prev",
@@ -149,6 +159,246 @@ function getPathHint(source: string): string {
   return "Status code assertions do not need a path.";
 }
 
+function RuleFailure({
+  failure,
+  evaluation,
+  onShowInAnswer,
+  getNodeLabel,
+}: {
+  failure: string;
+  evaluation: AssertionEvaluation;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
+}) {
+  const checkedName =
+    evaluation.sourceNodeId != null
+      ? getNodeLabel?.(evaluation.sourceNodeId)
+      : undefined;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-status-error">{failure}</span>
+      {evaluation.sourceNodeId != null && onShowInAnswer && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="underline underline-offset-2"
+          title={
+            checkedName
+              ? `Open the answer of ${checkedName}`
+              : "Show in answer"
+          }
+          onClick={() => onShowInAnswer(evaluation.sourceNodeId!)}
+        >
+          Show in answer
+        </Button>
+      )}
+    </span>
+  );
+}
+
+function RuleValueField({
+  rule,
+  onPatch,
+}: {
+  rule: AssertionItem;
+  onPatch: (patch: Partial<AssertionItem>) => void;
+}) {
+  return (
+    <>
+      {rule.operator === "type" && (
+        <FormField label="Expected type">
+          <ButtonSelect
+            label="Expected type"
+            options={TYPE_OPTIONS}
+            value={rule.expectedValue}
+            placeholder="Choose a type"
+            onChange={(value) => onPatch({ expectedValue: value })}
+          />
+        </FormField>
+      )}
+
+      {rule.operator === "matchesSnapshot" && (
+        <FormField
+          label="Ignore paths"
+          hint="JSONPath expressions whose values are ignored, separated by commas. e.g. $..updatedAt, $..requestId"
+        >
+          <Input
+            aria-label="Ignore paths"
+            value={(rule.ignorePaths ?? []).join(", ")}
+            onChange={(event) =>
+              onPatch({
+                ignorePaths: event.target.value
+                  .split(",")
+                  .map((path) => path.trim())
+                  .filter((path) => path !== ""),
+              })
+            }
+            placeholder="$..updatedAt, $..requestId"
+            className="font-mono"
+          />
+        </FormField>
+      )}
+
+      {rule.operator === "matchesSchema" && (
+        <FormField label="JSON Schema" hint={getExpectedHint(rule.operator)}>
+          <TextArea
+            aria-label="JSON Schema"
+            value={expectedText(rule.expectedValue)}
+            onChange={(event) => onPatch({ expectedValue: event.target.value })}
+            rows={10}
+            spellCheck={false}
+            className="font-mono"
+          />
+        </FormField>
+      )}
+
+      {!VALUELESS_OPERATORS.includes(rule.operator) &&
+        rule.operator !== "type" &&
+        rule.operator !== "matchesSchema" && (
+          <FormField
+            label="Expected value"
+            hint={getExpectedHint(rule.operator)}
+          >
+            <Input
+              value={rule.expectedValue}
+              onChange={(event) =>
+                onPatch({ expectedValue: event.target.value })
+              }
+              placeholder={
+                rule.operator.endsWith("atches") ? "^ord_\\d+$" : "200"
+              }
+              className="font-mono"
+            />
+          </FormField>
+        )}
+    </>
+  );
+}
+
+function AssertionRuleCard({
+  rule,
+  isLast,
+  sourceOptions,
+  evaluation,
+  failureSentenceFor,
+  onShowInAnswer,
+  getNodeLabel,
+  onPatch,
+  onRemove,
+}: {
+  rule: AssertionItem;
+  isLast: boolean;
+  sourceOptions: SelectOption[];
+  evaluation: AssertionEvaluation | undefined;
+  failureSentenceFor?: ((evaluation: AssertionEvaluation) => string | undefined) | undefined;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
+  onPatch: (patch: Partial<AssertionItem>) => void;
+  onRemove: () => void;
+}) {
+  const failed = evaluation?.outcome === "fail";
+  const failure =
+    failed && evaluation !== undefined
+      ? failureSentenceFor?.(evaluation)
+      : undefined;
+  return (
+    <Card
+      // By position: a key built from the rule's fields changed on every keystroke and remounted the card mid-edit.
+      title={getRuleSummary(rule)}
+      description={
+        failure === undefined || evaluation === undefined ? undefined : (
+          <RuleFailure
+            failure={failure}
+            evaluation={evaluation}
+            onShowInAnswer={onShowInAnswer}
+            getNodeLabel={getNodeLabel}
+          />
+        )
+      }
+      icon={failed ? FailedCardBadge : CheckCircleCardIcon}
+      headingLevel={3}
+      collapsible
+      defaultExpanded={isLast}
+      headerActions={
+        <Button
+          variant="ghost"
+          intent="error"
+          size="xs"
+          onClick={onRemove}
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Remove
+        </Button>
+      }
+    >
+      {evaluation !== undefined && (
+        <details className="mb-4 text-xs text-text-secondary">
+          <summary className="cursor-pointer select-none">Details</summary>
+          <pre className="mt-1 overflow-auto rounded-node-ctl bg-well p-2 font-mono text-2xs">
+            {JSON.stringify(evaluation, null, 2)}
+          </pre>
+        </details>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+        <FormField
+          label="Source"
+          hint="Choose the part of the response or workflow state to inspect."
+        >
+          <ButtonSelect
+            label="Source"
+            options={sourceOptions}
+            value={rule.source}
+            onChange={(value) =>
+              onPatch({
+                source: value as AssertionItem["source"],
+                path: value === "status" ? "" : rule.path,
+              })
+            }
+          />
+        </FormField>
+
+        <FormField label="Path" hint={getPathHint(rule.source)}>
+          <Input
+            value={rule.path}
+            onChange={(event) => onPatch({ path: event.target.value })}
+            placeholder={
+              rule.source === "status" ? "Not required" : "response.body.id"
+            }
+            disabled={rule.source === "status"}
+            className="font-mono"
+          />
+        </FormField>
+      </div>
+
+      <FormField
+        label="Operator"
+        hint="Use numeric operators for status codes and timings; exists/notExists ignore expected value."
+      >
+        <Segmented
+          ariaLabel="Operator"
+          size="sm"
+          mono
+          options={OPERATORS.map((operator) => ({
+            value: operator,
+            label: operator,
+          }))}
+          value={rule.operator}
+          onChange={(operator) =>
+            onPatch({
+              operator,
+              expectedValue: VALUELESS_OPERATORS.includes(operator)
+                ? ""
+                : rule.expectedValue,
+            })
+          }
+        />
+      </FormField>
+
+      <RuleValueField rule={rule} onPatch={onPatch} />
+    </Card>
+  );
+}
+
 /** The assertion rule list: one card per rule, plus Add and Quick add. Shared by the Assertion node and an HTTP request's Retry until. */
 export function AssertionRulesEditor({
   rules,
@@ -157,6 +407,7 @@ export function AssertionRulesEditor({
   evaluations = [],
   failureSentenceFor,
   onShowInAnswer,
+  getNodeLabel,
 }: AssertionRulesEditorProps) {
   const sourceOptions: SelectOption[] = [
     { label: responseLabel, value: "prev" },
@@ -176,200 +427,27 @@ export function AssertionRulesEditor({
       </Notice>
 
       <div className="space-y-3">
-        {rules.map((rule, index) => {
-          const evaluation = evaluations.find(
-            (candidate) => candidate.ruleIndex === index,
-          );
-          const failure =
-            evaluation?.outcome === "fail"
-              ? failureSentenceFor?.(evaluation)
-              : undefined;
-          return (
-          <Card
+        {rules.map((rule, index) => (
+          <AssertionRuleCard
             // By position: a key built from the rule's fields changed on every keystroke and remounted the card mid-edit.
             key={index}
-            title={getRuleSummary(rule)}
-            description={
-              failure === undefined ? undefined : (
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-status-error">{failure}</span>
-                  {evaluation?.sourceNodeId != null && onShowInAnswer && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={() =>
-                        onShowInAnswer(evaluation.sourceNodeId!)
-                      }
-                    >
-                      Show in answer
-                    </Button>
-                  )}
-                </span>
+            rule={rule}
+            isLast={index === rules.length - 1}
+            sourceOptions={sourceOptions}
+            evaluation={evaluations.find(
+              (candidate) => candidate.ruleIndex === index,
+            )}
+            failureSentenceFor={failureSentenceFor}
+            onShowInAnswer={onShowInAnswer}
+            getNodeLabel={getNodeLabel}
+            onPatch={(patch) => updateRule(index, patch)}
+            onRemove={() =>
+              onChange(
+                rules.filter((_, currentIndex) => currentIndex !== index),
               )
             }
-            icon={CheckCircleCardIcon}
-            headingLevel={3}
-            collapsible
-            defaultExpanded={index === rules.length - 1}
-            headerActions={
-              <Button
-                variant="ghost"
-                intent="error"
-                size="xs"
-                onClick={() =>
-                  onChange(
-                    rules.filter((_, currentIndex) => currentIndex !== index),
-                  )
-                }
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Remove
-              </Button>
-            }
-          >
-            {evaluation !== undefined && (
-              <details className="mb-4 text-xs text-text-secondary">
-                <summary className="cursor-pointer select-none">Details</summary>
-                <pre className="mt-1 overflow-auto rounded-node-ctl bg-well p-2 font-mono text-2xs">
-                  {JSON.stringify(evaluation, null, 2)}
-                </pre>
-              </details>
-            )}
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-              <FormField
-                label="Source"
-                hint="Choose the part of the response or workflow state to inspect."
-              >
-                <ButtonSelect
-                  label="Source"
-                  options={sourceOptions}
-                  value={rule.source}
-                  onChange={(value) =>
-                    updateRule(index, {
-                      source: value as AssertionItem["source"],
-                      path: value === "status" ? "" : rule.path,
-                    })
-                  }
-                />
-              </FormField>
-
-              <FormField label="Path" hint={getPathHint(rule.source)}>
-                <Input
-                  value={rule.path}
-                  onChange={(event) =>
-                    updateRule(index, { path: event.target.value })
-                  }
-                  placeholder={
-                    rule.source === "status"
-                      ? "Not required"
-                      : "response.body.id"
-                  }
-                  disabled={rule.source === "status"}
-                  className="font-mono"
-                />
-              </FormField>
-            </div>
-
-            <FormField
-              label="Operator"
-              hint="Use numeric operators for status codes and timings; exists/notExists ignore expected value."
-            >
-              <Segmented
-                ariaLabel="Operator"
-                size="sm"
-                mono
-                options={OPERATORS.map((operator) => ({
-                  value: operator,
-                  label: operator,
-                }))}
-                value={rule.operator}
-                onChange={(operator) =>
-                  updateRule(index, {
-                    operator,
-                    expectedValue: VALUELESS_OPERATORS.includes(operator)
-                      ? ""
-                      : rule.expectedValue,
-                  })
-                }
-              />
-            </FormField>
-
-            {rule.operator === "type" && (
-              <FormField label="Expected type">
-                <ButtonSelect
-                  label="Expected type"
-                  options={TYPE_OPTIONS}
-                  value={rule.expectedValue}
-                  placeholder="Choose a type"
-                  onChange={(value) =>
-                    updateRule(index, { expectedValue: value })
-                  }
-                />
-              </FormField>
-            )}
-
-            {rule.operator === "matchesSnapshot" && (
-              <FormField
-                label="Ignore paths"
-                hint="JSONPath expressions whose values are ignored, separated by commas. e.g. $..updatedAt, $..requestId"
-              >
-                <Input
-                  aria-label="Ignore paths"
-                  value={(rule.ignorePaths ?? []).join(", ")}
-                  onChange={(event) =>
-                    updateRule(index, {
-                      ignorePaths: event.target.value
-                        .split(",")
-                        .map((path) => path.trim())
-                        .filter((path) => path !== ""),
-                    })
-                  }
-                  placeholder="$..updatedAt, $..requestId"
-                  className="font-mono"
-                />
-              </FormField>
-            )}
-
-            {rule.operator === "matchesSchema" && (
-              <FormField
-                label="JSON Schema"
-                hint={getExpectedHint(rule.operator)}
-              >
-                <TextArea
-                  aria-label="JSON Schema"
-                  value={expectedText(rule.expectedValue)}
-                  onChange={(event) =>
-                    updateRule(index, { expectedValue: event.target.value })
-                  }
-                  rows={10}
-                  spellCheck={false}
-                  className="font-mono"
-                />
-              </FormField>
-            )}
-
-            {!VALUELESS_OPERATORS.includes(rule.operator) &&
-              rule.operator !== "type" &&
-              rule.operator !== "matchesSchema" && (
-                <FormField
-                  label="Expected value"
-                  hint={getExpectedHint(rule.operator)}
-                >
-                  <Input
-                    value={rule.expectedValue}
-                    onChange={(event) =>
-                      updateRule(index, { expectedValue: event.target.value })
-                    }
-                    placeholder={
-                      rule.operator.endsWith("atches") ? "^ord_\\d+$" : "200"
-                    }
-                    className="font-mono"
-                  />
-                </FormField>
-              )}
-          </Card>
-          );
-        })}
+          />
+        ))}
       </div>
 
       {rules.length === 0 && (

@@ -137,6 +137,25 @@ function withTypeSuffix(rule: AssertionEvaluation, sentence: string): string {
   return sentence.endsWith(".") ? `${sentence.slice(0, -1)} ${note}.` : `${sentence} ${note}`
 }
 
+function missingFailure(rule: AssertionEvaluation, subject: string, expected: string | undefined): string {
+  const missingExpected = namesSecret(rule) ? HIDDEN : expected
+  if (rule.operator === "equals") {
+    return missingExpected === undefined
+      ? `${subject}: does not match, received nothing`
+      : `${subject}: expected ${missingExpected}, received nothing`
+  }
+  if (missingExpected === undefined || missingExpected === HIDDEN) {
+    return `${subject}: does not match, received nothing`
+  }
+  return `${ruleText(rule, missingExpected)}, received nothing`
+}
+
+function hiddenFailure(rule: AssertionEvaluation, subject: string): string {
+  return rule.operator === "equals"
+    ? `${subject}: the values differ. They are hidden because they can be secret.`
+    : `${subject}: the check failed. The values are hidden because they can be secret.`
+}
+
 /**
  * What a failed check compared, in words for the window. Reads no value the
  * runner did not already record masked; an answer or token it cannot show as
@@ -154,14 +173,14 @@ export function failureSentence(
     return assertionFailureMessage(rule)
   }
   const subject = displaySubject(rule)
-  if (namesSecret(rule)) {
-    return `${subject}: expected ${HIDDEN}, received ${HIDDEN}`
-  }
   const values = comparedValues(rule, config, results)
   const expected = values.expected
   const received = values.received
-  if (expected === HIDDEN || received === HIDDEN) {
-    return `${subject}: expected ${HIDDEN}, received ${HIDDEN}`
+  if (rule.actualState === "missing") {
+    return withTypeSuffix(rule, missingFailure(rule, subject, expected))
+  }
+  if (namesSecret(rule) || expected === HIDDEN || received === HIDDEN) {
+    return hiddenFailure(rule, subject)
   }
   if (received === undefined) {
     return withTypeSuffix(rule, `${subject}: does not match. Open the answer to compare`)

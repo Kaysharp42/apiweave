@@ -45,12 +45,12 @@ export function NodeRunLineText({
       : line.operation;
     return (
       <div
-        className={["min-w-0 text-xs leading-tight", PROSE_CLASS, className]
+        className={["min-w-0 pr-2 text-xs leading-tight", PROSE_CLASS, className]
           .filter(Boolean)
           .join(" ")}
         title={whole}
       >
-        <span className="line-clamp-2">{whole}</span>
+        <span className="line-clamp-2 wrap-anywhere">{whole}</span>
       </div>
     );
   }

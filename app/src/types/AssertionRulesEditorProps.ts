@@ -12,4 +12,6 @@ export interface AssertionRulesEditorProps {
   failureSentenceFor?: ((evaluation: AssertionEvaluation) => string | undefined) | undefined;
   /** Opens the checked step with its answer. */
   onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  /** A step's name, for Show in answer's hint. */
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
 }

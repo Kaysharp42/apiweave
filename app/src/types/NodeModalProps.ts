@@ -19,4 +19,6 @@ export interface NodeModalProps {
   getNodeOutput: (nodeId: string) => unknown;
   /** Open a checked step's editor, for an Assertion rule's Show in answer. */
   onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  /** The label of a step, for Show in answer's hint. */
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
 }

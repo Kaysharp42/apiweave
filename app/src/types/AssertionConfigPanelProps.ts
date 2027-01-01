@@ -14,4 +14,6 @@ export interface AssertionConfigPanelProps {
   getNodeOutput?: ((nodeId: string) => unknown) | undefined;
   /** Open the checked step with its answer. */
   onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  /** A step's name, for Show in answer's hint. */
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
 }

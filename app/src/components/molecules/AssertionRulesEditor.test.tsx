@@ -95,6 +95,7 @@ describe("AssertionRulesEditor failures", () => {
         evaluations={[evaluation]}
         failureSentenceFor={() => "body.name: expected Rose, received Ivy"}
         onShowInAnswer={onShowInAnswer}
+        getNodeLabel={() => "Get order"}
       />,
     );
 
@@ -104,10 +105,28 @@ describe("AssertionRulesEditor failures", () => {
     expect(details).not.toBeNull();
     expect(details).not.toHaveAttribute("open");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Show in answer" }),
-    );
+    const show = screen.getByRole("button", { name: "Show in answer" });
+    expect(show.className).toContain("underline");
+    expect(show).toHaveAttribute("title", "Open the answer of Get order");
+    await userEvent.click(show);
     expect(onShowInAnswer).toHaveBeenCalledWith("http-1");
+  });
+
+  test("uses the failed badge for a failed rule and the tick otherwise", () => {
+    const { rerender } = render(
+      <AssertionRulesEditor
+        rules={[failing]}
+        onChange={() => {}}
+        evaluations={[evaluation]}
+        failureSentenceFor={() => "body.name: expected Rose, received Ivy"}
+      />,
+    );
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+
+    rerender(
+      <AssertionRulesEditor rules={[failing]} onChange={() => {}} />,
+    );
+    expect(screen.queryByText("Failed")).toBeNull();
   });
 
   test("shows no failure sentence without a matching evaluation", () => {

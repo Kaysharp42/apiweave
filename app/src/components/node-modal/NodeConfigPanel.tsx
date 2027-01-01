@@ -42,6 +42,7 @@ export function NodeConfigPanel({
   currentWorkflowId,
   getNodeOutput,
   onShowInAnswer,
+  getNodeLabel,
 }: {
   node: NodeModalNode;
   workingDataRef: MutableRefObject<Record<string, unknown>>;
@@ -53,6 +54,7 @@ export function NodeConfigPanel({
   currentWorkflowId: string;
   getNodeOutput?: ((nodeId: string) => unknown) | undefined;
   onShowInAnswer?: ((nodeId: string) => void) | undefined;
+  getNodeLabel?: ((nodeId: string) => string | undefined) | undefined;
 }) {
   const config = node.data.config || EMPTY_CONFIG;
 
@@ -114,6 +116,7 @@ export function NodeConfigPanel({
           result={node.data.executionResult}
           getNodeOutput={getNodeOutput}
           onShowInAnswer={onShowInAnswer}
+          getNodeLabel={getNodeLabel}
         />
       );
     case "delay":
