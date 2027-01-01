@@ -3,6 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import { failureSentence } from "@shared/analysis/assertion_values";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import { evaluationsForRules } from "../../utils/assertionEvaluations";
+import { comparedConfigOf } from "../../utils/comparedConfig";
 import { storedResultsFromOutput } from "../../utils/storedResultsFromOutput";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { Card } from "../molecules/Card";
@@ -32,6 +33,7 @@ export function AssertionConfigPanel({
   activeTab = "rules",
   onDraftChange,
   evaluations = [],
+  result,
   getNodeOutput,
   onShowInAnswer,
 }: AssertionConfigPanelProps & NodePanelDraftProps) {
@@ -77,7 +79,7 @@ export function AssertionConfigPanel({
         ? undefined
         : getNodeOutput?.(evaluation.sourceNodeId),
     );
-    return failureSentence(evaluation, initialConfig, results);
+    return failureSentence(evaluation, comparedConfigOf(result), results);
   };
 
   const renderRules = () => (

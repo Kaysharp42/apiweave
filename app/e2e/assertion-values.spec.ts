@@ -90,8 +90,17 @@ async function runFailingCheck(page: Page, item: Case): Promise<void> {
       }).__APIWEAVE_IPC__;
       const baseInvoke = bridge.invoke.bind(bridge);
       const ok = (data: unknown) => ({ ok: true as const, data });
-      const routes: Record<string, () => { ok: true; data: unknown }> = {
-        "workflows.get": () => ok(workflow),
+      let current: Record<string, unknown> = { ...workflow };
+      const routes: Record<string, (payload: unknown) => { ok: true; data: unknown }> = {
+        "workflows.get": () => ok(current),
+        "workflows.update": (payload) => {
+          const rest = { ...(payload as Record<string, unknown>) };
+          delete rest["expectedRevision"];
+          delete rest["workspaceId"];
+          delete rest["workflowId"];
+          current = { ...current, ...rest, rev: Number(current["rev"] ?? 0) + 1 };
+          return ok(current);
+        },
         "runs.checkInputs": () =>
           ok({
             workspaceId: workspace.workspaceId,
@@ -146,7 +155,7 @@ async function runFailingCheck(page: Page, item: Case): Promise<void> {
       };
       bridge.invoke = async (domain, action, payload) => {
         const route = routes[`${domain}.${action}`];
-        return route ? route() : baseInvoke(domain, action, payload);
+        return route ? route(payload) : baseInvoke(domain, action, payload);
       };
       const listeners: ((event: unknown) => void)[] = [];
       bridge.onRunProgress = (_runId, callback) => {
@@ -217,7 +226,20 @@ test.describe("Assertion failure sentences", () => {
     ).toBeVisible();
     await expect(dialog.locator("details")).not.toHaveAttribute("open");
 
-    await dialog.getByRole("button", { name: "Show in answer" }).click();
+    await dialog.getByLabel("Expected value").fill("Ivy");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await openEditor(page);
+    const reopened = page.getByRole("dialog");
+    await expect(
+      reopened.getByText("body.name: expected Rose, received Ivy"),
+    ).toBeVisible();
+    await expect(
+      reopened.getByText("body.name: expected Ivy, received Ivy"),
+    ).toHaveCount(0);
+
+    await reopened.getByRole("button", { name: "Show in answer" }).click();
     await expect(page.getByLabel("Node name")).toHaveValue("Get order");
   });
 

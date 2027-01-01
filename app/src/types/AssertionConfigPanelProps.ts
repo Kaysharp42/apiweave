@@ -8,6 +8,8 @@ export interface AssertionConfigPanelProps {
   activeTab?: NodeModalAssertionTabKey;
   /** The node's last rule evaluations, before matching them to the current rules. */
   evaluations?: readonly AssertionEvaluation[];
+  /** The node's last result object: what its compared config is keyed by. */
+  result?: unknown;
   /** Another step's result from the run on the canvas. */
   getNodeOutput?: ((nodeId: string) => unknown) | undefined;
   /** Open the checked step with its answer. */

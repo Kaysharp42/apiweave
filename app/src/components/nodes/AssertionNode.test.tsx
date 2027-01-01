@@ -4,6 +4,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import AssertionNode from "./AssertionNode";
 import { NodeOutputsProvider } from "../../contexts/NodeOutputsContext";
+import { rememberCompared } from "../../utils/comparedConfig";
 import useCanvasStore from "../../stores/CanvasStore";
 import type { AssertionNodeData } from "../../types";
 
@@ -154,28 +155,31 @@ describe("AssertionNode", () => {
   });
 
   it("tells a failed check as a sentence on the card, with the whole in its title", () => {
+    const config = {
+      assertions: [
+        {
+          source: "prev" as const,
+          path: "response.body.name",
+          operator: "equals" as const,
+          expectedValue: "Rose",
+        },
+      ],
+    };
+    const result = {
+      assertions: [
+        evaluation({
+          path: "response.body.name",
+          outcome: "fail",
+          reasonCode: "comparison-failed",
+        }),
+      ],
+    };
+    rememberCompared(result, config);
     const { container } = renderNode(
       {
-        config: {
-          assertions: [
-            {
-              source: "prev",
-              path: "response.body.name",
-              operator: "equals",
-              expectedValue: "Rose",
-            },
-          ],
-        },
+        config,
         executionStatus: "error",
-        executionResult: {
-          assertions: [
-            evaluation({
-              path: "response.body.name",
-              outcome: "fail",
-              reasonCode: "comparison-failed",
-            }),
-          ],
-        },
+        executionResult: result,
       },
       { "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } } },
     );
@@ -235,7 +239,7 @@ describe("AssertionNode", () => {
     expect(document.body.textContent).not.toContain("hunter2");
   });
 
-  it("never shows an expected value edited after the run", () => {
+  it("never shows an expected value edited after the run, also after the canvas is drawn anew", () => {
     const result = {
       assertions: [
         evaluation({
@@ -248,6 +252,17 @@ describe("AssertionNode", () => {
     const outputs = {
       "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } },
     };
+    const config = (expectedValue: string) => ({
+      assertions: [
+        {
+          source: "prev" as const,
+          path: "response.body.name",
+          operator: "equals" as const,
+          expectedValue,
+        },
+      ],
+    });
+    rememberCompared(result, config("Rose"));
     const tree = (expectedValue: string) => (
       <ReactFlowProvider>
         <NodeOutputsProvider
@@ -256,16 +271,7 @@ describe("AssertionNode", () => {
           <AssertionNode
             id="assert-1"
             data={{
-              config: {
-                assertions: [
-                  {
-                    source: "prev",
-                    path: "response.body.name",
-                    operator: "equals",
-                    expectedValue,
-                  },
-                ],
-              },
+              config: config(expectedValue),
               executionStatus: "error",
               executionResult: result,
             }}
@@ -273,16 +279,55 @@ describe("AssertionNode", () => {
         </NodeOutputsProvider>
       </ReactFlowProvider>
     );
-    const { rerender } = render(tree("Rose"));
+    const { rerender, unmount } = render(tree("Rose"));
     expect(
       screen.getByText("body.name: expected Rose, received Ivy"),
     ).toBeInTheDocument();
 
-    rerender(tree("Lily"));
+    rerender(tree("Ivy"));
     expect(
       screen.getByText("body.name: expected Rose, received Ivy"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Lily/)).toBeNull();
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
+
+    unmount();
+    render(tree("Ivy"));
+    expect(
+      screen.getByText("body.name: expected Rose, received Ivy"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
+  });
+
+  it("leaves expected out when the run's config was not remembered", () => {
+    renderNode(
+      {
+        config: {
+          assertions: [
+            {
+              source: "prev",
+              path: "response.body.name",
+              operator: "equals",
+              expectedValue: "Ivy",
+            },
+          ],
+        },
+        executionStatus: "error",
+        executionResult: {
+          assertions: [
+            evaluation({
+              path: "response.body.name",
+              outcome: "fail",
+              reasonCode: "comparison-failed",
+            }),
+          ],
+        },
+      },
+      { "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } } },
+    );
+    expect(
+      screen.getAllByText("body.name: does not match, received Ivy").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
   });
 
   it("keeps the ratio for a full pass, in the success tone", () => {

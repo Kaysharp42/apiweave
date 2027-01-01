@@ -1,6 +1,6 @@
 import type { MutableRefObject } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edge, Node } from "@xyflow/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import type { RunHistoryPage, RunSummary } from "@shared/types";
@@ -8,6 +8,8 @@ import useWorkflowPolling from "./useWorkflowPolling";
 import useRunStatusStore from "../stores/RunStatusStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import useLeftOutStepsStore from "../stores/LeftOutStepsStore";
+import useTabStore from "../stores/TabStore";
+import { comparedConfigOf } from "../utils/comparedConfig";
 import { captureCanvasHistory, recordCanvasHistory } from "../utils/canvasHistory";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
@@ -880,6 +882,102 @@ describe("useWorkflowPolling — steps left out of the run", () => {
     expect(
       after.entries[0]?.edges.map((edge) => [edge.source, edge.target]),
     ).toEqual([["start-1", "end-1"]]);
+  });
+});
+
+describe("useWorkflowPolling — compared config of a stored run", () => {
+  const config = {
+    assertions: [
+      {
+        source: "prev",
+        path: "response.body.name",
+        operator: "equals",
+        expectedValue: "Rose",
+      },
+    ],
+  };
+  const node = {
+    id: "http-1",
+    type: "http-request",
+    position: { x: 0, y: 0 },
+    data: { config },
+  } as Node;
+
+  function openTab(rev: number, dirty = false): void {
+    useTabStore.setState({
+      tabs: [
+        {
+          id: "wf1",
+          workflowId: "wf1",
+          workspaceId: "ws1",
+          name: "wf1",
+          workflow: { rev },
+          isDirty: dirty,
+        },
+      ],
+      activeTabIdByWorkspace: { ws1: "wf1" },
+    } as never);
+  }
+
+  function fullRun(workflowRev: number) {
+    return {
+      runId: "run-1",
+      workflowRev,
+      nodeStatuses: { "http-1": "failed" },
+      results: [
+        {
+          nodeId: "http-1",
+          status: "failed",
+          duration: 1,
+          response: { statusCode: 200, headers: {}, body: { name: "Ivy" } },
+        },
+      ],
+      resolvedSecrets: [],
+    };
+  }
+
+  beforeEach(() => {
+    captureRunStarted();
+    defaultHistory();
+    onRunProgressMock.mockReturnValue(() => undefined);
+    useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} } as never);
+  });
+
+  afterEach(() => {
+    useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} } as never);
+  });
+
+  async function load(workflowRev: number, rev: number, dirty = false) {
+    const { apiweave } = await import("../utils/apiweaveClient");
+    vi.mocked(apiweave.runs.get).mockResolvedValueOnce(
+      fullRun(workflowRev) as never,
+    );
+    openTab(rev, dirty);
+    const box = { nodes: [node] };
+    const { result } = setup({
+      nodes: [node],
+      edges: [],
+      setNodes: (updater) => {
+        box.nodes = updater(box.nodes);
+      },
+    });
+    await act(async () => {
+      await result.current.loadHistoricalRun({ runId: "run-1" });
+    });
+    return box.nodes.find((item) => item.id === "http-1")?.data
+      .executionResult;
+  }
+
+  it("remembers the config for a stored run of the same revision on a clean canvas", async () => {
+    expect(comparedConfigOf(await load(2, 2))).toBe(config);
+  });
+
+  it("remembers nothing for a stored run of an older revision", async () => {
+    expect(comparedConfigOf(await load(1, 2))).toBeUndefined();
+  });
+
+  it("remembers nothing while the canvas has unsaved changes", async () => {
+    expect(comparedConfigOf(await load(2, 2, true))).toBeUndefined();
   });
 });
 

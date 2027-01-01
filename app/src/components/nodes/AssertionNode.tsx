@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useRef } from "react";
+import { memo, useState, useMemo } from "react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeHandle } from "../atoms/flow/NodeHandle";
@@ -17,6 +17,7 @@ import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 // value the runner did not already store masked.
 import { failureSentence } from "@shared/analysis/assertion_values";
 import { useNodeOutputs } from "../../contexts/NodeOutputsContext";
+import { comparedConfigOf } from "../../utils/comparedConfig";
 import { storedResultsFromOutput } from "../../utils/storedResultsFromOutput";
 import {
   assertionEvaluations,
@@ -313,18 +314,7 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   // removed or reordered since the run would shift every verdict onto the
   // wrong row.
   const getNodeOutput = useNodeOutputs();
-  // The rules that were compared, held with their result: an edit to an
-  // expected value after the run must not put words in the run's mouth.
-  const runConfigRef = useRef<{ result: unknown; config: unknown } | null>(
-    null,
-  );
-  if (
-    runConfigRef.current === null ||
-    runConfigRef.current.result !== data.executionResult
-  ) {
-    runConfigRef.current = { result: data.executionResult, config: data.config };
-  }
-  const failureConfig = runConfigRef.current?.config ?? data.config;
+  const failureConfig = comparedConfigOf(data.executionResult);
 
   const evaluations = useMemo(
     () =>

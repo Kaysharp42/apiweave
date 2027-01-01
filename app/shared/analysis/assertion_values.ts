@@ -163,17 +163,14 @@ export function failureSentence(
   if (expected === HIDDEN || received === HIDDEN) {
     return `${subject}: expected ${HIDDEN}, received ${HIDDEN}`
   }
-  if (rule.operator === "equals") {
-    if (received === undefined) {
-      return withTypeSuffix(rule, `${subject}: does not match. Open the answer to compare`)
-    }
-    if (expected === undefined) {
-      return withTypeSuffix(rule, `${subject}: does not match, received ${received}`)
-    }
-    return withTypeSuffix(rule, `${subject}: expected ${expected}, received ${received}`)
-  }
   if (received === undefined) {
     return withTypeSuffix(rule, `${subject}: does not match. Open the answer to compare`)
+  }
+  if (expected === undefined) {
+    return withTypeSuffix(rule, `${subject}: does not match, received ${received}`)
+  }
+  if (rule.operator === "equals") {
+    return withTypeSuffix(rule, `${subject}: expected ${expected}, received ${received}`)
   }
   return withTypeSuffix(rule, `${ruleText(rule, expected)}, received ${received}`)
 }

@@ -111,6 +111,7 @@ export function NodeConfigPanel({
           activeTab={tabs.assertion}
           onDraftChange={onDraftChange}
           evaluations={assertionEvaluations(node.data.executionResult)}
+          result={node.data.executionResult}
           getNodeOutput={getNodeOutput}
           onShowInAnswer={onShowInAnswer}
         />

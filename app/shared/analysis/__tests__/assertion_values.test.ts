@@ -110,6 +110,16 @@ describe("failureSentence", () => {
     )
   })
 
+  it("leaves expected out when the compared config is not known", () => {
+    expect(failureSentence(rule(), undefined, results())).toBe(
+      "body.name: does not match, received Ivy",
+    )
+    const total = rule({ path: "response.body.total", operator: "gt", expectedType: "number", actualType: "number" })
+    expect(failureSentence(total, undefined, results({ total: 512 }))).toBe(
+      "body.total: does not match, received 512",
+    )
+  })
+
   it("cuts a long value as the film does", () => {
     const long = "a".repeat(80)
     const sentence = failureSentence(rule(), config("Rose"), results({ name: long }))

@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
+import { rememberCompared } from "../../utils/comparedConfig";
 import { AssertionConfigPanel } from "./AssertionConfigPanel";
 
 function Harness() {
@@ -45,22 +46,43 @@ describe("AssertionConfigPanel failure sentence", () => {
     reasonCode: "comparison-failed",
   } as AssertionEvaluation;
 
-  function Harness({ expectedValue = "Rose" }: { expectedValue?: string }) {
+  function Harness({
+    expectedValue = "Rose",
+    remember = true,
+  }: {
+    expectedValue?: string;
+    remember?: boolean;
+  }) {
     const workingDataRef = useRef<Record<string, unknown>>({});
+    const initialConfig = {
+      assertions: [
+        {
+          source: "prev" as const,
+          path: "response.body.name",
+          operator: "equals" as const,
+          expectedValue,
+        },
+      ],
+    };
+    const result = { assertions: [evaluation] };
+    if (remember) {
+      rememberCompared(result, {
+        assertions: [
+          {
+            source: "prev",
+            path: "response.body.name",
+            operator: "equals",
+            expectedValue: "Rose",
+          },
+        ],
+      });
+    }
     return (
       <AssertionConfigPanel
-        initialConfig={{
-          assertions: [
-            {
-              source: "prev",
-              path: "response.body.name",
-              operator: "equals",
-              expectedValue,
-            },
-          ],
-        }}
+        initialConfig={initialConfig}
         workingDataRef={workingDataRef}
         evaluations={[evaluation]}
+        result={result}
         getNodeOutput={() => ({
           response: { statusCode: 200, body: { name: "Ivy" } },
         })}
@@ -76,6 +98,13 @@ describe("AssertionConfigPanel failure sentence", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Show in answer" }),
+    ).toBeInTheDocument();
+  });
+
+  test("leaves expected out when the run's config was not remembered", () => {
+    render(<Harness remember={false} />);
+    expect(
+      screen.getByText("body.name: does not match, received Ivy"),
     ).toBeInTheDocument();
   });
 

@@ -146,6 +146,7 @@ type IpcRun = Run & {
   readonly failedNodes?: readonly string[] | null;
   readonly nodeStatuses?: Record<string, JsonValue>;
   readonly variables?: Record<string, JsonValue>;
+  readonly workflowRev?: number | null;
   readonly iteration?: RunIteration | null;
   readonly resolvedSecrets?: readonly {
     readonly name: string;
