@@ -31,6 +31,8 @@ const schedule = (over: Partial<ProjectSchedule> = {}): ProjectSchedule => ({
   timing: { every: "weekday", hour: 8, minute: 0 },
   environmentId: "env-1",
   enabled: true,
+  allowed: [],
+  changed: false,
   nextAt: new Date(2027, 0, 4, 8, 0).toISOString(),
   missed: null,
   ...over,
@@ -122,7 +124,12 @@ describe("ProjectScheduleDialog", () => {
     ];
     preview.mockResolvedValue(shown);
     const onSave = vi.fn().mockResolvedValue(schedule());
-    const { onSaved } = renderDialog({ onSave });
+    const { onSaved } = renderDialog({
+      onSave,
+      schedule: schedule({
+        allowed: shown.map(({ workflowName: _, ...allowedUse }) => allowedUse),
+      }),
+    });
 
     expect(screen.getByText('Schedule "Checkout API"')).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Runs" })).toHaveValue("weekday");
@@ -274,7 +281,12 @@ describe("ProjectScheduleDialog", () => {
         ),
       )
       .mockResolvedValueOnce(schedule());
-    renderDialog({ onSave });
+    renderDialog({
+      onSave,
+      schedule: schedule({
+        allowed: shown.map(({ workflowName: _, ...allowedUse }) => allowedUse),
+      }),
+    });
     const user = userEvent.setup();
 
     await screen.findByRole("list");
@@ -289,7 +301,9 @@ describe("ProjectScheduleDialog", () => {
       ),
     ).toBeInTheDocument();
     await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("to https://new.example.com")).toBeInTheDocument();
+    const list = await screen.findByRole("list");
+    expect(list).toHaveTextContent("to New https://new.example.com");
+    expect(screen.getByText("New since the last save is marked.")).toBeInTheDocument();
     expect(screen.getByLabelText("Time")).toHaveValue("09:30");
     expect(onSave).toHaveBeenCalledWith({
       timing: { every: "weekday", hour: 9, minute: 30 },
@@ -573,6 +587,72 @@ describe("ProjectScheduleDialog", () => {
     } else {
       expect(screen.getByText(expected)).toBeInTheDocument();
     }
+  });
+
+  it("marks a new host, a new secret and new scripts since the last save", async () => {
+    preview.mockResolvedValue([
+      secretUse({
+        secretNames: ["API_TOKEN", "STRIPE_KEY"],
+        destinations: ["https://api.example.com", "https://new.example.com"],
+        runsScripts: true,
+      }),
+    ]);
+    renderDialog({
+      schedule: schedule({
+        allowed: [
+          {
+            workflowId: "wf-1",
+            secretNames: ["API_TOKEN"],
+            destinations: ["https://api.example.com"],
+            runsScripts: false,
+          },
+        ],
+      }),
+    });
+
+    const list = await screen.findByRole("list");
+    expect(screen.getByText("New since the last save is marked.")).toBeInTheDocument();
+    const row = within(list).getAllByRole("listitem")[0]!;
+    expect(row).toHaveTextContent("API_TOKEN, New STRIPE_KEY");
+    expect(row).toHaveTextContent("to https://api.example.com, New https://new.example.com");
+    expect(
+      within(row).getByText("New: its scripts can read these secrets."),
+    ).toBeInTheDocument();
+  });
+
+  it("marks a new workflow once, first in the list", async () => {
+    const allowed = [
+      {
+        workflowId: "wf-old",
+        secretNames: ["API_TOKEN"],
+        destinations: ["https://api.example.com"],
+        runsScripts: false,
+      },
+    ];
+    preview.mockResolvedValue([
+      secretUse({ workflowId: "wf-old", workflowName: "Older workflow" }),
+      secretUse({ workflowId: "wf-new", workflowName: "Newer workflow" }),
+    ]);
+    renderDialog({ schedule: schedule({ allowed }) });
+
+    const list = await screen.findByRole("list");
+    expect(screen.getByText("New since the last save is marked.")).toBeInTheDocument();
+    const rows = within(list).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Newer workflow")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText("New")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("Older workflow")).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText("New")).not.toBeInTheDocument();
+  });
+
+  it("marks nothing for a new schedule", async () => {
+    preview.mockResolvedValue([secretUse()]);
+    renderDialog({ schedule: null });
+
+    const list = await screen.findByRole("list");
+    expect(
+      screen.queryByText("New since the last save is marked."),
+    ).not.toBeInTheDocument();
+    expect(within(list).queryByText("New")).not.toBeInTheDocument();
   });
 
   it("keeps the schedule it opened with when new schedule data arrives", async () => {

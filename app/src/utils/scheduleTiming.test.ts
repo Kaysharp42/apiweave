@@ -36,8 +36,8 @@ describe("scheduleTiming", () => {
 
   it.each<[string, Parameters<typeof initialTimingFields>[0], ReturnType<typeof initialTimingFields>]>([
     ["none", null, { every: "weekday", weekday: 1, time: "08:00", minute: "0" }],
-    ["hourly", { projectId: "p", timing: { every: "hour", minute: 30 }, environmentId: null, enabled: true, nextAt: null, missed: null }, { every: "hour", weekday: 1, time: "08:00", minute: "30" }],
-    ["weekly", { projectId: "p", timing: { every: "week", weekday: 0, hour: 6, minute: 5 }, environmentId: null, enabled: true, nextAt: null, missed: null }, { every: "week", weekday: 0, time: "06:05", minute: "5" }],
+    ["hourly", { projectId: "p", timing: { every: "hour", minute: 30 }, environmentId: null, enabled: true, allowed: [], changed: false, nextAt: null, missed: null }, { every: "hour", weekday: 1, time: "08:00", minute: "30" }],
+    ["weekly", { projectId: "p", timing: { every: "week", weekday: 0, hour: 6, minute: 5 }, environmentId: null, enabled: true, allowed: [], changed: false, nextAt: null, missed: null }, { every: "week", weekday: 0, time: "06:05", minute: "5" }],
   ])("starts the fields from the schedule: %s", (_name, schedule, expected) => {
     expect(initialTimingFields(schedule)).toEqual(expected);
   });

@@ -1,5 +1,6 @@
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ScheduleTiming } from "@shared/types/ScheduleTiming";
+import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse";
 import { appName } from "@shared/utils/appName";
 
 const WEEKDAYS = [
@@ -85,4 +86,26 @@ export function missedText(
     return `Not run on ${at}: it could not start. Run the project with ${environment.name} to see why.`;
   }
   return `Not run on ${at}: it could not start. Run the project to see why.`;
+}
+
+/** What one workflow sends now that the last save did not allow. */
+export function addedSince(
+  allowed: ProjectSchedule["allowed"],
+  use: ScheduleSecretUse,
+): {
+  readonly workflow: boolean;
+  readonly secretNames: string[];
+  readonly destinations: string[];
+  readonly scripts: boolean;
+} {
+  const prior = allowed.find((entry) => entry.workflowId === use.workflowId);
+  if (prior === undefined) {
+    return { workflow: true, secretNames: [], destinations: [], scripts: false };
+  }
+  return {
+    workflow: false,
+    secretNames: use.secretNames.filter((name) => !prior.secretNames.includes(name)),
+    destinations: use.destinations.filter((destination) => !prior.destinations.includes(destination)),
+    scripts: use.runsScripts && !prior.runsScripts,
+  };
 }

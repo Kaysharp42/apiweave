@@ -264,6 +264,7 @@ export function ProjectScheduleDialog({
         ? "Save is off until the list is read."
         : null;
   const turnOnNote = turnOnNoteFor(schedule, enabled);
+  const allowed = schedule !== null && schedule.enabled ? schedule.allowed : undefined;
 
   return (
     <Modal
@@ -333,6 +334,7 @@ export function ProjectScheduleDialog({
           readAgain={preview.readAgain}
           environmentMissing={environmentMissing}
           hasEnvironment={environment !== NO_ENVIRONMENT}
+          allowed={allowed}
         />
       </form>
     </Modal>
