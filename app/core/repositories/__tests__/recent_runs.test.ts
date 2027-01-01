@@ -57,8 +57,15 @@ describe("RunRepository — who started a run", () => {
     const { workflowId } = workflows.create({ workspaceId, name: "wf" })
     const iteration = { groupId: "group", index: 1, count: 2 }
     const runId = seedRun(workflowId, { at: minute(1), iteration })
-    expect(runs.getEventIdentity(runId)).toEqual({ runId, workspaceId, workflowId, iteration })
+    expect(runs.getEventIdentity(runId)).toEqual({ runId, workspaceId, workflowId, iteration, startedBy: null })
     expect(runs.getEventIdentity("missing")).toBeUndefined()
+  })
+
+  it("carries who started the run in the broadcast identity", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    const startedBy = { kind: "agent", name: "claude-code" } as const
+    const runId = seedRun(workflowId, { at: minute(1), startedBy })
+    expect(runs.getEventIdentity(runId)?.startedBy).toEqual(startedBy)
   })
 
   it("stores startedBy and reads it back on full and summary rows; an old row reads null", () => {

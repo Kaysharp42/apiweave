@@ -314,8 +314,10 @@ export class RunRepository {
 
   /** Start and finish broadcasts need no node results, bodies or variables. */
   public getEventIdentity(runId: string): RunStartedEvent | undefined {
-    const row = this.store.get<Pick<RunSummaryQueryRow, "workspace_id" | "workflow_id" | "iteration_json">>(
-      "SELECT workspace_id, workflow_id, response_metadata_json -> '$.iteration' AS iteration_json FROM runs WHERE id = ?",
+    const row = this.store.get<
+      Pick<RunSummaryQueryRow, "workspace_id" | "workflow_id" | "iteration_json" | "started_by_json">
+    >(
+      "SELECT workspace_id, workflow_id, response_metadata_json -> '$.iteration' AS iteration_json, response_metadata_json -> '$.startedBy' AS started_by_json FROM runs WHERE id = ?",
       [runId],
     )
     if (row === undefined) return undefined
@@ -324,6 +326,7 @@ export class RunRepository {
       workspaceId: row.workspace_id,
       workflowId: row.workflow_id,
       iteration: normalizeIteration(parseJsonColumn(row.iteration_json)),
+      startedBy: normalizeStartedBy(parseJsonColumn(row.started_by_json)),
     }
   }
 

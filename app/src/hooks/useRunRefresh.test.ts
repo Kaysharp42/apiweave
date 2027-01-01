@@ -30,7 +30,7 @@ vi.mock("./useAgentWriteRefresh", () => ({
 import { useRunRefresh } from "./useRunRefresh";
 
 const start = (runId: string, workspaceId = "ws-1", workflowId = "wf") =>
-  started.forEach((listener) => listener({ runId, workspaceId, workflowId, iteration: null }));
+  started.forEach((listener) => listener({ runId, workspaceId, workflowId, iteration: null, startedBy: null }));
 const finish = (runId: string, workspaceId = "ws-1", workflowId = "wf") =>
   finished.forEach((listener) => listener({ runId, workspaceId, workflowId, iteration: null, status: "completed" }));
 const projectRunChanged = (workspaceId: string, workflowIds: readonly string[] = ["wf"]) =>

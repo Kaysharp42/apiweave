@@ -500,8 +500,8 @@ describe("HomePage", () => {
         workflows: group.workflows.map((workflow) => ({ ...workflow, marks: [mark("completed", "run-9", "2026-12-15T15:00:00.000Z")] })),
       })),
     });
-    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null })));
-    act(() => started.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null })));
+    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null , startedBy: null })));
+    act(() => started.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null , startedBy: null })));
     expect(await screen.findByRole("heading", { name: "All 2 workflows passed their last run on staging" }, { timeout: 2000 })).toBeInTheDocument();
     expect(apiMock.runs.overview).toHaveBeenCalledTimes(2);
     // Only the workflow that ran is read again, in the environment on screen.
@@ -540,7 +540,7 @@ describe("HomePage", () => {
     await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
 
     apiMock.runs.overview.mockRejectedValueOnce(new Error("database is locked"));
-    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null })));
+    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null , startedBy: null })));
     const notice = await screen.findByRole("alert", {}, { timeout: 2000 });
     expect(notice).toHaveTextContent("database is locked");
     expect(screen.getByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();

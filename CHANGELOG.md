@@ -29,6 +29,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **“An agent is running …” is shown only for a run an agent started.** A project run you started, a run from a schedule, or a run recorded before its starter was known no longer says one.
 - **The question about an agent's run names each destination with its scheme,** such as `https://` or `grpc://`. An answer you saved before is asked once more.
 - **An agent's run you allowed sends nothing unencrypted to a host that was listed only as encrypted,** and a server-streaming gRPC call reaches only the hosts you allowed, like every other request.
 - **A variable that you typed is saved with the environment,** also without **Add variable**. A name without a value, or a value without a name, stops the save and says so.
