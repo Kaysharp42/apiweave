@@ -110,10 +110,9 @@ describe("ProjectScheduleCard", () => {
     renderCard();
     await screen.findByText("Every weekday at 08:00 · Staging");
     expect(await screen.findByText(/Runs only while APIWeave is open\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Keep it in the tray" })).toHaveAttribute(
-      "href",
-      "/personal/ws/settings/background",
-    );
+    const trayLink = screen.getByRole("link", { name: "Keep it in the tray" });
+    expect(trayLink).toHaveAttribute("href", "/personal/ws/settings/background");
+    expect(trayLink).toHaveClass("text-primary", "underline", "underline-offset-2");
   });
 
   it("shows the sentence without a link where getBackground is absent", async () => {

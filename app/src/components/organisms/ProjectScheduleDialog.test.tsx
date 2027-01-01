@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCHEDULE_SAVE_CONFLICT_MESSAGE } from "@shared/constants/schedule";
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse";
 import type { ScopedEnvironment } from "../../types";
@@ -62,6 +63,7 @@ interface Options {
   readonly trayOff?: boolean;
   readonly defaultEnvironmentId?: string | null;
   readonly environments?: readonly ScopedEnvironment[];
+  readonly environmentsLoaded?: boolean;
   readonly onSave?: ReturnType<typeof vi.fn>;
 }
 
@@ -76,6 +78,7 @@ function renderDialog(options: Options = {}) {
       projectId="p-1"
       projectName="Checkout API"
       environments={options.environments ?? ENVIRONMENTS}
+      environmentsLoaded={options.environmentsLoaded ?? true}
       defaultEnvironmentId={
         options.defaultEnvironmentId === undefined ? "env-1" : options.defaultEnvironmentId
       }
@@ -126,7 +129,7 @@ describe("ProjectScheduleDialog", () => {
     expect(screen.getByLabelText("Time")).toHaveValue("08:00");
     expect(screen.getByRole("combobox", { name: "Environment" })).toHaveValue("env-1");
 
-    const list = await screen.findByRole("list", { name: "Sent while nobody is here" });
+    const list = await screen.findByRole("list");
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByText("Checkout <b>bold</b>")).toBeInTheDocument();
@@ -166,7 +169,7 @@ describe("ProjectScheduleDialog", () => {
     renderDialog();
 
     expect(await screen.findByText("These workflows send no secrets.")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Sent while nobody is here" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByText(/If this changes/)).not.toBeInTheDocument();
   });
 
@@ -238,14 +241,14 @@ describe("ProjectScheduleDialog", () => {
       .fn()
       .mockRejectedValueOnce(
         new Error(
-          "What this schedule would send has changed since it was shown. Check it and save again.",
+          `Error invoking remote method 'schedule:save': Error: ${SCHEDULE_SAVE_CONFLICT_MESSAGE}`,
         ),
       )
       .mockResolvedValueOnce(schedule());
     renderDialog({ onSave });
     const user = userEvent.setup();
 
-    await screen.findByRole("list", { name: "Sent while nobody is here" });
+    await screen.findByRole("list");
     await user.clear(screen.getByLabelText("Time"));
     await user.type(screen.getByLabelText("Time"), "09:30");
     expect(screen.getByLabelText("Time")).toHaveValue("09:30");
@@ -352,6 +355,86 @@ describe("ProjectScheduleDialog", () => {
     });
   });
 
+  it("clears the changed-list notice on a new Save and shows a later error instead", async () => {
+    preview.mockResolvedValue([secretUse()]);
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(SCHEDULE_SAVE_CONFLICT_MESSAGE))
+      .mockRejectedValueOnce(new Error("Could not save the schedule"));
+    renderDialog({ onSave });
+    const user = userEvent.setup();
+
+    await screen.findByRole("list");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "What this project sends has changed. Look at the list and save again.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Could not save the schedule"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "What this project sends has changed. Look at the list and save again.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says environments are being read until they are loaded, then says the environment was deleted", async () => {
+    preview.mockResolvedValue([]);
+    const { view } = renderDialog({
+      environments: [],
+      environmentsLoaded: false,
+    });
+    await screen.findByText("These workflows send no secrets.");
+    const options = () =>
+      Array.from(
+        screen
+          .getByRole("combobox", { name: "Environment" })
+          .querySelectorAll("option"),
+      ).map((option) => option.textContent);
+    expect(options()).toEqual(["No environment", "Reading environments…"]);
+
+    view.rerender(
+      <ProjectScheduleDialog
+        workspaceId="ws-1"
+        projectId="p-1"
+        projectName="Checkout API"
+        environments={[]}
+        environmentsLoaded
+        defaultEnvironmentId="env-1"
+        schedule={schedule()}
+        enabled
+        trayOff={false}
+        onSave={vi.fn().mockResolvedValue(schedule())}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(options()).toEqual(["No environment", "Environment was deleted"]);
+  });
+
+  it("labels the sent section by its heading and leaves the list unnamed", async () => {
+    preview.mockResolvedValue([secretUse()]);
+    renderDialog();
+
+    const list = await screen.findByRole("list");
+    expect(list).not.toHaveAttribute("aria-label");
+    const section = screen.getByRole("region", {
+      name: "Sent while nobody is here",
+    });
+    expect(
+      within(section).getByRole("heading", {
+        name: "Sent while nobody is here",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the schedule it opened with when new schedule data arrives", async () => {
     preview.mockResolvedValue([]);
     const { view } = renderDialog();
@@ -367,6 +450,7 @@ describe("ProjectScheduleDialog", () => {
         projectId="p-1"
         projectName="Checkout API"
         environments={ENVIRONMENTS}
+        environmentsLoaded
         defaultEnvironmentId="env-1"
         schedule={schedule({
           timing: { every: "weekday", hour: 7, minute: 0 },

@@ -117,7 +117,7 @@ export function ProjectScheduleCard({
       <p className="text-xs text-text-secondary">
         Runs only while APIWeave is open.{" "}
         {tray.link && (
-          <Link className="link" to={backgroundHref}>
+          <Link className="text-primary underline underline-offset-2" to={backgroundHref}>
             Keep it in the tray
           </Link>
         )}
@@ -126,10 +126,18 @@ export function ProjectScheduleCard({
 
   const dialogElement = dialog === null ? null : (
     <ProjectScheduleDialog
-      workspaceId={workspaceId} projectId={projectId} projectName={projectName}
-      environments={environments} defaultEnvironmentId={defaultEnvironmentId}
-      schedule={dialog.schedule} enabled={dialog.enabled} trayOff={tray?.off === true}
-      onSave={save} onSaved={savedDialog} onClose={() => setDialog(null)}
+      workspaceId={workspaceId}
+      projectId={projectId}
+      projectName={projectName}
+      environments={environments}
+      environmentsLoaded={environmentsLoaded}
+      defaultEnvironmentId={defaultEnvironmentId}
+      schedule={dialog.schedule}
+      enabled={dialog.enabled}
+      trayOff={tray?.off === true}
+      onSave={save}
+      onSaved={savedDialog}
+      onClose={() => setDialog(null)}
     />
   );
 

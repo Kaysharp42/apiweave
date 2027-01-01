@@ -3,6 +3,7 @@ import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule"
 import type { ProjectScheduleSave } from "@shared/types/ProjectScheduleSave"
 import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse"
+import { SCHEDULE_SAVE_CONFLICT_MESSAGE } from "@shared/constants/schedule"
 import { nextTime } from "@shared/schedule/next_time"
 import type { CollectionRepository, ProjectRunRepository } from "../repositories"
 import type { ProjectScheduleRepository, StoredSchedule } from "../repositories/ProjectScheduleRepository"
@@ -77,7 +78,7 @@ export class ProjectScheduleService {
     // Off allows nothing, and must work whatever became of the workflows.
     const uses = enabled ? await this.preview(workspaceId, projectId, environmentId) : []
     if (enabled && comparable(uses) !== comparable(request.shown)) {
-      throw new ConflictError("What this schedule would send has changed since it was shown. Check it and save again.")
+      throw new ConflictError(SCHEDULE_SAVE_CONFLICT_MESSAGE)
     }
     this.deps.schedules.save({
       projectId,

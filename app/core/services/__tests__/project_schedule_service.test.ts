@@ -2,11 +2,11 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { SCHEDULE_SAVE_CONFLICT_MESSAGE } from "@shared/constants/schedule"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ScheduleTiming } from "@shared/types/ScheduleTiming"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { initDatabase, type InitializedDatabase } from "../../db"
-import { ConflictError } from "../../ipc/errors"
 import {
   AgentRunApprovalRepository,
   CollectionRepository,
@@ -283,7 +283,7 @@ describe("a project's schedule", () => {
     ])
     change(workflowId, request({ url: `${other.base}/x` }))
 
-    await expect(service.save({ workspaceId, projectId, timing: DAILY, environmentId, enabled: true, shown })).rejects.toThrow(ConflictError)
+    await expect(service.save({ workspaceId, projectId, timing: DAILY, environmentId, enabled: true, shown })).rejects.toThrow(SCHEDULE_SAVE_CONFLICT_MESSAGE)
 
     expect(await service.get(workspaceId, projectId)).toBeNull()
   })
