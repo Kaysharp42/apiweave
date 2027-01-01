@@ -299,6 +299,67 @@ describe("a project's schedule", () => {
     expect(schedules.get(projectId)!.consent).toEqual([])
   })
 
+  it("shows what was allowed and that nothing changed while that still covers what it sends", async () => {
+    const { projectId, workflowId } = seedProject()
+    const saved = await save(projectId)
+
+    expect(saved).toMatchObject({
+      changed: false,
+      allowed: [{ workflowId, secretNames: ["TOKEN"], destinations: [api.base], runsScripts: false }],
+    })
+    expect(await service.get(workspaceId, projectId)).toMatchObject({
+      changed: false,
+      allowed: saved.allowed,
+    })
+  })
+
+  it.each<[string, () => WorkflowNode]>([
+    ["a new host", () => request({ url: `${other.base}/x` })],
+    ["a new secret", () => request({ headers: [{ key: "Authorization", value: "Bearer {{secrets.TOKEN}}" }, { key: "X", value: "{{secrets.SECOND}}" }] })],
+    ["a script that was added", () => request({ scripts: { preRequest: "aw.variables.set('a', 'b')" } })],
+  ])("says changed when only %s changed", async (_name, changed) => {
+    secrets["SECOND"] = "another"
+    const { projectId, workflowId } = seedProject()
+    await save(projectId)
+    change(workflowId, changed())
+
+    expect(await service.get(workspaceId, projectId)).toMatchObject({
+      changed: true,
+      allowed: [{ workflowId, secretNames: ["TOKEN"], destinations: [api.base], runsScripts: false }],
+    })
+  })
+
+  it("says not changed when a workflow stopped sending", async () => {
+    const { projectId, workflowId } = seedProject()
+    await save(projectId)
+    change(workflowId, request({ url: `${api.base}/x`, headers: [] }))
+
+    expect(await service.get(workspaceId, projectId)).toMatchObject({ changed: false })
+  })
+
+  it("says not changed while it is off, and allows nothing", async () => {
+    const { projectId, workflowId } = seedProject()
+    await save(projectId, { enabled: false })
+    change(workflowId, request({ url: `${other.base}/x` }))
+
+    expect(await service.get(workspaceId, projectId)).toMatchObject({
+      enabled: false,
+      changed: false,
+      allowed: [],
+    })
+  })
+
+  it("says not changed and does not throw when its environment was deleted", async () => {
+    const { projectId } = seedProject()
+    await save(projectId)
+    environments.delete(environmentId)
+
+    expect(await service.get(workspaceId, projectId)).toMatchObject({
+      changed: false,
+      allowed: [{ destinations: [api.base], secretNames: ["TOKEN"], runsScripts: false }],
+    })
+  })
+
   it("starts a due time once, though it is looked at twice, and has moved on before the run starts", async () => {
     const { projectId } = seedProject()
     await save(projectId)

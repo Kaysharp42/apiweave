@@ -48,7 +48,18 @@ export class ProjectScheduleService {
   async get(workspaceId: string, projectId: string): Promise<ProjectSchedule | null> {
     await this.mustGetProject(workspaceId, projectId)
     const stored = this.deps.schedules.get(projectId)
-    return stored === undefined ? null : shown(stored)
+    if (stored === undefined) return null
+    let changed = false
+    if (stored.enabled) {
+      try {
+        const uses = await this.preview(workspaceId, projectId, stored.environmentId)
+        changed = uses.some((use) => !isAllowed(use, stored.consent))
+      } catch (error) {
+        // The card has its own sentence for an environment or workflow it cannot read.
+        log.debug("could not compare what the schedule would send", error)
+      }
+    }
+    return shown(stored, changed)
   }
 
   /** The workflows a scheduled run would send secrets from, with what and where. */
@@ -90,7 +101,7 @@ export class ProjectScheduleService {
       consent: uses.map(({ workflowName: _, ...use }) => use),
     })
     this.watch()
-    return shown(this.deps.schedules.get(projectId)!)
+    return shown(this.deps.schedules.get(projectId)!, false)
   }
 
   async remove(workspaceId: string, projectId: string): Promise<void> {
@@ -180,9 +191,15 @@ export class ProjectScheduleService {
   }
 }
 
-/** A stored schedule without what it allows, which no interface needs. */
-function shown({ consent: _, ...schedule }: StoredSchedule): ProjectSchedule {
-  return schedule
+/** A stored schedule as the page sees it: what its last save allowed, and whether that still covers what it sends. */
+function shown({ consent, ...schedule }: StoredSchedule, changed: boolean): ProjectSchedule {
+  return { ...schedule, allowed: [...consent], changed }
+}
+
+/** Whether one workflow's use is covered by what the last save allowed. */
+function isAllowed(use: ScheduleSecretUse, consent: StoredSchedule["consent"]): boolean {
+  const allowed = consent.find((entry) => entry.workflowId === use.workflowId)
+  return allowed !== undefined && secretUseFingerprint(allowed) === secretUseFingerprint(use)
 }
 
 /** Two lists allow the same when these are equal: names and order do not count. */

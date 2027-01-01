@@ -29,6 +29,10 @@ export const ProjectScheduleSchema = z
     timing: ScheduleTimingSchema,
     environmentId: id.nullable(),
     enabled: z.boolean(),
+    /** What the last save allowed. Empty while it is off. */
+    allowed: z.array(ScheduleSecretUseSchema.omit({ workflowName: true })),
+    /** What would be sent now is not allowed, so the next run is refused. */
+    changed: z.boolean(),
     /** Null while it is off. */
     nextAt: z.string().nullable(),
     /** The last time that was not run, until a later one starts: the app was not running, the project was still running, or it could not start. */

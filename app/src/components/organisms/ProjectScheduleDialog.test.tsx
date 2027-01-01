@@ -31,6 +31,8 @@ const schedule = (over: Partial<ProjectSchedule> = {}): ProjectSchedule => ({
   timing: { every: "weekday", hour: 8, minute: 0 },
   environmentId: "env-1",
   enabled: true,
+  allowed: [],
+  changed: false,
   nextAt: new Date(2027, 0, 4, 8, 0).toISOString(),
   missed: null,
   ...over,

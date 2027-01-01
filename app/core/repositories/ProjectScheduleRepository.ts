@@ -5,7 +5,7 @@ import type { KVStore, SqliteRow } from "../db"
 import { getMapped, parseJson, queryMapped, toJson } from "./helpers"
 
 /** A schedule as stored: with what saving it allowed each workflow to send. */
-export interface StoredSchedule extends ProjectSchedule {
+export interface StoredSchedule extends Omit<ProjectSchedule, "allowed" | "changed"> {
   readonly consent: readonly Omit<ScheduleSecretUse, "workflowName">[]
 }
 
