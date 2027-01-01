@@ -7,7 +7,7 @@ import {
   type MutableRefObject,
 } from "react";
 import { toast } from "sonner";
-import type { Node } from "@xyflow/react";
+import type { Edge, Node } from "@xyflow/react";
 import {
   apiweave,
   onRunProgress,
@@ -36,6 +36,8 @@ import type { RunResult } from "../types/RunResult";
 import type { LoadRunRequest } from "../types/LoadRunRequest";
 import { downloadReport } from "../utils/downloadFile";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
+import useLeftOutStepsStore from "../stores/LeftOutStepsStore";
+import { connectLeftOut, leftOutSteps } from "@shared/analysis/left_out_steps";
 import { refusedRunInputs, workflowRefusal } from "../utils/refusedRunInputs";
 import { runBlockedMessages } from "../utils/runBlockedMessages";
 import { dropQueuedToasts, queueToast } from "../utils/toastQueue";
@@ -301,6 +303,8 @@ interface RunOptions {
   rows?: readonly IterationRow[];
   /** Rerun part of the workflow — see core/runner/resume.ts. */
   resume?: RunResumeRequest;
+  /** Set by "Run anyway": skips only the question about steps left out. */
+  allowLeftOut?: boolean;
 }
 
 interface UseWorkflowPollingParams {
@@ -321,6 +325,7 @@ interface UseWorkflowPollingParams {
     targetHandle?: string | null;
   }[];
   setNodes: (updater: (nds: Node[]) => Node[]) => void;
+  setEdges: (updater: (eds: Edge[]) => Edge[]) => void;
   selectedEnvironment: string | null | undefined;
   /** Brings a step into view, opening its chapter on a map. */
   showStepRef?: MutableRefObject<(nodeId: string) => void>;
@@ -384,6 +389,7 @@ export default function useWorkflowPolling({
   nodes,
   edges,
   setNodes,
+  setEdges,
   selectedEnvironment,
   showStepRef,
   saveWorkflowRef,
@@ -412,6 +418,11 @@ export default function useWorkflowPolling({
   // Synchronous guard against double-enqueue from rapid clicks/triggers: set
   // before awaiting runs.create, released once the run has started (or failed).
   const isStartingRef = useRef(false);
+  // The "Run anyway" button outlives this render's closure; its second call
+  // must still see the current graph and options.
+  const executeWorkflowRef = useRef<(options?: RunOptions) => Promise<string | null>>(
+    async () => null,
+  );
   // The runner is done but the playback may not be. Distinguishes "cancel the
   // run" from "skip the rest of the animation" — see `cancelRun`.
   const runFinishedRef = useRef(false);
@@ -656,14 +667,14 @@ export default function useWorkflowPolling({
    * same machinery — there is no second, dimmer rendering of a run.
    */
   const attachToRun = useCallback(
-    (runId: string, iteration: RunIteration | null) => {
+    (runId: string, iteration: RunIteration | null, leftOutSteps = 0) => {
       setCurrentRunId(runId);
       currentRunIdRef.current = runId;
       setCurrentIteration(iteration);
       currentIterationRef.current = iteration;
       setIsRunning(true);
       if (workflowId) {
-        useRunStatusStore.getState().begin(workflowId, runId);
+        useRunStatusStore.getState().begin(workflowId, runId, leftOutSteps);
       }
       unsubscribeRef.current = onRunProgress(runId, handleEvent);
 
@@ -765,9 +776,14 @@ export default function useWorkflowPolling({
       // with zero or two upstream `http-request` nodes is the same "mid-edit"
       // state as a dangling edge, most commonly hit mid-drag while wiring a new
       // connection. Excluded so that state doesn't block a Run either.
-      const diagnosis = analyzeWorkflowGraph(
-        buildAnalyzerGraphInput(workflowId, nodes, edges, browser, workflowName),
+      const graphInput = buildAnalyzerGraphInput(
+        workflowId,
+        nodes,
+        edges,
+        browser,
+        workflowName,
       );
+      const diagnosis = analyzeWorkflowGraph(graphInput);
       const blocking = diagnosis.diagnostics.filter(
         (d) =>
           d.severity === "error" &&
@@ -838,6 +854,69 @@ export default function useWorkflowPolling({
         return null;
       }
 
+      const leftOut = leftOutSteps(diagnosis, graphInput.nodes);
+      if (leftOut.leftOut.length > 0) {
+        const first = leftOut.leftOut[0]!;
+        if (leftOut.nothingRuns) {
+          if (!runOptions.allowLeftOut) {
+            const connection = connectLeftOut(
+              leftOut.leftOut,
+              graphInput.nodes,
+              graphInput.edges,
+            );
+            useLeftOutStepsStore.getState().show({
+              steps: leftOut.leftOut,
+              onConnect:
+                connection === null
+                  ? null
+                  : () => {
+                      setEdges((current) => {
+                        const rest = current.filter(
+                          (edge) =>
+                            !(
+                              edge.source === connection.startId &&
+                              edge.target === connection.endId
+                            ),
+                        );
+                        const make = (source: string, target: string): Edge => ({
+                          id: `reactflow__edge-${source}-${target}`,
+                          source,
+                          target,
+                          type: "custom",
+                        });
+                        return [
+                          ...rest,
+                          make(connection.startId, connection.stepId),
+                          make(connection.stepId, connection.endId),
+                        ];
+                      });
+                    },
+              onShow: () => showStepRef?.current(first.id),
+              onRunAnyway: () => {
+                void executeWorkflowRef.current({
+                  ...runOptions,
+                  allowLeftOut: true,
+                });
+              },
+            });
+            return null;
+          }
+        } else {
+          const count = leftOut.leftOut.length;
+          const message =
+            count === 1
+              ? `Skipping “${first.label}”: no connection to Start.`
+              : `Skipping ${count} steps with no connection to Start.`;
+          toast.warning(message, {
+            id: `run-left-out:${workflowId}`,
+            action: {
+              label: count === 1 ? "Show" : "Show first step",
+              onClick: () => showStepRef?.current(first.id),
+            },
+          });
+        }
+      }
+
       if (isStartingRef.current) return null;
       isStartingRef.current = true;
 
@@ -886,7 +965,7 @@ export default function useWorkflowPolling({
               runOptions.resume ? { ...request, resume: runOptions.resume } : request,
             );
 
-        attachToRun(run.runId, run.iteration ?? null);
+        attachToRun(run.runId, run.iteration ?? null, leftOut.leftOut.length);
         if (runOptions.load && run.iteration) {
           announceLoadResult(workspaceId, run.iteration.groupId);
         }
@@ -918,12 +997,15 @@ export default function useWorkflowPolling({
       selectedEnvironment,
       nodes,
       edges,
+      setEdges,
       showStepRef,
       clearCanvasForRun,
       attachToRun,
       announceLoadResult,
     ],
   );
+
+  executeWorkflowRef.current = executeWorkflow;
 
   /**
    * Take over the canvas for a run it did not start.

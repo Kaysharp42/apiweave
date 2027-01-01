@@ -1,11 +1,16 @@
+import type { MutableRefObject } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Node } from "@xyflow/react";
+import type { Edge, Node } from "@xyflow/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import type { RunHistoryPage, RunSummary } from "@shared/types";
 import useWorkflowPolling from "./useWorkflowPolling";
 import useRunStatusStore from "../stores/RunStatusStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
+import useLeftOutStepsStore from "../stores/LeftOutStepsStore";
+import { captureCanvasHistory, recordCanvasHistory } from "../utils/canvasHistory";
+import type { CanvasEdge } from "../types/CanvasEdge";
+import type { CanvasNode } from "../types/CanvasNode";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 
 type HistoryRun = Partial<RunSummary>;
@@ -30,6 +35,7 @@ const checkInputsMock = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ workspaceId: "ws1", workflowId: "wf1", workflowName: "Login", environment: null, missing: [] }),
 );
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const toastWarningMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../utils/apiweaveClient", () => ({
@@ -48,7 +54,7 @@ vi.mock("../utils/apiweaveClient", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: toastErrorMock, info: vi.fn(), success: toastSuccessMock, dismiss: vi.fn() },
+  toast: { error: toastErrorMock, warning: toastWarningMock, info: vi.fn(), success: toastSuccessMock, dismiss: vi.fn() },
 }));
 
 type Listener = (event: RunStartedEvent) => void;
@@ -73,6 +79,10 @@ const NODES: Node[] = [
   { id: "http-1", type: "http-request", position: { x: 200, y: 0 }, data: { label: "Get user" } },
 ];
 
+const DEFAULT_EDGES: EdgeInput[] = [
+  { id: "e0", source: "start-1", target: "http-1" },
+];
+
 type EdgeInput = {
   id?: string;
   source: string;
@@ -82,11 +92,15 @@ type EdgeInput = {
 
 type SetNodes = (updater: (nds: Node[]) => Node[]) => void;
 
+type SetEdges = (updater: (eds: Edge[]) => Edge[]) => void;
+
 function setup(
   options: {
     nodes?: Node[];
     edges?: EdgeInput[];
     setNodes?: SetNodes;
+    setEdges?: SetEdges;
+    showStepRef?: MutableRefObject<(nodeId: string) => void>;
   } = {},
 ) {
   const camera = {
@@ -100,9 +114,11 @@ function setup(
       workflowId: "wf1",
       browser: {},
       nodes: options.nodes ?? NODES,
-      edges: options.edges ?? [],
+      edges: options.edges ?? DEFAULT_EDGES,
       setNodes: options.setNodes ?? vi.fn(),
+      setEdges: options.setEdges ?? vi.fn(),
       selectedEnvironment: null,
+      ...(options.showStepRef === undefined ? {} : { showStepRef: options.showStepRef }),
       camera,
     }),
   );
@@ -175,6 +191,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(useRunStatusStore.getState().byWorkflow["wf1"]).toMatchObject({
       runId: "run-footer",
       phase: "running",
+      leftOutSteps: 0,
     });
 
     const progress = onRunProgressMock.mock.calls[0]![1] as (event: {
@@ -504,8 +521,9 @@ describe("useWorkflowPolling — the run gate refuses a run that reads unset val
         workflowId: "wf1",
         browser: {},
         nodes: NODES,
-        edges: [],
+        edges: DEFAULT_EDGES,
         setNodes: vi.fn(),
+        setEdges: vi.fn(),
         selectedEnvironment: "env-1",
       }),
     );
@@ -716,6 +734,152 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     });
 
     expect(createMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useWorkflowPolling — steps left out of the run", () => {
+  const start = (): Node => ({ id: "start-1", type: "start", position: { x: 0, y: 0 }, data: {} });
+  const end = (): Node => ({ id: "end-1", type: "end", position: { x: 400, y: 0 }, data: {} });
+  const request = (id: string, label: string): Node => ({
+    id,
+    type: "http-request",
+    position: { x: 200, y: 0 },
+    data: { label, config: { method: "GET", url: "https://example.test" } },
+  });
+  const line = { id: "start-end", source: "start-1", target: "end-1" };
+
+  beforeEach(() => {
+    captureRunStarted();
+    onRunProgressMock.mockReset();
+    onRunProgressMock.mockReturnValue(() => undefined);
+    defaultHistory();
+    createMock.mockReset();
+    createMock.mockResolvedValue({ runId: "run-1", iteration: null });
+    checkInputsMock.mockResolvedValue({
+      workspaceId: "ws1",
+      workflowId: "wf1",
+      workflowName: "Garden",
+      environment: null,
+      missing: [],
+    });
+    toastWarningMock.mockReset();
+    useLeftOutStepsStore.getState().close();
+    useRunStatusStore.setState({ byWorkflow: {} });
+  });
+
+  it("starts no run and asks when no step is connected to Start", async () => {
+    const { result } = setup({
+      nodes: [start(), end(), request("req-1", "GET request")],
+      edges: [line],
+    });
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    const shown = useLeftOutStepsStore.getState().shown;
+    expect(shown?.steps).toEqual([{ id: "req-1", label: "GET request" }]);
+    expect(shown?.onConnect).not.toBeNull();
+  });
+
+  it("starts the run from Run anyway", async () => {
+    const { result } = setup({
+      nodes: [start(), end(), request("req-1", "GET request")],
+      edges: [line],
+    });
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+    act(() => {
+      useLeftOutStepsStore.getState().shown?.onRunAnyway();
+    });
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledOnce());
+  });
+
+  it("starts a partial run and warns once with a Show that reveals the step", async () => {
+    const showStep = vi.fn();
+    const showStepRef = { current: showStep } as MutableRefObject<(nodeId: string) => void>;
+    const { result } = setup({
+      nodes: [
+        start(),
+        request("req-1", "GET garden"),
+        request("req-2", "GET seeds"),
+        end(),
+      ],
+      edges: [
+        { id: "start-req-1", source: "start-1", target: "req-1" },
+        { id: "req-1-end", source: "req-1", target: "end-1" },
+      ],
+      showStepRef,
+    });
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+
+    expect(createMock).toHaveBeenCalledOnce();
+    expect(
+      useRunStatusStore.getState().byWorkflow["wf1"]?.leftOutSteps,
+    ).toBe(1);
+    expect(toastWarningMock).toHaveBeenCalledOnce();
+    expect(toastWarningMock.mock.calls[0]?.[0]).toBe(
+      "Skipping “GET seeds”: no connection to Start.",
+    );
+    const options = toastWarningMock.mock.calls[0]?.[1] as {
+      id: string;
+      action: { label: string; onClick: () => void };
+    };
+    expect(options.id).toBe("run-left-out:wf1");
+    expect(options.action.label).toBe("Show");
+    options.action.onClick();
+    expect(showStep).toHaveBeenCalledWith("req-2");
+  });
+
+  it("connects the one clear place in one change that one undo takes back", async () => {
+    const oldEdges: Edge[] = [{ ...line, type: "custom" }];
+    const box = { edges: oldEdges };
+    const setEdges: SetEdges = (updater) => {
+      box.edges = updater(box.edges);
+    };
+    const nodes = [start(), end(), request("req-1", "GET request")];
+    const { result } = setup({ nodes, edges: oldEdges, setEdges });
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+    const shown = useLeftOutStepsStore.getState().shown;
+    expect(shown?.onConnect).not.toBeNull();
+    act(() => {
+      shown?.onConnect?.();
+    });
+
+    expect(
+      box.edges.map((edge) => [edge.source, edge.target]),
+    ).toEqual([
+      ["start-1", "req-1"],
+      ["req-1", "end-1"],
+    ]);
+    expect(createMock).not.toHaveBeenCalled();
+
+    const before = recordCanvasHistory(
+      [],
+      -1,
+      null,
+      captureCanvasHistory(nodes as unknown as CanvasNode[], oldEdges as unknown as CanvasEdge[], {}, {}, null),
+    );
+    const after = recordCanvasHistory(
+      before.entries,
+      before.index,
+      before.sig,
+      captureCanvasHistory(nodes as unknown as CanvasNode[], box.edges as unknown as CanvasEdge[], {}, {}, null),
+    );
+    expect(after.index).toBe(1);
+    expect(
+      after.entries[0]?.edges.map((edge) => [edge.source, edge.target]),
+    ).toEqual([["start-1", "end-1"]]);
   });
 });
 

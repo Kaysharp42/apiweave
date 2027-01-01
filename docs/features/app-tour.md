@@ -192,7 +192,7 @@ Selecting a run in **Runs**, or a jump from the canvas, opens the panel on that 
 
 A small display-only bar floats at the bottom centre of the canvas. It reports two things and has no controls:
 
-- **Run state**: **Running…**, **Last run passed**, **Last run failed**, **Last run cancelled** or **Last run interrupted**, followed by the duration once the run has finished. The dot takes the run's status colour.
+- **Run state**: **Running…**, **Last run passed**, **Last run failed**, **Last run cancelled** or **Last run interrupted**, followed by the duration once the run has finished. When a run left out steps that are not connected to Start, it begins with **1 step not connected** and takes the warning colour; a failed run stays red and says it after the result. The dot takes the run's status colour.
 - **Save state**: **Saved**, **Unsaved changes**, **Saving…** or **Save failed**. The save state shows only while the canvas is in front.
 
 On a page that covers the canvas, such as settings or the tutorial library, the bar shows only a run that is still going, with the name of its workflow.

@@ -707,6 +707,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     setNodes,
+    setEdges,
     selectedEnvironment,
     showStepRef,
     saveWorkflowRef,

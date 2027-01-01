@@ -12,6 +12,15 @@ const LABELS: Readonly<Record<FooterRunPhase, string>> = {
   interrupted: "Last run interrupted",
 };
 
+/** A pass that left steps out says so first, so that nobody reads it as a plain pass. */
+function runLabel(phase: FooterRunPhase, durationMs: number | null, leftOut: number): string {
+  if (phase === "running") return LABELS.running;
+  const notConnected = leftOut === 0 ? null : `${leftOut} ${leftOut === 1 ? "step" : "steps"} not connected`;
+  const words =
+    phase === "failed" ? [LABELS[phase], notConnected] : [notConnected, LABELS[phase]];
+  return [...words, formatDuration(durationMs)].filter((word) => word !== null).join(" · ");
+}
+
 /**
  * What the status bar should say about the active workflow tab: nothing while
  * that workflow has not run, "Running…" while its run is being played back,
@@ -37,12 +46,14 @@ export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
       return {
         phase: "running",
         label: `Running “${workflowName || "Untitled"}”…`,
+        leftOutSteps: 0,
       };
     }
-    const duration = run.phase === "running" ? null : formatDuration(run.durationMs);
+    const leftOutSteps = run.phase === "running" ? 0 : run.leftOutSteps;
     return {
       phase: run.phase,
-      label: duration === null ? LABELS[run.phase] : `${LABELS[run.phase]} · ${duration}`,
+      label: runLabel(run.phase, run.durationMs, leftOutSteps),
+      leftOutSteps,
     };
   }, [run, canvasVisible, workflowName]);
 }

@@ -4,4 +4,6 @@ import type { FooterRunPhase } from "./FooterRunPhase";
 export interface FooterStatus {
   readonly phase: FooterRunPhase;
   readonly label: string;
+  /** How many steps the finished run skipped because they were not connected to Start. */
+  readonly leftOutSteps: number;
 }

@@ -29,6 +29,8 @@ Click **Run** in the canvas toolbar, or press **Ctrl+R** or **F5**. The toolbar'
 
 A run executes the whole graph from the Start node. Nodes light up in execution order: running, then passed or failed, with a retrying step shown as a warning. A step outside the path that ran is skipped.
 
+If no step is connected to Start, **Run** asks before it starts anything: **Nothing will be sent**. It names the steps, offers **Connect it** when there is one clear place, **Show step** otherwise, and **Run anyway**. If only some steps are not connected, the run starts, a notice says so, and the status bar begins with **1 step not connected**, in the warning colour.
+
 While a run is in flight the **Run** button becomes **Cancel**. Clicking it asks the scheduler to stop the run; a queued run is removed and a running one is aborted. A data-driven run stops the iteration in flight and every iteration after it.
 
 The floating status bar at the bottom centre of the canvas reports the active tab's run:

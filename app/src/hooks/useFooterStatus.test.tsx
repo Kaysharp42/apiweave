@@ -25,9 +25,15 @@ const TAB = {
   isDirty: false,
 } as WorkspaceTab;
 
-function setRun(phase: "running" | "completed" | "failed" | "cancelled" | "interrupted", durationMs: number | null) {
+function setRun(
+  phase: "running" | "completed" | "failed" | "cancelled" | "interrupted",
+  durationMs: number | null,
+  leftOutSteps = 0,
+) {
   useRunStatusStore.setState({
-    byWorkflow: { "wf-a": { runId: "run-1", phase, durationMs } },
+    byWorkflow: {
+      "wf-a": { runId: "run-1", phase, durationMs, leftOutSteps },
+    },
   });
 }
 
@@ -54,7 +60,7 @@ describe("useFooterStatus", () => {
     setRun("running", null);
 
     const { result } = renderHook(() => useFooterStatus(true));
-    expect(result.current).toEqual({ phase: "running", label: "Running…" });
+    expect(result.current).toEqual({ phase: "running", label: "Running…", leftOutSteps: 0 });
   });
 
   it("reports the last run's outcome and duration", () => {
@@ -64,6 +70,7 @@ describe("useFooterStatus", () => {
     expect(result.current).toEqual({
       phase: "completed",
       label: "Last run passed · 2.6s",
+      leftOutSteps: 0,
     });
   });
 
@@ -74,6 +81,7 @@ describe("useFooterStatus", () => {
     expect(result.current).toEqual({
       phase: "failed",
       label: "Last run failed",
+      leftOutSteps: 0,
     });
   });
 
@@ -91,7 +99,37 @@ describe("useFooterStatus", () => {
     expect(result.current).toEqual({
       phase: "running",
       label: "Running “Checkout”…",
+      leftOutSteps: 0,
     });
+  });
+
+  it("says a passed run skipped a step, and how many", () => {
+    setRun("completed", 39, 1);
+
+    const { result } = renderHook(() => useFooterStatus(true));
+    expect(result.current).toEqual({
+      phase: "completed",
+      label: "1 step not connected · Last run passed · 39ms",
+      leftOutSteps: 1,
+    });
+  });
+
+  it("says a failed run skipped steps too", () => {
+    setRun("failed", null, 2);
+
+    const { result } = renderHook(() => useFooterStatus(true));
+    expect(result.current).toEqual({
+      phase: "failed",
+      label: "Last run failed · 2 steps not connected",
+      leftOutSteps: 2,
+    });
+  });
+
+  it("does not add the suffix while the run is still going", () => {
+    setRun("running", null, 1);
+
+    const { result } = renderHook(() => useFooterStatus(true));
+    expect(result.current?.label).toBe("Running…");
   });
 
   it("reports a cancelled run rather than calling it failed", () => {
