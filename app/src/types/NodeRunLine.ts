@@ -31,4 +31,6 @@ export interface NodeRunLine {
    * is explanatory copy, so it takes secondary ink.
    */
   prose?: boolean;
+  /** Wrap to at most two lines with the whole sentence in the title. */
+  wrap?: boolean;
 }

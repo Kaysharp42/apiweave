@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AssertionRulesEditor } from "./AssertionRulesEditor";
+import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import type { AssertionItem } from "../../types";
 
 function Harness({ initial, onRules }: { initial: AssertionItem[]; onRules: (rules: AssertionItem[]) => void }) {
@@ -61,5 +62,68 @@ describe("AssertionRulesEditor new operators", () => {
     await userEvent.clear(editor);
     await userEvent.type(editor, '{{"type": "array"}');
     expect(latest[0]).toMatchObject({ operator: "matchesSchema", expectedValue: '{"type": "array"}' });
+  });
+});
+
+describe("AssertionRulesEditor failures", () => {
+  const failing: AssertionItem = {
+    source: "prev",
+    path: "response.body.name",
+    operator: "equals",
+    expectedValue: "Rose",
+  };
+  const evaluation = {
+    ruleIndex: 0,
+    source: "prev",
+    path: "response.body.name",
+    operator: "equals",
+    sourceNodeId: "http-1",
+    expectedState: "literal",
+    expectedType: "string",
+    actualState: "present",
+    actualType: "string",
+    outcome: "fail",
+    reasonCode: "comparison-failed",
+  } as AssertionEvaluation;
+
+  test("shows the failure sentence, Show in answer, and closed Details", async () => {
+    const onShowInAnswer = vi.fn();
+    render(
+      <AssertionRulesEditor
+        rules={[failing]}
+        onChange={() => {}}
+        evaluations={[evaluation]}
+        failureSentenceFor={() => "body.name: expected Rose, received Ivy"}
+        onShowInAnswer={onShowInAnswer}
+      />,
+    );
+
+    const sentence = screen.getByText("body.name: expected Rose, received Ivy");
+    expect(sentence.className).toContain("text-status-error");
+    const details = screen.getByText("Details").closest("details");
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show in answer" }),
+    );
+    expect(onShowInAnswer).toHaveBeenCalledWith(
+      "http-1",
+      "response.body.name",
+    );
+  });
+
+  test("shows no failure sentence without a matching evaluation", () => {
+    render(
+      <AssertionRulesEditor
+        rules={[failing]}
+        onChange={() => {}}
+        evaluations={[]}
+        failureSentenceFor={() => "body.name: expected Rose, received Ivy"}
+      />,
+    );
+    expect(
+      screen.queryByText("body.name: expected Rose, received Ivy"),
+    ).toBeNull();
   });
 });

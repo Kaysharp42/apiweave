@@ -58,6 +58,7 @@ import { RunFollowPill } from "./molecules/RunFollowPill";
 import { AppContext } from "../contexts/AppContext";
 import { useWorkflow } from "../contexts/WorkflowContext";
 import { BrowserStepRepairContext } from "../contexts/BrowserStepRepairContext";
+import { NodeOutputsProvider } from "../contexts/NodeOutputsContext";
 import { isNeedsReviewConfig } from "../utils/browserStep";
 import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
@@ -379,6 +380,14 @@ function WorkflowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
   const nodesRef = useRef(nodes);
+  const nodeOutputsRef = useRef<ReadonlyMap<string, unknown>>(new Map());
+  nodeOutputsRef.current = new Map(
+    nodes.map((item) => [item.id, item.data.executionResult]),
+  );
+  const getNodeOutput = useCallback(
+    (nodeId: string) => nodeOutputsRef.current.get(nodeId),
+    [],
+  );
   // What measures canvas distance reads these two: a framed node's `position`
   // is relative to its frame, and a map draws somewhere else entirely. Both are
   // filled in below, once the drawing is known.
@@ -1487,6 +1496,14 @@ function WorkflowCanvas({
   }, [openNodeEditor]);
 
   /** After a walk, the canvas shows where it ended rather than where it began. */
+  const showInAnswer = useCallback(
+    (nodeId: string, _path: string) => {
+      const node = nodesRef.current.find((item) => item.id === nodeId);
+      if (node) openNodeEditor(node);
+    },
+    [openNodeEditor],
+  );
+
   const handleNodeEditorClose = useCallback(() => {
     const originId = modalNode?.id ?? null;
     const endedOn = closeNodeEditor();
@@ -2489,6 +2506,7 @@ function WorkflowCanvas({
           The dot grid below is the surface; it pans and zooms with the graph. */}
       <EdgeRoutesContext.Provider value={edgeRoutes}>
       <FrameActionsContext.Provider value={frameActions}>
+      <NodeOutputsProvider getNodeOutput={getNodeOutput}>
       <RealEdgesContext.Provider value={isMap ? edges : null}>
         <ReactFlow
           className="relative z-10 bg-transparent"
@@ -2632,6 +2650,7 @@ function WorkflowCanvas({
           )}
         </ReactFlow>
       </RealEdgesContext.Provider>
+      </NodeOutputsProvider>
       </FrameActionsContext.Provider>
       </EdgeRoutesContext.Provider>
 
@@ -2897,9 +2916,8 @@ function WorkflowCanvas({
               onSaveWorkflow={() => void saveWorkflow(false)}
               workspaceId={scope.workspaceId ?? ""}
               currentWorkflowId={workflowId ?? ""}
-              getNodeOutput={(nodeId) =>
-                nodesRef.current.find((candidate) => candidate.id === nodeId)?.data.executionResult
-              }
+              getNodeOutput={getNodeOutput}
+              onShowInAnswer={showInAnswer}
             />
           </BrowserStepRepairContext.Provider>
         </Suspense>

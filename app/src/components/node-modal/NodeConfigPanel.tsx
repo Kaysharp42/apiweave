@@ -2,6 +2,7 @@ import type { MutableRefObject } from "react";
 import { Card } from "../molecules/Card";
 import { EmptyState } from "../molecules/EmptyState";
 import { nodeKindName } from "../../constants/NodeKinds";
+import { assertionEvaluations } from "../../utils/assertionEvaluations";
 import { AssertionConfigPanel } from "./AssertionConfigPanel";
 import { BrowserConfigPanel } from "./BrowserConfigPanel";
 import { DelayConfigPanel } from "./DelayConfigPanel";
@@ -39,6 +40,8 @@ export function NodeConfigPanel({
   onDraftChange,
   workspaceId,
   currentWorkflowId,
+  getNodeOutput,
+  onShowInAnswer,
 }: {
   node: NodeModalNode;
   workingDataRef: MutableRefObject<Record<string, unknown>>;
@@ -48,6 +51,8 @@ export function NodeConfigPanel({
   onDraftChange: () => void;
   workspaceId: string;
   currentWorkflowId: string;
+  getNodeOutput?: ((nodeId: string) => unknown) | undefined;
+  onShowInAnswer?: ((nodeId: string, path: string) => void) | undefined;
 }) {
   const config = node.data.config || EMPTY_CONFIG;
 
@@ -105,6 +110,9 @@ export function NodeConfigPanel({
           workingDataRef={workingDataRef}
           activeTab={tabs.assertion}
           onDraftChange={onDraftChange}
+          evaluations={assertionEvaluations(node.data.executionResult)}
+          getNodeOutput={getNodeOutput}
+          onShowInAnswer={onShowInAnswer}
         />
       );
     case "delay":

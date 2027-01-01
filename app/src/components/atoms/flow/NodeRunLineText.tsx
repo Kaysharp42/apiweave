@@ -39,6 +39,21 @@ export function NodeRunLineText({
   className = "",
 }: NodeRunLineTextProps) {
   const ink = INK[tone];
+  if (line.wrap) {
+    const whole = line.argument
+      ? `${line.operation} ${line.argument}`
+      : line.operation;
+    return (
+      <div
+        className={["min-w-0 text-xs leading-tight", PROSE_CLASS, className]
+          .filter(Boolean)
+          .join(" ")}
+        title={whole}
+      >
+        <span className="line-clamp-2">{whole}</span>
+      </div>
+    );
+  }
   return (
     <div
       className={[

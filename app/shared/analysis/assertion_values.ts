@@ -11,7 +11,7 @@ import type { Run } from "../types/Run"
 export const VALUE_MAX = 60
 export const HIDDEN = "a hidden value"
 
-type StoredResults = Pick<Run, "runId" | "results" | "nodeStatuses">
+export type StoredResults = Pick<Run, "runId" | "results" | "nodeStatuses">
 
 export function ruleSubject(rule: AssertionEvaluation): string {
   if (rule.source === "status") return "status"

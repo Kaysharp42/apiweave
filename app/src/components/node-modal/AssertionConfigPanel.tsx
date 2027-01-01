@@ -1,5 +1,9 @@
-import { useState, type JSX } from "react";
+import { useMemo, useState, type JSX } from "react";
 import { CheckCircle2 } from "lucide-react";
+import { failureSentence } from "@shared/analysis/assertion_values";
+import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
+import { evaluationsForRules } from "../../utils/assertionEvaluations";
+import { storedResultsFromOutput } from "../../utils/storedResultsFromOutput";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { Card } from "../molecules/Card";
 import { SwitchRow } from "../molecules/SwitchRow";
@@ -27,6 +31,9 @@ export function AssertionConfigPanel({
   workingDataRef,
   activeTab = "rules",
   onDraftChange,
+  evaluations = [],
+  getNodeOutput,
+  onShowInAnswer,
 }: AssertionConfigPanelProps & NodePanelDraftProps) {
   const [assertions, setAssertions] = useState<AssertionItem[]>(
     initialConfig.assertions ?? [],
@@ -59,8 +66,28 @@ export function AssertionConfigPanel({
     writeConfig(nextAssertions);
   };
 
+  const matchedEvaluations = useMemo(
+    () => evaluationsForRules(evaluations, assertions),
+    [evaluations, assertions],
+  );
+  const failureSentenceFor = (evaluation: AssertionEvaluation): string | undefined => {
+    const results = storedResultsFromOutput(
+      evaluation.sourceNodeId ?? "",
+      evaluation.sourceNodeId === null
+        ? undefined
+        : getNodeOutput?.(evaluation.sourceNodeId),
+    );
+    return failureSentence(evaluation, initialConfig, results);
+  };
+
   const renderRules = () => (
-    <AssertionRulesEditor rules={assertions} onChange={updateRules} />
+    <AssertionRulesEditor
+      rules={assertions}
+      onChange={updateRules}
+      evaluations={matchedEvaluations}
+      failureSentenceFor={failureSentenceFor}
+      onShowInAnswer={onShowInAnswer}
+    />
   );
 
   const renderSettings = () => (

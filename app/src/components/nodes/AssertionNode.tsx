@@ -1,4 +1,4 @@
-import { memo, useState, useMemo } from "react";
+import { memo, useState, useMemo, useRef } from "react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeHandle } from "../atoms/flow/NodeHandle";
@@ -13,9 +13,11 @@ import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { useTemplateAutocomplete } from "../molecules/TemplateAutocomplete";
 import { ASSERTION_SOURCES } from "../../constants/assertionSources";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
-// The same words the node modal and a CI report use. It reads the recorded
-// types, never the values, so a response body cannot reach the canvas.
-import { assertionFailureMessage } from "@shared/analysis/assertion_failure";
+// The same compared values and wording the film uses; nothing here reads a
+// value the runner did not already store masked.
+import { failureSentence } from "@shared/analysis/assertion_values";
+import { useNodeOutputs } from "../../contexts/NodeOutputsContext";
+import { storedResultsFromOutput } from "../../utils/storedResultsFromOutput";
 import {
   assertionEvaluations,
   evaluationsForRules,
@@ -310,6 +312,20 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   // Only while they still describe the configured rules: a rule added,
   // removed or reordered since the run would shift every verdict onto the
   // wrong row.
+  const getNodeOutput = useNodeOutputs();
+  // The rules that were compared, held with their result: an edit to an
+  // expected value after the run must not put words in the run's mouth.
+  const runConfigRef = useRef<{ result: unknown; config: unknown } | null>(
+    null,
+  );
+  if (
+    runConfigRef.current === null ||
+    runConfigRef.current.result !== data.executionResult
+  ) {
+    runConfigRef.current = { result: data.executionResult, config: data.config };
+  }
+  const failureConfig = runConfigRef.current?.config ?? data.config;
+
   const evaluations = useMemo(
     () =>
       evaluationsForRules(
@@ -325,11 +341,18 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
     for (const rule of evaluations) {
       if (rule.outcome === "pass") passed.add(rule.ruleIndex);
       else if (rule.outcome === "fail") {
-        failed.set(rule.ruleIndex, assertionFailureMessage(rule));
+        const results = storedResultsFromOutput(
+          rule.sourceNodeId ?? "",
+          rule.sourceNodeId === null ? undefined : getNodeOutput(rule.sourceNodeId),
+        );
+        failed.set(
+          rule.ruleIndex,
+          failureSentence(rule, failureConfig, results),
+        );
       } else skipped.add(rule.ruleIndex);
     }
     return { passed, failed, skipped };
-  }, [evaluations]);
+  }, [evaluations, failureConfig, getNodeOutput]);
 
   const typeChip = useMemo(() => {
     if (evaluations.length === 0) return null;
@@ -396,24 +419,21 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   const resultSummary = useMemo(() => {
     if (evaluations.length === 0) return undefined;
 
-    const failedCount = outcomes.failed.size;
-    if (failedCount > 0) {
+    if (outcomes.failed.size > 0) {
       const firstFailure = evaluations.find((rule) => rule.outcome === "fail");
-      const failedPath =
-        firstFailure !== undefined
-          ? (data.config?.assertions?.[firstFailure.ruleIndex]?.path ??
-            assertionFailureMessage(firstFailure))
-          : undefined;
-
+      const sentence =
+        firstFailure === undefined
+          ? undefined
+          : outcomes.failed.get(firstFailure.ruleIndex);
       return {
-        operation: `${failedCount} failed`,
-        figure: true,
-        ...(failedPath && { argument: failedPath }),
+        operation: sentence ?? "Value does not match",
+        prose: true,
+        wrap: true,
       };
     }
 
     return { operation: `${outcomes.passed.size} passed`, figure: true };
-  }, [evaluations, outcomes, data.config?.assertions]);
+  }, [evaluations, outcomes]);
 
   return (
     <BaseNode
@@ -427,6 +447,7 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
       invalid={Boolean(data.invalid)}
       typeChip={typeChip}
       extraHandles={extraHandles}
+      hideStatusAffordance={outcomes.failed.size > 0}
       restLine={{
         operation: `${assertionCount} assertion${assertionCount !== 1 ? "s" : ""}`,
         figure: true,

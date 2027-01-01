@@ -154,6 +154,9 @@ export function AssertionRulesEditor({
   rules,
   onChange,
   responseLabel = "Previous result",
+  evaluations = [],
+  failureSentenceFor,
+  onShowInAnswer,
 }: AssertionRulesEditorProps) {
   const sourceOptions: SelectOption[] = [
     { label: responseLabel, value: "prev" },
@@ -173,11 +176,37 @@ export function AssertionRulesEditor({
       </Notice>
 
       <div className="space-y-3">
-        {rules.map((rule, index) => (
+        {rules.map((rule, index) => {
+          const evaluation = evaluations.find(
+            (candidate) => candidate.ruleIndex === index,
+          );
+          const failure =
+            evaluation?.outcome === "fail"
+              ? failureSentenceFor?.(evaluation)
+              : undefined;
+          return (
           <Card
             // By position: a key built from the rule's fields changed on every keystroke and remounted the card mid-edit.
             key={index}
             title={getRuleSummary(rule)}
+            description={
+              failure === undefined ? undefined : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-status-error">{failure}</span>
+                  {evaluation?.sourceNodeId != null && onShowInAnswer && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        onShowInAnswer(evaluation.sourceNodeId!, evaluation.path)
+                      }
+                    >
+                      Show in answer
+                    </Button>
+                  )}
+                </span>
+              )
+            }
             icon={CheckCircleCardIcon}
             headingLevel={3}
             collapsible
@@ -198,6 +227,14 @@ export function AssertionRulesEditor({
               </Button>
             }
           >
+            {evaluation !== undefined && (
+              <details className="mb-4 text-xs text-text-secondary">
+                <summary className="cursor-pointer select-none">Details</summary>
+                <pre className="mt-1 overflow-auto rounded-node-ctl bg-well p-2 font-mono text-2xs">
+                  {JSON.stringify(evaluation, null, 2)}
+                </pre>
+              </details>
+            )}
             <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <FormField
                 label="Source"
@@ -331,7 +368,8 @@ export function AssertionRulesEditor({
                 </FormField>
               )}
           </Card>
-        ))}
+          );
+        })}
       </div>
 
       {rules.length === 0 && (
