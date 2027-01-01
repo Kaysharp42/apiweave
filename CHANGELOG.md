@@ -21,6 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A run that would skip steps not connected to Start asks first.** It names them and offers **Connect it** where there is one clear place, **Show it** otherwise, and **Run anyway**. The status bar then says how many steps were skipped, in the warning colour, and the command line prints a warning on stderr.
 - **`Secure` cookies work as in a browser.** A server on `http://localhost` can set one and gets it back, so a local login works without `https`. One that another server sets over plain `http` is not kept.
 - **The note about workflows in no project says what it means for a run in CI,** without naming a command.
 - **On Linux, the relay for a proxy with a login answers only programs of your user.**
