@@ -58,6 +58,8 @@ import { generateId } from "../id"
 import { createSecretMasker, type SecretMasker } from "../runner/secret_masker"
 import { maskOwn, ReportFrameShape, ReportInputShape, StoredRunShape } from "../runner/run_mask"
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
+import { analyzeWorkflowGraph } from "@shared/analysis/workflow_graph_analyzer"
+import { leftOutSteps } from "@shared/analysis/left_out_steps"
 import { CryptoRandomProvider, WallClockProvider } from "../runner/harness/providers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
@@ -553,6 +555,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const mayRead = await fileRule(options, repository !== undefined)
     await checkFiles(targets, mayRead, workspaceId, repos)
     if (options.bail) stopProjectsAtFirstFailure(targets, repos.collections)
+    warnLeftOutSteps(targets, workspaceId, repos, io)
 
     // -------- Run --------
     const network = networkConfig(options, secrets, io.env, io.cwd)
@@ -1030,6 +1033,58 @@ function requireSavedEnvironments(roots: readonly string[], where: string, { wor
       `workflow '${workflow.name}' is saved with environment '${environmentId}', which is not in ${where}. ` +
         "Pass --env <name> to run it against one that is.",
     )
+  }
+}
+
+/** The workflows a run's targets will execute, in target order. */
+function targetWorkflowIds(
+  targets: readonly CliTarget[],
+  workspaceId: string,
+  { workflows, collections }: CliRepositories,
+): Set<string> {
+  const ids = new Set<string>()
+  for (const target of targets) {
+    if (target.kind === "workflow") {
+      ids.add(target.workflowId)
+      continue
+    }
+    const project = collections.getById(target.projectId)
+    if (project === undefined) continue
+    const members = workflows.listByCollection(workspaceId, target.projectId).items
+    for (const item of planProjectRun(project, members)) ids.add(item.workflowId)
+  }
+  return ids
+}
+
+function leftOutWarning(workflow: Workflow): LogText | null {
+  const graph = {
+    workflowId: workflow.workflowId,
+    name: workflow.name,
+    ...(workflow.browser === undefined ? {} : { browser: workflow.browser }),
+    nodes: workflow.nodes,
+    edges: workflow.edges,
+    variables: workflow.variables,
+  }
+  const { leftOut } = leftOutSteps(analyzeWorkflowGraph(graph), workflow.nodes)
+  if (leftOut.length === 0) return null
+  const count = leftOut.length
+  const verb = count === 1 ? "step is not connected and does not run" : "steps are not connected and do not run"
+  const labels = leftOut.map((step) => step.label).join(", ")
+  return logText`Warning: ${workflow.name}: ${count} ${verb}: ${labels}\n`
+}
+
+/** One stderr line per workflow whose run will skip steps left out of Start. */
+function warnLeftOutSteps(
+  targets: readonly CliTarget[],
+  workspaceId: string,
+  repos: CliRepositories,
+  io: CliIo,
+): void {
+  for (const workflowId of targetWorkflowIds(targets, workspaceId, repos)) {
+    const workflow = repos.workflows.getById(workflowId)
+    if (workflow === undefined) continue
+    const warning = leftOutWarning(workflow)
+    if (warning !== null) io.stderr.write(warning)
   }
 }
 
