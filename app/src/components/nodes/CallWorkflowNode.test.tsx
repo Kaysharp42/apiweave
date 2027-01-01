@@ -72,7 +72,7 @@ describe("CallWorkflowNode", () => {
       </ReactFlowProvider>,
     );
 
-    fireEvent.click(screen.getByTitle("Expand"));
+    fireEvent.click(screen.getByTitle("Show settings here"));
     // The failure text travels as the node result's `error`, and the summary
     // shows it: which step inside the callee broke.
     expect(screen.getByText('Sub-workflow Log in failed at "Fill password": Status 404')).toBeTruthy();
@@ -117,7 +117,7 @@ describe("CallWorkflowNode", () => {
       </ReactFlowProvider>,
     );
 
-    fireEvent.click(screen.getByTitle("Expand"));
+    fireEvent.click(screen.getByTitle("Show settings here"));
     expect(
       screen.getByText('Sub-workflow Log in failed at "Fill password": Status 404'),
     ).toBeTruthy();
@@ -178,7 +178,7 @@ describe("CallWorkflowNode", () => {
       </ReactFlowProvider>,
     );
 
-    fireEvent.click(screen.getByTitle("Expand"));
+    fireEvent.click(screen.getByTitle("Show settings here"));
     expect(screen.queryByText("Open this run in the target workflow")).toBeNull();
   });
 
@@ -231,7 +231,7 @@ describe("CallWorkflowNode", () => {
     );
 
     expect(screen.getByText(short)).toBeTruthy();
-    fireEvent.click(screen.getByTitle("Expand"));
+    fireEvent.click(screen.getByTitle("Show settings here"));
     expect(screen.getByText(`Sub-workflow Log in: ${line}`)).toBeTruthy();
   });
 });

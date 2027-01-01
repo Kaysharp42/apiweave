@@ -98,7 +98,7 @@ describe("BrowserNode", () => {
 
     it("says what the step does, and that a run shows the page, before it has run", () => {
       mount({ config: { action: "click", locator: { kind: "text", value: "Save" } } });
-      fireEvent.click(screen.getByTitle("Expand"));
+      fireEvent.click(screen.getByTitle("Show settings here"));
 
       expect(screen.getByText("click")).toBeTruthy();
       expect(screen.getByText(/Run the workflow to see the page/)).toBeTruthy();
@@ -126,7 +126,7 @@ describe("BrowserNode", () => {
           },
         },
       });
-      fireEvent.click(screen.getByTitle("Expand"));
+      fireEvent.click(screen.getByTitle("Show settings here"));
 
       expect(screen.getByRole("alert").textContent).toMatch(/did not contain the expected text/);
       expect(screen.getByText("https://shop.test/home")).toBeTruthy();
@@ -146,7 +146,7 @@ describe("BrowserNode", () => {
           browser: { action: "click", evidenceNote: "The screenshot was larger than 1 MB and was not kept." },
         },
       });
-      fireEvent.click(screen.getByTitle("Expand"));
+      fireEvent.click(screen.getByTitle("Show settings here"));
 
       expect(screen.getByText(/larger than 1 MB/)).toBeTruthy();
       expect(screen.queryByAltText(/The page after the step ran/)).toBeNull();

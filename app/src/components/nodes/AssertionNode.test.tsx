@@ -101,7 +101,7 @@ function renderNode(data: AssertionNodeData) {
 }
 
 function expand() {
-  fireEvent.click(screen.getByTitle("Expand"));
+  fireEvent.click(screen.getByTitle("Show settings here"));
 }
 
 describe("AssertionNode", () => {

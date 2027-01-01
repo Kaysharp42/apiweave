@@ -45,6 +45,9 @@ export interface CanvasState {
   /** Ids of canvas nodes currently expanded. UI-only, never saved with the workflow. */
   expandedNodeIds: ReadonlySet<string>;
   setNodeExpanded: (nodeId: string, expanded: boolean) => void;
+  /** The step just opened by its arrow, for the canvas to bring into view if clipped. */
+  revealExpandedNodeId: string | null;
+  setRevealExpandedNode: (nodeId: string | null) => void;
   /** Close the node menu and collapse every node — called when a canvas unmounts. */
   resetCanvasNodeUi: () => void;
   duplicateNode: (nodeId: string) => void;

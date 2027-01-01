@@ -67,6 +67,7 @@ import { LoadRunDialog } from "./organisms/LoadRunDialog";
 import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { WorkflowBrowserDialog } from "./organisms/WorkflowBrowserDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
+import { StepEditToolbar } from "./molecules/StepEditToolbar";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
 import useVariableProvenanceStore from "../stores/VariableProvenanceStore";
@@ -558,6 +559,9 @@ function WorkflowCanvas({
   // reach this canvas's graph. Every mounted canvas subscribes; the one that
   // owns the node renders it.
   const nodeMenu = useCanvasStore((state) => state.nodeMenu);
+  const revealExpandedNodeId = useCanvasStore(
+    (state) => state.revealExpandedNodeId,
+  );
   const menuNodeExpanded = useCanvasStore(
     (state) =>
       state.nodeMenu !== null &&
@@ -1187,6 +1191,16 @@ function WorkflowCanvas({
     [dropNode, setNodes],
   );
 
+  const openEditableNode = useCallback(
+    (nodeId: string) => {
+      const real = nodesRef.current.find((item) => item.id === nodeId);
+      if (!real || !isEditableNode(real)) return false;
+      openNodeEditor(real);
+      return true;
+    },
+    [openNodeEditor],
+  );
+
   const onNodeDoubleClick = useCallback(
     (event: React.MouseEvent, node: Node<WorkflowCanvasNodeData>) => {
       const target = event.target as HTMLElement | null;
@@ -1200,10 +1214,25 @@ function WorkflowCanvas({
       // Frames and notes are canvas objects: a double-click renames them in
       // place (see `GroupNode`/`NoteNode`), it does not open a step editor.
       // The editor writes its node back whole, so it must be given the real one.
-      const real = nodesRef.current.find((item) => item.id === node.id);
-      if (real && isEditableNode(real)) openNodeEditor(real);
+      openEditableNode(node.id);
     },
-    [openNodeEditor],
+    [openEditableNode],
+  );
+
+  // Enter on a focused node wrapper opens the same editor as double-click.
+  // Space is left to ReactFlow, which selects the focused node with it.
+  const onNodeKeyDownCapture = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "Enter") return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.classList.contains("react-flow__node")) return;
+      const nodeId = target.dataset.id;
+      if (nodeId === undefined) return;
+      if (!openEditableNode(nodeId)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    [openEditableNode],
   );
 
   /**
@@ -1257,6 +1286,30 @@ function WorkflowCanvas({
     [reveal, setNodes, suspendFollow],
   );
   showStepRef.current = selectAndFrame;
+
+  // A step opened by its arrow may have grown past the viewport; bring it
+  // back with Show's framing only when part of it is clipped. Measuring waits
+  // one frame so ReactFlow has re-measured the taller node.
+  useEffect(() => {
+    if (revealExpandedNodeId === null) return;
+    const frame = requestAnimationFrame(() => {
+      useCanvasStore.getState().setRevealExpandedNode(null);
+      const node = document.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${revealExpandedNodeId}"]`,
+      );
+      const canvas = canvasRef.current;
+      if (!node || !canvas) return;
+      const rect = node.getBoundingClientRect();
+      const view = canvas.getBoundingClientRect();
+      const clipped =
+        rect.left < view.left ||
+        rect.right > view.right ||
+        rect.top < view.top ||
+        rect.bottom > view.bottom;
+      if (clipped) showStepRef.current(revealExpandedNodeId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealExpandedNodeId]);
 
   const frameActions = useMemo(
     () => ({
@@ -1435,9 +1488,18 @@ function WorkflowCanvas({
 
   /** After a walk, the canvas shows where it ended rather than where it began. */
   const handleNodeEditorClose = useCallback(() => {
+    const originId = modalNode?.id ?? null;
     const endedOn = closeNodeEditor();
+    const targetId = endedOn ?? originId;
     if (endedOn !== null) selectAndFrame(endedOn);
-  }, [closeNodeEditor, selectAndFrame]);
+    if (targetId !== null) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`.react-flow__node[data-id="${targetId}"]`)
+          ?.focus();
+      });
+    }
+  }, [closeNodeEditor, modalNode, selectAndFrame]);
 
   /**
    * ReactFlow's own delete pass adds every child of a deleted parent
@@ -2448,6 +2510,7 @@ function WorkflowCanvas({
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeDoubleClick={onNodeDoubleClick}
+          onKeyDownCapture={onNodeKeyDownCapture}
           {...interaction}
           // The pane double-click is ours now — see `onPaneDoubleClick`.
           zoomOnDoubleClick={false}
@@ -2490,6 +2553,8 @@ function WorkflowCanvas({
           {/* Reports when every node has been measured; the opening view waits
               for it. Renders nothing. */}
           <NodesInitializedProbe onChange={setNodesInitialized} />
+
+          <StepEditToolbar onEdit={openEditableNode} />
 
           {/* The grid should be felt, not read.
               Validation step 2: Background dots repaint every pan frame (SVG pattern).
@@ -2699,6 +2764,8 @@ function WorkflowCanvas({
           items={buildNodeMenuItems({
             // The same narrow type drives both: only a step has something to
             // run and a config to keep.
+            editable: isEditableNode(menuNode),
+            onEdit: () => openNodeEditor(menuNode),
             runnable: menuNodeRunnable,
             presetable: menuNodeRunnable,
             collapsible: nodeMenu.collapsible,

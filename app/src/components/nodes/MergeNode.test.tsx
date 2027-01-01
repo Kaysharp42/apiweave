@@ -33,7 +33,7 @@ const TWO_INCOMING: Edge[] = [
 ];
 
 function expand() {
-  fireEvent.click(screen.getByTitle("Expand"));
+  fireEvent.click(screen.getByTitle("Show settings here"));
 }
 
 describe("MergeNode", () => {

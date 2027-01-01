@@ -867,7 +867,7 @@ for (const theme of THEMES) {
       await shootCanvas(page, `current-canvas-selected-${theme}`);
 
       // ── Expanded ────────────────────────────────────────────────────────
-      const chevron = login.getByRole("button", { name: /expand|collapse/i }).first();
+      const chevron = login.getByRole("button", { name: /settings here/i }).first();
       await chevron.click();
       await page.waitForTimeout(400);
       // The method select and URL live behind the chevron now.
@@ -1199,7 +1199,7 @@ test.describe("node layer behaviour", () => {
 
     const assertion = page.locator('.react-flow__node[data-id="assert-token"]');
     await assertion
-      .getByRole("button", { name: /expand/i })
+      .getByRole("button", { name: "Show settings here" })
       .first()
       .click();
     const path = page.locator("#assertion-path");
@@ -1495,7 +1495,7 @@ test.describe("assertion node outcomes", () => {
       await expect(node).toContainText("body.accessToken");
       await shootAssertionNode(page, `assertion-node-collapsed-${theme}`);
 
-      await node.getByRole("button", { name: /expand/i }).first().click();
+      await node.getByRole("button", { name: "Show settings here" }).first().click();
       await expect(node.getByText("Passed", { exact: true })).toBeVisible();
       await expect(node.getByText("Failed", { exact: true })).toBeVisible();
       await expect(node.getByText("Value is missing")).toBeVisible();
@@ -1587,7 +1587,7 @@ test.describe("assertion node outcomes", () => {
     await runToFailure(page);
 
     const node = page.locator('.react-flow__node[data-id="assert-token"]');
-    await node.getByRole("button", { name: /expand/i }).first().click();
+    await node.getByRole("button", { name: "Show settings here" }).first().click();
     await node.getByRole("button", { name: "Delete assertion 1" }).click();
     // Rule 2 is now row 1: rule 1's "Passed" must not land beside it.
     await expect(node.getByText("Passed", { exact: true })).toHaveCount(0);

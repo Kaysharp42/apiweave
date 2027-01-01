@@ -45,7 +45,7 @@ With `checkout` and `login` open, the tab strip shows both, `Ctrl+Tab` moves bet
 1. Create a workflow with **New workflow** in the sidebar or on Home. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
 2. Open the **Add nodes** panel with the plus button at the bottom-right of the canvas. Drag a node onto the canvas, or click its row to add it.
 3. Connect nodes by dragging from the output handle on a node's right edge to the input handle on the next node's left edge. A connection that leads back to an earlier node is refused: workflows have no loops. Delete the new workflow's direct Start → End edge once you route nodes between them, or a run can reach End without passing through them.
-4. Double-click a node to open its editor. The expanded node body also offers quick edits for its method, URL and key/value fields.
+4. Select a step and choose **Edit** above it, or press `Enter`, to open its editor. Double-clicking the step does the same. The expanded node body also offers quick edits for its method, URL and key/value fields.
 5. Pick the environment for the run from the toolbar. **No environment** runs with no `{{env.*}}` values.
 6. Click **Run** to execute the full graph. The run's outcome appears on the nodes, in the status bar, and in the **Runs** tab.
 7. Changes save themselves about 700 ms after the last edit; **Save** or `Ctrl+S` writes at once.
@@ -174,7 +174,7 @@ Right-click and type `assert`. The matches are ranked by how well the node's own
 
 - Type to filter. Arrow keys move through the rows, `Enter` adds the highlighted node at the pointer, and `Escape` closes the menu.
 - The menu uses the same section headings in a single dense list, with no panel chrome.
-- Double-clicking empty canvas does not open this menu: it fits the whole graph in view. Double-clicking a node opens its editor; a frame renames in place, and a note's title and body are edited in place.
+- Double-clicking empty canvas does not open this menu: it fits the whole graph in view. Double-clicking a step opens its editor. A frame renames in place, and a note's title and body are edited in place.
 - A connection drag that ends on empty canvas adds nothing. Connections run only between handles.
 
 ## Connecting Nodes
@@ -227,7 +227,7 @@ Run from here reuses the earlier nodes' results and variables from the last run 
 
 ## The Node Editor
 
-Double-click a node to open its editor. The title bar holds **Previous** at the left edge, the node's name, its kind badge, **Next**, and the close button. Some node bodies also link to the full editor with an action such as **Change strategy** or **Choose target workflow**.
+Select a step and choose **Edit** above it or in its node menu, press `Enter`, or double-click the step, to open its editor. Closing it returns to the step. The title bar holds **Previous** at the left edge, the node's name, its kind badge, **Next**, and the close button. Some node bodies also link to the full editor with an action such as **Change strategy** or **Choose target workflow**.
 
 The editor has a tab strip for the node's own settings and a **Response** pane beside them. The pane's **Hide response** button collapses it; the split and the pane's state survive stepping to another node.
 

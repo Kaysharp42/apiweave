@@ -347,9 +347,15 @@ export function BaseNode({
                     variant="ghost"
                     className="nodrag"
                     aria-expanded={isExpanded}
-                    aria-label={isExpanded ? "Collapse node" : "Expand node"}
-                    title={isExpanded ? "Collapse" : "Expand"}
-                    onClick={() => setIsExpanded(!isExpanded)}
+                    aria-label={isExpanded ? "Hide settings here" : "Show settings here"}
+                    title={isExpanded ? "Hide settings here" : "Show settings here"}
+                    onClick={() => {
+                      const next = !isExpanded;
+                      setIsExpanded(next);
+                      if (next && nodeId) {
+                        useCanvasStore.getState().setRevealExpandedNode(nodeId);
+                      }
+                    }}
                   >
                     {isExpanded ? (
                       <ChevronUp className="w-4 h-4" />

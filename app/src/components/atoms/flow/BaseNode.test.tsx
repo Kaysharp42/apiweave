@@ -394,6 +394,17 @@ describe("BaseNode affordance hook", () => {
   );
 });
 
+describe("BaseNode arrow words", () => {
+  it("reads Show settings here and Hide settings here in both title and name", async () => {
+    renderNode(<BaseNode title="Login">body</BaseNode>);
+    const show = screen.getByRole("button", { name: "Show settings here" });
+    expect(show).toHaveAttribute("title", "Show settings here");
+    await userEvent.click(show);
+    const hide = screen.getByRole("button", { name: "Hide settings here" });
+    expect(hide).toHaveAttribute("title", "Hide settings here");
+  });
+});
+
 describe("BaseNode accessible shell", () => {
   it("renders the title as text", () => {
     renderNode(<BaseNode title="HTTP request">body</BaseNode>);
@@ -403,7 +414,7 @@ describe("BaseNode accessible shell", () => {
   it("does not render a collapse button without a title", () => {
     renderNode(<BaseNode>body</BaseNode>);
     expect(
-      screen.queryByRole("button", { name: /expand|collapse/i }),
+      screen.queryByRole("button", { name: /settings here/i }),
     ).toBeNull();
   });
 });
@@ -427,7 +438,7 @@ describe("BaseNode expanded stacking", () => {
       <BaseNode title="Login">{({ isExpanded }) => (isExpanded ? "body" : null)}</BaseNode>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /expand/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Show settings here" }));
 
     expect(container.querySelector("[data-node-expanded]")).not.toBeNull();
   });
@@ -627,12 +638,12 @@ describe("BaseNode store-backed expansion", () => {
 
     expect(screen.queryByText("body")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: /expand/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Show settings here" }));
 
     expect(useCanvasStore.getState().expandedNodeIds.has("node-1")).toBe(true);
     expect(screen.getByText("body")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /collapse/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Hide settings here" }));
 
     expect(useCanvasStore.getState().expandedNodeIds.has("node-1")).toBe(false);
   });
@@ -649,7 +660,7 @@ describe("BaseNode store-backed expansion", () => {
       </>,
     );
 
-    const [first] = screen.getAllByRole("button", { name: /expand/i });
+    const [first] = screen.getAllByRole("button", { name: "Show settings here" });
     await userEvent.click(first!);
 
     const state = useCanvasStore.getState();
