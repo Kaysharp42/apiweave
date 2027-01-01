@@ -150,6 +150,16 @@ function missingFailure(rule: AssertionEvaluation, subject: string, expected: st
   return `${ruleText(rule, missingExpected)}, received nothing`
 }
 
+/** A rule about being there compares no value, so its sentence names none as expected. */
+function presenceFailure(rule: AssertionEvaluation, subject: string, received: string | undefined): string | undefined {
+  if (rule.operator === "exists" && rule.actualState === "missing") {
+    return `${subject}: expected a value, received nothing`
+  }
+  if (rule.operator !== "notExists") return undefined
+  const hidden = namesSecret(rule) || received === HIDDEN
+  return `${subject}: expected nothing, received ${hidden ? "a hidden value" : (received ?? "a value")}`
+}
+
 function hiddenFailure(rule: AssertionEvaluation, subject: string): string {
   return rule.operator === "equals"
     ? `${subject}: the values differ. They are hidden because they can be secret.`
@@ -176,6 +186,8 @@ export function failureSentence(
   const values = comparedValues(rule, config, results)
   const expected = values.expected
   const received = values.received
+  const presence = presenceFailure(rule, subject, received)
+  if (presence !== undefined) return presence
   if (rule.actualState === "missing") {
     return withTypeSuffix(rule, missingFailure(rule, subject, expected))
   }

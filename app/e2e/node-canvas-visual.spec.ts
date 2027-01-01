@@ -1498,7 +1498,8 @@ test.describe("assertion node outcomes", () => {
       await node.getByRole("button", { name: "Show settings here" }).first().click();
       await expect(node.getByText("Passed", { exact: true })).toBeVisible();
       await expect(node.getByText("Failed", { exact: true })).toBeVisible();
-      await expect(node.getByText("Value is missing")).toBeVisible();
+      // The line under the name says it, and the red line of the rule.
+      await expect(node.getByText("body.accessToken: expected a value, received nothing")).toHaveCount(2);
       // The expanded body grows downward; refit so the whole node (and its
       // final row) is inside the viewport rather than clipped at its edge.
       await fitView(page);

@@ -62,6 +62,17 @@ describe("failureSentence", () => {
     )
   })
 
+  it.each([
+    ["exists", "response.body.id", "missing", {}, "body.id: expected a value, received nothing"],
+    ["exists", "response.body.accessToken", "missing", {}, "body.accessToken: expected a value, received nothing"],
+    ["notExists", "response.body.name", "present", { name: "Ivy" }, "body.name: expected nothing, received Ivy"],
+    ["notExists", "response.body.password", "present", { password: "hunter2" }, "body.password: expected nothing, received a hidden value"],
+    ["notExists", "response.body.list", "present", { list: [1] }, "body.list: expected nothing, received a value"],
+  ] as const)("of %s on %s (%s) says what was there", (operator, path, actualState, body, said) => {
+    const r = rule({ operator, path, actualState, expectedState: "not-required", expectedType: null })
+    expect(failureSentence(r, config(""), results(body))).toBe(said)
+  })
+
   it("hides secret names, cookie values and credential-shaped values", () => {
     const secretName = rule({ path: "response.body.password" })
     expect(failureSentence(secretName, config("Rose"), results({ password: "hunter2" }))).toBe(
