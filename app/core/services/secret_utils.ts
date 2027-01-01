@@ -677,7 +677,7 @@ function exportFragment(address: string, fragment: string, isSensitiveKey: (key:
 /** Swap `{{...}}` reference spans for per-call tokens a `URL` round-trip won't mangle. */
 function tokenizeUrlReferences(value: string): { tokenized: string; restore: (text: string) => string } {
   const references: string[] = []
-  const stem = `${URL_REFERENCE_TOKEN_STEM}${Math.random().toString(36).slice(2, 10)}-`
+  const stem = `${URL_REFERENCE_TOKEN_STEM}${crypto.getRandomValues(new Uint32Array(2)).join("")}-`
   const tokenPattern = new RegExp(`${stem}(\\d+)`, "g")
   const tokenized = value.replace(REF_SPAN_RE, (match) => {
     const token = `${stem}${references.length}`
