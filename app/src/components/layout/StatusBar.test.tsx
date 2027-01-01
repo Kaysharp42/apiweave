@@ -73,13 +73,13 @@ describe("StatusBar", () => {
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
-  it("shows only the run on a page route, where the tab is hidden", () => {
+  it("shows only a running run, named, on a page route, where the tab is hidden", () => {
     view.activeTab = { ...TAB, isDirty: true };
-    view.run = { phase: "running", label: "Running…" };
+    view.run = { phase: "running", label: "Running “Checkout”…" };
 
     render(<StatusBar canvasVisible={false} />);
 
-    expect(screen.getByText("Running…")).toBeInTheDocument();
+    expect(screen.getByText("Running “Checkout”…")).toBeInTheDocument();
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
   });

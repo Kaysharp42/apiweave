@@ -17,21 +17,33 @@ const LABELS: Readonly<Record<FooterRunPhase, string>> = {
  * that workflow has not run, "Running…" while its run is being played back,
  * and the run's outcome afterwards. The canvas publishes the run's state to
  * `RunStatusStore`; this only translates it for the footer.
+ *
+ * On a page route the canvas is covered, so a finished run's outcome belongs
+ * to a surface the user cannot see and is hidden. A run still in progress is
+ * named there instead, so the footer says which workflow is going.
  */
-export function useFooterStatus(): FooterStatus | null {
+export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
   const { activeTab } = useWorkspaceTabs();
   const workflowId = activeTab?.workflowId ?? null;
+  const workflowName = activeTab?.name ?? "";
   const run = useRunStatusStore((state) =>
     workflowId === null ? null : (state.byWorkflow[workflowId] ?? null),
   );
 
   return useMemo<FooterStatus | null>(() => {
     if (run === null) return null;
+    if (!canvasVisible) {
+      if (run.phase !== "running") return null;
+      return {
+        phase: "running",
+        label: `Running “${workflowName || "Untitled"}”…`,
+      };
+    }
     const duration = run.phase === "running" ? null : formatDuration(run.durationMs);
     return {
       phase: run.phase,
       label: duration === null ? LABELS[run.phase] : `${LABELS[run.phase]} · ${duration}`,
     };
-  }, [run]);
+  }, [run, canvasVisible, workflowName]);
 }
 

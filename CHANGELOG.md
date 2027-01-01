@@ -29,6 +29,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A finished run is no longer shown at the bottom of another page.** On a page route the status bar shows only a run still in progress, named after its workflow; on the canvas nothing changes.
 - **“An agent is running …” is shown only for a run an agent started.** A project run you started, a run from a schedule, or a run recorded before its starter was known no longer says one.
 - **The question about an agent's run names each destination with its scheme,** such as `https://` or `grpc://`. An answer you saved before is asked once more.
 - **An agent's run you allowed sends nothing unencrypted to a host that was listed only as encrypted,** and a server-streaming gRPC call reaches only the hosts you allowed, like every other request.
