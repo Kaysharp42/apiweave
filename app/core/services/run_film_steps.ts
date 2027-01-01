@@ -1,9 +1,6 @@
 import { STATUS_CODES } from "node:http"
 import { assertionFailureMessage } from "@shared/analysis/assertion_failure"
 import { browserStepLabel } from "@shared/browser/browser_action_labels"
-import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
-import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
-import { shortenText } from "@shared/utils/shortenText"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { Run } from "@shared/types/Run"
 import type { RunFilmCheck } from "@shared/types/RunFilmCheck"
@@ -12,7 +9,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { failureMessage, field, statusCodeOf } from "../runner/reporters"
 import { BROWSER_STEP_PREFIX } from "../runner/browser/session"
-import { SECRET_PLACEHOLDER } from "./secret_utils"
+import { HIDDEN, namesSecret, receivedText, ruleSubject, valueText } from "@shared/analysis/assertion_values"
 
 /**
  * One executed step told in facts: its caption, checks and failure. The text is
@@ -24,9 +21,6 @@ import { SECRET_PLACEHOLDER } from "./secret_utils"
  * a secret-looking name, never credential-shaped, never a cookie's.
  */
 
-/** Longest value a check shows. */
-const VALUE_MAX = 60
-const HIDDEN = "a hidden value"
 
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   assertion: "Check the response",
@@ -234,54 +228,3 @@ function ruleText(rule: AssertionEvaluation, expected: string | undefined): stri
   }
 }
 
-function ruleSubject(rule: AssertionEvaluation): string {
-  if (rule.source === "status") return "status"
-  if (rule.source === "headers") return `header ${rule.path}`
-  if (rule.source === "cookies") return `cookie ${rule.path}`
-  if (rule.source === "variables") return rule.path
-  const path = rule.path.replace(/^\$\./, "").replace(/^response\./, "")
-  return path === "" || path === "body" ? "response body" : path.replace(/^body\./, "")
-}
-
-/** Whether the rule reads something whose name says it holds a secret, or a cookie, which usually is one. */
-function namesSecret(rule: AssertionEvaluation): boolean {
-  return rule.source === "cookies" || rule.path.split(/[^A-Za-z0-9_-]+/).some((part) => part !== "" && isSecretKey(part))
-}
-
-/**
- * The value a failed rule read, from the stored, masked response. Undefined when
- * it cannot be read back: a response stored cut short, or a variable, whose
- * stored value is the run's last and not the one compared.
- */
-function receivedText(run: StoredResults, rule: AssertionEvaluation): string | undefined {
-  if (rule.actualState === "missing") return "nothing"
-  if (rule.actualState !== "present" || rule.source === "variables") return undefined
-  const response = run.results.find((result) => result.nodeId === rule.sourceNodeId)?.response
-  const value = readRuleValue(rule, response)
-  if (rule.operator === "count") return Array.isArray(value) || typeof value === "string" ? String(value.length) : undefined
-  return valueText(value)
-}
-
-function readRuleValue(rule: AssertionEvaluation, response: unknown): unknown {
-  if (rule.source === "status") return field(response, "statusCode")
-  if (rule.source === "headers") {
-    const headers = field(response, "headers")
-    if (typeof headers !== "object" || headers === null) return undefined
-    return Object.entries(headers).find(([name]) => name.toLowerCase() === rule.path.toLowerCase())?.[1]
-  }
-  if (isQueryPath(rule.path)) return resolveExtractorPath({ response, body: field(response, "body") }, rule.path).value
-  return readDotPath(response, rule.path.replace(/^response\./, ""))
-}
-
-/** A plain value as text: placeholders by name, credentials hidden, long text cut. Undefined for an object or a list. */
-function valueText(value: unknown): string | undefined {
-  if (value === null || typeof value === "number" || typeof value === "boolean") return String(value)
-  if (typeof value !== "string") return undefined
-  if (value.includes(SECRET_PLACEHOLDER) || /\{\{\s*secrets\./.test(value) || containsCredentialMaterial(value)) return HIDDEN
-  const flat = value
-    .replace(/\{\{\s*(?:(?:variables|env|data)\.)?([^{}]+?)\s*\}\}/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (flat === "") return "an empty text"
-  return shortenText(flat, VALUE_MAX)
-}
