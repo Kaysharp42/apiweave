@@ -1187,6 +1187,16 @@ function WorkflowCanvas({
     [dropNode, setNodes],
   );
 
+  const openEditableNode = useCallback(
+    (nodeId: string) => {
+      const real = nodesRef.current.find((item) => item.id === nodeId);
+      if (!real || !isEditableNode(real)) return false;
+      openNodeEditor(real);
+      return true;
+    },
+    [openNodeEditor],
+  );
+
   const onNodeDoubleClick = useCallback(
     (event: React.MouseEvent, node: Node<WorkflowCanvasNodeData>) => {
       const target = event.target as HTMLElement | null;
@@ -1200,10 +1210,25 @@ function WorkflowCanvas({
       // Frames and notes are canvas objects: a double-click renames them in
       // place (see `GroupNode`/`NoteNode`), it does not open a step editor.
       // The editor writes its node back whole, so it must be given the real one.
-      const real = nodesRef.current.find((item) => item.id === node.id);
-      if (real && isEditableNode(real)) openNodeEditor(real);
+      openEditableNode(node.id);
     },
-    [openNodeEditor],
+    [openEditableNode],
+  );
+
+  // Enter on a focused node wrapper opens the same editor as double-click.
+  // Space is left to ReactFlow, which selects the focused node with it.
+  const onNodeKeyDownCapture = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "Enter") return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.classList.contains("react-flow__node")) return;
+      const nodeId = target.dataset.id;
+      if (nodeId === undefined) return;
+      if (!openEditableNode(nodeId)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    [openEditableNode],
   );
 
   /**
@@ -1435,9 +1460,18 @@ function WorkflowCanvas({
 
   /** After a walk, the canvas shows where it ended rather than where it began. */
   const handleNodeEditorClose = useCallback(() => {
+    const originId = modalNode?.id ?? null;
     const endedOn = closeNodeEditor();
+    const targetId = endedOn ?? originId;
     if (endedOn !== null) selectAndFrame(endedOn);
-  }, [closeNodeEditor, selectAndFrame]);
+    if (targetId !== null) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`.react-flow__node[data-id="${targetId}"]`)
+          ?.focus();
+      });
+    }
+  }, [closeNodeEditor, modalNode, selectAndFrame]);
 
   /**
    * ReactFlow's own delete pass adds every child of a deleted parent
@@ -2448,6 +2482,7 @@ function WorkflowCanvas({
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeDoubleClick={onNodeDoubleClick}
+          onKeyDownCapture={onNodeKeyDownCapture}
           {...interaction}
           // The pane double-click is ours now — see `onPaneDoubleClick`.
           zoomOnDoubleClick={false}
