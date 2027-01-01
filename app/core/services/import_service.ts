@@ -4,7 +4,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
-import { namedOutputs } from "@shared/analysis/workflow_graph_analyzer"
+import { continuingOutput } from "@shared/analysis/workflow_graph_analyzer"
 import { isCanvasOnlyNode } from "@shared/graph/frames"
 import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
@@ -736,12 +736,6 @@ function lastStep({ nodes, edges }: Workflow): WorkflowNode | undefined {
   const targets = new Set(edges.map((e) => e.target))
   const open = nodes.filter((n) => !isCanvasOnlyNode(n) && n.type !== "end" && !sources.has(n.nodeId))
   return open.filter((n) => n.type === "start" || targets.has(n.nodeId)).at(-1) ?? open.at(-1)
-}
-
-/** The output a run carries on from, for the steps that have more than one. */
-function continuingOutput(node: WorkflowNode): string | undefined {
-  if (node.type === "assertion") return "pass"
-  return namedOutputs(node) ? "complete" : undefined
 }
 
 /**

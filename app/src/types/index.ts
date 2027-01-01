@@ -703,3 +703,4 @@ export type { BranchReviewView } from "./BranchReviewView";
 export type { MergeSides } from "./MergeSides";
 export type { LeaveBranchQuestion } from "./LeaveBranchQuestion";
 export type { AgentSwitchHold } from "./AgentSwitchHold";
+export type { StepBox } from "./StepBox";
