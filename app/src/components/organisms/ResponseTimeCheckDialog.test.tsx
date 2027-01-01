@@ -54,11 +54,15 @@ const result = (
   ...over,
 });
 
-function renderDialog(over: Partial<RunOperation> = {}) {
+function renderDialog(
+  over: Partial<RunOperation> = {},
+  environmentName: string | null = "staging",
+) {
   const onClose = vi.fn();
   const props = {
     operation: { ...operation, ...over },
     workspaceId: "ws-1",
+    environmentName,
     onClose,
   };
   const view = render(<ResponseTimeCheckDialog {...props} />);
@@ -86,7 +90,7 @@ describe("ResponseTimeCheckDialog", () => {
       screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
     ).toHaveValue(550);
     expect(
-      screen.getByText("Usually 420ms. Recently 910ms."),
+      screen.getByText("Usually 420ms, recently 910ms on staging. The check counts in every environment."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add check" }));
 
@@ -118,14 +122,20 @@ describe("ResponseTimeCheckDialog", () => {
     expect(screen.getByText("Retry order: check added.")).toBeInTheDocument();
   });
 
-  it("sends nothing for a wrong number or no ticked workflow", () => {
+  it("leaves out the environment when it has no name", () => {
+    renderDialog({}, null);
+    expect(
+      screen.getByText("Usually 420ms, recently 910ms. The check counts in every environment."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ on staging/)).not.toBeInTheDocument();
+  });
+
+  it("sends nothing for a wrong number or no ticked workflow, and says why", () => {
     renderDialog();
-    fireEvent.change(
-      screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
-      {
-        target: { value: "550.5" },
-      },
-    );
+    const number = screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)");
+    fireEvent.change(number, {
+      target: { value: "550.5" },
+    });
     fireEvent.click(screen.getByRole("checkbox", { name: "Create order" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Retry order" }));
     fireEvent.click(screen.getByRole("button", { name: "Add check" }));
@@ -133,23 +143,55 @@ describe("ResponseTimeCheckDialog", () => {
     expect(
       screen.getByText("Enter a whole number from 1 to 600000."),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("Choose at least one workflow."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose at least one workflow.",
+    );
+    expect(number).toHaveFocus();
     expect(addResponseTimeCheck).not.toHaveBeenCalled();
 
-    fireEvent.change(
-      screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
-      {
-        target: { value: "600000" },
-      },
-    );
+    fireEvent.change(number, {
+      target: { value: "600000" },
+    });
     expect(
       screen.queryByText("Enter a whole number from 1 to 600000."),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add check" }));
+    expect(screen.getByRole("checkbox", { name: "Create order" })).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose at least one workflow.",
+    );
+    expect(addResponseTimeCheck).not.toHaveBeenCalled();
   });
 
-  it("shows each answer as its own line, focuses the first, and closes with Done", async () => {
+  it("names the workflow group by a legend", () => {
+    renderDialog();
+    const group = screen.getByRole("group", {
+      name: "The check is added after this request in:",
+    });
+    expect(group).toContainElement(screen.getByRole("checkbox", { name: "Create order" }));
+  });
+
+  it("is a real form with the footer submit button bound to it", async () => {
+    addResponseTimeCheck.mockResolvedValue(result());
+    renderDialog();
+    const number = screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)");
+    const form = number.closest("form");
+    expect(form).not.toBeNull();
+    const button = screen.getByRole("button", { name: "Add check" });
+    expect(button).toHaveAttribute("type", "submit");
+    expect(button).toHaveAttribute("form", form!.id);
+    fireEvent.submit(form!);
+    await waitFor(() => expect(addResponseTimeCheck).toHaveBeenCalledTimes(1));
+  });
+
+  it("wraps the call in the label anywhere", () => {
+    const path = "/v1/tenants/{id}/contracts/{id}/amendments/{id}/countersignatures/current";
+    renderDialog({ path });
+    expect(screen.getByText(`POST ${path}`)).toHaveClass("wrap-anywhere");
+  });
+
+  it("shows each answer as its own line, warnings first and focused", async () => {
     const names = [
       ["one", "One", result({ workflowId: "one", added: 1 })],
       ["two", "Two", result({ workflowId: "two", added: 2 })],
@@ -200,22 +242,22 @@ describe("ResponseTimeCheckDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add check" }));
 
     const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent("One: check added.");
-    expect(status).toHaveTextContent("Two: 2 checks added.");
-    expect(status).toHaveTextContent(
-      "Already: already has a response-time check.",
-    );
-    expect(status).toHaveTextContent(
+    const lines = Array.from(status.children).map((line) => line.textContent);
+    expect(lines).toEqual([
       "Prev: not added after Save. The next step reads the previous result, and the check would take its place. Add it on the canvas.",
-    );
-    expect(status).toHaveTextContent(
       "Unlabelled: not added after the request. The next step reads the previous result, and the check would take its place. Add it on the canvas.",
-    );
-    expect(status).toHaveTextContent(
       "Merge: not added after Join. The next step joins branches and reads their results. Add it on the canvas.",
+      "One: check added.",
+      "Two: 2 checks added.",
+      "Already: already has a response-time check. Its limit was not changed.",
+    ]);
+    expect(status).toHaveTextContent(
+      "Already: already has a response-time check. Its limit was not changed.",
     );
+    expect(screen.getByText(/^Prev: not added/).parentElement?.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("One: check added.").parentElement?.querySelector("svg")).toBeNull();
     await waitFor(() =>
-      expect(screen.getByText("One: check added.")).toHaveFocus(),
+      expect(screen.getByText(/^Prev: not added/).parentElement).toHaveFocus(),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -240,9 +282,28 @@ describe("ResponseTimeCheckDialog", () => {
     expect(addResponseTimeCheck).toHaveBeenCalledTimes(2);
     await waitFor(() =>
       expect(
-        screen.getByText("Create order: not added. workflow is locked"),
+        screen.getByText("Create order: not added. workflow is locked").parentElement,
       ).toHaveFocus(),
     );
+  });
+
+  it("says a conflict in plain words, but only for the conflict code", async () => {
+    addResponseTimeCheck.mockImplementation(
+      async (input: { workflowId: string }) => {
+        if (input.workflowId === "wf-1") {
+          throw Object.assign(new Error("workflow revision is stale"), { code: "conflict" });
+        }
+        throw Object.assign(new Error("workflow revision is stale"), { code: "validation" });
+      },
+    );
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Add check" }));
+
+    const status = await screen.findByRole("status");
+    expect(
+      screen.getByText("Create order: not added. The workflow was changed at the same moment. Try again."),
+    ).toBeInTheDocument();
+    expect(status).toHaveTextContent("Retry order: not added. workflow revision is stale");
   });
 
   it("sends once on a double click", async () => {

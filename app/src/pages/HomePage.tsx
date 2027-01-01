@@ -584,6 +584,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
         <ResponseTimeCheckDialog
           operation={checkOperation}
           workspaceId={workspaceId}
+          environmentName={environmentName(checkOperation.environmentId)}
           onClose={() => setCheckOperation(null)}
         />
       )}

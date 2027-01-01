@@ -100,9 +100,9 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
               <span />
             ) : (
               <span className="flex min-w-0 flex-col items-start gap-0.5 text-xs tabular-nums text-text-secondary">
-                <span className="flex min-w-0 max-w-full items-center gap-1.5">
-                  <TrendingUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-                  <TruncatedText className="min-w-0 leading-snug">{slower}</TruncatedText>
+                <span className="flex min-w-0 max-w-full items-start gap-1.5">
+                  <TrendingUp aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-status-warning" />
+                  <span className="min-w-0 leading-snug">{slower}</span>
                 </span>
                 {operation.pace.slower && operation.pace.usualMs !== null && (
                   <button

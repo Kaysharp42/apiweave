@@ -959,6 +959,20 @@ describe("HomePage", () => {
       expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 
+    it("tells the check dialog where the times were measured", async () => {
+      const user = await openOperations();
+      const table = await screen.findByRole("region", { name: "Response times by API call" });
+      await user.click(
+        within(table).getByRole("button", { name: /^Add a check.*response time of POST \/orders$/ }),
+      );
+      const dialog = screen.getByRole("dialog");
+      expect(
+        within(dialog).getByText(
+          "Usually 400ms, recently 900ms on staging. The check counts in every environment.",
+        ),
+      ).toBeInTheDocument();
+    });
+
     it("across every environment, names where each call's times were measured", async () => {
       const user = await openOperations();
       const table = await screen.findByRole("region", { name: "Response times by API call" });
