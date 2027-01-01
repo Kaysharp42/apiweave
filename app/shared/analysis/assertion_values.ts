@@ -1,3 +1,4 @@
+import { assertionFailureMessage, assertionTypeMismatch } from "./assertion_failure"
 import { containsCredentialMaterial, isSecretKey } from "../credentials/credentials"
 import { isQueryPath, readDotPath, resolveExtractorPath } from "../extractors/extractorPath"
 import { shortenText } from "../utils/shortenText"
@@ -62,4 +63,117 @@ export function valueText(value: unknown): string | undefined {
     .trim()
   if (flat === "") return "an empty text"
   return shortenText(flat, VALUE_MAX)
+}
+
+/** `total equals 42.00`; without a value to show, only what was compared. */
+export function ruleText(rule: AssertionEvaluation, expected: string | undefined): string {
+  const subject = ruleSubject(rule)
+  const against = (words: string): string => (expected === undefined ? `${subject} ${words} the expected value` : `${subject} ${words} ${expected}`)
+  switch (rule.operator) {
+    case "equals":
+      return against("equals")
+    case "notEquals":
+      return against("does not equal")
+    case "contains":
+      return against("contains")
+    case "notContains":
+      return against("does not contain")
+    case "gt":
+      return against("is above")
+    case "gte":
+      return against("is at least")
+    case "lt":
+      return against("is below")
+    case "lte":
+      return against("is at most")
+    case "matches":
+      return against("matches")
+    case "notMatches":
+      return against("does not match")
+    case "count":
+      return expected === undefined ? `${subject} has the expected length` : `${subject} has length ${expected}`
+    case "type":
+      return expected === undefined ? `${subject} has the expected type` : `${subject} is of type ${expected}`
+    case "exists":
+      return `${subject} is present`
+    case "notExists":
+      return `${subject} is absent`
+    case "matchesSchema":
+      return `${subject} matches its schema`
+    case "matchesSnapshot":
+      return `${subject} matches its snapshot`
+  }
+}
+
+/** The compared values the film records for one rule, read from the same stored run and workflow config. */
+export function comparedValues(
+  rule: AssertionEvaluation,
+  config: unknown,
+  results: StoredResults,
+): { readonly subject: string; readonly expected?: string; readonly received?: string } {
+  const rules: unknown = field(config, "assertions")
+  const written = Array.isArray(rules) ? field(rules[rule.ruleIndex], "expectedValue") : undefined
+  const hidden = namesSecret(rule)
+  const expected = hidden ? HIDDEN : valueText(written)
+  const received = hidden ? undefined : receivedText(results, rule)
+  return {
+    subject: displaySubject(rule),
+    ...(expected === undefined ? {} : { expected }),
+    ...(received === undefined ? {} : { received }),
+  }
+}
+
+/** The path the user wrote, without the `response.` prefix, for a sentence's subject. */
+function displaySubject(rule: AssertionEvaluation): string {
+  if (rule.source !== "prev") return ruleSubject(rule)
+  const path = rule.path.replace(/^\$\./, "").replace(/^response\./, "")
+  return path === "" || path === "body" ? "response body" : path
+}
+
+function withTypeSuffix(rule: AssertionEvaluation, sentence: string): string {
+  const mismatch = assertionTypeMismatch(rule)
+  if (mismatch === null) return sentence
+  const note = `(${mismatch.charAt(0).toLowerCase()}${mismatch.slice(1)})`
+  return sentence.endsWith(".") ? `${sentence.slice(0, -1)} ${note}.` : `${sentence} ${note}`
+}
+
+/**
+ * What a failed check compared, in words for the window. Reads no value the
+ * runner did not already record masked; an answer or token it cannot show as
+ * text is hidden.
+ */
+export function failureSentence(
+  rule: AssertionEvaluation,
+  config: unknown,
+  results: StoredResults,
+): string {
+  if (rule.detail !== undefined || rule.source === "variables") {
+    return assertionFailureMessage(rule)
+  }
+  if (rule.reasonCode !== "comparison-failed" && rule.reasonCode !== "passed") {
+    return assertionFailureMessage(rule)
+  }
+  const subject = displaySubject(rule)
+  if (namesSecret(rule)) {
+    return `${subject}: expected ${HIDDEN}, received ${HIDDEN}`
+  }
+  const values = comparedValues(rule, config, results)
+  const expected = values.expected
+  const received = values.received
+  if (expected === HIDDEN || received === HIDDEN) {
+    return `${subject}: expected ${HIDDEN}, received ${HIDDEN}`
+  }
+  if (rule.operator === "equals") {
+    if (received === undefined) {
+      return withTypeSuffix(rule, `${subject}: does not match. Open the answer to compare`)
+    }
+    if (expected === undefined) {
+      return withTypeSuffix(rule, `${subject}: does not match, received ${received}`)
+    }
+    return withTypeSuffix(rule, `${subject}: expected ${expected}, received ${received}`)
+  }
+  if (received === undefined) {
+    return withTypeSuffix(rule, `${subject}: does not match. Open the answer to compare`)
+  }
+  return withTypeSuffix(rule, `${ruleText(rule, expected)}, received ${received}`)
 }

@@ -9,7 +9,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { failureMessage, field, statusCodeOf } from "../runner/reporters"
 import { BROWSER_STEP_PREFIX } from "../runner/browser/session"
-import { HIDDEN, namesSecret, receivedText, ruleSubject, valueText } from "@shared/analysis/assertion_values"
+import { comparedValues, ruleText, valueText } from "@shared/analysis/assertion_values"
 
 /**
  * One executed step told in facts: its caption, checks and failure. The text is
@@ -148,21 +148,18 @@ function browserChecks(result: RunResult, name: string, outcome: "passed" | "fai
 }
 
 function ruleChecks(run: StoredResults, result: RunResult, node: WorkflowNode | undefined): RunFilmCheck[] {
-  const rules: unknown = field(node?.config, "assertions")
   return (result.assertions ?? []).map((rule) => {
-    const written = Array.isArray(rules) ? field(rules[rule.ruleIndex], "expectedValue") : undefined
-    const hidden = namesSecret(rule)
-    const expected = hidden ? HIDDEN : valueText(written)
-    const text = ruleText(rule, expected)
+    const values = comparedValues(rule, node?.config, run)
+    const text = ruleText(rule, values.expected)
     const read = { ruleIndex: rule.ruleIndex, ...sourceStep(run, rule) }
     if (rule.outcome === "pass") return { text, outcome: "passed", ...read }
     if (rule.outcome === "skipped") return { text, outcome: "skipped", ...read }
-    const received = hidden ? undefined : receivedText(run, rule)
+    const received = values.received
     return {
       text,
       outcome: "failed",
       ...read,
-      ...compared("expected", expected),
+      ...compared("expected", values.expected),
       ...compared("received", received),
       ...(received === undefined ? { reason: assertionFailureMessage(rule) } : {}),
     }
@@ -186,45 +183,5 @@ export function hasRun(result: RunResult): boolean {
 
 function compared<K extends "expected" | "received">(key: K, value: string | undefined): { [P in K]?: string } {
   return value === undefined ? {} : ({ [key]: value } as { [P in K]?: string })
-}
-
-/** `total equals 42.00`; without a value to show, only what was compared. */
-function ruleText(rule: AssertionEvaluation, expected: string | undefined): string {
-  const subject = ruleSubject(rule)
-  const against = (words: string): string => (expected === undefined ? `${subject} ${words} the expected value` : `${subject} ${words} ${expected}`)
-  switch (rule.operator) {
-    case "equals":
-      return against("equals")
-    case "notEquals":
-      return against("does not equal")
-    case "contains":
-      return against("contains")
-    case "notContains":
-      return against("does not contain")
-    case "gt":
-      return against("is above")
-    case "gte":
-      return against("is at least")
-    case "lt":
-      return against("is below")
-    case "lte":
-      return against("is at most")
-    case "matches":
-      return against("matches")
-    case "notMatches":
-      return against("does not match")
-    case "count":
-      return expected === undefined ? `${subject} has the expected length` : `${subject} has length ${expected}`
-    case "type":
-      return expected === undefined ? `${subject} has the expected type` : `${subject} is of type ${expected}`
-    case "exists":
-      return `${subject} is present`
-    case "notExists":
-      return `${subject} is absent`
-    case "matchesSchema":
-      return `${subject} matches its schema`
-    case "matchesSnapshot":
-      return `${subject} matches its snapshot`
-  }
 }
 
