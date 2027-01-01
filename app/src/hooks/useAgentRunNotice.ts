@@ -41,6 +41,10 @@ export function useAgentRunNotice(): void {
     if (workspaceId === null) return;
     return onRunStarted((event) => {
       if (event.workspaceId !== workspaceId) return;
+      const agentStarted =
+        event.startedBy?.kind === "agent" ||
+        (event.startedBy?.kind === "project" && event.startedBy.agent !== undefined);
+      if (!agentStarted) return;
       // The canvas has this one; it is already being narrated there.
       if (event.workflowId === activeTabIdRef.current) return;
 

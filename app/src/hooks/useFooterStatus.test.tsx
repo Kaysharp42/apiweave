@@ -38,7 +38,7 @@ beforeEach(() => {
 
 describe("useFooterStatus", () => {
   it("says nothing when the active workflow has not run", () => {
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toBeNull();
   });
 
@@ -46,21 +46,21 @@ describe("useFooterStatus", () => {
     tabsView.activeTab = null;
     setRun("completed", 1200);
 
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toBeNull();
   });
 
   it("reports a run in progress", () => {
     setRun("running", null);
 
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toEqual({ phase: "running", label: "Running…" });
   });
 
   it("reports the last run's outcome and duration", () => {
     setRun("completed", 2640);
 
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toEqual({
       phase: "completed",
       label: "Last run passed · 2.6s",
@@ -70,17 +70,34 @@ describe("useFooterStatus", () => {
   it("reports a failed run without inventing a duration", () => {
     setRun("failed", null);
 
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toEqual({
       phase: "failed",
       label: "Last run failed",
     });
   });
 
+  it("hides a finished run on a page route", () => {
+    setRun("completed", 2640);
+
+    const { result } = renderHook(() => useFooterStatus(false));
+    expect(result.current).toBeNull();
+  });
+
+  it("names the running workflow on a page route", () => {
+    setRun("running", null);
+
+    const { result } = renderHook(() => useFooterStatus(false));
+    expect(result.current).toEqual({
+      phase: "running",
+      label: "Running “Checkout”…",
+    });
+  });
+
   it("reports a cancelled run rather than calling it failed", () => {
     setRun("cancelled", null);
 
-    const { result } = renderHook(() => useFooterStatus());
+    const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toMatchObject({
       phase: "cancelled",
       label: "Last run cancelled",

@@ -308,6 +308,7 @@ describe("useRunHistory", () => {
         workspaceId: "ws-1",
         workflowId: "wf-2",
         iteration: null,
+        startedBy: null,
       }),
     );
     expect(apiweave.runs.history).toHaveBeenCalledTimes(1);
@@ -318,6 +319,7 @@ describe("useRunHistory", () => {
         workspaceId: "ws-1",
         workflowId: "wf-1",
         iteration: null,
+        startedBy: null,
       }),
     );
     await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(2));
@@ -348,6 +350,7 @@ describe("useRunHistory", () => {
         workspaceId: "ws-1",
         workflowId: "wf-1",
         iteration: null,
+        startedBy: null,
       });
     });
 

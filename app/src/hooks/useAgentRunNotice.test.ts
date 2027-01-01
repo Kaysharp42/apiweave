@@ -1,5 +1,5 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import useCanvasStore from "../stores/CanvasStore";
 import { useAgentRunNotice } from "./useAgentRunNotice";
@@ -26,19 +26,24 @@ vi.mock("../utils/apiweaveClient", () => ({
   },
 }));
 
+const startedEvent = (startedBy: RunStartedEvent["startedBy"], runId = "run-1"): RunStartedEvent => ({
+  runId,
+  workspaceId: "ws-1",
+  workflowId: "wf-1",
+  iteration: null,
+  startedBy,
+});
+
 describe("useAgentRunNotice", () => {
   beforeEach(() => {
+    mocks.started.length = 0;
+    mocks.info.mockClear();
     useCanvasStore.setState({ pendingRun: null });
   });
 
   it("asks for the announced run, so one that already finished still opens", async () => {
     renderHook(() => useAgentRunNotice());
-    mocks.started[0]?.({
-      runId: "run-1",
-      workspaceId: "ws-1",
-      workflowId: "wf-1",
-      iteration: null,
-    });
+    mocks.started[0]?.(startedEvent({ kind: "agent", name: "claude-code" }));
     await waitFor(() => expect(mocks.info).toHaveBeenCalledOnce());
     expect(useCanvasStore.getState().pendingRun).toBeNull();
 
@@ -49,5 +54,26 @@ describe("useAgentRunNotice", () => {
       runId: "run-1",
     });
     expect(mocks.showWorkflow).toHaveBeenCalledWith(mocks.workflow);
+  });
+
+  it("announces a project run an agent started", async () => {
+    renderHook(() => useAgentRunNotice());
+    mocks.started[0]?.(
+      startedEvent({ kind: "project", projectRunId: "pr-1", agent: "claude-code" }),
+    );
+    await waitFor(() => expect(mocks.info).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ["a user's run", { kind: "user" }],
+    ["a project run no agent started", { kind: "project", projectRunId: "pr-1" }],
+    ["a call sub-run", { kind: "call", parentRunId: "run-0" }],
+    ["a run recorded before startedBy", null],
+  ] as const)("stays silent for %s", async (_label, startedBy) => {
+    renderHook(() => useAgentRunNotice());
+    await act(async () => {
+      mocks.started[0]?.(startedEvent(startedBy));
+    });
+    expect(mocks.info).not.toHaveBeenCalled();
   });
 });

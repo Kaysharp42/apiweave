@@ -193,7 +193,9 @@ Selecting a run in **Runs**, or a jump from the canvas, opens the panel on that 
 A small display-only bar floats at the bottom centre of the canvas. It reports two things and has no controls:
 
 - **Run state**: **Running…**, **Last run passed**, **Last run failed**, **Last run cancelled** or **Last run interrupted**, followed by the duration once the run has finished. The dot takes the run's status colour.
-- **Save state**: **Saved**, **Unsaved changes**, **Saving…** or **Save failed**. The save state shows only while the canvas is in front; a settings page or the tutorial library shows the run state alone.
+- **Save state**: **Saved**, **Unsaved changes**, **Saving…** or **Save failed**. The save state shows only while the canvas is in front.
+
+On a page that covers the canvas, such as settings or the tutorial library, the bar shows only a run that is still going, with the name of its workflow.
 
 Saving is a 700ms debounce after your last edit, plus a **Save** button on the toolbar and `Ctrl+S`, which both flush immediately. Auto-save is on by default; **Settings › Canvas › Auto-save** turns the debounce off, and `Ctrl+S` still writes at once. See [Saving and unsaved changes](canvas.md#saving-and-unsaved-changes).
 

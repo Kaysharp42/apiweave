@@ -98,9 +98,9 @@ function SaveSegment({
  * rest of the chrome — `RunStatusStore` for the run, and the tab's `isDirty`
  * and `saveState` for the draft — rather than keeping state of its own.
  *
- * A page route covers the canvas but not the tab, so the save state describes
- * something the user cannot see: there the bar shows the run only, and with
- * neither a run nor a canvas there is nothing to show at all.
+ * A page route covers the canvas but not the tab, so the save state and a
+ * finished run's outcome describe something the user cannot see: there the
+ * bar shows only a run still in progress, named, and is absent otherwise.
  *
  * `pointer-events-none`: it floats over the canvas and must never take a drag,
  * a selection or a pan from underneath. It also sits at `z-20`, under the
@@ -108,7 +108,7 @@ function SaveSegment({
  * run controls always win where they overlap.
  */
 export function StatusBar({ canvasVisible }: StatusBarProps) {
-  const run = useFooterStatus();
+  const run = useFooterStatus(canvasVisible);
   const { activeTab } = useWorkspaceTabs();
 
   const showSave = canvasVisible && activeTab !== undefined;

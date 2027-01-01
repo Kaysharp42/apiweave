@@ -1,4 +1,5 @@
 import type { RunIteration } from "./RunIteration"
+import type { RunStartedBy } from "./RunStartedBy"
 
 /**
  * One run beginning, announced on the unkeyed `apiweave:run-started` channel.
@@ -14,4 +15,6 @@ export interface RunStartedEvent {
   readonly workflowId: string
   /** Set when the run is one iteration of a data-driven run. */
   readonly iteration: RunIteration | null
+  /** Who started the run; null on a run recorded before it was tracked. */
+  readonly startedBy: RunStartedBy | null
 }

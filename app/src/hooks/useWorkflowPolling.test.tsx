@@ -135,7 +135,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     const { camera, result } = setup();
 
     await act(async () => {
-      listener()({ runId: "run-agent", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+      listener()({ runId: "run-agent", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
     });
 
     expect(onRunProgressMock).toHaveBeenCalledWith(
@@ -154,8 +154,8 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     const { result } = setup();
 
     await act(async () => {
-      listener()({ runId: "other-wf", workspaceId: "ws1", workflowId: "wf2", iteration: null });
-      listener()({ runId: "other-ws", workspaceId: "ws2", workflowId: "wf1", iteration: null });
+      listener()({ runId: "other-wf", workspaceId: "ws1", workflowId: "wf2", iteration: null, startedBy: null });
+      listener()({ runId: "other-ws", workspaceId: "ws2", workflowId: "wf1", iteration: null, startedBy: null });
     });
 
     expect(onRunProgressMock).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     const { result } = setup();
 
     await act(async () => {
-      listener()({ runId: "run-footer", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+      listener()({ runId: "run-footer", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
     });
 
     expect(useRunStatusStore.getState().byWorkflow["wf1"]).toMatchObject({
@@ -204,10 +204,10 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     const { result } = setup();
 
     await act(async () => {
-      listener()({ runId: "run-first", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+      listener()({ runId: "run-first", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
     });
     await act(async () => {
-      listener()({ runId: "run-second", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+      listener()({ runId: "run-second", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
     });
 
     expect(result.current.currentRunId).toBe("run-first");
@@ -268,7 +268,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
       loaded = result.current.loadHistoricalRun({ runId: "run-old" });
     });
     await act(async () => {
-      listener()({ runId: "run-live", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+      listener()({ runId: "run-live", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
     });
     await act(async () => {
       resolveRecord({ runId: "run-old", results: [] } as unknown as RunRecord);
@@ -408,7 +408,7 @@ describe("useWorkflowPolling — running with data", () => {
     const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
     await act(async () => {
       progress({ kind: "run.finished", runId: "run-1", status: "completed" });
-      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: iteration(2) });
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: iteration(2), startedBy: null });
     });
     expect(result.current.currentRunId).toBe("run-2");
     expect(result.current.currentIteration).toEqual(iteration(2));
@@ -431,7 +431,7 @@ describe("useWorkflowPolling — running with data", () => {
     setup();
 
     await act(async () => {
-      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2 } });
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2 }, startedBy: null });
     });
 
     const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
@@ -447,7 +447,7 @@ describe("useWorkflowPolling — running with data", () => {
     setup();
 
     await act(async () => {
-      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2, load: true } });
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2, load: true }, startedBy: null });
     });
 
     const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
