@@ -60,7 +60,7 @@ describe("StatusBar", () => {
 
   it("reports unsaved changes and the last run's outcome on the canvas", () => {
     view.activeTab = { ...TAB, isDirty: true };
-    view.run = { phase: "failed", label: "Last run failed" };
+    view.run = { phase: "failed", label: "Last run failed", leftOutSteps: 0 };
 
     render(<StatusBar canvasVisible />);
 
@@ -75,7 +75,7 @@ describe("StatusBar", () => {
 
   it("shows only a running run, named, on a page route, where the tab is hidden", () => {
     view.activeTab = { ...TAB, isDirty: true };
-    view.run = { phase: "running", label: "Running “Checkout”…" };
+    view.run = { phase: "running", label: "Running “Checkout”…", leftOutSteps: 0 };
 
     render(<StatusBar canvasVisible={false} />);
 
@@ -122,7 +122,7 @@ describe("StatusBar", () => {
 
   it("keeps the save report out of the run's live region", () => {
     view.activeTab = { ...TAB, isDirty: true, saveState: "failed" };
-    view.run = { phase: "running", label: "Running…" };
+    view.run = { phase: "running", label: "Running…", leftOutSteps: 0 };
 
     render(<StatusBar canvasVisible />);
 
@@ -133,7 +133,7 @@ describe("StatusBar", () => {
 
   it("paints a running phase amber, never blue", () => {
     view.activeTab = TAB;
-    view.run = { phase: "running", label: "Running…" };
+    view.run = { phase: "running", label: "Running…", leftOutSteps: 0 };
 
     render(<StatusBar canvasVisible />);
 
@@ -142,9 +142,39 @@ describe("StatusBar", () => {
     expect(phase).not.toHaveClass("text-status-info");
   });
 
+  it("paints a passed run with a left-out step as a warning, not green", () => {
+    view.activeTab = TAB;
+    view.run = {
+      phase: "completed",
+      label: "Last run passed · 39ms · 1 step not connected",
+      leftOutSteps: 1,
+    };
+
+    render(<StatusBar canvasVisible />);
+
+    const text = screen.getByText("Last run passed · 39ms · 1 step not connected");
+    expect(text.parentElement).toHaveClass("text-status-warning");
+    expect(text.parentElement).not.toHaveClass("text-status-success");
+  });
+
+  it("keeps a failed run red while it says a step was not connected", () => {
+    view.activeTab = TAB;
+    view.run = {
+      phase: "failed",
+      label: "Last run failed · 1 step not connected",
+      leftOutSteps: 1,
+    };
+
+    render(<StatusBar canvasVisible />);
+
+    const text = screen.getByText("Last run failed · 1 step not connected");
+    expect(text.parentElement).toHaveClass("text-status-error");
+    expect(text.parentElement).not.toHaveClass("text-status-warning");
+  });
+
   it("keeps the same inset on both routes", () => {
     view.activeTab = TAB;
-    view.run = { phase: "running", label: "Running…" };
+    view.run = { phase: "running", label: "Running…", leftOutSteps: 0 };
 
     const { rerender } = render(<StatusBar canvasVisible />);
     expect(screen.getByRole("status").parentElement).toHaveStyle({

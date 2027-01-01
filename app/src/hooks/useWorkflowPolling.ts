@@ -667,14 +667,14 @@ export default function useWorkflowPolling({
    * same machinery — there is no second, dimmer rendering of a run.
    */
   const attachToRun = useCallback(
-    (runId: string, iteration: RunIteration | null) => {
+    (runId: string, iteration: RunIteration | null, leftOutSteps = 0) => {
       setCurrentRunId(runId);
       currentRunIdRef.current = runId;
       setCurrentIteration(iteration);
       currentIterationRef.current = iteration;
       setIsRunning(true);
       if (workflowId) {
-        useRunStatusStore.getState().begin(workflowId, runId);
+        useRunStatusStore.getState().begin(workflowId, runId, leftOutSteps);
       }
       unsubscribeRef.current = onRunProgress(runId, handleEvent);
 
@@ -965,7 +965,7 @@ export default function useWorkflowPolling({
               runOptions.resume ? { ...request, resume: runOptions.resume } : request,
             );
 
-        attachToRun(run.runId, run.iteration ?? null);
+        attachToRun(run.runId, run.iteration ?? null, leftOut.leftOut.length);
         if (runOptions.load && run.iteration) {
           announceLoadResult(workspaceId, run.iteration.groupId);
         }

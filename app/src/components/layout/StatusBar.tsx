@@ -47,9 +47,13 @@ function RunSegment({
   readonly run: FooterStatus;
   readonly showSave: boolean;
 }) {
+  const color =
+    run.phase !== "running" && run.phase !== "failed" && run.leftOutSteps > 0
+      ? "text-status-warning"
+      : RUN_COLOR[run.phase];
   return (
     <>
-      <span className={`flex items-center gap-1.5 ${RUN_COLOR[run.phase]}`}>
+      <span className={`flex items-center gap-1.5 ${color}`}>
         <span
           aria-hidden="true"
           className={[

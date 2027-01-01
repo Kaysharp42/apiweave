@@ -4,11 +4,16 @@ import type { RunStatusState } from "../types";
 const useRunStatusStore = create<RunStatusState>()((set) => ({
   byWorkflow: {},
 
-  begin: (workflowId, runId) =>
+  begin: (workflowId, runId, leftOutSteps = 0) =>
     set((state) => ({
       byWorkflow: {
         ...state.byWorkflow,
-        [workflowId]: { runId, phase: "running", durationMs: null },
+        [workflowId]: {
+          runId,
+          phase: "running",
+          durationMs: null,
+          leftOutSteps,
+        },
       },
     })),
 

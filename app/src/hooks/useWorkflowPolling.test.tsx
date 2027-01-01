@@ -191,6 +191,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(useRunStatusStore.getState().byWorkflow["wf1"]).toMatchObject({
       runId: "run-footer",
       phase: "running",
+      leftOutSteps: 0,
     });
 
     const progress = onRunProgressMock.mock.calls[0]![1] as (event: {
@@ -820,6 +821,9 @@ describe("useWorkflowPolling — steps left out of the run", () => {
     });
 
     expect(createMock).toHaveBeenCalledOnce();
+    expect(
+      useRunStatusStore.getState().byWorkflow["wf1"]?.leftOutSteps,
+    ).toBe(1);
     expect(toastWarningMock).toHaveBeenCalledOnce();
     expect(toastWarningMock.mock.calls[0]?.[0]).toBe(
       "“GET seeds” is not connected, so this run skips it.",

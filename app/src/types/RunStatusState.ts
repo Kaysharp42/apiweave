@@ -8,7 +8,7 @@ export interface RunStatusState {
    * other chrome (the status bar) is allowed to read from it.
    */
   byWorkflow: Record<string, FooterRunState>;
-  begin: (workflowId: string, runId: string) => void;
+  begin: (workflowId: string, runId: string, leftOutSteps?: number) => void;
   finish: (
     workflowId: string,
     runId: string,

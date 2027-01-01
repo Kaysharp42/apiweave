@@ -22,6 +22,17 @@ const LABELS: Readonly<Record<FooterRunPhase, string>> = {
  * to a surface the user cannot see and is hidden. A run still in progress is
  * named there instead, so the footer says which workflow is going.
  */
+function runLabel(phase: FooterRunPhase, durationMs: number | null): string {
+  if (phase === "running") return LABELS.running;
+  const duration = formatDuration(durationMs);
+  return duration === null ? LABELS[phase] : `${LABELS[phase]} · ${duration}`;
+}
+
+function leftOutSuffix(count: number): string {
+  if (count <= 0) return "";
+  return count === 1 ? " · 1 step not connected" : ` · ${count} steps not connected`;
+}
+
 export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
   const { activeTab } = useWorkspaceTabs();
   const workflowId = activeTab?.workflowId ?? null;
@@ -37,12 +48,14 @@ export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
       return {
         phase: "running",
         label: `Running “${workflowName || "Untitled"}”…`,
+        leftOutSteps: 0,
       };
     }
-    const duration = run.phase === "running" ? null : formatDuration(run.durationMs);
+    const leftOutSteps = run.phase === "running" ? 0 : run.leftOutSteps;
     return {
       phase: run.phase,
-      label: duration === null ? LABELS[run.phase] : `${LABELS[run.phase]} · ${duration}`,
+      label: `${runLabel(run.phase, run.durationMs)}${leftOutSuffix(leftOutSteps)}`,
+      leftOutSteps,
     };
   }, [run, canvasVisible, workflowName]);
 }
