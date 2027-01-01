@@ -15,6 +15,19 @@ import type { OpenNodeEditorButtonProps } from "../../../types/OpenNodeEditorBut
  * node uses; `"frame"` drops the button's fixed 24px height so an arbitrary
  * label — a browser step's screenshot — can fill it.
  */
+/** Opens the editor the canvas has for `nodeId`: the same event a double-click raises. */
+export function openNodeEditorOf(nodeId: string): void {
+  const node = document.querySelector(
+    `[data-id="${nodeId}"]`,
+  ) as HTMLElement | null;
+  node?.dispatchEvent(
+    new MouseEvent("dblclick", {
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
 export function OpenNodeEditorButton({
   nodeId,
   label,
@@ -22,18 +35,7 @@ export function OpenNodeEditorButton({
   className = "",
   appearance = "button",
 }: OpenNodeEditorButtonProps) {
-  const open = () => {
-    const node = document.querySelector(
-      `[data-id="${nodeId}"]`,
-    ) as HTMLElement | null;
-    node?.dispatchEvent(
-      new MouseEvent("dblclick", {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-      }),
-    );
-  };
+  const open = () => openNodeEditorOf(nodeId);
 
   if (appearance === "frame") {
     return (

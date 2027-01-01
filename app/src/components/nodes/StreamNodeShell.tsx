@@ -103,6 +103,7 @@ export function StreamNodeShell({
       status={status}
       selected={selected ?? false}
       nodeId={id}
+      editable
       {...STREAM_NODE_HANDLES}
       collapsible={false}
       typeChip={<NodeChip>{kind.chip}</NodeChip>}

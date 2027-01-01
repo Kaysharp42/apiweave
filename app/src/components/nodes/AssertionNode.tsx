@@ -422,6 +422,7 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
       status={status}
       selected={selected ?? false}
       nodeId={id}
+      editable
       handleLeft={{ type: "target" }}
       collapsible={true}
       invalid={Boolean(data.invalid)}
