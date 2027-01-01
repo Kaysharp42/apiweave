@@ -15,6 +15,7 @@ test("counts the nodes a restore adds back, removes and changes", () => {
 test("names the writer a revision was kept before", () => {
   expect(revisionSourceLabel("agent:Claude Code")).toBe("agent Claude Code");
   expect(revisionSourceLabel("canvas")).toBe("canvas edits");
+  expect(revisionSourceLabel("home")).toBe("Home");
   expect(revisionSourceLabel("cloud")).toBe("cloud sync");
   expect(revisionSourceLabel("git")).toBe("git sync");
 });

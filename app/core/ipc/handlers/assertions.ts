@@ -5,6 +5,7 @@ import {
   AssertionSuggestionResultSchema,
   AssertionValidationResultSchema,
   JsonValueSchema,
+  ResponseTimeCheckResultSchema,
   RevisionSchema,
 } from "@shared/zod-schemas"
 import type { IpcRouter } from "../router"
@@ -46,6 +47,26 @@ export function registerAssertionHandlers(router: IpcRouter, deps: HandlerDeps):
       input.sourceNodeId,
       input.rules,
       input.runId,
+    ),
+  })
+
+  router.register("assertions", "addResponseTimeCheck", {
+    input: z
+      .object({
+        workspaceId: id,
+        workflowId: id,
+        method: z.string().min(1),
+        path: z.string().min(1),
+        maxMs: z.number().int().min(1).max(600000),
+      })
+      .strict(),
+    output: ResponseTimeCheckResultSchema,
+    handle: (input, context) => assertionAuthoring.addResponseTimeCheck(
+      input.workspaceId,
+      input.workflowId,
+      { method: input.method, path: input.path },
+      input.maxMs,
+      context?.agent === undefined ? "home" : writeSource(context),
     ),
   })
 

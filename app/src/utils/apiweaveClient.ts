@@ -115,6 +115,7 @@ import type {
 } from "@shared/types/UpdateStatus";
 import { DEFAULT_UPDATE_POLICY } from "@shared/types/UpdateStatus";
 import type { AssertionApplyResult } from "@shared/types/AssertionApplyResult";
+import type { ResponseTimeCheckResult } from "@shared/types/ResponseTimeCheckResult";
 import type { AssertionItem } from "@shared/types/AssertionItem";
 import type { AssertionSuggestionResult } from "@shared/types/AssertionSuggestionResult";
 import type { AssertionValidationResult } from "@shared/types/AssertionValidationResult";
@@ -611,6 +612,13 @@ export const apiweave = {
       mode,
       rules,
     }),
+    addResponseTimeCheck: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly method: string;
+      readonly path: string;
+      readonly maxMs: number;
+    }) => invoke<ResponseTimeCheckResult>("assertions", "addResponseTimeCheck", input),
   },
   environments: {
     create: (

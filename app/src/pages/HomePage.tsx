@@ -26,6 +26,7 @@ import { ShortcutHints } from "../components/molecules/ShortcutHints";
 import { ReleaseInstalledNotice } from "../components/molecules/ReleaseInstalledNotice";
 import { HomeWelcome } from "../components/organisms/HomeWelcome";
 import { RunOperationsTable } from "../components/organisms/RunOperationsTable";
+import { ResponseTimeCheckDialog } from "../components/organisms/ResponseTimeCheckDialog";
 import { RunOverviewTable } from "../components/organisms/RunOverviewTable";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
@@ -45,6 +46,7 @@ import { projectPagePath } from "../utils/projectPagePath";
 import { filterRunOverview, runOverviewFilterCounts, sortRunOverview } from "../utils/runOverviewFilter";
 import { filterRunOperations, runOperationsFilterCounts } from "../utils/runOperationText";
 import { describeRunOverview } from "../utils/runOverviewText";
+import type { RunOperation } from "@shared/types/RunOperation";
 import type {
   RunOperationsFilter,
   RunOverviewFilter,
@@ -116,6 +118,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
   // Each tab keeps its own query, and neither is persisted.
   const [workflowQuery, setWorkflowQuery] = useState("");
   const [operationsQuery, setOperationsQuery] = useState("");
+  const [checkOperation, setCheckOperation] = useState<RunOperation | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // The tabs, or the empty card's actions: whichever sits under the upgrade notice.
   const belowNoticeRef = useRef<HTMLDivElement>(null);
@@ -385,6 +388,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
           allEnvironments={operationsState.operations.environmentId === null}
           environmentName={environmentName}
           onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}
+          onAddCheck={setCheckOperation}
         />
       </Card>
     );
@@ -428,7 +432,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     );
   }
 
-  return (
+  const content = (
     <PageColumn head={head}>
       <div className="@container">
         <PageTitle
@@ -571,5 +575,19 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
       )}
       {footer(!noWorkflows)}
     </PageColumn>
+  );
+
+  return (
+    <>
+      {content}
+      {checkOperation !== null && (
+        <ResponseTimeCheckDialog
+          operation={checkOperation}
+          workspaceId={workspaceId}
+          environmentName={environmentName(checkOperation.environmentId)}
+          onClose={() => setCheckOperation(null)}
+        />
+      )}
+    </>
   );
 }

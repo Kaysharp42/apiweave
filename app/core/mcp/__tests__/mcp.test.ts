@@ -256,6 +256,9 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       // the whole posture the metadata-only surface exists to hold.
       "secrets.duplicate",
       "secrets.moveToScope",
+      // Home adds a response-time check to one API call's requests; an agent
+      // authors assertions with assertion_apply on an existing assertion node.
+      "assertions.addResponseTimeCheck",
       "runs.report",
       "projects.runReport",
       // The run resource reads this narrow snapshot through the router with

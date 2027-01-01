@@ -900,6 +900,38 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-light-operations-800.png", { fullPage: true });
   });
 
+  test("adds a response-time check from a slower API call and returns focus", async ({ page }) => {
+    await openOperations(page, "light");
+    const table = page.getByRole("region", { name: "Response times by API call" });
+    await expect(table.getByRole("button", { name: "Add a check on the response time of GET /users/{id}", exact: true })).toHaveCount(0);
+    const opener = table.getByRole("button", { name: "Add a check on the response time of POST /orders", exact: true });
+    await expect(opener).toBeVisible();
+
+    await page.evaluate(() => {
+      const ipc = window.__APIWEAVE_IPC__;
+      if (ipc === undefined) throw new Error("the desktop IPC bridge is installed");
+      const invoke = ipc.invoke.bind(ipc);
+      ipc.invoke = async (domain, action, payload) => {
+        if (domain === "assertions" && action === "addResponseTimeCheck") {
+          const { workflowId } = payload as { readonly workflowId: string };
+          return { ok: true as const, data: { workflowId, added: 1, already: 0, blocked: [] } };
+        }
+        return invoke(domain, action, payload);
+      };
+    });
+
+    await opener.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Add a response-time check" })).toBeVisible();
+    await expect(dialog.getByLabel("Fail the run when POST /orders takes longer than (ms)")).toHaveValue("550");
+    await expect(dialog.getByRole("checkbox", { name: "Create order" })).toBeChecked();
+    await dialog.getByRole("button", { name: "Add check", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Create order: check added.");
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
   test("shows API calls in the dark theme", async ({ page }) => {
     await openOperations(page, "dark");
     await settleAnimations(page);

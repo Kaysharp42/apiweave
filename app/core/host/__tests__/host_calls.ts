@@ -16,7 +16,7 @@ import {
  */
 export const ROUTER: Readonly<Record<string, string>> = {
   app: "info revealDataFolder",
-  assertions: "apply suggest validate",
+  assertions: "addResponseTimeCheck apply suggest validate",
   browser: "inspect",
   canvasSettings: "get set",
   environments: "create delete deleteVariable duplicate get list moveToWorkspace setDefault setVariable update",
