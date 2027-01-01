@@ -98,7 +98,9 @@ The **Settings** tab holds two controls:
 
 ## How Failures Show
 
-A failed rule turns the node red and reports the rule, the expected value and the value it found in the node's result. When a failed `equals` or `type` rule compares two different types, the sentence says which: `Expected integer, found string`, `Expected number, found string`. Only the type names are read, never the compared values, so the same sentence appears in the HTML and JUnit reports. The run view names the failing node and carries the same detail; **Runs** and the run view are described in [Runs and Run History](../runs.md#the-run-view). In an HTML or JUnit report, the failed rule is the test's failure message.
+On the canvas and in the node editor, a failed rule turns the node red and says what it expected and what came, for example `body.name: expected Rose, received Ivy`. A secret name, a cookie or a credential-shaped value reads `a hidden value`; an object, a list or a response not stored in full reads `does not match. Open the answer to compare`. When a failed `equals` or `type` rule compares two different types, the sentence ends with `(expected integer, found string)`. The collapsed node names the first failure, the opened node names each one, and **Show in answer** beside a failed rule in the editor opens the checked step with its response. The raw evaluation is under **Details**.
+
+Only the recorded types and reason code are read for a report, never the compared values, so a secret never reaches an HTML or JUnit report. The run view names the failing node and carries the same detail; **Runs** and the run view are described in [Runs and Run History](../runs.md#the-run-view). In an HTML or JUnit report, the failed rule is the test's failure message.
 
 A template that does not resolve in **Expected value** fails with a `template-unresolved` reason code rather than a value mismatch.
 
