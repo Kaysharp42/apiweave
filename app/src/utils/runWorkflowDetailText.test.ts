@@ -17,6 +17,7 @@ function step(overrides: Partial<RunWorkflowStep> = {}): RunWorkflowStep {
 describe("editSourceLabel", () => {
   it("names who wrote a revision", () => {
     expect(editSourceLabel("canvas")).toBe("You");
+    expect(editSourceLabel("home")).toBe("You");
     expect(editSourceLabel("agent:claude-code")).toBe("claude-code");
     expect(editSourceLabel("import")).toBe("An import");
     expect(editSourceLabel(null)).toBeNull();

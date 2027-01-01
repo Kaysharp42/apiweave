@@ -2,10 +2,13 @@ import type { AssertionApplyResult } from "@shared/types/AssertionApplyResult"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import type { AssertionSuggestionResult } from "@shared/types/AssertionSuggestionResult"
 import type { AssertionValidationResult } from "@shared/types/AssertionValidationResult"
+import type { ResponseTimeCheckResult } from "@shared/types/ResponseTimeCheckResult"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
+import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { AssertionItemSchema } from "@shared/zod-schemas/AssertionItemSchema"
 import { isValidRuntimePath } from "@shared/analysis/workflow_graph_analyzer"
 import { assertionExpectedProblem, operatorTakesNoExpectedValue } from "@shared/analysis/assertion_expected"
@@ -13,8 +16,10 @@ import { isQueryPath, PATH_GRAMMAR_MESSAGE, resolveExtractorPath } from "@shared
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { isSecretKey } from "@shared/credentials/credentials"
 import { isSecretReference, looksLikeSecretValue } from "./secret_utils"
+import { operationIdentity } from "./run_operations"
 import type { RunService } from "./run_service"
 import type { WorkflowService } from "./workflow_service"
+import { planResponseTimeCheck } from "./response_time_check"
 
 type ValidationIssue = AssertionValidationResult["issues"][number]
 type Suggestion = AssertionSuggestionResult["suggestions"][number]
@@ -213,6 +218,48 @@ export class AssertionAuthoringService {
       source,
     )
     return { workflow: updated, revision: updated.rev }
+  }
+
+  async addResponseTimeCheck(
+    workspaceId: string,
+    workflowId: string,
+    call: { readonly method: string; readonly path: string },
+    maxMs: number,
+    source?: string,
+  ): Promise<ResponseTimeCheckResult> {
+    const workflow = await this.workflows.get(workspaceId, workflowId)
+    const requests = workflow.nodes.filter((node) => {
+      const identity = operationIdentity(node)
+      return identity !== null && identity.method === call.method && identity.path === call.path
+    })
+    if (requests.length === 0) throw new NotFoundError("this workflow no longer makes the call")
+
+    let nodes: readonly WorkflowNode[] = workflow.nodes
+    let edges: readonly WorkflowEdge[] = workflow.edges
+    let added = 0
+    let already = 0
+    const blocked: ResponseTimeCheckResult["blocked"][number][] = []
+    for (const request of requests) {
+      const plan = planResponseTimeCheck({ nodes, edges }, request.nodeId, maxMs)
+      if (plan.outcome === "blocked") {
+        blocked.push({ nodeId: request.nodeId, label: request.label ?? null, reason: plan.reason })
+      } else if (plan.outcome === "added") {
+        added += 1
+        nodes = plan.nodes
+        edges = plan.edges
+      } else {
+        already += 1
+      }
+    }
+    if (added > 0) {
+      await this.workflows.update(
+        workspaceId,
+        workflowId,
+        { nodes: [...nodes], edges: [...edges] },
+        { expectedRevision: workflow.rev, ...(source !== undefined ? { source } : {}) },
+      )
+    }
+    return { workflowId, added, already, blocked }
   }
 
   private async getEvidence(

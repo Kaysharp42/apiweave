@@ -13,12 +13,14 @@ export function CheckboxOption({
   checked,
   onChange,
   variant = "default",
+  inputRef,
 }: CheckboxOptionProps) {
   const plain = variant === "plain";
 
   return (
     <label className="flex items-center gap-3 cursor-pointer">
       <input
+        ref={inputRef}
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}

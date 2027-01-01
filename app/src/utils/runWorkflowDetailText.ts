@@ -14,6 +14,8 @@ export function editSourceLabel(source: RunWorkflowEditMarker["source"]): string
   switch (source) {
     case "canvas":
       return "You";
+    case "home":
+      return "You";
     case "import":
       return "An import";
     case "restore":

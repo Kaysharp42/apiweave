@@ -36,7 +36,7 @@ function measuredWhere(environmentId: string | null, environmentName: RunOperati
  * newest call, which the row names under the trend; calls and failures span
  * every environment.
  */
-export function RunOperationsTable({ operations, allEnvironments, environmentName, onOpenWorkflow }: RunOperationsTableProps) {
+export function RunOperationsTable({ operations, allEnvironments, environmentName, onOpenWorkflow, onAddCheck }: RunOperationsTableProps) {
   return (
     <section aria-label="Response times by API call" className="@container text-text-primary">
       <div aria-hidden="true" className={`${GRID} h-9 text-xs text-text-muted`}>
@@ -99,9 +99,20 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
             {slower === null ? (
               <span />
             ) : (
-              <span className="flex min-w-0 items-start gap-1.5 text-xs tabular-nums text-text-secondary">
-                <TrendingUp aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-status-warning" />
-                <span className="leading-snug">{slower}</span>
+              <span className="flex min-w-0 flex-col items-start gap-0.5 text-xs tabular-nums text-text-secondary">
+                <span className="flex min-w-0 max-w-full items-start gap-1.5">
+                  <TrendingUp aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-status-warning" />
+                  <span className="min-w-0 leading-snug">{slower}</span>
+                </span>
+                {operation.pace.slower && operation.pace.usualMs !== null && (
+                  <button
+                    type="button"
+                    onClick={() => onAddCheck(operation)}
+                    className="rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                  >
+                    Add a check<span className="sr-only">{` on the response time of ${operation.method} ${operation.path}`}</span>
+                  </button>
+                )}
               </span>
             )}
             <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{operation.calls}</span>

@@ -270,4 +270,110 @@ describe("AssertionAuthoringService", () => {
     await expect(authoring.apply(workspaceId, workflow.workflowId, workflow.rev, "assert", "append", []))
       .rejects.toMatchObject({ code: "validation", message: "assertion node has no upstream response source" })
   })
+
+  it("adds a response-time check to both requests of a call in one write, with a home revision", async () => {
+    const workspaceId = workspaces.create({ name: "Response time", slug: "response-time" }).workspaceId
+    const workflow = await workflowService.create(workspaceId, {
+      name: "Orders",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "first", type: "http-request", position: { x: 100, y: 0 }, config: { method: "POST", url: "https://api.example.test/orders" } },
+        { nodeId: "second", type: "http-request", position: { x: 100, y: 200 }, config: { method: "POST", url: "https://api.example.test/orders" } },
+        { nodeId: "end", type: "end", position: { x: 400, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "first" },
+        { edgeId: "e2", source: "first", target: "end" },
+        { edgeId: "e3", source: "start", target: "second" },
+        { edgeId: "e4", source: "second", target: "end" },
+      ],
+    })
+
+    const result = await authoring.addResponseTimeCheck(
+      workspaceId,
+      workflow.workflowId,
+      { method: "POST", path: "/orders" },
+      550,
+      "home",
+    )
+
+    expect(result).toEqual({ workflowId: workflow.workflowId, added: 2, already: 0, blocked: [] })
+    const updated = await workflowService.get(workspaceId, workflow.workflowId)
+    expect(updated.rev).toBe(workflow.rev + 1)
+    for (const requestId of ["first", "second"]) {
+      const nextId = updated.edges.find((edge) => edge.source === requestId)?.target
+      expect(updated.nodes.find((node) => node.nodeId === nextId)).toMatchObject({
+        type: "assertion",
+        label: "Responds within 550 ms",
+        config: { assertions: [{ source: "prev", path: "response.duration", operator: "lte", expectedValue: 550 }] },
+      })
+    }
+    expect(workflowRepository.revisions.list(workflow.workflowId)).toEqual([
+      expect.objectContaining({ source: "home", workflowRev: workflow.rev }),
+    ])
+  })
+
+  it("does not write when a response-time check was already there or cannot be added", async () => {
+    const workspaceId = workspaces.create({ name: "Existing", slug: "existing" }).workspaceId
+    const workflow = await workflowService.create(workspaceId, {
+      name: "Orders",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "request-merge", type: "http-request", label: "Create order", position: { x: 100, y: 0 }, config: { method: "POST", url: "https://api.example.test/orders" } },
+        { nodeId: "merge", type: "merge", position: { x: 300, y: 0 }, config: { strategy: "all" } },
+        { nodeId: "request-already", type: "http-request", position: { x: 100, y: 200 }, config: { method: "POST", url: "https://api.example.test/orders" } },
+        { nodeId: "check", type: "assertion", position: { x: 300, y: 200 }, config: { assertions: [{ source: "prev", path: "response.duration", operator: "lte", expectedValue: 500 }] } },
+        { nodeId: "end", type: "end", position: { x: 600, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "request-merge" },
+        { edgeId: "e2", source: "request-merge", target: "merge" },
+        { edgeId: "e3", source: "merge", target: "end" },
+        { edgeId: "e4", source: "start", target: "request-already" },
+        { edgeId: "e5", source: "request-already", target: "check" },
+        { edgeId: "e6", source: "check", target: "end", sourceHandle: "pass" },
+      ],
+    })
+
+    const result = await authoring.addResponseTimeCheck(
+      workspaceId,
+      workflow.workflowId,
+      { method: "POST", path: "/orders" },
+      550,
+      "home",
+    )
+
+    expect(result).toEqual({
+      workflowId: workflow.workflowId,
+      added: 0,
+      already: 1,
+      blocked: [{ nodeId: "request-merge", label: "Create order", reason: "merge" }],
+    })
+    expect((await workflowService.get(workspaceId, workflow.workflowId)).rev).toBe(workflow.rev)
+    expect(workflowRepository.revisions.list(workflow.workflowId)).toEqual([])
+  })
+
+  it("refuses a workflow in another workspace and a call it no longer makes", async () => {
+    const workspaceId = workspaces.create({ name: "Here", slug: "here" }).workspaceId
+    const otherId = workspaces.create({ name: "Other", slug: "other" }).workspaceId
+    const workflow = await workflowService.create(workspaceId, {
+      name: "Orders",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "request", type: "http-request", position: { x: 100, y: 0 }, config: { method: "GET", url: "https://api.example.test/orders" } },
+        { nodeId: "end", type: "end", position: { x: 300, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "request" },
+        { edgeId: "e2", source: "request", target: "end" },
+      ],
+    })
+
+    await expect(
+      authoring.addResponseTimeCheck(otherId, workflow.workflowId, { method: "GET", path: "/orders" }, 550, "home"),
+    ).rejects.toMatchObject({ code: "not_found" })
+    await expect(
+      authoring.addResponseTimeCheck(workspaceId, workflow.workflowId, { method: "GET", path: "/missing" }, 550, "home"),
+    ).rejects.toThrow("this workflow no longer makes the call")
+  })
 })
