@@ -51,7 +51,7 @@ async function openExpandedNode(page: Page): Promise<void> {
 
   await page
     .locator('.react-flow__node[data-id="request-1"]')
-    .getByRole("button", { name: /Expand/ })
+    .getByRole("button", { name: "Show settings here" })
     .first()
     .click();
 }
