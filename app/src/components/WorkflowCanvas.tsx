@@ -155,6 +155,7 @@ import {
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
 import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
+import { toWorkflowListItem } from "../utils/toWorkflowListItem";
 import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
 import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
@@ -1759,6 +1760,16 @@ function WorkflowCanvas({
         // committed canvas, so there is no pending commit to wait for, and
         // raising the "canvas behind baseline" flag here would stall autosave.
         hydratedBaselineRef.current = { nodeCount, edgeCount };
+        // A save follows every edit, so only a changed step count in the
+        // sidebar row pays for a refetch; notes and frames are not steps.
+        const savedNodeCount = toWorkflowListItem(savedWorkflow).nodeCount;
+        const sidebar = useSidebarStore.getState();
+        const sidebarRow = [...sidebar.workflows, ...sidebar.allWorkflows].find(
+          (row) => row.workflowId === savedWorkflow.workflowId,
+        );
+        if (sidebarRow !== undefined && sidebarRow.nodeCount !== savedNodeCount) {
+          sidebar.signalWorkflowsRefresh();
+        }
         // This echo is our own graph coming back. Claim it before the tab
         // store hands it to `useHydration`, or the canvas re-hydrates from
         // its own save and drops the run it is displaying.
