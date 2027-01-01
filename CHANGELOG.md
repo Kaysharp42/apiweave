@@ -30,7 +30,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **An imported environment is offered without a restart.** After a Postman collection, a project file or a workflow bundle brings an environment, the environment pickers list it at once.
-- **A workflow row in the sidebar shows its new step count after you save an edit.** Notes and frames are not counted as steps, and a save that leaves the count the same does not read the list again.
+- **A workflow row in the sidebar shows its new step count after you save an edit.** Notes and frames are not counted as steps.
 - **A finished run is no longer shown at the bottom of another page.** On a page route the status bar shows only a run still in progress, named after its workflow; on the canvas nothing changes.
 - **“An agent is running …” is shown only for a run an agent started.** A project run you started, a run from a schedule, or a run recorded before its starter was known no longer says one.
 - **The question about an agent's run names each destination with its scheme,** such as `https://` or `grpc://`. An answer you saved before is asked once more.
