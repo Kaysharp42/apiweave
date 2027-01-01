@@ -43,8 +43,8 @@ With `checkout` and `login` open, the tab strip shows both, `Ctrl+Tab` moves bet
 ## Building a Workflow
 
 1. Create a workflow with **New workflow** in the sidebar or on Home. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
-2. Open the **Add nodes** panel with the plus button at the bottom-right of the canvas. Drag a node onto the canvas, or click its row to add it.
-3. Connect nodes by dragging from the output handle on a node's right edge to the input handle on the next node's left edge. A connection that leads back to an earlier node is refused: workflows have no loops. Delete the new workflow's direct Start → End edge once you route nodes between them, or a run can reach End without passing through them.
+2. Point at a line and click its plus, **Add a step here**. Choose a step and it is put on that line: connected to both ends, given room, and opened in its editor. In a new workflow the plus is always shown, and a click on a row of **Add nodes** or a step from the command palette goes on the same line.
+3. You can also drag a node from the **Add nodes** panel (the plus button at the bottom-right of the canvas) and connect it yourself: drag from the output handle on a node's right edge to the input handle on the next node's left edge. A connection that leads back to an earlier node is refused: workflows have no loops. If you connect a new workflow's steps by hand, delete its direct Start → End edge, or a run can reach End without passing through them.
 4. Select a step and choose **Edit** above it, or press `Enter`, to open its editor. Double-clicking the step does the same. The expanded node body also offers quick edits for its method, URL and key/value fields.
 5. Pick the environment for the run from the toolbar. **No environment** runs with no `{{env.*}}` values.
 6. Click **Run** to execute the full graph. The run's outcome appears on the nodes, in the status bar, and in the **Runs** tab.
@@ -138,8 +138,9 @@ During a run, each card shows how many of its steps are done. A card turns red w
 
 The plus button at the bottom-right of the canvas opens the **Add nodes** panel. Its title reads **Add nodes — click or drag**, and the **Filter nodes…** box narrows the list as you type.
 
-- Click a row to add that node at a free spot on the canvas.
+- Click a row to add that node in the middle of the view. In a new workflow it goes on the line between **Start** and **End**, as with [the plus on a line](#connecting-nodes).
 - Drag a row onto the canvas to place it under the pointer.
+- A new step is never put on top of another: it moves down until it is free.
 - The panel closes after a click, and after a drag starts.
 
 Dragging **POST request** onto the canvas creates an HTTP request node already set to `POST`; clicking it adds the same node without the placement gesture.
@@ -174,6 +175,7 @@ Right-click and type `assert`. The matches are ranked by how well the node's own
 
 - Type to filter. Arrow keys move through the rows, `Enter` adds the highlighted node at the pointer, and `Escape` closes the menu.
 - The menu uses the same section headings in a single dense list, with no panel chrome.
+- The plus on a line opens the same menu with only the steps that can stand on a line: not **End**, **Note** or **Frame**. Its search field reads **Search steps…**. It opens below the plus when it fits there, and otherwise on the side with more room.
 - Double-clicking empty canvas does not open this menu: it fits the whole graph in view. Double-clicking a step opens its editor. A frame renames in place, and a note's title and body are edited in place.
 - A connection drag that ends on empty canvas adds nothing. Connections run only between handles.
 
@@ -185,6 +187,17 @@ Drag from a node's output handle to another node's input handle. The handle unde
 - SSE stream, WebSocket and a server-streaming gRPC call have **ready** and **complete** outputs. **ready** fires after the handshake or when the call is accepted; **complete** waits for the final bounded result.
 - A connection that would close a loop is refused while dragging. If it is dropped anyway, a notice says **That connection would create a loop**, because a workflow runs each node once.
 - Click an edge to select it, then press `Delete` or `Backspace` to remove it.
+
+### Adding a step on a line
+
+Point at a line, select it or `Tab` to it to show its two buttons: the plus, **Add a step here**, in the middle, and the trash can, **Delete edge**, to its right. The new step takes the line's place with two connections:
+
+- The first leaves the same output as before, so a step added on a **Fail** line runs only on failure.
+- The second leaves the new step's usual output: **Pass** for an Assertion, **complete** for a stream.
+- When there is not room enough, the steps after it move to the right. A frame around both ends grows to hold it.
+- One `Ctrl+Z` takes all of it back.
+
+A locked camera has no plus, as it has no right-click menu, and stays where it is when a step is added. In a [Map](#map), a line that stands for several connections has no buttons.
 
 ## Selecting, Copying and Undoing
 

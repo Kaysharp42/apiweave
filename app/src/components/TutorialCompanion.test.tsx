@@ -91,7 +91,7 @@ describe("TutorialCompanion", () => {
     expect(
       screen.getByRole("complementary", { name: "Follow along" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 8")).toBeInTheDocument();
     expect(screen.getByText("Create a new workflow")).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe("TutorialCompanion", () => {
     const handlers = renderCompanion({ isCollapsed: true });
 
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
-    expect(screen.getByText(/step 1 of 9/)).toBeInTheDocument();
+    expect(screen.getByText(/step 1 of 8/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Resume" }));
     expect(handlers.onExpand).toHaveBeenCalledTimes(1);
   });

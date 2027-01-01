@@ -18,13 +18,15 @@ import {
   type EdgeProps,
 } from "@xyflow/react";
 import { isMapEdgeId } from "../utils/mapView";
-import { X } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import type { NodeStatus } from "../types/NodeStatus";
 import type { EdgePresentation } from "../types/EdgePresentation";
 import type { EdgePhase } from "../types/EdgePhase";
 import type { EdgeFillProps } from "../types/EdgeFillProps";
-import type { EdgeDeleteKeyProps } from "../types/EdgeDeleteKeyProps";
+import type { EdgeKeysProps } from "../types/EdgeKeysProps";
 import { EdgeRoutesContext } from "../contexts/EdgeRoutesContext";
+import { InsertOnEdgeContext } from "../contexts/InsertOnEdgeContext";
+import { RealEdgesContext } from "../contexts/RealEdgesContext";
 import { edgeRoutePath } from "../utils/edgeRoutePath";
 
 interface CustomEdgeData {
@@ -279,15 +281,21 @@ function useSourceStatus(source: string): NodeStatus {
   });
 }
 
-/** The delete key at the edge's midpoint, revealed by hover, selection or focus. */
-function EdgeDeleteKey({
-  id,
-  labelX,
-  labelY,
-  showDelete,
-  onDelete,
-}: EdgeDeleteKeyProps) {
-  // A map's merged line stands for no one connection to delete.
+const EDGE_KEY =
+  "flex cursor-pointer items-center justify-center rounded-full bg-key shadow-key transition-colors duration-aw-fast ease-aw-standard focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none";
+
+/** Shown when asked for, and while the pointer or the keyboard is on either key. */
+function keyReveal(show: boolean): string {
+  return `flex transition-opacity duration-aw-fast ease-aw-standard group-hover/edge:opacity-100 group-focus-within/edge:opacity-100 motion-reduce:transition-none ${show ? "opacity-100" : "opacity-0"}`;
+}
+
+/**
+ * The keys of an edge, revealed by hover, selection or focus. The one that adds
+ * stands at the midpoint; deleting stands apart from it, so a press meant for
+ * one does not do the other.
+ */
+function EdgeKeys({ id, labelX, labelY, show, showAdd, onAdd, onDelete }: EdgeKeysProps) {
+  // A map's merged line stands for no one connection to add to or delete.
   if (isMapEdgeId(id)) return null;
   return (
     <EdgeLabelRenderer>
@@ -301,27 +309,38 @@ function EdgeDeleteKey({
       >
         {/*
           Revealed anywhere on the edge (the hover path above sets
-          `hovered`), on a selected edge, on the key itself, and on keyboard
-          focus. `focus-within` is what keeps this reachable at all: the
-          button stays in the tab order and uncovers itself when focused,
-          where the previous `hover:opacity-100` left edge deletion
+          `hovered`), on a selected edge, on the keys themselves, and on
+          keyboard focus. The focus rule is what keeps these reachable at all:
+          the buttons stay in the tab order and uncover themselves when
+          focused, where the previous `hover:opacity-100` left edge deletion
           mouse-only.
         */}
-        <div
-          className={[
-            "flex items-center transition-opacity duration-aw-fast ease-aw-standard group-hover/edge:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
-            showDelete ? "opacity-100" : "opacity-0",
-          ].join(" ")}
-        >
+        {onAdd && (
+          <div className={keyReveal(showAdd)}>
+            <button
+              type="button"
+              data-edge-id={id}
+              className={`${EDGE_KEY} h-6 w-6 text-text-primary`}
+              onClick={onAdd}
+              title="Add a step here"
+              aria-label="Add a step here"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {/* Out of the flow beside the plus, which keeps the midpoint. The gap is
+            padding, so the pointer can cross it without losing the key. */}
+        <div className={`${keyReveal(show)} ${onAdd ? "absolute top-1/2 left-full -translate-y-1/2 pl-2" : ""}`}>
           <button
             type="button"
             data-edge-id={id}
-            className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-key text-text-secondary shadow-key transition-colors duration-aw-fast ease-aw-standard hover:text-status-error focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
+            className={`${EDGE_KEY} h-5 w-5 text-text-secondary hover:text-status-error`}
             onClick={onDelete}
             title="Delete edge"
             aria-label="Delete edge"
           >
-            <X className="h-3 w-3" />
+            <Trash2 className="h-3 w-3" />
           </button>
         </div>
       </div>
@@ -447,7 +466,20 @@ function CustomEdge({
     resting,
     presentation,
   );
-  const showDelete = hovered || Boolean(selected);
+  // The only line of a new workflow shows its plus unasked: that is where the
+  // first step goes.
+  const realEdges = useContext(RealEdgesContext);
+  const onlyLine = useStore((state) => (realEdges ?? state.edges).length === 1);
+
+  const addOnLine = useContext(InsertOnEdgeContext);
+  const onStepAdd =
+    addOnLine === null
+      ? undefined
+      : (event: React.MouseEvent<HTMLElement>) => {
+          event.stopPropagation();
+          const key = event.currentTarget.getBoundingClientRect();
+          addOnLine(id, key);
+        };
 
   const onEdgeDelete = (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -494,11 +526,13 @@ function CustomEdge({
         onMouseLeave={() => setHovered(false)}
       />
 
-      <EdgeDeleteKey
+      <EdgeKeys
         id={id}
         labelX={labelX}
         labelY={labelY}
-        showDelete={showDelete}
+        show={hovered || Boolean(selected)}
+        showAdd={hovered || Boolean(selected) || onlyLine}
+        onAdd={onStepAdd}
         onDelete={onEdgeDelete}
       />
     </>

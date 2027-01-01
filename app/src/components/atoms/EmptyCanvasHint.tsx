@@ -1,3 +1,5 @@
+import type { EmptyCanvasHintProps } from "../../types/EmptyCanvasHintProps";
+
 /**
  * What to do with an empty canvas. Two details matter more than the copy:
  *
@@ -8,27 +10,24 @@
  *   so it comes back on any workflow someone empties instead of only on the
  *   very first run.
  */
-export function EmptyCanvasHint() {
+export function EmptyCanvasHint({ firstStep = false }: EmptyCanvasHintProps) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex select-none items-end justify-center pb-24">
       <div className="max-w-sm px-6 text-center">
         <p className="text-body font-medium text-text-secondary">
-          Nothing here yet
+          {firstStep ? "Add your first step" : "Nothing here yet"}
         </p>
-        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-          Drag a node in from{" "}
-          <span className="font-medium text-text-secondary">
-            Add nodes
-          </span>
-          , or bring a whole project across with{" "}
-          <span className="font-medium text-text-secondary">
-            Import
-          </span>
-          .
+        {firstStep && (
+          <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+            Click <span className="font-medium">+</span> between Start and End. Choose a step to connect it to both.
+          </p>
+        )}
+        <p className={`mt-1.5 leading-relaxed ${firstStep ? "text-2xs text-text-muted" : "text-xs text-text-secondary"}`}>
+          {firstStep ? "Or drag one in from" : "Drag a node in from"}{" "}
+          <span className="font-medium">Add nodes</span>, or bring a whole project across with{" "}
+          <span className="font-medium">Import</span>.
         </p>
       </div>
     </div>
   );
 }
-
-export default EmptyCanvasHint;

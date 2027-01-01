@@ -447,10 +447,22 @@ function compareText(left: string, right: string): number {
  * server-streaming gRPC call have `ready` and `complete`, and the runner
  * follows an edge from them only when it names one of the two.
  */
-export function namedOutputs(node: WorkflowNode): readonly string[] | null {
+export function namedOutputs(node: NodeShape): readonly string[] | null {
   if (node.type === "sse" || node.type === "websocket") return ["ready", "complete"]
-  if (node.type === "grpc" && node.config?.callType === "server-streaming") return ["ready", "complete"]
+  if (node.type === "grpc" && node.config?.["callType"] === "server-streaming") return ["ready", "complete"]
   return null
+}
+
+/** The output a run carries on from, for the steps that have more than one. */
+export function continuingOutput(node: NodeShape): string | undefined {
+  if (node.type === "assertion") return "pass"
+  return namedOutputs(node) ? "complete" : undefined
+}
+
+/** As much of a saved node, or of one on the canvas, as its outputs depend on. */
+type NodeShape = {
+  readonly type?: string | undefined
+  readonly config?: Readonly<Record<string, unknown>> | null | undefined
 }
 
 /** How many times each id appears, in first-seen order. */

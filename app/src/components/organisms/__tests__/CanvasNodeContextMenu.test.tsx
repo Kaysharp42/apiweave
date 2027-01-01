@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CanvasNodeContextMenu } from "../CanvasNodeContextMenu";
@@ -228,5 +228,29 @@ describe("CanvasNodeContextMenu", () => {
 
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+});
+
+describe("CanvasNodeContextMenu opened on a line", () => {
+  // jsdom lays nothing out: the menu is as high as this says.
+  beforeAll(() => void vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(420));
+  afterAll(() => vi.restoreAllMocks());
+
+  it.each([
+    ["below the key when it fits there", 900, 100, { top: "128px", bottom: "", maxHeight: "" }],
+    ["above it when only that fits", 900, 600, { top: "", bottom: "304px", maxHeight: "" }],
+    ["on the roomier side, no higher than the room", 700, 370, { top: "", bottom: "334px", maxHeight: "358px" }],
+    ["below a key near the top of a low window", 400, 60, { top: "88px", bottom: "", maxHeight: "304px" }],
+  ])("opens %s", (_name, window_, keyTop, style) => {
+    vi.stubGlobal("innerHeight", window_);
+    render(
+      <PaletteProvider>
+        <CanvasNodeContextMenu x={50} y={keyTop + 28} above={keyTop - 4} workspaceId="" onSelect={vi.fn()} onClose={vi.fn()} />
+      </PaletteProvider>,
+    );
+
+    const menu = screen.getByRole("menu", { name: "Add a step on this line" });
+    expect({ top: menu.style.top, bottom: menu.style.bottom, maxHeight: menu.style.maxHeight }).toEqual(style);
+    vi.unstubAllGlobals();
   });
 });

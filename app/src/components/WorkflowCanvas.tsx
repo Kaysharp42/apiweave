@@ -91,6 +91,8 @@ import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
 import type { BrowserAdoption } from "../types/BrowserAdoption";
 import useCanvasDrop, { createCanvasNode } from "../hooks/useCanvasDrop";
 import { useAcyclicConnections } from "../hooks/useAcyclicConnections";
+import { canStandOnLine, insertOnEdge, onlyLine } from "../utils/insertOnEdge";
+import { InsertOnEdgeContext } from "../contexts/InsertOnEdgeContext";
 import useWorkflowPolling from "../hooks/useWorkflowPolling";
 import useWorkflowLiveUpdates, {
   workflowContentEquals,
@@ -1174,6 +1176,14 @@ function WorkflowCanvas({
     },
     [],
   );
+
+  const openLineMenu = useCallback((edgeId: string, key: DOMRect) => {
+    useCanvasStore.getState().closeNodeMenu();
+    const x = key.left;
+    const y = key.bottom + 4;
+    const position = reactFlowInstanceRef.current?.screenToFlowPosition({ x, y });
+    if (position) setNodeContextMenu({ x, y, above: key.top - 4, position, edgeId });
+  }, []);
 
   const onNodeDragStart = useCallback(
     (_: MouseEvent | TouchEvent, node: CanvasNode) => {
@@ -2356,8 +2366,39 @@ function WorkflowCanvas({
     [navigate, scope.workspaceSlug],
   );
 
+  /** A new step on a line: connected, given room, and opened to be filled in. */
+  const addOnLine = useCallback(
+    (edgeId: string, template: CanvasNodeTemplate) => {
+      const node = createCanvasNode(template, { x: 0, y: 0 });
+      const next = insertOnEdge(nodesRef.current, edgesRef.current, edgeId, node, canvasLayout);
+      if (!next) {
+        toast.info("That connection is no longer in this workflow.");
+        return;
+      }
+      // One turn, so one undo step. The refs first: the editor and the camera
+      // read them before the next render.
+      nodesRef.current = next.nodes;
+      edgesRef.current = next.edges;
+      setNodes(next.nodes);
+      setEdges(next.edges);
+      selectedNodeRef.current = next.nodes.find((item) => item.id === node.id) ?? null;
+      openEditableNode(node.id);
+      // Once it is drawn. A locked camera stays where it is.
+      requestAnimationFrame(() => {
+        if (!lockedRef.current) showStepRef.current(node.id);
+      });
+    },
+    [canvasLayout, openEditableNode, setEdges, setNodes],
+  );
+
   const addCommandNode = useCallback(
     (template: CanvasNodeTemplate) => {
+      // In a workflow with no step yet there is one place it can be meant for.
+      const line = onlyLine(nodesRef.current, edgesRef.current);
+      if (line !== null && canStandOnLine(template.type)) {
+        addOnLine(line, template);
+        return;
+      }
       const canvasBounds = canvasRef.current?.getBoundingClientRect();
       const instance = reactFlowInstanceRef.current;
       if (!canvasBounds || !instance) return;
@@ -2368,18 +2409,22 @@ function WorkflowCanvas({
       });
       setNodes((currentNodes) => placeNode(currentNodes, createCanvasNode(template, position)));
     },
-    [placeNode, setNodes],
+    [addOnLine, placeNode, setNodes],
   );
 
   const addContextMenuNode = useCallback(
     (template: CanvasNodeTemplate) => {
       if (!nodeContextMenu) return;
-      setNodes((currentNodes) =>
-        placeNode(currentNodes, createCanvasNode(template, nodeContextMenu.position)),
-      );
+      if (nodeContextMenu.edgeId !== undefined) {
+        addOnLine(nodeContextMenu.edgeId, template);
+      } else {
+        setNodes((currentNodes) =>
+          placeNode(currentNodes, createCanvasNode(template, nodeContextMenu.position)),
+        );
+      }
       setNodeContextMenu(null);
     },
-    [nodeContextMenu, placeNode, setNodes],
+    [addOnLine, nodeContextMenu, placeNode, setNodes],
   );
 
   // The toolbar and the command palette open the Runs tab and put focus in it;
@@ -2511,6 +2556,7 @@ function WorkflowCanvas({
       <FrameActionsContext.Provider value={frameActions}>
       <NodeOutputsProvider getNodeOutput={getNodeOutput}>
       <RealEdgesContext.Provider value={isMap ? edges : null}>
+      <InsertOnEdgeContext.Provider value={canvasPrefs.locked ? null : openLineMenu}>
         <ReactFlow
           className="relative z-10 bg-transparent"
           style={reactFlowStyle}
@@ -2652,12 +2698,13 @@ function WorkflowCanvas({
             />
           )}
         </ReactFlow>
+      </InsertOnEdgeContext.Provider>
       </RealEdgesContext.Provider>
       </NodeOutputsProvider>
       </FrameActionsContext.Provider>
       </EdgeRoutesContext.Provider>
 
-      {isCanvasEmpty && <EmptyCanvasHint />}
+      {isCanvasEmpty && <EmptyCanvasHint firstStep={!canvasPrefs.locked && onlyLine(nodes, edges) !== null} />}
 
       <ConfirmDialog
         open={leavingTo !== null}
@@ -2763,7 +2810,8 @@ function WorkflowCanvas({
           workspaceId={scope.workspaceId ?? ""}
           onSelect={addContextMenuNode}
           onClose={() => setNodeContextMenu(null)}
-          {...(isMap
+          {...(nodeContextMenu.above === undefined ? {} : { above: nodeContextMenu.above })}
+          {...(isMap && nodeContextMenu.edgeId === undefined
             ? {
                 onCloseChapters: () => {
                   closeAll();

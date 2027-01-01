@@ -46,35 +46,28 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Add an HTTP request node",
           instruction:
-            "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET request onto the canvas.",
+            "Click the plus on the line between Start and End, and choose GET request.",
           detail:
-            "The palette groups nodes under HTTP requests, Streaming, gRPC, Browser, Control flow, Validation, Annotations and Layout.",
-        },
-        {
-          title: "Add an Assertion node",
-          instruction:
-            "With the Add nodes panel still open, drag an Assertion node from Validation onto the canvas. The End node is already there, connected straight to Start.",
-          detail:
-            "End marks a path as complete. A workflow needs at least one End node, and a new workflow already has one.",
-        },
-        {
-          title: "Connect the nodes and remove the direct edge",
-          instruction:
-            "Drag from Start's output handle to the GET request's input handle, then from GET request's output to the Assertion's input, then from the Assertion's Pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
-          detail:
-            "That leaves three edges: Start → GET, GET → Assertion, Assertion (Pass) → End. The direct Start → End edge is what a new workflow starts with; leaving it in lets a run reach End without calling the API. The Assertion's Fail handle can stay unwired — the run records the failure and ends that branch.",
+            "The request is put on the line, connected to both, and its editor opens.",
         },
         {
           title: "Point the request at a public endpoint",
           instruction:
-            "Double-click the GET request node to open its editor. On the Params tab, set the URL to https://httpbin.org/get and leave the method as GET.",
+            "In the editor, on the Params tab, set the URL to https://httpbin.org/get and leave the method as GET. Close the editor with Escape.",
           detail:
             "httpbin.org is a public, auth-free test service. It is normally reachable and returns 200 for /get, but it is a third-party host: if it is down or your network blocks it, the request node turns red with a connection error (see the troubleshooting below).",
         },
         {
+          title: "Add an Assertion node",
+          instruction:
+            "Point at the line from GET request to End. Click its plus and choose Assertion. Its Pass handle now leads to End. Leave Fail unconnected.",
+          detail:
+            "That leaves three edges: Start → GET, GET → Assertion, Assertion (Pass) → End. The Assertion's Fail handle can stay unwired — the run records the failure and ends that branch.",
+        },
+        {
           title: "Configure the assertion",
           instruction:
-            "Open the Assertion node. On the Rules tab, set Source to Status code, Operator to equals, and Expected value to 200.",
+            "In its editor, on the Rules tab, set Source to Status code, Operator to equals, and Expected value to 200. Close the editor with Escape.",
           detail:
             "Source status needs no path — the comparison is the response code against your expected value.",
         },
@@ -111,7 +104,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Run does nothing, or a node never lights up",
           instruction:
-            "Check the graph first: the workflow must have exactly one Start node, and every node you expect to run must have an incoming edge. The most common cause is a missing Start → GET edge. Then confirm the workflow is the active tab.",
+            "Check the graph first: the workflow must have exactly one Start node, and every node you expect to run must have an incoming edge. The most common cause is a step that was dragged onto the canvas and not connected. Then confirm the workflow is the active tab.",
         },
         {
           title: "The HTTP node turns red with a connection error",
@@ -281,7 +274,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Connect with handles",
           instruction:
-            "Drag from a node's output handle on the right edge to the next node's input handle on the left edge.",
+            "Drag from a node's output handle on the right edge to the next node's input handle on the left edge. To put a new step between two connected ones, point at the line and click its plus.",
           detail:
             "Assertion and SSE nodes have two output handles (pass/fail and Ready/Complete). A node with no incoming edge is never reached by a run.",
         },

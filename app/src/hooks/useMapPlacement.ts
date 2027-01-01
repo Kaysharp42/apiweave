@@ -3,6 +3,7 @@ import { isFrameNode } from "@shared/graph/frames";
 import type { CanvasNode } from "../types/CanvasNode";
 import { adoptIntoFrame, frameContainingNode } from "../utils/canvasGroups";
 import { dropOnMap, placeOnMap } from "../utils/mapPlacement";
+import { standClear } from "../utils/stepPlacement";
 
 /** Which frame a node joins when it is put or dropped somewhere, in any layout. */
 export function useMapPlacement(
@@ -25,10 +26,13 @@ export function useMapPlacement(
     (nodes: CanvasNode[], node: CanvasNode): CanvasNode[] => {
       if (drawsMap()) {
         follow(node.id, true);
-        return placeOnMap(nodes, openFrames(), node);
+        const placed = placeOnMap(nodes, openFrames(), node);
+        // A loose step is already saved below everything.
+        const inChapter = placed.some((item) => item.id === node.id && item.parentId !== undefined);
+        return inChapter ? standClear(placed, node.id) : placed;
       }
       const next = [...nodes, node];
-      return adoptIntoFrame(next, node.id, frameContainingNode(next, node.id));
+      return standClear(adoptIntoFrame(next, node.id, frameContainingNode(next, node.id)), node.id);
     },
     [drawsMap, follow, openFrames],
   );

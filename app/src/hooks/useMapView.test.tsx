@@ -58,7 +58,7 @@ const places = (nodes: readonly CanvasNode[]) =>
 describe("useMapView", () => {
   it("puts a new step where it was dropped when the map has no chapters", () => {
     const { result } = renderHook(() => useHarness(LOOSE));
-    const added = { id: "new", type: "delay", position: { x: 33, y: 44 }, data: { label: "new", config: {} } };
+    const added = { id: "new", type: "delay", position: { x: 33, y: 444 }, data: { label: "new", config: {} } };
 
     expect(result.current.map.placeNode(LOOSE, added)).toEqual([...LOOSE, added]);
   });

@@ -1150,7 +1150,7 @@ test.describe("node layer behaviour", () => {
   }) => {
     await openCanvas(page, CHECKOUT_FIXTURE);
 
-    const deleteEdge = page.locator('[data-edge-id="e6"]');
+    const deleteEdge = page.locator('[data-edge-id="e6"][aria-label="Delete edge"]');
     // The wrapper is the element whose opacity the reveal animates; the
     // button itself is always in the DOM (that keeps it keyboard reachable).
     const wrapper = deleteEdge.locator("xpath=..");
