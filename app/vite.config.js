@@ -18,6 +18,9 @@ export default defineConfig(({ command, mode }) => ({
     command === "serve"
       ? checker({
           typescript: true,
+          // Its badge holds a link, and the browser tests scan this page: axe would
+          // judge the badge. The errors stand in the terminal.
+          overlay: false,
         })
       : null,
   ].filter(Boolean),

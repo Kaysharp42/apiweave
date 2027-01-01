@@ -19,6 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`Secure` cookies work as in a browser.** A server on `http://localhost` can set one and gets it back, so a local login works without `https`. One that another server sets over plain `http` is not kept.
 - **The note about workflows in no project says what it means for a run in CI,** without naming a command.
 - **On Linux, the relay for a proxy with a login answers only programs of your user.**
 - **In OAuth 2.0 settings, only the client secret can use a secret.** **Get token** names the field to change when another one holds `{{secrets.…}}`. A run refuses it there too.
