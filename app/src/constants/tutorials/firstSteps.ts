@@ -48,7 +48,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click the plus on the line between Start and End, and choose GET request.",
           detail:
-            "The request is put on the line, connected to both, and its editor opens. You can also drag a step from the Add nodes panel (the plus button at the bottom-right of the canvas) and connect it by dragging from one handle to the next.",
+            "The request is put on the line, connected to both, and its editor opens.",
         },
         {
           title: "Point the request at a public endpoint",
@@ -60,7 +60,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Add an Assertion node",
           instruction:
-            "Point at the line from the GET request to End, click its plus, and choose Assertion. It is put between the two and goes on from its Pass handle to End.",
+            "Point at the line from GET request to End. Click its plus and choose Assertion. Its Pass handle now leads to End. Leave Fail unconnected.",
           detail:
             "That leaves three edges: Start → GET, GET → Assertion, Assertion (Pass) → End. The Assertion's Fail handle can stay unwired — the run records the failure and ends that branch.",
         },

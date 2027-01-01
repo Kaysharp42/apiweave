@@ -34,6 +34,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **A new step is no longer put on top of another one.**
+- **The list of steps that opens on the canvas no longer runs off the bottom of the window.**
 - **An imported environment is offered without a restart.** After a Postman collection, a project file or a workflow bundle brings an environment, the environment pickers list it at once.
 - **A workflow row in the sidebar shows its new step count after you save an edit.** Notes and frames are not counted as steps.
 - **A finished run is no longer shown at the bottom of another page.** On a page route the status bar shows only a run still in progress, named after its workflow; on the canvas nothing changes.

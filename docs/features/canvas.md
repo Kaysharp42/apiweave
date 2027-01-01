@@ -175,7 +175,7 @@ Right-click and type `assert`. The matches are ranked by how well the node's own
 
 - Type to filter. Arrow keys move through the rows, `Enter` adds the highlighted node at the pointer, and `Escape` closes the menu.
 - The menu uses the same section headings in a single dense list, with no panel chrome.
-- The plus on a line opens the same menu with only the steps that can stand on a line: not **End**, **Note** or **Frame**.
+- The plus on a line opens the same menu with only the steps that can stand on a line: not **End**, **Note** or **Frame**. Its search field reads **Search steps…**. It opens below the plus when it fits there, and otherwise on the side with more room.
 - Double-clicking empty canvas does not open this menu: it fits the whole graph in view. Double-clicking a step opens its editor. A frame renames in place, and a note's title and body are edited in place.
 - A connection drag that ends on empty canvas adds nothing. Connections run only between handles.
 
@@ -190,7 +190,7 @@ Drag from a node's output handle to another node's input handle. The handle unde
 
 ### Adding a step on a line
 
-Point at a line, select it or `Tab` to it to show its two buttons: **Add a step here** and **Delete edge**. The new step takes the line's place with two connections:
+Point at a line, select it or `Tab` to it to show its two buttons: the plus, **Add a step here**, in the middle, and the trash can, **Delete edge**, to its right. The new step takes the line's place with two connections:
 
 - The first leaves the same output as before, so a step added on a **Fail** line runs only on failure.
 - The second leaves the new step's usual output: **Pass** for an Assertion, **complete** for a stream.

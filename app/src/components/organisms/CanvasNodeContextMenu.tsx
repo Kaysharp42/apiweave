@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CornerDownLeft, Search } from "lucide-react";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
@@ -176,18 +176,17 @@ export function CanvasNodeContextMenu({
   x,
   y,
   workspaceId,
-  onLine = false,
+  above,
   onSelect,
   onClose,
   onCloseChapters,
 }: CanvasNodeContextMenuProps) {
+  const onLine = above !== undefined;
   const containerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [placement, setPlacement] = useState({
-    left: x,
-    top: y,
-    origin: "top left",
+  const [placement, setPlacement] = useState<{ style: CSSProperties; ready: boolean }>({
+    style: { left: x, top: y, transformOrigin: "top left" },
     ready: false,
   });
 
@@ -234,20 +233,33 @@ export function CanvasNodeContextMenu({
   useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
-    const { width, height } = element.getBoundingClientRect();
-    const horizontal = fitAxis(x, width || MENU_WIDTH, window.innerWidth);
+    // The layout size: the box on screen is still scaled down while it grows in.
+    const { offsetWidth, offsetHeight: height } = element;
+    const horizontal = fitAxis(x, offsetWidth || MENU_WIDTH, window.innerWidth);
     const vertical = fitAxis(y, height, window.innerHeight);
+    // From a line it takes one side of the key, the other one only when that
+    // has more room, and scrolls in what room there is.
+    const below = window.innerHeight - VIEWPORT_MARGIN - y;
+    const up = above !== undefined && height > below && above - VIEWPORT_MARGIN > below;
+    const room = up ? above - VIEWPORT_MARGIN : below;
+    // Grow out of the corner nearest the cursor, so the menu reads as
+    // something the right-click spawned rather than a panel that appeared.
+    const flipped = above === undefined ? vertical.flipped : up;
     setPlacement({
-      left: horizontal.offset,
-      top: vertical.offset,
-      // Grow out of the corner nearest the cursor, so the menu reads as
-      // something the right-click spawned rather than a panel that appeared.
-      origin: `${vertical.flipped ? "bottom" : "top"} ${
-        horizontal.flipped ? "right" : "left"
-      }`,
+      style: {
+        left: horizontal.offset,
+        ...(above === undefined
+          ? { top: vertical.offset }
+          : {
+              // Held by its lower edge, it stays on the key as a search shortens it.
+              ...(up ? { bottom: window.innerHeight - above } : { top: y }),
+              ...(height > room ? { maxHeight: room } : {}),
+            }),
+        transformOrigin: `${flipped ? "bottom" : "top"} ${horizontal.flipped ? "right" : "left"}`,
+      },
       ready: true,
     });
-  }, [x, y]);
+  }, [x, y, above]);
 
   useEffect(() => setActiveIndex(0), [query]);
 
@@ -275,12 +287,7 @@ export function CanvasNodeContextMenu({
       role="menu"
       aria-label={onLine ? "Add a step on this line" : "Add node to canvas"}
       onKeyDown={onKeyDown}
-      style={{
-        left: placement.left,
-        top: placement.top,
-        width: MENU_WIDTH,
-        transformOrigin: placement.origin,
-      }}
+      style={{ ...placement.style, width: MENU_WIDTH }}
       className={`fixed z-50 flex max-h-[min(62vh,420px)] flex-col overflow-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float transition-[opacity,transform] duration-chrome-fast ease-chrome motion-reduce:transition-none ${
         placement.ready ? "scale-100 opacity-100" : "scale-95 opacity-0"
       }`}
@@ -298,8 +305,8 @@ export function CanvasNodeContextMenu({
           type="text"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          aria-label="Search nodes"
-          placeholder="Add node…"
+          aria-label={onLine ? "Search steps to add here" : "Search nodes"}
+          placeholder={onLine ? "Search steps…" : "Add node…"}
           className="min-w-0 flex-1 rounded-(--aw-radius-sm) bg-transparent text-body text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-select) focus-visible:outline-offset-(--aw-focus-ring-offset)"
         />
         <Kbd>esc</Kbd>

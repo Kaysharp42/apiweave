@@ -11,6 +11,18 @@ describe("EmptyCanvasHint", () => {
     expect(container.firstElementChild).toHaveClass("pointer-events-none");
   });
 
+  it("points at the plus when there is a line to put the first step on", () => {
+    const { container } = render(<EmptyCanvasHint firstStep />);
+    expect(container).toHaveTextContent("Add your first step");
+    expect(container).toHaveTextContent("Click + between Start and End. Choose a step to connect it to both.");
+  });
+
+  it("names no plus when there is none", () => {
+    const { container } = render(<EmptyCanvasHint />);
+    expect(container).toHaveTextContent("Nothing here yet");
+    expect(container).not.toHaveTextContent("+");
+  });
+
   it("sits below the start and end nodes rather than over them", () => {
     const { container } = render(<EmptyCanvasHint />);
     const root = container.firstElementChild;

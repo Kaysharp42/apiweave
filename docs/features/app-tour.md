@@ -232,7 +232,7 @@ Home shows one row, **APIWeave x.y.z installed**, with **What's new** and a clos
 
 Each new setting offers **Configure now** or **Later**. **Later** changes nothing about the setting: it keeps a reminder under **Saved for later** in **Settings → Updates** until you save that setting or dismiss the reminder.
 
-Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
+Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. An open workflow with no step but **Start** and **End** shows a hint. With the two connected and the camera not locked it reads **Add your first step** and points at the plus on the line. Otherwise it reads **Nothing here yet** and points at **Add nodes** and **Import**.
 
 ## The command palette
 

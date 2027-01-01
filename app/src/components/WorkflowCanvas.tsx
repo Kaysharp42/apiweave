@@ -1177,10 +1177,12 @@ function WorkflowCanvas({
     [],
   );
 
-  const openLineMenu = useCallback((edgeId: string, x: number, y: number) => {
+  const openLineMenu = useCallback((edgeId: string, key: DOMRect) => {
     useCanvasStore.getState().closeNodeMenu();
+    const x = key.left;
+    const y = key.bottom + 4;
     const position = reactFlowInstanceRef.current?.screenToFlowPosition({ x, y });
-    if (position) setNodeContextMenu({ x, y, position, edgeId });
+    if (position) setNodeContextMenu({ x, y, above: key.top - 4, position, edgeId });
   }, []);
 
   const onNodeDragStart = useCallback(
@@ -2702,7 +2704,7 @@ function WorkflowCanvas({
       </FrameActionsContext.Provider>
       </EdgeRoutesContext.Provider>
 
-      {isCanvasEmpty && <EmptyCanvasHint />}
+      {isCanvasEmpty && <EmptyCanvasHint firstStep={!canvasPrefs.locked && onlyLine(nodes, edges) !== null} />}
 
       <ConfirmDialog
         open={leavingTo !== null}
@@ -2808,7 +2810,7 @@ function WorkflowCanvas({
           workspaceId={scope.workspaceId ?? ""}
           onSelect={addContextMenuNode}
           onClose={() => setNodeContextMenu(null)}
-          onLine={nodeContextMenu.edgeId !== undefined}
+          {...(nodeContextMenu.above === undefined ? {} : { above: nodeContextMenu.above })}
           {...(isMap && nodeContextMenu.edgeId === undefined
             ? {
                 onCloseChapters: () => {

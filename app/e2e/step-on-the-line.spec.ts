@@ -74,8 +74,22 @@ async function drawn(page: Page) {
 test.describe("a step on the line", () => {
   test("a click in Add nodes puts the first step between Start and End", async ({ page }) => {
     await openCanvas(page, NEW_WORKFLOW);
-    // The only line of a new workflow shows its plus without being pointed at.
+    // The only line of a new workflow shows its plus without being pointed at,
+    // in the middle of the line, and delete only once the pointer is there.
     await expect(plus(page).locator("..")).toHaveCSS("opacity", "1");
+    const remove = page.getByRole("button", { name: "Delete edge" });
+    await expect(remove.locator("..")).toHaveCSS("opacity", "0");
+    const [start, end, key] = await Promise.all(
+      [
+        page.locator('.react-flow__node[data-id="start-1"]'),
+        page.locator('.react-flow__node[data-id="end-1"]'),
+        plus(page),
+      ].map(async (part) => (await part.boundingBox())!),
+    );
+    expect(key!.x + key!.width / 2).toBeCloseTo((start!.x + start!.width + end!.x) / 2, 0);
+    await plus(page).hover();
+    await expect(remove.locator("..")).toHaveCSS("opacity", "1");
+    await expect(page.getByText("Add your first step")).toBeVisible();
     const endAt = await page.locator('.react-flow__node[data-id="end-1"]').getAttribute("style");
 
     await page.getByRole("button", { name: "Add nodes" }).click();
@@ -133,10 +147,45 @@ test.describe("a step on the line", () => {
     await expect(page.locator('.react-flow__node[data-id^="assertion"]')).toBeFocused();
   });
 
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 700 },
+  ]) {
+    test(`the list stays inside a ${size.width} x ${size.height} window`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await openCanvas(page, NEW_WORKFLOW);
+      const menu = page.getByRole("menu");
+      const inside = async () => {
+        // Polled: the box is a little smaller while the menu grows in.
+        await expect(menu).toHaveCSS("opacity", "1");
+        await expect.poll(async () => menu.evaluate((element) => element.getAnimations().length)).toBe(0);
+        const box = (await menu.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(8);
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height - 8);
+        return box;
+      };
+
+      const key = (await plus(page).boundingBox())!;
+      await plus(page).click();
+      const box = await inside();
+      // It covers neither side of the key it came from.
+      expect(box.y + box.height <= key.y - 3 || box.y >= key.y + key.height + 3).toBe(true);
+      const last = menu.getByRole("menuitem").last();
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+
+      await page.locator(".react-flow__pane").click({ button: "right", position: { x: 300, y: size.height - 200 } });
+      await inside();
+    });
+  }
+
   test("a locked camera does not move for a new step", async ({ page }) => {
     await openCanvas(page, NEW_WORKFLOW, {
       "apiweave:v1:canvasPrefs": JSON.stringify({ state: { locked: true }, version: 0 }),
     });
+    // With no plus, the hint does not point at one.
+    await expect(page.getByText("Nothing here yet")).toBeVisible();
     const view = await page.locator(".react-flow__viewport").getAttribute("style");
 
     await page.getByRole("button", { name: "Add nodes" }).click();

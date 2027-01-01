@@ -679,6 +679,7 @@ export type { TutorialCompanionFooterProps } from "./TutorialCompanionFooterProp
 export type { SettingsLoadingCardProps } from "./SettingsLoadingCardProps";
 export type { CanvasNodeMenuListProps } from "./CanvasNodeMenuListProps";
 export type { EdgeKeysProps } from "./EdgeKeysProps";
+export type { EmptyCanvasHintProps } from "./EmptyCanvasHintProps";
 export type { EdgeFillProps } from "./EdgeFillProps";
 export type { ReleaseSetting } from "./ReleaseSetting";
 export type { SettingsReturn } from "./SettingsReturn";

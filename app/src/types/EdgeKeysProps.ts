@@ -6,6 +6,8 @@ export interface EdgeKeysProps {
   labelX: number;
   labelY: number;
   show: boolean;
+  /** The plus can show when the delete key does not. */
+  showAdd: boolean;
   /** Absent when no step can be added here. */
   onAdd: ((event: MouseEvent<HTMLElement>) => void) | undefined;
   onDelete: (event: MouseEvent) => void;
