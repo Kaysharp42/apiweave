@@ -968,6 +968,36 @@ describe("useWorkflowPolling — compared config of a stored run", () => {
       .executionResult;
   }
 
+  it.each([
+    ["the steps on the screen are the saved ones", false, config],
+    ["they have unsaved changes", true, undefined],
+  ])("of a run that somebody else started, when %s", async (_when, dirty, want) => {
+    const { apiweave } = await import("../utils/apiweaveClient");
+    vi.mocked(apiweave.runs.get).mockResolvedValueOnce(fullRun(2) as never);
+    onRunProgressMock.mockReset();
+    onRunProgressMock.mockReturnValue(() => undefined);
+    const listener = captureRunStarted();
+    openTab(2, dirty);
+    const box = { nodes: [node] };
+    setup({
+      nodes: [node],
+      edges: [],
+      setNodes: (updater) => {
+        box.nodes = updater(box.nodes);
+      },
+    });
+    await act(async () => {
+      listener()({ runId: "run-1", workspaceId: "ws1", workflowId: "wf1", iteration: null, startedBy: null });
+    });
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: unknown) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-1", status: "failed" });
+    });
+    const shown = () => box.nodes[0]?.data.executionResult;
+    await waitFor(() => expect(shown()).toMatchObject({ response: { body: { name: "Ivy" } } }));
+    expect(comparedConfigOf(shown())).toBe(want);
+  });
+
   it("remembers the config for a stored run of the same revision on a clean canvas", async () => {
     expect(comparedConfigOf(await load(2, 2))).toBe(config);
   });

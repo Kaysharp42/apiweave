@@ -554,9 +554,14 @@ export default function useWorkflowPolling({
         const statuses: NodeStatuses = {};
         applyRunNodeStatuses(statuses, run.nodeStatuses);
         applyRunResults(statuses, run.results ?? [], resolvedSecrets);
+        const stored = workflowId
+          ? storedRunComparedConfig(workflowId, run)
+          : undefined;
         setNodes((nds) =>
-          selectiveNodeUpdate(nds, statuses, (node) =>
-            runConfigsRef.current.get(node.id),
+          selectiveNodeUpdate(
+            nds,
+            statuses,
+            (node) => runConfigsRef.current.get(node.id) ?? stored?.(node),
           ),
         );
       } catch {
@@ -665,12 +670,7 @@ export default function useWorkflowPolling({
    * see `adoptRun`. Nothing here depends on *who* started the run.
    */
   const clearCanvasForRun = useCallback((resumed = false) => {
-    runConfigsRef.current = new Map(
-      nodes.map((node) => [
-        node.id,
-        (node.data as Record<string, unknown> | undefined)?.config,
-      ]),
-    );
+    runConfigsRef.current = new Map();
     stopStream();
     // Anything the previous run's playback had not finished telling is not
     // context for this one.
@@ -987,6 +987,14 @@ export default function useWorkflowPolling({
         }
 
         clearCanvasForRun(runOptions.resume !== undefined);
+        // This run was saved from this canvas just now. One that somebody else
+        // started ran what was saved, which its revision tells when it ends.
+        runConfigsRef.current = new Map(
+          nodes.map((node) => [
+            node.id,
+            (node.data as Record<string, unknown> | undefined)?.config,
+          ]),
+        );
 
         const request = {
           workspaceId,
