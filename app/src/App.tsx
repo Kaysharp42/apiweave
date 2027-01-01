@@ -20,6 +20,7 @@ import { useScheduleNotificationOpen } from "./hooks/useScheduleNotificationOpen
 import { useAgentDataUpdates } from "./hooks/useAgentDataUpdates";
 import { AgentWorkspaceRepositoryPrompt } from "./components/organisms/AgentWorkspaceRepositoryPrompt";
 import { MissingRunInputsDialog } from "./components/organisms/MissingRunInputsDialog";
+import { LeftOutStepsDialog } from "./components/organisms/LeftOutStepsDialog";
 import { useWindowTitle } from "./hooks/useWindowTitle";
 import { apiweave, desktop } from "./utils/apiweaveClient";
 import { getLastWorkspaceSlug } from "./utils/workspacePreference";
@@ -211,6 +212,7 @@ function AppShellRoutes() {
       <AgentWorkspaceRepositoryPrompt />
       {/* What a refused run was missing — the canvas's own Run, or an agent's. */}
       <MissingRunInputsDialog />
+      <LeftOutStepsDialog />
     </div>
   );
 }

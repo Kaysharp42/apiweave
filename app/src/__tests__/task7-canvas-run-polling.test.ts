@@ -120,6 +120,7 @@ describe("Task 20: run progress streams over IPC events", () => {
         nodes: nodesBox.nodes,
         edges,
         setNodes,
+        setEdges: vi.fn(),
         selectedEnvironment: null,
       }),
     );
@@ -175,6 +176,7 @@ describe("Task 20: run progress streams over IPC events", () => {
         nodes: nodesBox.nodes,
         edges: [],
         setNodes,
+        setEdges: vi.fn(),
         selectedEnvironment: null,
         saveWorkflowRef,
       }),

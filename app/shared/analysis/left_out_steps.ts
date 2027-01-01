@@ -56,3 +56,34 @@ export function leftOutSteps(
     nothingRuns: leftOut.length > 0 && !anyStepRuns,
   }
 }
+
+export interface LeftOutConnection {
+  readonly startId: string
+  readonly stepId: string
+  readonly endId: string
+}
+
+/**
+ * Where a left-out step can be wired in without asking the user which place
+ * they meant: exactly one step was left out, nothing touches it yet, and the
+ * only line out of Start goes straight to an End. Returns the three node ids
+ * of Start, the step and that End, or null when the graph leaves a choice.
+ */
+export function connectLeftOut(
+  steps: readonly LeftOutStep[],
+  nodes: readonly WorkflowNode[],
+  edges: readonly { readonly source: string; readonly target: string }[],
+): LeftOutConnection | null {
+  if (steps.length !== 1) return null
+  const stepId = steps[0]!.id
+  if (edges.some((edge) => edge.source === stepId || edge.target === stepId)) return null
+  const starts = nodes.filter((node) => node.type === "start")
+  const endIds = new Set(nodes.filter((node) => node.type === "end").map((node) => node.nodeId))
+  if (starts.length !== 1) return null
+  const startId = starts[0]!.nodeId
+  const fromStart = edges.filter((edge) => edge.source === startId)
+  if (fromStart.length !== 1) return null
+  const endId = fromStart[0]!.target
+  if (!endIds.has(endId)) return null
+  return { startId, stepId, endId }
+}
