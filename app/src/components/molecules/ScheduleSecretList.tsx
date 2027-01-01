@@ -25,7 +25,7 @@ export function ScheduleSecretList({
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId} className={SECTION_HEADING}>
-        Sent while nobody is here
+        Secrets sent while nobody is here
       </h3>
       {reading ? (
         <p
@@ -78,7 +78,8 @@ export function ScheduleSecretList({
             ))}
           </ul>
           <p className="mt-2 text-xs text-text-secondary">
-            If this changes, the run is refused until you save the schedule again.
+            Saving allows exactly this. If it changes, the run is refused until you
+            save the schedule again.
           </p>
         </>
       )}

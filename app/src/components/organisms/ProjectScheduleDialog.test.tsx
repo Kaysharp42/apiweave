@@ -144,7 +144,12 @@ describe("ProjectScheduleDialog", () => {
       within(rows[1]!).queryByText("Its scripts can read these secrets."),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText(/If this changes, the run is refused until you save the schedule again/),
+      screen.getByRole("heading", { name: "Secrets sent while nobody is here" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Saving allows exactly this. If it changes, the run is refused until you save the schedule again.",
+      ),
     ).toBeInTheDocument();
     expect(
       within(rows[0]!).getByText("Checkout <b>bold</b>").className,
@@ -268,6 +273,84 @@ describe("ProjectScheduleDialog", () => {
       enabled: true,
       shown,
     });
+  });
+
+  it("puts the changed-list notice above a long list, focuses it after reading again, and lets Save work", async () => {
+    const twelve = Array.from({ length: 12 }, (_, index) =>
+      secretUse({
+        workflowId: `wf-${index + 1}`,
+        workflowName: `Workflow ${index + 1}`,
+      }),
+    );
+    const changed = twelve.map((use, index) =>
+      index === 7 ? { ...use, destinations: ["https://new.example.com"] } : use,
+    );
+    preview.mockResolvedValueOnce(twelve).mockResolvedValueOnce(changed);
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(SCHEDULE_SAVE_CONFLICT_MESSAGE))
+      .mockResolvedValueOnce(schedule());
+    const { onSaved } = renderDialog({ onSave });
+    const user = userEvent.setup();
+
+    const list = await screen.findByRole("list");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(12);
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      const conflictText = await screen.findByText(
+        "What this project sends has changed. Look at the list and save again.",
+      );
+      const notice = conflictText.closest('[role="status"]') as HTMLElement | null;
+      expect(notice).not.toBeNull();
+      await waitFor(() => expect(notice!).toHaveFocus());
+      expect(scroll).toHaveBeenCalled();
+      const newList = await screen.findByRole("list");
+      expect(
+        notice!.compareDocumentPosition(newList) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(await screen.findByText("to https://new.example.com")).toBeInTheDocument();
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeEnabled();
+      await user.click(save);
+      expect(onSave).toHaveBeenCalledTimes(2);
+      expect(onSave).toHaveBeenLastCalledWith({
+        timing: { every: "weekday", hour: 8, minute: 0 },
+        environmentId: "env-1",
+        enabled: true,
+        shown: changed,
+      });
+      expect(onSaved).toHaveBeenCalledOnce();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("does not take focus from a field when the list is read again", async () => {
+    const shown = [secretUse()];
+    const next = deferred<ScheduleSecretUse[]>();
+    preview.mockResolvedValueOnce(shown).mockReturnValueOnce(next.promise);
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(SCHEDULE_SAVE_CONFLICT_MESSAGE));
+    renderDialog({ onSave });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "What this project sends has changed. Look at the list and save again.",
+    );
+    const time = screen.getByLabelText("Time");
+    time.focus();
+    await act(async () => {
+      next.resolve([secretUse()]);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
+    );
+    expect(time).toHaveFocus();
   });
 
   it("shows the tray sentence near Save as text only", async () => {
@@ -426,11 +509,11 @@ describe("ProjectScheduleDialog", () => {
     const list = await screen.findByRole("list");
     expect(list).not.toHaveAttribute("aria-label");
     const section = screen.getByRole("region", {
-      name: "Sent while nobody is here",
+      name: "Secrets sent while nobody is here",
     });
     expect(
       within(section).getByRole("heading", {
-        name: "Sent while nobody is here",
+        name: "Secrets sent while nobody is here",
       }),
     ).toBeInTheDocument();
   });

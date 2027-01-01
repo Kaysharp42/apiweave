@@ -10,4 +10,6 @@ export interface NoticeProps {
   readonly action?: ReactNode;
   /** Announce a warning/info that appears after a user action. */
   readonly live?: boolean;
+  /** Make the notice a programmatic focus target, for example after a refused save. */
+  readonly tabIndex?: number;
 }

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { SCHEDULE_SAVE_CONFLICT_MESSAGE } from "@shared/constants/schedule";
 import { appName } from "@shared/utils/appName";
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
@@ -166,6 +166,8 @@ export function ProjectScheduleDialog({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const conflictRef = useRef<HTMLDivElement | null>(null);
+  const focusConflict = useRef(false);
   const preview = useSchedulePreview(
     workspaceId,
     projectId,
@@ -174,9 +176,25 @@ export function ProjectScheduleDialog({
   const timing = buildTiming(every, weekday, time, minute);
   const canSave = canSaveSchedule(preview, timing, saving);
 
+  useEffect(() => {
+    if (!focusConflict.current || preview.reading || conflict === null) return;
+    focusConflict.current = false;
+    const active = document.activeElement;
+    const typing =
+      active instanceof HTMLElement &&
+      (active.tagName === "INPUT" ||
+        active.tagName === "TEXTAREA" ||
+        active.tagName === "SELECT" ||
+        active.isContentEditable);
+    if (typing) return;
+    conflictRef.current?.scrollIntoView?.({ block: "nearest" });
+    conflictRef.current?.focus({ preventScroll: true });
+  }, [preview.reading, conflict]);
+
   const changeEnvironment = (next: string) => {
     setConflict(null);
     setSaveError(null);
+    focusConflict.current = false;
     setEnvironment(next);
   };
 
@@ -193,6 +211,7 @@ export function ProjectScheduleDialog({
     setSaving(true);
     setSaveError(null);
     setConflict(null);
+    focusConflict.current = false;
     try {
       await onSave({
         timing,
@@ -206,6 +225,7 @@ export function ProjectScheduleDialog({
       setSaving(false);
       if (isChangedRefusal(error)) {
         setConflict(CHANGED_MESSAGE);
+        focusConflict.current = true;
         preview.readAgain();
       } else {
         setSaveError(errorMessage(error, "Failed to save the schedule"));
@@ -268,15 +288,24 @@ export function ProjectScheduleDialog({
           </FormField>
         </div>
 
+        {conflict !== null && (
+          <Notice
+            ref={conflictRef}
+            tone="warning"
+            live
+            tabIndex={-1}
+          >
+            {conflict}
+          </Notice>
+        )}
+        {saveError !== null && <Notice tone="error">{saveError}</Notice>}
+
         <ScheduleSecretList
           reading={preview.reading}
           uses={preview.uses}
           error={preview.error}
           readAgain={preview.readAgain}
         />
-
-        {conflict !== null && <Notice tone="warning">{conflict}</Notice>}
-        {saveError !== null && <Notice tone="error">{saveError}</Notice>}
       </form>
     </Modal>
   );

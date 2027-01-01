@@ -154,6 +154,13 @@ function TimelineError({
 }
 
 function TimelineEmpty({ run }: { readonly run: Run | null }) {
+  if (run !== null && run.error !== undefined && run.error !== null && run.error !== "") {
+    return (
+      <Notice tone="error">
+        <p className="wrap-anywhere">{run.error}</p>
+      </Notice>
+    );
+  }
   if (run !== null && (run.status === "running" || run.status === "pending")) {
     // A run that waits for an answer says so above, and waits for no node.
     if (run.waitingFor !== undefined) return null;
