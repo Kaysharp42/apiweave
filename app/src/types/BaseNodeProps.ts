@@ -23,8 +23,6 @@ export interface BaseNodeProps {
   handleRight?: NodeHandleConfig | false;
   extraHandles?: ReactNode;
   nodeId?: string;
-  /** The step has a full editor; selected, the header offers Edit. */
-  editable?: boolean;
   collapsible?: boolean;
   showMenu?: boolean;
   /**

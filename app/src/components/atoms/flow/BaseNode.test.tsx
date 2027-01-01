@@ -458,58 +458,6 @@ describe("BaseNode expanded stacking", () => {
   });
 });
 
-describe("BaseNode Edit in the header", () => {
-  it("shows Edit for a selected step with an editor and opens what a double-click opens", async () => {
-    const { container } = renderNode(
-      <div data-id="node-1">
-        <BaseNode title="Login" nodeId="node-1" selected editable>
-          body
-        </BaseNode>
-      </div>,
-    );
-    const wrapper = container.querySelector('[data-id="node-1"]') as HTMLElement;
-    const onDoubleClick = vi.fn();
-    wrapper.addEventListener("dblclick", onDoubleClick);
-
-    const edit = screen.getByRole("button", { name: "Edit Login" });
-    expect(edit).toHaveTextContent("Edit");
-    expect(edit.className).toContain("nodrag");
-    await userEvent.click(edit);
-
-    expect(onDoubleClick).toHaveBeenCalledOnce();
-  });
-
-  it("shows no Edit on a selected node without an editor", () => {
-    renderNode(
-      <BaseNode title="Login" nodeId="node-1" selected>
-        body
-      </BaseNode>,
-    );
-    expect(screen.queryByRole("button", { name: "Edit Login" })).toBeNull();
-  });
-
-  it("shows no Edit on an unselected step", () => {
-    renderNode(
-      <BaseNode title="Login" nodeId="node-1" editable>
-        body
-      </BaseNode>,
-    );
-    expect(screen.queryByRole("button", { name: "Edit Login" })).toBeNull();
-  });
-
-  it.each(["Start", "End", "Note", "Frame"])(
-    "never shows Edit on a selected %s",
-    (title) => {
-      renderNode(
-        <BaseNode title={title} nodeId="node-1" selected>
-          body
-        </BaseNode>,
-      );
-      expect(screen.queryByRole("button", { name: `Edit ${title}` })).toBeNull();
-    },
-  );
-});
-
 describe("BaseNode action menu", () => {
   function renderWithMenu(
     props: { showMenu?: boolean; collapsible?: boolean } = {},

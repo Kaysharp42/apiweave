@@ -30,7 +30,6 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
       status={status}
       selected={selected ?? false}
       nodeId={id}
-      editable
       handleLeft={{ type: "target" }}
       handleRight={{ type: "source" }}
       collapsible={true}

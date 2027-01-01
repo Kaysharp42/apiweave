@@ -6,8 +6,9 @@ import {
   sidebarWorkflowButton,
 } from "./fixtures/desktop";
 
-async function openWorkflow(page: Page): Promise<void> {
+async function openWorkflow(page: Page, workflow: unknown = DESKTOP_WORKFLOW): Promise<void> {
   await installDesktopIpc(page, {
+    workflow,
     storage: { "apiweave:v1:autoSaveEnabled": "false" },
   });
   await page.goto(
@@ -30,7 +31,7 @@ test.describe("Edit on a step", () => {
   test("selecting a step offers Edit and opens its editor", async ({ page }) => {
     await openWorkflow(page);
     const node = requestNode(page);
-    const edit = page.getByRole("button", { name: "Edit Get users" });
+    const edit = page.getByRole("button", { name: "Edit Get users in the full editor" });
     await expect(edit).toHaveCount(0);
 
     await node.click();
@@ -38,6 +39,42 @@ test.describe("Edit on a step", () => {
     await edit.click();
 
     await expect(page.getByLabel("Node name")).toBeVisible();
+  });
+
+  test("a narrow step keeps its size when it is selected, and only one step offers Edit", async ({
+    page,
+  }) => {
+    const [start] = DESKTOP_WORKFLOW.nodes;
+    await openWorkflow(page, {
+      ...DESKTOP_WORKFLOW,
+      nodes: [
+        start,
+        {
+          nodeId: "request-1",
+          type: "delay",
+          label: "Wait",
+          position: { x: 320, y: 140 },
+          config: { duration: 100 },
+        },
+      ],
+    });
+    const step = page.locator('.react-flow__node[data-id="request-1"]');
+    const edit = page.getByRole("button", { name: /in the full editor$/ });
+    const width = () => step.evaluate((element) => (element as HTMLElement).offsetWidth);
+    const before = await width();
+
+    await step.click({ position: { x: 20, y: 60 } });
+    await expect(edit).toHaveText("Edit");
+    expect(await width()).toBe(before);
+
+    // Start has no editor.
+    await page.locator('.react-flow__node[data-id="start-1"]').click({ position: { x: 20, y: 60 } });
+    await expect(step).not.toHaveClass(/selected/);
+    await expect(edit).toHaveCount(0);
+
+    await step.click({ position: { x: 20, y: 60 }, modifiers: ["ControlOrMeta"] });
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+    await expect(edit).toHaveCount(0);
   });
 
   test("Enter on a focused step opens the editor and closing returns focus", async ({

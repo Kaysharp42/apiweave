@@ -21,7 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **A selected step offers Edit in its header, Enter opens its editor, its arrow reads Show settings here, and its node menu starts with Edit.** The editor can still be opened by double-clicking a step.
+- **A selected step shows an Edit button, and Enter opens its editor too.** Until now the editor opened only by a double-click, which still works. The arrow on a step now reads **Show settings here**, and on a small window the opened step moves into view.
 - **A run that would send nothing asks first.** When no step is connected to Start, **Run** names the steps and offers **Connect it** where there is one clear place, or **Run anyway**. When only some are left out, the run starts and the status bar says so first, in the warning colour instead of green. On the command line `apiweave run` prints a warning; its exit code stays.
 - **`Secure` cookies work as in a browser.** A server on `http://localhost` can set one and gets it back, so a local login works without `https`. One that another server sets over plain `http` is not kept.
 - **The note about workflows in no project says what it means for a run in CI,** without naming a command.

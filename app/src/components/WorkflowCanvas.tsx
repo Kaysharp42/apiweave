@@ -67,6 +67,7 @@ import { LoadRunDialog } from "./organisms/LoadRunDialog";
 import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { WorkflowBrowserDialog } from "./organisms/WorkflowBrowserDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
+import { StepEditToolbar } from "./molecules/StepEditToolbar";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
 import useVariableProvenanceStore from "../stores/VariableProvenanceStore";
@@ -2552,6 +2553,8 @@ function WorkflowCanvas({
           {/* Reports when every node has been measured; the opening view waits
               for it. Renders nothing. */}
           <NodesInitializedProbe onChange={setNodesInitialized} />
+
+          <StepEditToolbar onEdit={openEditableNode} />
 
           {/* The grid should be felt, not read.
               Validation step 2: Background dots repaint every pan frame (SVG pattern).

@@ -73,7 +73,6 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
       status={status}
       selected={selected ?? false}
       nodeId={id}
-      editable
       {...handles}
       collapsible={false}
       typeChip={<NodeChip>gRPC</NodeChip>}

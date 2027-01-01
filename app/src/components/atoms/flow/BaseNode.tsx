@@ -1,8 +1,6 @@
 import React, { useCallback, useId, useRef } from "react";
 import { ChevronDown, ChevronUp, MoreHorizontal } from "lucide-react";
 import { IconButton } from "../IconButton";
-import { Button } from "../Button";
-import { openNodeEditorOf } from "./OpenNodeEditorButton";
 import { NodeHandle } from "./NodeHandle";
 import { NodeRunStrip } from "./NodeRunStrip";
 import { NodeRunLineText } from "./NodeRunLineText";
@@ -44,7 +42,6 @@ export function BaseNode({
   handleRight = false,
   extraHandles = null,
   nodeId,
-  editable = false,
   collapsible = true,
   showMenu = true,
   typeChip = null,
@@ -257,10 +254,7 @@ export function BaseNode({
                   that fit beside a 56px title stay on the line and later ones
                   wrap out. 56px, not more: on a 320px node with a status
                   glyph it leaves room for the 99px schema-warning chip, the
-                  one chip that is a control. A selected editable step also
-                  carries Edit in the right cluster, so its title starts from a
-                  zero basis and grows into what is left, keeping that control
-                  chip whole. The title then grows (`grow`) into what is left, up
+                  one chip that is a control. The title then grows (`grow`) into what is left, up
                   to its own text (`max-w-max`), and truncates only if that is
                   not enough — "Check the…" keeps its warning chip, a short
                   title ("End") is not padded. Its `mr-1` plus the row's 4px
@@ -269,8 +263,7 @@ export function BaseNode({
               <div className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-2 overflow-hidden">
                 <span
                   className={[
-                    "mr-1 max-w-max grow truncate text-heading font-semibold leading-tight tracking-[-0.01em]",
-                    selected && editable ? "basis-0" : "basis-14",
+                    "mr-1 max-w-max basis-14 grow truncate text-heading font-semibold leading-tight tracking-[-0.01em]",
                     status === "skipped" ? "text-text-secondary" : "text-text-primary",
                   ].join(" ")}
                   title={title}
@@ -289,20 +282,6 @@ export function BaseNode({
               </div>
 
               <span className="flex shrink-0 items-center gap-2">
-                {selected && editable && nodeId && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="nodrag"
-                    aria-label={title ? `Edit ${title}` : "Edit"}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openNodeEditorOf(nodeId);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                )}
                 {affordance && (
                   <span
                     data-node-affordance={status}

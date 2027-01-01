@@ -438,7 +438,6 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
       status={status}
       selected={selected}
       nodeId={id}
-      editable
       handleLeft={{ type: "target" }}
       handleRight={{ type: "source" }}
       collapsible={true}
