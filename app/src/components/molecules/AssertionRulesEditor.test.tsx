@@ -107,10 +107,7 @@ describe("AssertionRulesEditor failures", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Show in answer" }),
     );
-    expect(onShowInAnswer).toHaveBeenCalledWith(
-      "http-1",
-      "response.body.name",
-    );
+    expect(onShowInAnswer).toHaveBeenCalledWith("http-1");
   });
 
   test("shows no failure sentence without a matching evaluation", () => {

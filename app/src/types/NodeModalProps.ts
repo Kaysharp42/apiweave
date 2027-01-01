@@ -18,5 +18,5 @@ export interface NodeModalProps {
   /** Another node's result from the last run: what an Assertion node's rules inspected. */
   getNodeOutput: (nodeId: string) => unknown;
   /** Open a checked step's editor, for an Assertion rule's Show in answer. */
-  onShowInAnswer?: ((nodeId: string, path: string) => void) | undefined;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
 }

@@ -11,5 +11,5 @@ export interface AssertionRulesEditorProps {
   /** What a failed rule compared, in words; undefined when there is nothing to say. */
   failureSentenceFor?: ((evaluation: AssertionEvaluation) => string | undefined) | undefined;
   /** Opens the checked step with its answer. */
-  onShowInAnswer?: ((nodeId: string, path: string) => void) | undefined;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
 }

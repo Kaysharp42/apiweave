@@ -380,12 +380,10 @@ function WorkflowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
   const nodesRef = useRef(nodes);
-  const nodeOutputsRef = useRef<ReadonlyMap<string, unknown>>(new Map());
-  nodeOutputsRef.current = new Map(
-    nodes.map((item) => [item.id, item.data.executionResult]),
-  );
   const getNodeOutput = useCallback(
-    (nodeId: string) => nodeOutputsRef.current.get(nodeId),
+    (nodeId: string) =>
+      nodesRef.current.find((candidate) => candidate.id === nodeId)?.data
+        .executionResult,
     [],
   );
   // What measures canvas distance reads these two: a framed node's `position`
@@ -1495,15 +1493,15 @@ function WorkflowCanvas({
     openNodeEditor(node);
   }, [openNodeEditor]);
 
-  /** After a walk, the canvas shows where it ended rather than where it began. */
   const showInAnswer = useCallback(
-    (nodeId: string, _path: string) => {
+    (nodeId: string) => {
       const node = nodesRef.current.find((item) => item.id === nodeId);
       if (node) openNodeEditor(node);
     },
     [openNodeEditor],
   );
 
+  /** After a walk, the canvas shows where it ended rather than where it began. */
   const handleNodeEditorClose = useCallback(() => {
     const originId = modalNode?.id ?? null;
     const endedOn = closeNodeEditor();

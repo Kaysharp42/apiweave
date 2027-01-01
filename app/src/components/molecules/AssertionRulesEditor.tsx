@@ -198,7 +198,7 @@ export function AssertionRulesEditor({
                       variant="ghost"
                       size="xs"
                       onClick={() =>
-                        onShowInAnswer(evaluation.sourceNodeId!, evaluation.path)
+                        onShowInAnswer(evaluation.sourceNodeId!)
                       }
                     >
                       Show in answer

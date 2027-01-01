@@ -150,7 +150,7 @@ export function failureSentence(
   if (rule.detail !== undefined || rule.source === "variables") {
     return assertionFailureMessage(rule)
   }
-  if (rule.reasonCode !== "comparison-failed" && rule.reasonCode !== "passed") {
+  if (rule.reasonCode !== "comparison-failed") {
     return assertionFailureMessage(rule)
   }
   const subject = displaySubject(rule)

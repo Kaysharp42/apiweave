@@ -13,5 +13,5 @@ export interface AssertionConfigPanelProps {
   /** Another step's result from the run on the canvas. */
   getNodeOutput?: ((nodeId: string) => unknown) | undefined;
   /** Open the checked step with its answer. */
-  onShowInAnswer?: ((nodeId: string, path: string) => void) | undefined;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
 }

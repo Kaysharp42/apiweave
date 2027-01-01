@@ -52,7 +52,7 @@ export function NodeConfigPanel({
   workspaceId: string;
   currentWorkflowId: string;
   getNodeOutput?: ((nodeId: string) => unknown) | undefined;
-  onShowInAnswer?: ((nodeId: string, path: string) => void) | undefined;
+  onShowInAnswer?: ((nodeId: string) => void) | undefined;
 }) {
   const config = node.data.config || EMPTY_CONFIG;
 
