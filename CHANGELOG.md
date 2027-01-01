@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A line on the canvas has a plus that puts a new step on it,** connected and with room made for it. In a new workflow the first step goes there from **Add nodes** too.
 - **A project can run on a schedule.** Pick a time and environment; saving is the consent for the secrets, destinations and scripts shown, and a later change refuses the run until you save again. It runs only while APIWeave is running or in the tray, and nothing is caught up.
 - **Home adds a response-time check to an API call that got slower,** in every workflow that makes the call. The next run fails if it stays slow.
 - **A program built on the CLI can choose which projects of a repository run.**
@@ -32,6 +33,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A new step is no longer put on top of another one.**
 - **An imported environment is offered without a restart.** After a Postman collection, a project file or a workflow bundle brings an environment, the environment pickers list it at once.
 - **A workflow row in the sidebar shows its new step count after you save an edit.** Notes and frames are not counted as steps.
 - **A finished run is no longer shown at the bottom of another page.** On a page route the status bar shows only a run still in progress, named after its workflow; on the canvas nothing changes.

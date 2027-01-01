@@ -160,13 +160,13 @@ test.describe("tutorial follow-along", () => {
       name: "Follow along",
     });
     await expect(companion).toBeVisible();
-    await expect(companion.getByText("Step 1 of 9", { exact: true })).toBeVisible();
+    await expect(companion.getByText("Step 1 of 8", { exact: true })).toBeVisible();
     await expect(
       companion.getByText("Create a new workflow", { exact: true }),
     ).toBeVisible();
 
     await companion.getByRole("button", { name: "Next" }).click();
-    await expect(companion.getByText("Step 2 of 9", { exact: true })).toBeVisible();
+    await expect(companion.getByText("Step 2 of 8", { exact: true })).toBeVisible();
 
     await companion
       .getByRole("button", { name: "Collapse follow-along" })
@@ -175,7 +175,7 @@ test.describe("tutorial follow-along", () => {
     await expect(
       page
         .getByRole("complementary", { name: "Follow along" })
-        .getByText("Step 2 of 9", { exact: true }),
+        .getByText("Step 2 of 8", { exact: true }),
     ).toBeVisible();
 
     await captureEvidence(page, "tutorial-companion-wide.png");
@@ -254,7 +254,7 @@ test.describe("tutorial compact and dark presentations", () => {
       page.getByRole("button", { name: "Back to workspace" }),
     ).toBeVisible();
     await expect(
-      page.getByText("Step 1 of 9", { exact: true }),
+      page.getByText("Step 1 of 8", { exact: true }),
     ).toBeVisible();
     await captureEvidence(page, "tutorial-companion-compact.png");
 

@@ -8,13 +8,14 @@
 - [Concepts](concepts.md) for the basic vocabulary (workflow, node, edge, run, environment).
 - No login required. With no workflow open, the app shows Home, with **New workflow**, **Open from git…** and **Start tutorial**.
 
-## Build and Run in Five Steps
+## Build and Run in Four Steps
 
 1. Click **New workflow** from the sidebar or the Home button. A **Start** node and an **End** node are placed and connected.
-2. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas) and drag a **GET request** from the **HTTP requests** section onto the canvas. Set its URL to `https://httpbin.org/get` (a public, auth-free endpoint that answers 200 for `/get` when it is reachable). Drag from the Start node's output handle to the request's input handle to connect them.
-3. Drag an **Assertion** (Validation section) onto the canvas and connect the request's output to the Assertion's input. Set its **Source** to **Status code**, **Operator** to `equals`, and **Expected value** to `200`.
-4. Connect the Assertion's **Pass** output to the existing **End** node, then delete the direct Start → End edge (select it and press `Delete`) so a run has to go through the request.
-5. Click **Run**. This endpoint needs no environment, so you can leave the toolbar's environment selector on **No environment**. Within a second or two the request and the Assertion turn green. Double-click the request node to read its response body and the Assertion node to read its rule result. The status bar reports **Last run passed** and **Saved**.
+2. Click the plus on the line between them and choose **GET request**. The request is put on the line, connected to both, and its editor opens. Set the URL to `https://httpbin.org/get` (a public, auth-free endpoint that answers 200 for `/get` when it is reachable) and close the editor with `Escape`.
+3. Point at the line from the request to **End**, click its plus and choose **Assertion**. It is put between the two and goes on to **End** from its **Pass** output. In its editor, set **Source** to **Status code**, **Operator** to `equals`, and **Expected value** to `200`, then close it.
+4. Click **Run**. This endpoint needs no environment, so you can leave the toolbar's environment selector on **No environment**. Within a second or two the request and the Assertion turn green. Double-click the request node to read its response body and the Assertion node to read its rule result. The status bar reports **Last run passed** and **Saved**.
+
+You can also build it by hand: drag steps from the **Add nodes** panel (the plus button at the bottom-right of the canvas) and connect them by dragging from one handle to the next. Then delete the direct Start → End edge (select it and press `Delete`), so a run has to go through the request.
 
 The app auto-saves your workflow about 700ms after the last edit, so the database already has the latest version when you run. **Save** on the toolbar, or `Ctrl+S`, flushes immediately.
 

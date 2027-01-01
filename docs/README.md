@@ -51,7 +51,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 ## Getting Started
 
 - [Installation](getting-started/installation.md): the installers, first launch, the update banner, uninstalling, and where your data lives.
-- [Your First Workflow](getting-started/first-workflow.md): send a GET request and check the response status in five steps.
+- [Your First Workflow](getting-started/first-workflow.md): send a GET request and check the response status in four steps.
 - [Tour of the App](features/app-tour.md): the sidebar, tabs, right panel, status bar, Home, command palette, keyboard shortcuts, and every Settings page.
 - [Concepts](getting-started/concepts.md): the vocabulary the rest of the docs use, from workflow and node to extractor and secret.
 

@@ -70,7 +70,7 @@ describe("TutorialCompanionHost", () => {
     expect(
       screen.getByRole("complementary", { name: "Follow along" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 8")).toBeInTheDocument();
   });
 
   it("advances and bounds the step within the lesson", async () => {
@@ -81,7 +81,7 @@ describe("TutorialCompanionHost", () => {
 
     await user.click(screen.getByRole("button", { name: /Next/ }));
     expect(useTutorialStore.getState().practiceStep).toBe(1);
-    expect(screen.getByText("Step 2 of 9")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 8")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Previous/ }));
     expect(useTutorialStore.getState().practiceStep).toBe(0);
