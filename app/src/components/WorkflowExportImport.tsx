@@ -18,6 +18,7 @@ import { PanelTabs } from "./molecules/PanelTabs";
 import { PasteJsonField } from "./molecules/PasteJsonField";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
+import useSidebarStore from "../stores/SidebarStore";
 import { downloadTextFile } from "../utils/downloadFile";
 import { getLogger } from "../utils/logger";
 import type { WorkflowExportImportTab } from "../types/WorkflowExportImportTab";
@@ -198,6 +199,9 @@ function WorkflowExportImport({
         sanitize: true,
       });
       setImportResult(result);
+      // The bundle can bring an environment with it, which the pickers
+      // read from the environment store.
+      useSidebarStore.getState().signalProjectsRefresh();
 
       if (onImportSuccess) {
         setTimeout(() => {

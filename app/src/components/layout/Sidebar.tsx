@@ -130,6 +130,11 @@ export function Sidebar({
   useEffect(() => {
     if (projectVersion > 0) {
       void refreshAll(useNavigationStore.getState().selectedNavVal);
+      // An imported project or Postman collection can bring an environment;
+      // the lists above do not refetch it, so the pickers would miss it until
+      // the next window focus or restart.
+      const wsId = useSidebarStore.getState().activeWorkspaceId;
+      if (wsId) void useEnvironmentStore.getState().fetchEnvironments(wsId);
     }
   }, [projectVersion, refreshAll]);
 
