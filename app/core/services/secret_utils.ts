@@ -13,8 +13,8 @@ import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCred
 import { findMarkedPlaces, hideFragment, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
 import { isForbiddenSecretStorageKey } from "@shared/workspace-repo/secret_storage"
 
-/** Placeholder written in place of a redacted secret value. */
-export const SECRET_PLACEHOLDER = "<SECRET>"
+import { SECRET_PLACEHOLDER } from "@shared/constants/secretPlaceholder"
+export { SECRET_PLACEHOLDER }
 
 /**
  * Which consumer a sanitizer pass is serving. Both withhold every credential

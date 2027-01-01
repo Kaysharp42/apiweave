@@ -30,6 +30,8 @@ import type { WorkflowEdge } from "@shared/types/WorkflowEdge";
 import type { WorkflowNode } from "@shared/types/WorkflowNode";
 import useRunChoreography from "./useRunChoreography";
 import useRunStatusStore from "../stores/RunStatusStore";
+import useTabStore from "../stores/TabStore";
+import { rememberCompared } from "../utils/comparedConfig";
 import type { PacedEvent } from "../utils/runChoreography";
 import type { RunCameraHandle } from "../types/RunCameraHandle";
 import type { RunResult } from "../types/RunResult";
@@ -165,9 +167,26 @@ function applyRunNodeStatuses(
   }
 }
 
+function storedRunComparedConfig(
+  workflowId: string,
+  run: { readonly workflowRev?: number | null },
+): ((node: Node) => unknown) | undefined {
+  const tab = useTabStore
+    .getState()
+    .tabs.find((candidate) => candidate.id === workflowId);
+  if (tab === undefined || tab.isDirty || tab.draft !== undefined) {
+    return undefined;
+  }
+  if (run.workflowRev == null || tab.workflow?.rev !== run.workflowRev) {
+    return undefined;
+  }
+  return (node) => (node.data as Record<string, unknown> | undefined)?.config;
+}
+
 function selectiveNodeUpdate(
   currentNodes: Node[],
   nodeStatuses: NodeStatuses,
+  comparedConfigFor?: (node: Node) => unknown,
 ): Node[] {
   return currentNodes.map((node) => {
     const update = nodeStatuses[node.id];
@@ -180,6 +199,11 @@ function selectiveNodeUpdate(
       (update.result === undefined || data?.executionResult === update.result)
     ) {
       return node;
+    }
+
+    if (update.result !== undefined && comparedConfigFor !== undefined) {
+      const config = comparedConfigFor(node);
+      if (config !== undefined) rememberCompared(update.result, config);
     }
 
     return {
@@ -418,6 +442,7 @@ export default function useWorkflowPolling({
   // Synchronous guard against double-enqueue from rapid clicks/triggers: set
   // before awaiting runs.create, released once the run has started (or failed).
   const isStartingRef = useRef(false);
+  const runConfigsRef = useRef<ReadonlyMap<string, unknown>>(new Map());
   // The "Run anyway" button outlives this render's closure; its second call
   // must still see the current graph and options.
   const executeWorkflowRef = useRef<(options?: RunOptions) => Promise<string | null>>(
@@ -529,7 +554,16 @@ export default function useWorkflowPolling({
         const statuses: NodeStatuses = {};
         applyRunNodeStatuses(statuses, run.nodeStatuses);
         applyRunResults(statuses, run.results ?? [], resolvedSecrets);
-        setNodes((nds) => selectiveNodeUpdate(nds, statuses));
+        const stored = workflowId
+          ? storedRunComparedConfig(workflowId, run)
+          : undefined;
+        setNodes((nds) =>
+          selectiveNodeUpdate(
+            nds,
+            statuses,
+            (node) => runConfigsRef.current.get(node.id) ?? stored?.(node),
+          ),
+        );
       } catch {
         // ignore — the canvas keeps the streamed statuses
       }
@@ -541,12 +575,16 @@ export default function useWorkflowPolling({
   const releaseNodeStatus = useCallback(
     (event: PacedEvent) => {
       setNodes((nds) =>
-        selectiveNodeUpdate(nds, {
-          [event.nodeId]: {
-            status: event.status,
-            ...(event.result !== undefined ? { result: event.result } : {}),
+        selectiveNodeUpdate(
+          nds,
+          {
+            [event.nodeId]: {
+              status: event.status,
+              ...(event.result !== undefined ? { result: event.result } : {}),
+            },
           },
-        }),
+          (node) => runConfigsRef.current.get(node.id),
+        ),
       );
       // The camera follows what is on screen, so it is told here and not in
       // `handleEvent`: the runner can report a node running and finished inside
@@ -632,6 +670,7 @@ export default function useWorkflowPolling({
    * see `adoptRun`. Nothing here depends on *who* started the run.
    */
   const clearCanvasForRun = useCallback((resumed = false) => {
+    runConfigsRef.current = new Map();
     stopStream();
     // Anything the previous run's playback had not finished telling is not
     // context for this one.
@@ -948,6 +987,14 @@ export default function useWorkflowPolling({
         }
 
         clearCanvasForRun(runOptions.resume !== undefined);
+        // This run was saved from this canvas just now. One that somebody else
+        // started ran what was saved, which its revision tells when it ends.
+        runConfigsRef.current = new Map(
+          nodes.map((node) => [
+            node.id,
+            (node.data as Record<string, unknown> | undefined)?.config,
+          ]),
+        );
 
         const request = {
           workspaceId,
@@ -1192,7 +1239,13 @@ export default function useWorkflowPolling({
         // it happen. Dropping the queue first stops a still-draining playback
         // from repainting over the run just loaded.
         choreography.reset();
-        setNodes((nds) => selectiveNodeUpdate(nds, statuses));
+        setNodes((nds) =>
+          selectiveNodeUpdate(
+            nds,
+            statuses,
+            storedRunComparedConfig(workflowId, fullRun),
+          ),
+        );
         setCurrentRunId(fullRun.runId);
         currentRunIdRef.current = fullRun.runId;
         setCurrentIteration(fullRun.iteration ?? null);

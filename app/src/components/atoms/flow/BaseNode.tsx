@@ -42,6 +42,7 @@ export function BaseNode({
   handleRight = false,
   extraHandles = null,
   nodeId,
+  hideStatusAffordance = false,
   collapsible = true,
   showMenu = true,
   typeChip = null,
@@ -92,7 +93,7 @@ export function BaseNode({
       ? { ...stateConfig, border: "border-status-error" }
       : stateConfig;
   const running = hasRun(status);
-  const affordance = config.icon && (
+  const affordance = !hideStatusAffordance && config.icon && (
     <config.icon className={`w-4 h-4 shrink-0 ${config.iconClass}`} aria-hidden="true" />
   );
   const separated = running || isExpanded;

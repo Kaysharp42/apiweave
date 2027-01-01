@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import AssertionNode from "./AssertionNode";
+import { NodeOutputsProvider } from "../../contexts/NodeOutputsContext";
+import { rememberCompared } from "../../utils/comparedConfig";
 import useCanvasStore from "../../stores/CanvasStore";
 import type { AssertionNodeData } from "../../types";
 
@@ -92,10 +94,15 @@ const SKIPPED = evaluation({
   reasonCode: "skipped-after-failure",
 });
 
-function renderNode(data: AssertionNodeData) {
+function renderNode(
+  data: AssertionNodeData,
+  outputs: Record<string, unknown> = {},
+) {
   return render(
     <ReactFlowProvider>
-      <AssertionNode id="assert-1" data={data} />
+      <NodeOutputsProvider getNodeOutput={(nodeId) => outputs[nodeId]}>
+        <AssertionNode id="assert-1" data={data} />
+      </NodeOutputsProvider>
     </ReactFlowProvider>,
   );
 }
@@ -147,6 +154,184 @@ describe("AssertionNode", () => {
     ).toBe("1/2");
   });
 
+  it("tells a failed check as a sentence on the card, with the whole in its title", () => {
+    const config = {
+      assertions: [
+        {
+          source: "prev" as const,
+          path: "response.body.name",
+          operator: "equals" as const,
+          expectedValue: "Rose",
+        },
+      ],
+    };
+    const result = {
+      assertions: [
+        evaluation({
+          path: "response.body.name",
+          outcome: "fail",
+          reasonCode: "comparison-failed",
+        }),
+      ],
+    };
+    rememberCompared(result, config);
+    const { container } = renderNode(
+      {
+        config,
+        executionStatus: "error",
+        executionResult: result,
+      },
+      { "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } } },
+    );
+    const sentence = "body.name: expected Rose, received Ivy";
+    const lines = screen.getAllByText(sentence);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines[0]?.closest(`[title="${sentence}"]`)).not.toBeNull();
+    expect(lines[0]?.className).toContain("line-clamp-2");
+    expect(lines[0]?.className).toContain("wrap-anywhere");
+    expect(lines[0]?.parentElement?.className).toContain("pr-2");
+    // The chip says failed; the line no longer repeats the count.
+    expect(container.textContent).not.toContain("1 failed  body.name");
+  });
+
+  it("hides the red status cross when the chip already says failed", () => {
+    const { container } = renderNode({
+      config: { assertions: OUTCOME_ASSERTIONS },
+      executionStatus: "error",
+      executionResult: { assertions: [PASS_1, FAIL_1] },
+    });
+    expect(container.querySelector("[data-node-affordance]")).toBeNull();
+  });
+
+  it("hides a secret value on the card", () => {
+    renderNode(
+      {
+        config: {
+          assertions: [
+            {
+              source: "prev",
+              path: "response.body.password",
+              operator: "equals",
+              expectedValue: "Rose",
+            },
+          ],
+        },
+        executionStatus: "error",
+        executionResult: {
+          assertions: [
+            evaluation({
+              path: "response.body.password",
+              outcome: "fail",
+              reasonCode: "comparison-failed",
+            }),
+          ],
+        },
+      },
+      {
+        "http-1": {
+          response: { statusCode: 200, body: { password: "hunter2" } },
+        },
+      },
+    );
+    expect(
+      screen.getAllByText(
+        "body.password: the values differ. They are hidden because they can be secret.",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("hunter2");
+  });
+
+  it("never shows an expected value edited after the run, also after the canvas is drawn anew", () => {
+    const result = {
+      assertions: [
+        evaluation({
+          path: "response.body.name",
+          outcome: "fail",
+          reasonCode: "comparison-failed",
+        }),
+      ],
+    };
+    const outputs = {
+      "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } },
+    };
+    const config = (expectedValue: string) => ({
+      assertions: [
+        {
+          source: "prev" as const,
+          path: "response.body.name",
+          operator: "equals" as const,
+          expectedValue,
+        },
+      ],
+    });
+    rememberCompared(result, config("Rose"));
+    const tree = (expectedValue: string) => (
+      <ReactFlowProvider>
+        <NodeOutputsProvider
+          getNodeOutput={(nodeId) => (outputs as Record<string, unknown>)[nodeId]}
+        >
+          <AssertionNode
+            id="assert-1"
+            data={{
+              config: config(expectedValue),
+              executionStatus: "error",
+              executionResult: result,
+            }}
+          />
+        </NodeOutputsProvider>
+      </ReactFlowProvider>
+    );
+    const { rerender, unmount } = render(tree("Rose"));
+    expect(
+      screen.getByText("body.name: expected Rose, received Ivy"),
+    ).toBeInTheDocument();
+
+    rerender(tree("Ivy"));
+    expect(
+      screen.getByText("body.name: expected Rose, received Ivy"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
+
+    unmount();
+    render(tree("Ivy"));
+    expect(
+      screen.getByText("body.name: expected Rose, received Ivy"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
+  });
+
+  it("leaves expected out when the run's config was not remembered", () => {
+    renderNode(
+      {
+        config: {
+          assertions: [
+            {
+              source: "prev",
+              path: "response.body.name",
+              operator: "equals",
+              expectedValue: "Ivy",
+            },
+          ],
+        },
+        executionStatus: "error",
+        executionResult: {
+          assertions: [
+            evaluation({
+              path: "response.body.name",
+              outcome: "fail",
+              reasonCode: "comparison-failed",
+            }),
+          ],
+        },
+      },
+      { "http-1": { response: { statusCode: 200, body: { name: "Ivy" } } } },
+    );
+    expect(
+      screen.getAllByText("body.name: does not match, received Ivy").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/expected Ivy/)).toBeNull();
+  });
+
   it("keeps the ratio for a full pass, in the success tone", () => {
     renderNode({
       config: { assertions: OUTCOME_ASSERTIONS },
@@ -181,6 +366,17 @@ describe("AssertionNode", () => {
     expect(screen.queryByText("Fix the highlighted assertion")).toBeNull();
   });
 
+  it("puts the existing rules before the fields for a new one", () => {
+    renderNode({ config: { assertions: ASSERTIONS } });
+    expand();
+    const firstRule = screen.getByText("{{prev.body.id}}");
+    const addForm = screen.getByLabelText("Assert on");
+    expect(
+      firstRule.compareDocumentPosition(addForm) &
+        globalThis.Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("names each row's edit and delete buttons by position, and deletes the right row", () => {
     renderNode({ config: { assertions: ASSERTIONS } });
     expand();
@@ -205,7 +401,7 @@ describe("AssertionNode", () => {
     expand();
     expect(screen.getByText("Passed")).toBeTruthy();
     expect(screen.getByText("Failed")).toBeTruthy();
-    expect(screen.getByText("1 schema violation")).toBeTruthy();
+    expect(screen.getAllByText("1 schema violation").length).toBeGreaterThan(0);
   });
 
   it("shows a rule the run never reached as skipped, not passed or failed", () => {
@@ -216,7 +412,11 @@ describe("AssertionNode", () => {
     });
     expand();
     // The failed rule's recorded types differ, so the row says which.
-    expect(screen.getByText("Expected string, found number")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "body.id: does not match. Open the answer to compare (expected string, found number)",
+      ).length,
+    ).toBeGreaterThan(0);
     expect(screen.getByText("Skipped")).toBeTruthy();
     // The skipped rule is neither a pass nor a failure; only the first rule
     // failed.
@@ -251,7 +451,11 @@ describe("AssertionNode", () => {
     });
     expand();
     // `body.price type integer` read "89.00": a string, not an integer.
-    expect(screen.getByText("Expected integer, found string")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "body.price: does not match. Open the answer to compare (expected integer, found string)",
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("keeps the generic sentence when the compared types agree", () => {
@@ -270,7 +474,11 @@ describe("AssertionNode", () => {
       },
     });
     expand();
-    expect(screen.getByText("Value does not match")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "body.id: does not match. Open the answer to compare",
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it.each([
@@ -413,10 +621,12 @@ describe("AssertionNode", () => {
     // The update path writes the shorter list back into the node's data.
     rerender(
       <ReactFlowProvider>
-        <AssertionNode
-          id="assert-1"
-          data={{ config: { assertions: [ASSERTIONS[1]!, third] } }}
-        />
+        <NodeOutputsProvider getNodeOutput={() => undefined}>
+          <AssertionNode
+            id="assert-1"
+            data={{ config: { assertions: [ASSERTIONS[1]!, third] } }}
+          />
+        </NodeOutputsProvider>
       </ReactFlowProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

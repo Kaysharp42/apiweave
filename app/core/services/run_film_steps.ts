@@ -1,9 +1,6 @@
 import { STATUS_CODES } from "node:http"
 import { assertionFailureMessage } from "@shared/analysis/assertion_failure"
 import { browserStepLabel } from "@shared/browser/browser_action_labels"
-import { containsCredentialMaterial, isSecretKey } from "@shared/credentials/credentials"
-import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
-import { shortenText } from "@shared/utils/shortenText"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { Run } from "@shared/types/Run"
 import type { RunFilmCheck } from "@shared/types/RunFilmCheck"
@@ -12,7 +9,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { failureMessage, field, statusCodeOf } from "../runner/reporters"
 import { BROWSER_STEP_PREFIX } from "../runner/browser/session"
-import { SECRET_PLACEHOLDER } from "./secret_utils"
+import { comparedValues, ruleText, valueText } from "@shared/analysis/assertion_values"
 
 /**
  * One executed step told in facts: its caption, checks and failure. The text is
@@ -24,9 +21,6 @@ import { SECRET_PLACEHOLDER } from "./secret_utils"
  * a secret-looking name, never credential-shaped, never a cookie's.
  */
 
-/** Longest value a check shows. */
-const VALUE_MAX = 60
-const HIDDEN = "a hidden value"
 
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   assertion: "Check the response",
@@ -154,21 +148,18 @@ function browserChecks(result: RunResult, name: string, outcome: "passed" | "fai
 }
 
 function ruleChecks(run: StoredResults, result: RunResult, node: WorkflowNode | undefined): RunFilmCheck[] {
-  const rules: unknown = field(node?.config, "assertions")
   return (result.assertions ?? []).map((rule) => {
-    const written = Array.isArray(rules) ? field(rules[rule.ruleIndex], "expectedValue") : undefined
-    const hidden = namesSecret(rule)
-    const expected = hidden ? HIDDEN : valueText(written)
-    const text = ruleText(rule, expected)
+    const values = comparedValues(rule, node?.config, run)
+    const text = ruleText(rule, values.expected)
     const read = { ruleIndex: rule.ruleIndex, ...sourceStep(run, rule) }
     if (rule.outcome === "pass") return { text, outcome: "passed", ...read }
     if (rule.outcome === "skipped") return { text, outcome: "skipped", ...read }
-    const received = hidden ? undefined : receivedText(run, rule)
+    const received = values.received
     return {
       text,
       outcome: "failed",
       ...read,
-      ...compared("expected", expected),
+      ...compared("expected", values.expected),
       ...compared("received", received),
       ...(received === undefined ? { reason: assertionFailureMessage(rule) } : {}),
     }
@@ -194,94 +185,3 @@ function compared<K extends "expected" | "received">(key: K, value: string | und
   return value === undefined ? {} : ({ [key]: value } as { [P in K]?: string })
 }
 
-/** `total equals 42.00`; without a value to show, only what was compared. */
-function ruleText(rule: AssertionEvaluation, expected: string | undefined): string {
-  const subject = ruleSubject(rule)
-  const against = (words: string): string => (expected === undefined ? `${subject} ${words} the expected value` : `${subject} ${words} ${expected}`)
-  switch (rule.operator) {
-    case "equals":
-      return against("equals")
-    case "notEquals":
-      return against("does not equal")
-    case "contains":
-      return against("contains")
-    case "notContains":
-      return against("does not contain")
-    case "gt":
-      return against("is above")
-    case "gte":
-      return against("is at least")
-    case "lt":
-      return against("is below")
-    case "lte":
-      return against("is at most")
-    case "matches":
-      return against("matches")
-    case "notMatches":
-      return against("does not match")
-    case "count":
-      return expected === undefined ? `${subject} has the expected length` : `${subject} has length ${expected}`
-    case "type":
-      return expected === undefined ? `${subject} has the expected type` : `${subject} is of type ${expected}`
-    case "exists":
-      return `${subject} is present`
-    case "notExists":
-      return `${subject} is absent`
-    case "matchesSchema":
-      return `${subject} matches its schema`
-    case "matchesSnapshot":
-      return `${subject} matches its snapshot`
-  }
-}
-
-function ruleSubject(rule: AssertionEvaluation): string {
-  if (rule.source === "status") return "status"
-  if (rule.source === "headers") return `header ${rule.path}`
-  if (rule.source === "cookies") return `cookie ${rule.path}`
-  if (rule.source === "variables") return rule.path
-  const path = rule.path.replace(/^\$\./, "").replace(/^response\./, "")
-  return path === "" || path === "body" ? "response body" : path.replace(/^body\./, "")
-}
-
-/** Whether the rule reads something whose name says it holds a secret, or a cookie, which usually is one. */
-function namesSecret(rule: AssertionEvaluation): boolean {
-  return rule.source === "cookies" || rule.path.split(/[^A-Za-z0-9_-]+/).some((part) => part !== "" && isSecretKey(part))
-}
-
-/**
- * The value a failed rule read, from the stored, masked response. Undefined when
- * it cannot be read back: a response stored cut short, or a variable, whose
- * stored value is the run's last and not the one compared.
- */
-function receivedText(run: StoredResults, rule: AssertionEvaluation): string | undefined {
-  if (rule.actualState === "missing") return "nothing"
-  if (rule.actualState !== "present" || rule.source === "variables") return undefined
-  const response = run.results.find((result) => result.nodeId === rule.sourceNodeId)?.response
-  const value = readRuleValue(rule, response)
-  if (rule.operator === "count") return Array.isArray(value) || typeof value === "string" ? String(value.length) : undefined
-  return valueText(value)
-}
-
-function readRuleValue(rule: AssertionEvaluation, response: unknown): unknown {
-  if (rule.source === "status") return field(response, "statusCode")
-  if (rule.source === "headers") {
-    const headers = field(response, "headers")
-    if (typeof headers !== "object" || headers === null) return undefined
-    return Object.entries(headers).find(([name]) => name.toLowerCase() === rule.path.toLowerCase())?.[1]
-  }
-  if (isQueryPath(rule.path)) return resolveExtractorPath({ response, body: field(response, "body") }, rule.path).value
-  return readDotPath(response, rule.path.replace(/^response\./, ""))
-}
-
-/** A plain value as text: placeholders by name, credentials hidden, long text cut. Undefined for an object or a list. */
-function valueText(value: unknown): string | undefined {
-  if (value === null || typeof value === "number" || typeof value === "boolean") return String(value)
-  if (typeof value !== "string") return undefined
-  if (value.includes(SECRET_PLACEHOLDER) || /\{\{\s*secrets\./.test(value) || containsCredentialMaterial(value)) return HIDDEN
-  const flat = value
-    .replace(/\{\{\s*(?:(?:variables|env|data)\.)?([^{}]+?)\s*\}\}/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (flat === "") return "an empty text"
-  return shortenText(flat, VALUE_MAX)
-}

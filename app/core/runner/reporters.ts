@@ -1,3 +1,4 @@
+import { field } from "@shared/utils/field"
 import fs from "node:fs"
 import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
 import { extractorWarnings } from "@shared/extractors/extractorWarnings"
@@ -446,11 +447,7 @@ function runCase(run: Run): ReportCase {
 }
 
 /** `value[key]` of a plain object; undefined for anything else. */
-export function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)[key]
-    : undefined
-}
+export { field } from "@shared/utils/field"
 
 /** A node-status entry is `{ status, message?, ... }`; older rows stored the bare status. */
 function statusOf(entry: unknown): string | undefined {

@@ -23,6 +23,8 @@ export interface BaseNodeProps {
   handleRight?: NodeHandleConfig | false;
   extraHandles?: ReactNode;
   nodeId?: string;
+  /** Hide the status glyph where another element already says the same thing. */
+  hideStatusAffordance?: boolean;
   collapsible?: boolean;
   showMenu?: boolean;
   /**
