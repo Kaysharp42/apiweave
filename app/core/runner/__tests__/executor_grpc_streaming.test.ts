@@ -72,9 +72,11 @@ describe("WorkflowExecutor — gRPC server streaming", () => {
 
   it("calls no host outside those the run was allowed to reach", async () => {
     server = await startGrpcServer()
-    const restricted = new SafeHttp().restrictedTo(["api.example.com:50051"])
-    const output = await executor(restricted).executeWorkflow(workflow({ target: server.target }))
-    expect(resultOf(output).error).toMatch(/not among the hosts this run was allowed to reach/)
+    const call = async (destination: string) =>
+      resultOf(await executor(new SafeHttp().restrictedTo([destination])).executeWorkflow(workflow({ target: server.target }))).error
+    expect(await call("grpc://api.example.com:50051")).toMatch(/not among the hosts this run was allowed to reach/)
+    expect(await call(`grpcs://${server.target}`)).toMatch(/only over an encrypted connection/)
+    expect(await call(`grpc://${server.target}`)).toBeNull()
   })
 
   it("closes the call on a finish rule and keeps the terminal message", async () => {

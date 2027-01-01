@@ -208,9 +208,17 @@ describe("WorkflowExecutor — gRPC node", () => {
 
   it("refuses a target outside the hosts an agent run was allowed to reach", async () => {
     server = await startGrpcServer()
-    const restricted = new SafeHttp().restrictedTo(["api.example.com:50051"])
+    const restricted = new SafeHttp().restrictedTo(["grpc://api.example.com:50051"])
     const output = await executor({ http: restricted }).executeWorkflow(workflow({ target: server.target, message: "{}" }))
     expect(resultOf(output).error).toMatch(/not among the hosts this run was allowed to reach/)
+  })
+
+  it("calls without TLS only a host listed as unencrypted", async () => {
+    server = await startGrpcServer()
+    const call = async (scheme: string) => resultOf(await executor({ http: new SafeHttp().restrictedTo([`${scheme}://${server.target}`]) })
+      .executeWorkflow(workflow({ target: server.target, message: '{"order_id": "o1"}' })))
+    expect((await call("grpcs")).error).toMatch(/only over an encrypted connection/)
+    expect((await call("grpc")).error).toBeNull()
   })
 
   it("is stopped by the run's cancel signal", async () => {

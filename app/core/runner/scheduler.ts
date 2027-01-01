@@ -672,8 +672,6 @@ export class RunScheduler {
           environmentVariables ?? {},
           id === workflow.workflowId ? mergedVariables : variables,
           data,
-          // The scheme counts too: an answer for https is not one for http.
-          (url) => `${url.protocol}//${url.host}`,
         ),
       )
       const read = {
@@ -1200,7 +1198,8 @@ class RunDenied extends Error {}
  * Where a run's requests go, for the approval prompt and the hosts the
  * approved run is then held to: every node's `url`,
  * with `{{env.*}}`, `{{variables.*}}` and `{{data.*}}` filled in where they are known before
- * the run, reduced to its host when it then parses. A URL built from values
+ * the run, reduced to its scheme and host when it then parses: an answer for
+ * https is not one for http. A URL built from values
  * the run itself produces stays as written — the user sees that it is not
  * fixed rather than a guess.
  */
@@ -1209,16 +1208,16 @@ export function requestDestinations(
   environmentVariables: Readonly<Record<string, unknown>>,
   variables: Readonly<Record<string, unknown>>,
   data: Readonly<Record<string, unknown>> = {},
-  /** What of a URL with a host names the destination. */
-  named: (url: URL) => string = (url) => url.host,
 ): string[] {
   const scopes: Record<string, Readonly<Record<string, unknown>>> = { env: environmentVariables, variables, data }
   const destinations = new Set<string>()
   const urls = nodes.flatMap((node) => {
     // An OAuth 2.0 node also sends its client secret or token to the token endpoint.
     const oauth2 = (node.config?.["auth"] as { oauth2?: { tokenUrl?: unknown } } | undefined)?.oauth2
-    // A gRPC node's `target` is a bare host:port: it stands as written, like a URL that does not parse.
-    return [node.config?.["url"], node.config?.["target"], oauth2?.tokenUrl]
+    // A gRPC node's `target` is a bare host:port: its TLS setting is its scheme.
+    const target = node.config?.["target"]
+    const scheme = node.config?.["tls"] ? "grpcs" : "grpc"
+    return [node.config?.["url"], node.type === "grpc" && target ? `${scheme}://${String(target)}` : target, oauth2?.tokenUrl]
   })
   for (const url of urls) {
     if (typeof url !== "string" || url.length === 0) continue
@@ -1228,7 +1227,8 @@ export function requestDestinations(
     })
     try {
       const parsed = new URL(filled)
-      destinations.add(parsed.host ? named(parsed) : filled)
+      // A gRPC target stands whole, as it is sent.
+      destinations.add(parsed.host && !parsed.protocol.startsWith("grpc") ? `${parsed.protocol}//${parsed.host}` : filled)
     } catch {
       destinations.add(filled)
     }

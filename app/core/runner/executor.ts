@@ -1463,7 +1463,7 @@ export class WorkflowExecutor {
     const config = parsed.data
     const context: BrowserStepContext = {
       resolve: (text, allowSecrets) => this.substituteVariables(text, { allowSecrets }),
-      assertHostAllowed: (host) => this.deps.http.assertHostAllowed(host),
+      assertHostAllowed: (host, encrypted) => this.deps.http.assertHostAllowed(host, encrypted),
       maskValue: (value) => this.maskValue(value),
       mask: (text) => this.masker(text),
       regexTest: async (pattern, text) => {
@@ -2144,7 +2144,7 @@ export class WorkflowExecutor {
     }
     const startTime = Date.now()
     try {
-      this.deps.http.assertHostAllowed(call.target)
+      this.deps.http.assertHostAllowed(call.target, call.connection.tls)
       const schema = await loadGrpcSchema(call.connection, call.source)
       const response = await callUnary({
         connection: call.connection,
@@ -2488,7 +2488,7 @@ export class WorkflowExecutor {
     }
     const { call, extractors, expectedStatus } = prepared
     // As for a single call: a run held to some hosts reaches no other.
-    this.deps.http.assertHostAllowed(call.target)
+    this.deps.http.assertHostAllowed(call.target, call.connection.tls)
     const config = node.config ?? {}
     return {
       adapter: new GrpcStreamAdapter({

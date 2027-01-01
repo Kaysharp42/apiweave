@@ -28,8 +28,9 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
   you approve it. APIWeave shows a native dialog,
   **Allow an agent to use your secrets?**, naming the agent (as it reports
   itself), the workflow, each secret, and where the requests go —
-  the host when the URL is known before the run, the URL as written when it is
-  built during the run. **Deny** is the default and refuses the run;
+  the scheme and host, such as `https://api.example.com`, when the URL is known
+  before the run, and the URL as written when it is built during the run. A gRPC
+  target reads `grpcs://` with TLS on and `grpc://` with it off. **Deny** is the default and refuses the run;
   **Allow once** lets that one run continue; **Allow for
   this session** and **Never ask again** also answer for later runs of the same
   workflow from the same agent — in memory until the app restarts, and
@@ -46,7 +47,8 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
   where an approved secret goes. An allowed run may only reach the hosts the
   dialog listed: a request whose host turns out different when it is sent —
   a URL shown as written, a variable an extractor or script rewrote, a
-  redirect — fails instead. Runs you start yourself, and agent runs that
+  redirect — fails instead. So does an unencrypted request to a host listed
+  only as encrypted (`https`, `wss` or `grpcs`). Runs you start yourself, and agent runs that
   use no secret, are not affected. A run that sends a file on this computer
   [asks about the file](nodes/http.md#files), whoever started it; the switch
   above does not answer that question. A secret a [script](scripting.md) reads

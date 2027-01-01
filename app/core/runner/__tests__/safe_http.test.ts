@@ -253,6 +253,41 @@ describe("SafeHttp.safeFetch redirect semantics", () => {
     expect(hops[1]!.headers.get("cookie")).toBe("sid=abc")
   })
 
+  it("lets a held run go on to https, from a host it may reach unencrypted", async () => {
+    const { hops, client } = redirectOnce(307, "https://api.example/next")
+    await client.restrictedTo(["http://api.example"]).safeFetch("http://api.example/start")
+    expect(hops.map((hop) => hop.url)).toEqual(["http://api.example/start", "https://api.example/next"])
+  })
+
+  it("holds a WebSocket to the encryption its host was listed with", () => {
+    const listed = (destination: string) => new SafeHttp().restrictedTo([destination])
+    expect(() => listed("wss://ws.example").validateWebSocketUrl("ws://ws.example")).toThrow("only over an encrypted connection")
+    expect(() => listed("ws://ws.example").validateWebSocketUrl("ws://ws.example")).not.toThrow()
+    expect(() => listed("ws://ws.example").validateWebSocketUrl("wss://ws.example")).not.toThrow()
+  })
+
+  it("sends nothing unencrypted to a host listed as encrypted, also after a redirect", async () => {
+    const received: string[] = []
+    const listen = async (handler: Parameters<typeof createServer>[1]) => {
+      const server = createServer(handler!)
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      return { server, host: `127.0.0.1:${(server.address() as AddressInfo).port}` }
+    }
+    const target = await listen((request, response) => {
+      received.push(request.url!)
+      response.end()
+    })
+    const entry = await listen((_request, response) => response.writeHead(302, { location: `http://${target.host}/moved` }).end())
+    const held = new SafeHttp().restrictedTo([`http://${entry.host}`, `https://${target.host}`])
+
+    for (const url of [`http://${target.host}/direct`, `http://${entry.host}/start`]) {
+      await expect(held.safeFetch(url)).rejects.toThrow(`allowed to reach ${target.host} only over an encrypted connection`)
+    }
+    expect(received).toEqual([])
+    entry.server.close()
+    target.server.close()
+  })
+
   it("refuses an HTTPS to HTTP downgrade", async () => {
     const { hops, client } = redirectOnce(302, "http://api.example/plain")
     await expect(client.safeFetch("https://api.example/start", credentialed)).rejects.toThrow(

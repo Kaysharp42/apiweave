@@ -23,7 +23,7 @@ export class GrpcDiscoveryService {
 
   public async discover(request: GrpcDiscoveryRequest): Promise<GrpcDiscoveryResult> {
     try {
-      if (request.source.kind === "reflection") this.http.assertHostAllowed(request.target)
+      if (request.source.kind === "reflection") this.http.assertHostAllowed(request.target, request.tls)
       const schema = await loadGrpcSchema(
         {
           target: request.target,

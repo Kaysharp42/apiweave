@@ -1227,8 +1227,11 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(rerun.results.map((stored) => stored.nodeId)).toEqual(["open", "greets"])
   })
 
-  it("refuses to navigate to a host an agent-run was not approved for", async () => {
-    const executor = new WorkflowExecutor(executorDeps({ http: new SafeHttp().restrictedTo(["api.example.com"]) }))
+  it.each([
+    ["a host", () => "https://api.example.com"],
+    ["a host over http, approved only over https,", () => `https://${new URL(base).host}`],
+  ])("refuses to navigate to %s an agent-run was not approved for", async (_what, approved) => {
+    const executor = new WorkflowExecutor(executorDeps({ http: new SafeHttp().restrictedTo([approved()]) }))
     const graph = chain(step("open", { action: "navigate", url: `${base}/login` })) as unknown as WorkflowGraph
 
     const output = await executor.executeWorkflow(graph)
@@ -1250,7 +1253,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     frameSrc = `http://${frameHost}/`
     try {
       const executor = new WorkflowExecutor(executorDeps({
-        http: new SafeHttp().restrictedTo([new URL(base).host]),
+        http: new SafeHttp().restrictedTo([new URL(base).origin]),
         secrets: { TEST_PASSWORD: SECRET_PASSWORD },
       }))
       const graph = chain(
