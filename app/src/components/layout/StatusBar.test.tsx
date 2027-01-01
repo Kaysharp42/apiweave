@@ -146,13 +146,13 @@ describe("StatusBar", () => {
     view.activeTab = TAB;
     view.run = {
       phase: "completed",
-      label: "Last run passed · 39ms · 1 step not connected",
+      label: "1 step not connected · Last run passed · 39ms",
       leftOutSteps: 1,
     };
 
     render(<StatusBar canvasVisible />);
 
-    const text = screen.getByText("Last run passed · 39ms · 1 step not connected");
+    const text = screen.getByText("1 step not connected · Last run passed · 39ms");
     expect(text.parentElement).toHaveClass("text-status-warning");
     expect(text.parentElement).not.toHaveClass("text-status-success");
   });

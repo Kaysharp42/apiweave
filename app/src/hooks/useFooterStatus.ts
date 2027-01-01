@@ -12,6 +12,15 @@ const LABELS: Readonly<Record<FooterRunPhase, string>> = {
   interrupted: "Last run interrupted",
 };
 
+/** A pass that left steps out says so first, so that nobody reads it as a plain pass. */
+function runLabel(phase: FooterRunPhase, durationMs: number | null, leftOut: number): string {
+  if (phase === "running") return LABELS.running;
+  const notConnected = leftOut === 0 ? null : `${leftOut} ${leftOut === 1 ? "step" : "steps"} not connected`;
+  const words =
+    phase === "failed" ? [LABELS[phase], notConnected] : [notConnected, LABELS[phase]];
+  return [...words, formatDuration(durationMs)].filter((word) => word !== null).join(" · ");
+}
+
 /**
  * What the status bar should say about the active workflow tab: nothing while
  * that workflow has not run, "Running…" while its run is being played back,
@@ -22,17 +31,6 @@ const LABELS: Readonly<Record<FooterRunPhase, string>> = {
  * to a surface the user cannot see and is hidden. A run still in progress is
  * named there instead, so the footer says which workflow is going.
  */
-function runLabel(phase: FooterRunPhase, durationMs: number | null): string {
-  if (phase === "running") return LABELS.running;
-  const duration = formatDuration(durationMs);
-  return duration === null ? LABELS[phase] : `${LABELS[phase]} · ${duration}`;
-}
-
-function leftOutSuffix(count: number): string {
-  if (count <= 0) return "";
-  return count === 1 ? " · 1 step not connected" : ` · ${count} steps not connected`;
-}
-
 export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
   const { activeTab } = useWorkspaceTabs();
   const workflowId = activeTab?.workflowId ?? null;
@@ -54,7 +52,7 @@ export function useFooterStatus(canvasVisible: boolean): FooterStatus | null {
     const leftOutSteps = run.phase === "running" ? 0 : run.leftOutSteps;
     return {
       phase: run.phase,
-      label: `${runLabel(run.phase, run.durationMs)}${leftOutSuffix(leftOutSteps)}`,
+      label: runLabel(run.phase, run.durationMs, leftOutSteps),
       leftOutSteps,
     };
   }, [run, canvasVisible, workflowName]);

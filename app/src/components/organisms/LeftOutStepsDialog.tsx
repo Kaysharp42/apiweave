@@ -13,12 +13,15 @@ function nameList(labels: readonly string[]): string {
     : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
 }
 
-/** The sentence under the title: what a run skips, or how many. */
-export function leftOutStepsMessage(steps: readonly LeftOutStep[]): string {
-  if (steps.length === 1) {
-    return `“${steps[0]!.label}” is not connected to Start, so a run skips it.`;
+/** The text under the title: what is not connected, and what the buttons lead to. */
+export function leftOutStepsMessage(steps: readonly LeftOutStep[], canConnect: boolean): string {
+  if (steps.length > 1) {
+    return `${steps.length} steps are not connected to Start: ${nameList(steps.map((step) => step.label))}. Run anyway skips all ${steps.length}.`;
   }
-  return `${steps.length} steps are not connected to Start, so a run skips them: ${nameList(steps.map((step) => step.label))}.`;
+  const notConnected = `“${steps[0]!.label}” is not connected to Start.`;
+  return canConnect
+    ? `${notConnected} Connect it, then press Run again.`
+    : `${notConnected} Run anyway skips it.`;
 }
 
 /**
@@ -39,10 +42,10 @@ export function LeftOutStepsDialog() {
       open
       onClose={close}
       title="Nothing will be sent"
-      message={leftOutStepsMessage(shown.steps)}
+      message={leftOutStepsMessage(shown.steps, canConnect)}
       intent="warning"
       cancelLabel="Cancel"
-      confirmLabel={canConnect ? "Connect it" : "Show it"}
+      confirmLabel={canConnect ? "Connect it" : shown.steps.length === 1 ? "Show step" : "Show first step"}
       onConfirm={() => act(canConnect ? shown.onConnect! : shown.onShow)}
       secondaryLabel="Run anyway"
       onSecondary={() => act(shown.onRunAnyway)}

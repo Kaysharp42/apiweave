@@ -132,7 +132,7 @@ test("a request beside the line is connected from the dialog and then runs", asy
   ).toBeVisible();
   await expect(
     page.getByText(
-      "“GET request” is not connected to Start, so a run skips it.",
+      "“GET request” is not connected to Start. Connect it, then press Run again.",
     ),
   ).toBeVisible();
   const created = await page.evaluate(

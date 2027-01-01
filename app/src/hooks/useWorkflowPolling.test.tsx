@@ -826,7 +826,7 @@ describe("useWorkflowPolling — steps left out of the run", () => {
     ).toBe(1);
     expect(toastWarningMock).toHaveBeenCalledOnce();
     expect(toastWarningMock.mock.calls[0]?.[0]).toBe(
-      "“GET seeds” is not connected, so this run skips it.",
+      "Skipping “GET seeds”: no connection to Start.",
     );
     const options = toastWarningMock.mock.calls[0]?.[1] as {
       id: string;

@@ -902,15 +902,15 @@ export default function useWorkflowPolling({
             return null;
           }
         } else {
-          const labels = leftOut.leftOut.map((step) => `“${step.label}”`);
+          const count = leftOut.leftOut.length;
           const message =
-            labels.length === 1
-              ? `${labels[0]} is not connected, so this run skips it.`
-              : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)} are not connected, so this run skips them.`;
+            count === 1
+              ? `Skipping “${first.label}”: no connection to Start.`
+              : `Skipping ${count} steps with no connection to Start.`;
           toast.warning(message, {
             id: `run-left-out:${workflowId}`,
             action: {
-              label: "Show",
+              label: count === 1 ? "Show" : "Show first step",
               onClick: () => showStepRef?.current(first.id),
             },
           });

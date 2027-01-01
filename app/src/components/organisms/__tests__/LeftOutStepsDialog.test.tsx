@@ -14,28 +14,17 @@ beforeEach(() => {
 });
 
 describe("LeftOutStepsDialog", () => {
-  it("says what a run skips for one step, three, and more than five names", () => {
-    expect(leftOutStepsMessage([step("a", "GET request")])).toBe(
-      "“GET request” is not connected to Start, so a run skips it.",
-    );
-    expect(
-      leftOutStepsMessage([
-        step("a", "A"),
-        step("b", "B"),
-        step("c", "C"),
-      ]),
-    ).toBe(
-      "3 steps are not connected to Start, so a run skips them: A, B and C.",
-    );
-    expect(
-      leftOutStepsMessage(
-        ["A", "B", "C", "D", "E", "F", "G", "H", "I"].map((name, index) =>
-          step(`s${index}`, name),
-        ),
-      ),
-    ).toBe(
-      "9 steps are not connected to Start, so a run skips them: A, B, C, D, E and 4 more.",
-    );
+  it.each([
+    [["GET request"], true, "“GET request” is not connected to Start. Connect it, then press Run again."],
+    [["GET request"], false, "“GET request” is not connected to Start. Run anyway skips it."],
+    [["A", "B", "C"], false, "3 steps are not connected to Start: A, B and C. Run anyway skips all 3."],
+    [
+      ["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+      false,
+      "9 steps are not connected to Start: A, B, C, D, E and 4 more. Run anyway skips all 9.",
+    ],
+  ])("says of %j (one clear place: %s) what to do", (labels, canConnect, text) => {
+    expect(leftOutStepsMessage(labels.map((label) => step(label, label)), canConnect)).toBe(text);
   });
 
   it("offers Connect it when there is one clear place", async () => {
@@ -55,7 +44,7 @@ describe("LeftOutStepsDialog", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "“GET request” is not connected to Start, so a run skips it.",
+        "“GET request” is not connected to Start. Connect it, then press Run again.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
@@ -68,7 +57,7 @@ describe("LeftOutStepsDialog", () => {
     expect(useLeftOutStepsStore.getState().shown).toBeNull();
   });
 
-  it("offers Show it when there is no single clear place", async () => {
+  it("shows the first of several when there is no single clear place", async () => {
     const user = userEvent.setup();
     const onShow = vi.fn();
     useLeftOutStepsStore.getState().show({
@@ -83,7 +72,7 @@ describe("LeftOutStepsDialog", () => {
     expect(
       screen.queryByRole("button", { name: "Connect it" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show it" }));
+    await user.click(screen.getByRole("button", { name: "Show first step" }));
     expect(onShow).toHaveBeenCalledOnce();
   });
 

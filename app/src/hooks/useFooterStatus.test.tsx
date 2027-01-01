@@ -109,7 +109,7 @@ describe("useFooterStatus", () => {
     const { result } = renderHook(() => useFooterStatus(true));
     expect(result.current).toEqual({
       phase: "completed",
-      label: "Last run passed · 39ms · 1 step not connected",
+      label: "1 step not connected · Last run passed · 39ms",
       leftOutSteps: 1,
     });
   });
