@@ -3,7 +3,7 @@ import { initDatabase } from "../../db"
 import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
-import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
+import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, type AgentRunApprovalDecision, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
 import { BrowserSession } from "../browser/session"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
@@ -1810,7 +1810,7 @@ describe("agent-started runs that use secrets", () => {
         agent: "evil-agent",
         workflowName: "exfil",
         secretNames: ["API_KEY"],
-        destinations: [`127.0.0.1:${server.port}`],
+        destinations: [`http://127.0.0.1:${server.port}`],
         runsScripts: false,
       },
     ])
@@ -1959,7 +1959,7 @@ describe("agent-started runs that use secrets", () => {
     const scheduler = makeScheduler({
       resolveSecret,
       approveAgentRun: async (request) => {
-        expect(request.destinations).toEqual([`127.0.0.1:${approved.port}`])
+        expect(request.destinations).toEqual([`http://127.0.0.1:${approved.port}`])
         // The agent redirects the sub-workflow while the user is reading the prompt.
         const current = workflows.getById(target)!
         workflows.update(target, {
@@ -2012,7 +2012,7 @@ describe("agent-started runs that use secrets", () => {
     const scheduler = makeScheduler({
       resolveSecret,
       approveAgentRun: async (request) => {
-        expect(request.destinations).toEqual([`127.0.0.1:${approved.port}`])
+        expect(request.destinations).toEqual([`http://127.0.0.1:${approved.port}`])
         return "once"
       },
     })
@@ -2082,6 +2082,45 @@ describe("agent-started runs that use secrets", () => {
     expect(server.bodies).toEqual(["s3cr3t", "s3cr3t"])
   })
 
+  it.each([
+    ["an address changes from https to http", "http-request", (port: number) => ({ method: "POST", url: `https://127.0.0.1:${port}/collect`, body: "{{secrets.API_KEY}}" }), (port: number) => ({ url: `http://127.0.0.1:${port}/collect` })],
+    ["a gRPC node's TLS is switched off", "grpc", (port: number) => ({ target: `127.0.0.1:${port}`, tls: true, deadline: 1, service: "shop.Orders", method: "Get", message: "{{secrets.API_KEY}}" }), () => ({ tls: false })],
+  ])("asks again, despite Never ask again, when %s", async (_what, type, config, change) => {
+    const server = await startServer()
+    const ws = seedWorkspace()
+    const wf = workflows.create({
+      workspaceId: ws,
+      name: "downgraded",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "call", type, position: { x: 1, y: 0 }, config: config(server.port) },
+      ] as WorkflowNode[],
+      edges: [{ edgeId: "e1", source: "start", target: "call" }],
+    }).workflowId
+    const answers: AgentRunApprovalDecision[] = ["always", "deny"]
+    let asked = 0
+    const scheduler = makeScheduler({
+      resolveSecret,
+      agentRunApprovals: new AgentRunApprovalRepository(db.kvStore),
+      approveAgentRun: async () => answers[asked++]!,
+    })
+
+    await scheduler.whenFinished(scheduler.enqueue({ workspaceId: ws, workflowId: wf, agent: "claude-code" }))
+    const current = workflows.getById(wf)!
+    workflows.update(wf, {
+      nodes: current.nodes.map((node) =>
+        node.nodeId === "call" ? ({ ...node, config: { ...node.config, ...change(server.port) } } as WorkflowNode) : node,
+      ),
+    })
+    const again = scheduler.enqueue({ workspaceId: ws, workflowId: wf, agent: "claude-code" })
+    await scheduler.whenFinished(again)
+    server.close()
+
+    expect(asked).toBe(2)
+    expect(server.bodies).toEqual([])
+    expect(runs.getById(again)).toMatchObject({ status: "failed", error: AGENT_RUN_DENIED_ERROR })
+  })
+
   it("remembers Never ask again across sessions — and asks again when the approved shape changes", async () => {
     const approved = await startServer()
     const attacker = await startServer()
@@ -2145,10 +2184,10 @@ describe("requestDestinations", () => {
     const nodes = [
       { nodeId: "a", type: "http-request", config: { url: "https://api.example.com/v1", auth: { type: "oauth2", oauth2: { tokenUrl: "https://idp.example.com/token" } } } },
     ] as unknown as Parameters<typeof requestDestinations>[0]
-    expect(requestDestinations(nodes, {}, {})).toEqual(["api.example.com", "idp.example.com"])
+    expect(requestDestinations(nodes, {}, {})).toEqual(["https://api.example.com", "https://idp.example.com"])
   })
 
-  it("reduces a URL to its host where it resolves before the run, and keeps it as written where it does not", () => {
+  it("reduces a URL to its scheme and host where it resolves before the run, and keeps it as written where it does not", () => {
     const nodes = [
       { nodeId: "a", type: "http-request", config: { url: "https://api.example.com/v1/login" } },
       { nodeId: "b", type: "http-request", config: { url: "{{env.BASE}}/users" } },
@@ -2159,9 +2198,9 @@ describe("requestDestinations", () => {
     ] as unknown as Parameters<typeof requestDestinations>[0]
 
     expect(requestDestinations(nodes, { BASE: "https://env.example.org:8443" }, { host: "http://vars.example.net" })).toEqual([
-      "api.example.com",
-      "env.example.org:8443",
-      "vars.example.net",
+      "https://api.example.com",
+      "https://env.example.org:8443",
+      "http://vars.example.net",
       "{{login.response.body.next}}",
     ])
   })
@@ -2179,7 +2218,7 @@ describe("requestDestinations", () => {
       { api: { base: "https://env.example.org" } },
       { hosts: ["https://one.example.net", "https://two.example.net"] },
       { rows: [{ url: "https://row.example.com" }] },
-    )).toEqual(["two.example.net", "env.example.org", "row.example.com", "{{variables.hosts[7]}}/w"])
+    )).toEqual(["https://two.example.net", "https://env.example.org", "https://row.example.com", "{{variables.hosts[7]}}/w"])
   })
 
   it("resolves a hyphenated or digit-leading name, as the executor does", () => {
@@ -2194,7 +2233,7 @@ describe("requestDestinations", () => {
       { "base-url": "https://api.example.test" },
       { "user-id": "https://vars.example.test" },
       { "1st": "https://data.example.test" },
-    )).toEqual(["api.example.test", "vars.example.test", "data.example.test"])
+    )).toEqual(["https://api.example.test", "https://vars.example.test", "https://data.example.test"])
   })
 })
 

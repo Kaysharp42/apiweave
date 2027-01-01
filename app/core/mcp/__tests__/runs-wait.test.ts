@@ -696,7 +696,7 @@ describe("H10 — an agent's run that would send secrets needs the user's approv
     const run = JSON.parse(textOf(result as { content: Array<{ type: string; text?: string }> })) as Record<string, unknown>
 
     expect(approvals).toHaveLength(1)
-    expect(approvals[0]).toMatchObject({ agent: "test-client", workflowName: "uses-secret", secretNames: ["API_KEY"], destinations: ["127.0.0.1:9"] })
+    expect(approvals[0]).toMatchObject({ agent: "test-client", workflowName: "uses-secret", secretNames: ["API_KEY"], destinations: ["http://127.0.0.1:9"] })
     expect(run).toMatchObject({ status: "failed", terminal: true, deniedByUser: true })
     await client.close()
   })

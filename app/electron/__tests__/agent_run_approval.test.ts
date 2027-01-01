@@ -4,6 +4,7 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "../agent_run_approval"
+import { requestDestinations } from "../../core/runner/scheduler"
 
 describe("agentRunApprovalDecision", () => {
   it("maps each button to its answer and anything else to deny", () => {
@@ -39,6 +40,33 @@ describe("agentRunApprovalText", () => {
     for (const expected of ['"API_KEY"', '"DB_PASS"', '"api.example.com"', '"{{login.body.next}}"', "as reported by the agent"]) {
       expect(detail).toContain(expected)
     }
+  })
+
+  it("shows of every destination whether the run sends to it encrypted", () => {
+    const node = (type: "http-request" | "grpc", config: Record<string, unknown>) => ({ nodeId: "n", type, position: { x: 0, y: 0 }, config })
+    const destinations = requestDestinations(
+      [
+        node("http-request", { url: "HTTPS://Api.Example.com/pay?x=1" }),
+        node("http-request", { url: "http://api.example.com/health" }),
+        node("http-request", { url: "wss://live.example.com/feed" }),
+        node("grpc", { target: "orders.example.com:443", tls: true }),
+        node("grpc", { target: "{{env.grpc}}" }),
+        node("http-request", { url: "{{login.body.next}}" }),
+      ] as never,
+      { grpc: "127.0.0.1:50051" },
+      {},
+    )
+
+    expect(destinations).toEqual([
+      "https://api.example.com",
+      "http://api.example.com",
+      "wss://live.example.com",
+      "grpcs://orders.example.com:443",
+      "grpc://127.0.0.1:50051",
+      "{{login.body.next}}",
+    ])
+    const { detail } = agentRunApprovalText({ runId: "run-1", agent: "a", workflowName: "w", secretNames: ["K"], destinations, runsScripts: false })
+    for (const destination of destinations) expect(detail).toContain(`  • ${JSON.stringify(destination)}`)
   })
 
   /** Every name here was chosen by the agent; none may forge a line of the prompt. */

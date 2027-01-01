@@ -97,8 +97,8 @@ export class SafeHttp {
   private readonly fetchImpl: typeof fetch
   private readonly timeoutMs: number
   private network: NetworkDispatchers
-  /** Set only on a `restrictedTo` view: the hosts (with port) any hop may reach. */
-  private allowedHosts: ReadonlySet<string> | undefined
+  /** Set only on a `restrictedTo` view: the hosts (with port) any hop may reach, and those it may reach unencrypted. */
+  private allowed: { readonly hosts: ReadonlySet<string>; readonly plain: ReadonlySet<string> } | undefined
 
   public constructor(opts: SafeHttpOptions = {}) {
     this.maxRedirectHops = opts.maxRedirectHops ?? MAX_REDIRECT_HOPS
@@ -119,10 +119,14 @@ export class SafeHttp {
     previous.close().catch(() => undefined)
   }
 
-  /** Throws unless this client may reach `host` (with port): always on an unrestricted client. Also gates gRPC, which does not go through `safeFetch`. */
-  public assertHostAllowed(host: string): void {
-    if (this.allowedHosts && !this.allowedHosts.has(host)) {
+  /** Throws unless this client may reach `host` (with port) this way: always on an unrestricted client. Also gates gRPC, which does not go through `safeFetch`. */
+  public assertHostAllowed(host: string, encrypted: boolean): void {
+    if (this.allowed === undefined) return
+    if (!this.allowed.hosts.has(host)) {
       throw new SafeUrlError(`Refused: ${host} is not among the hosts this run was allowed to reach`)
+    }
+    if (!encrypted && !this.allowed.plain.has(host)) {
+      throw new SafeUrlError(`Refused: this run was allowed to reach ${host} only over an encrypted connection`)
     }
   }
 
@@ -138,12 +142,23 @@ export class SafeHttp {
 
   /**
    * This client, refusing every request and redirect hop to a host (with
-   * port) outside `hosts`. The view inherits from this instance through its
+   * port) that `destinations` (`scheme://host`, as `requestDestinations` lists
+   * them) does not name, and every unencrypted one to a host named only as
+   * encrypted. The view inherits from this instance through its
    * prototype, so it shares the connection pools and sees a later `configure`.
    */
-  public restrictedTo(hosts: Iterable<string>): SafeHttp {
+  public restrictedTo(destinations: Iterable<string>): SafeHttp {
+    const hosts = new Set<string>()
+    const plain = new Set<string>()
+    for (const destination of destinations) {
+      // One without a scheme is a workflow's text that is no address: nothing can be sent there.
+      const [, secure, host] = /^(?:http|ws|grpc)(s?):\/\/(.*)$/s.exec(destination) ?? []
+      if (host === undefined) continue
+      hosts.add(host)
+      if (!secure) plain.add(host)
+    }
     const restricted = Object.create(this) as SafeHttp
-    restricted.allowedHosts = new Set(hosts)
+    restricted.allowed = { hosts, plain }
     return restricted
   }
 
@@ -204,9 +219,7 @@ export class SafeHttp {
     if ((parsed.protocol !== "ws:" && parsed.protocol !== "wss:") || stripIpv6Brackets(parsed.hostname).length === 0) {
       throw new SafeUrlError(`Not a WebSocket (ws:// or wss://) URL: ${url}`)
     }
-    if (this.allowedHosts && !this.allowedHosts.has(parsed.host)) {
-      throw new SafeUrlError(`Refused: ${parsed.host} is not among the hosts this run was allowed to reach`)
-    }
+    this.assertHostAllowed(parsed.host, parsed.protocol === "wss:")
   }
 
   /** True if a redirect from `currentUrl` to `nextUrl` is permitted. Resolves relative redirects. */
@@ -251,8 +264,8 @@ export class SafeHttp {
     let requestInit: RequestInit = { ...init, redirect: "manual", signal }
     let currentUrl = url
     for (let hop = 0; hop <= maxHops; hop++) {
-      const host = new URL(currentUrl).host
-      this.assertHostAllowed(host)
+      const { host, protocol } = new URL(currentUrl)
+      this.assertHostAllowed(host, protocol === "https:")
       if (opts.beforeBody && requestInit.body != null) {
         await opts.beforeBody(new URL(currentUrl).origin)
         // The user may have been asked, and the time to answer is not the request's.

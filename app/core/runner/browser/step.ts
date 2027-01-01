@@ -51,8 +51,8 @@ const OPENED_BEFORE_FAILURES = {
 export interface BrowserStepContext {
   /** Fill placeholders. `allowSecrets` is true only for a fill's value. */
   resolve(text: string, allowSecrets: boolean): string
-  /** Throws unless the run may send data to `host` (with port). */
-  assertHostAllowed(host: string): void
+  /** Throws unless the run may send data to `host` (with port), over an encrypted connection or not. */
+  assertHostAllowed(host: string, encrypted: boolean): void
   /** Adds a value the page was given (a password typed into a password field) to what the run's masker scrubs. */
   maskValue(value: string): void
   /** Masks text with every value the run knows so far, before it is capped for storage. */
@@ -245,32 +245,25 @@ async function refuseUnheldValue(
   if (written !== null) throw new StepFailure(`${describeLocator(locator)}: the field cannot hold this value (${written})`)
 }
 
-function hostOf(url: string): string {
+/** Refuse a step unless the run may send data to the page at `address` (an agent run holds its approved hosts). */
+function requireHost(ctx: BrowserStepContext, address: string, what: string): void {
+  const { host, protocol } = URL.canParse(address) ? new URL(address) : { host: "", protocol: "" }
   try {
-    return new URL(url).host
-  } catch {
-    return ""
-  }
-}
-
-/** Refuse a step unless the run may send data to the page's host (an agent run holds its approved hosts). */
-function requireHost(ctx: BrowserStepContext, host: string, what: string): void {
-  try {
-    ctx.assertHostAllowed(host)
+    ctx.assertHostAllowed(host, protocol === "https:")
   } catch {
     throw new StepFailure(`${what} ${host || "this page"} was refused: this run may only reach the hosts approved for it`)
   }
 }
 
 /**
- * The host of the frame that actually owns `element`. A locator with `frame`
+ * The address of the frame that actually owns `element`. A locator with `frame`
  * can reach into an iframe from another host than the page around it, so the
  * page's host alone does not say where a value goes.
  */
-async function ownerHost(element: Locator, timeout: number): Promise<string> {
+async function ownerAddress(element: Locator, timeout: number): Promise<string> {
   const handle = await element.elementHandle({ timeout })
   try {
-    return hostOf((await handle.ownerFrame())?.url() ?? "")
+    return (await handle.ownerFrame())?.url() ?? ""
   } finally {
     await handle.dispose().catch(() => undefined)
   }
@@ -525,10 +518,10 @@ async function clickAtPosition(
 }
 
 /** The host of the frame a held element is in; fails when that is not known, so no secret is typed blindly. */
-async function heldHost(held: ElementHandle, locator: BrowserLocator, timeout: number): Promise<string> {
+async function heldAddress(held: ElementHandle, locator: BrowserLocator, timeout: number): Promise<string> {
   const frame = await within(held.ownerFrame(), timeout, null)
   if (frame === null) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
-  return hostOf(frame.url())
+  return frame.url()
 }
 
 export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
@@ -576,7 +569,7 @@ async function performAction(
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new StepFailure("navigate needs an absolute http:// or https:// URL")
       }
-      requireHost(ctx, parsed.host, "navigation to")
+      requireHost(ctx, url, "navigation to")
       try {
         await page.goto(url, { waitUntil: "load", timeout })
       } catch (error) {
@@ -601,8 +594,8 @@ async function performAction(
       const element = locate(config.locator)
       const secret = SECRET_RE.test(config.value)
       if (secret) {
-        requireHost(ctx, hostOf(page.url()), "typing a secret into")
-        requireHost(ctx, held === null ? await ownerHost(element, timeout) : await heldHost(held, config.locator, timeout), "typing a secret into")
+        requireHost(ctx, page.url(), "typing a secret into")
+        requireHost(ctx, held === null ? await ownerAddress(element, timeout) : await heldAddress(held, config.locator, timeout), "typing a secret into")
       }
       const type = await element.getAttribute("type", { timeout })
       const password = type?.toLowerCase() === "password"

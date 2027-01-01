@@ -27,6 +27,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The question about an agent's run names each destination with its scheme,** such as `https://` or `grpc://`. An answer you saved before is asked once more.
+- **An agent's run you allowed sends nothing unencrypted to a host that was listed only as encrypted,** and a server-streaming gRPC call reaches only the hosts you allowed, like every other request.
 - **A variable that you typed is saved with the environment,** also without **Add variable**. A name without a value, or a value without a name, stops the save and says so.
 - **An export and a Git repository keep the `#…` part of an address,** such as `#/login`, so a colleague, a new clone and CI open the right page. A credential that APIWeave recognises in it reads `<SECRET>`; a token with no name and no known shape is written as typed, like one in the path. After the update, only what holds such an address shows as changed, until you commit it. If you remove a `#…` part and nothing else, a copy that still has it keeps it: remove it there too.
 - **Projects and Agents open with one press from Settings.** With no workflow open, the first press showed the list of workflows.
