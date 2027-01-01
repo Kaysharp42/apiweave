@@ -5,6 +5,7 @@ import {
   ChevronsUpDown,
   Copy,
   Files,
+  Pencil,
   Play,
   Trash2,
 } from "lucide-react";
@@ -22,12 +23,14 @@ function options(
   overrides: Partial<NodeMenuItemsOptions> = {},
 ): NodeMenuItemsOptions {
   return {
+    editable: true,
     runnable: true,
     presetable: true,
     collapsible: true,
     isExpanded: false,
     stepActions: [],
     shortcuts,
+    onEdit: () => {},
     onRunFrom: () => {},
     onDuplicate: () => {},
     onCopy: () => {},
@@ -45,6 +48,7 @@ describe("buildNodeMenuItems", () => {
     );
 
     expect(items.map((item) => item.key)).toEqual([
+      "edit",
       "run-from",
       "repick-element",
       "duplicate",
@@ -56,27 +60,31 @@ describe("buildNodeMenuItems", () => {
     expect(items.map((item) => item.separated ?? false)).toEqual([
       false,
       false,
+      false,
       true,
       false,
       false,
       true,
       true,
     ]);
-    expect(items[0]?.icon).toBe(Play);
-    expect(items[2]?.icon).toBe(Files);
-    expect(items[3]?.icon).toBe(Copy);
-    expect(items[4]?.icon).toBe(BookmarkPlus);
-    expect(items[5]?.icon).toBe(ChevronsUpDown);
-    expect(items[6]?.icon).toBe(Trash2);
-    expect(items[2]?.shortcut).toBe("Ctrl+D");
-    expect(items[3]?.shortcut).toBe("Ctrl+C");
-    expect(items[6]?.shortcut).toBe("Delete");
-    expect(items[6]?.destructive).toBe(true);
+    expect(items[0]?.icon).toBe(Pencil);
+    expect(items[0]?.label).toBe("Edit");
+    expect(items[1]?.icon).toBe(Play);
+    expect(items[3]?.icon).toBe(Files);
+    expect(items[4]?.icon).toBe(Copy);
+    expect(items[5]?.icon).toBe(BookmarkPlus);
+    expect(items[6]?.icon).toBe(ChevronsUpDown);
+    expect(items[7]?.icon).toBe(Trash2);
+    expect(items[3]?.shortcut).toBe("Ctrl+D");
+    expect(items[4]?.shortcut).toBe("Ctrl+C");
+    expect(items[7]?.shortcut).toBe("Delete");
+    expect(items[7]?.destructive).toBe(true);
   });
 
   it("omits the groups whose actions do not apply", () => {
     const items = buildNodeMenuItems(
       options({
+        editable: false,
         runnable: false,
         presetable: false,
         collapsible: false,
@@ -91,9 +99,17 @@ describe("buildNodeMenuItems", () => {
     ]);
   });
 
+  it("puts Edit first for a node with an editor and omits it otherwise", () => {
+    const editable = buildNodeMenuItems(options());
+    expect(editable[0]).toMatchObject({ key: "edit", label: "Edit" });
+
+    const plain = buildNodeMenuItems(options({ editable: false }));
+    expect(plain.map((item) => item.key)).not.toContain("edit");
+  });
+
   it("never separates the first row when there is nothing above it", () => {
     const items = buildNodeMenuItems(
-      options({ runnable: false, stepActions: [] }),
+      options({ editable: false, runnable: false, stepActions: [] }),
     );
 
     expect(items[0]?.key).toBe("duplicate");
@@ -102,7 +118,11 @@ describe("buildNodeMenuItems", () => {
 
   it("makes the first step action the first row when nothing precedes it", () => {
     const items = buildNodeMenuItems(
-      options({ runnable: false, stepActions: [stepAction("repick-element")] }),
+      options({
+        editable: false,
+        runnable: false,
+        stepActions: [stepAction("repick-element")],
+      }),
     );
 
     expect(items[0]?.key).toBe("repick-element");
@@ -125,6 +145,7 @@ describe("buildNodeMenuItems", () => {
 
   it("wires each row to the callback it names", () => {
     const callbacks = {
+      onEdit: vi.fn(),
       onRunFrom: vi.fn(),
       onDuplicate: vi.fn(),
       onCopy: vi.fn(),
@@ -145,6 +166,7 @@ describe("buildNodeMenuItems", () => {
     for (const item of items) item.onSelect();
 
     expect(stepSelect).toHaveBeenCalledOnce();
+    expect(callbacks.onEdit).toHaveBeenCalledOnce();
     expect(callbacks.onRunFrom).toHaveBeenCalledOnce();
     expect(callbacks.onDuplicate).toHaveBeenCalledOnce();
     expect(callbacks.onCopy).toHaveBeenCalledOnce();

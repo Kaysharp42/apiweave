@@ -4,6 +4,7 @@ import {
   ChevronsUpDown,
   Copy,
   Files,
+  Pencil,
   Play,
   Trash2,
 } from "lucide-react";
@@ -40,6 +41,16 @@ export function buildNodeMenuItems(
   const items: ContextMenuItem[] = [];
 
   appendGroup(items, [
+    ...(options.editable
+      ? [
+          {
+            key: "edit",
+            icon: Pencil,
+            label: "Edit",
+            onSelect: options.onEdit,
+          },
+        ]
+      : []),
     ...(options.runnable
       ? [
           {

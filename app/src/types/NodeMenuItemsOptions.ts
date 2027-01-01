@@ -2,6 +2,8 @@ import type { ContextMenuItem } from "./ContextMenuItem";
 
 /** Everything `buildNodeMenuItems` needs to assemble one node's action menu. */
 export interface NodeMenuItemsOptions {
+  /** The node has a full editor, so the menu offers Edit first. */
+  readonly editable: boolean;
   /** The node can be run from here (it is a step, not a start/end/note/frame). */
   readonly runnable: boolean;
   /** The node's config can be saved to the workspace preset library. */
@@ -17,6 +19,7 @@ export interface NodeMenuItemsOptions {
     readonly copy: string;
     readonly delete: string;
   };
+  readonly onEdit: () => void;
   readonly onRunFrom: () => void;
   readonly onDuplicate: () => void;
   readonly onCopy: () => void;

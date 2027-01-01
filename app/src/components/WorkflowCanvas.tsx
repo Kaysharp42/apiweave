@@ -2761,6 +2761,8 @@ function WorkflowCanvas({
           items={buildNodeMenuItems({
             // The same narrow type drives both: only a step has something to
             // run and a config to keep.
+            editable: isEditableNode(menuNode),
+            onEdit: () => openNodeEditor(menuNode),
             runnable: menuNodeRunnable,
             presetable: menuNodeRunnable,
             collapsible: nodeMenu.collapsible,
