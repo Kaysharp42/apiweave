@@ -122,22 +122,16 @@ export function ResponseTimeCheckDialog({ operation, workspaceId, onClose }: Res
         {lines === null ? (
           <>
             <div>
-              <div className="flex items-end gap-2">
-                <Input
-                  label={`Fail the run when ${call} takes longer than`}
-                  type="number" min={1} max={600000} step={1} value={limit}
-                  aria-invalid={numberError !== null || undefined}
-                  onChange={(event) => {
-                    setLimit(event.target.value);
-                    setNumberError(null);
-                  }}
-                />
-                <span aria-hidden="true" className="flex h-8 shrink-0 items-center text-body text-text-secondary">ms</span>
-              </div>
-              {numberError !== null && <p className="pt-1.5 text-xs text-status-error">{numberError}</p>}
-              <p className="pt-1.5 text-xs text-text-secondary">
-                Usually {formatRunDuration(snapshot.pace.usualMs)}. Recently {formatRunDuration(snapshot.pace.recentMs)}.
-              </p>
+              <Input
+                label={`Fail the run when ${call} takes longer than (ms)`}
+                type="number" min={1} max={600000} step={1} value={limit}
+                {...(numberError !== null ? { error: numberError } : {})}
+                helperText={`Usually ${formatRunDuration(snapshot.pace.usualMs)}. Recently ${formatRunDuration(snapshot.pace.recentMs)}.`}
+                onChange={(event) => {
+                  setLimit(event.target.value);
+                  setNumberError(null);
+                }}
+              />
             </div>
             <div>
               <p className="mb-2 text-body text-text-primary">The check is added after this request in:</p>

@@ -903,8 +903,8 @@ test.describe("Home", () => {
   test("adds a response-time check from a slower API call and returns focus", async ({ page }) => {
     await openOperations(page, "light");
     const table = page.getByRole("region", { name: "Response times by API call" });
-    await expect(table.getByRole("button", { name: "Add a response-time check for GET /users/{id}", exact: true })).toHaveCount(0);
-    const opener = table.getByRole("button", { name: "Add a response-time check for POST /orders", exact: true });
+    await expect(table.getByRole("button", { name: "Add a check on the response time of GET /users/{id}", exact: true })).toHaveCount(0);
+    const opener = table.getByRole("button", { name: "Add a check on the response time of POST /orders", exact: true });
     await expect(opener).toBeVisible();
 
     await page.evaluate(() => {
@@ -923,7 +923,7 @@ test.describe("Home", () => {
     await opener.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Add a response-time check" })).toBeVisible();
-    await expect(dialog.getByLabel("Fail the run when POST /orders takes longer than")).toHaveValue("550");
+    await expect(dialog.getByLabel("Fail the run when POST /orders takes longer than (ms)")).toHaveValue("550");
     await expect(dialog.getByRole("checkbox", { name: "Create order" })).toBeChecked();
     await dialog.getByRole("button", { name: "Add check", exact: true }).click();
     await expect(dialog.getByRole("status")).toHaveText("Create order: check added.");

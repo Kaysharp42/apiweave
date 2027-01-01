@@ -105,15 +105,12 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
                   <TruncatedText className="min-w-0 leading-snug">{slower}</TruncatedText>
                 </span>
                 {operation.pace.slower && operation.pace.usualMs !== null && (
-                  // The short visible label is painted by CSS so the longer accessible name does not fail the label-in-name check.
                   <button
                     type="button"
-                    data-label="Add a check"
-                    aria-label={`Add a response-time check for ${operation.method} ${operation.path}`}
                     onClick={() => onAddCheck(operation)}
-                    className="rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 before:content-[attr(data-label)] hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                    className="rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
                   >
-                    <span className="sr-only">Add a check</span>
+                    Add a check<span className="sr-only">{` on the response time of ${operation.method} ${operation.path}`}</span>
                   </button>
                 )}
               </span>

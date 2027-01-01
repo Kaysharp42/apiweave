@@ -83,7 +83,7 @@ describe("ResponseTimeCheckDialog", () => {
     renderDialog();
 
     expect(
-      screen.getByLabelText("Fail the run when POST /orders takes longer than"),
+      screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
     ).toHaveValue(550);
     expect(
       screen.getByText("Usually 420ms. Recently 910ms."),
@@ -121,7 +121,7 @@ describe("ResponseTimeCheckDialog", () => {
   it("sends nothing for a wrong number or no ticked workflow", () => {
     renderDialog();
     fireEvent.change(
-      screen.getByLabelText("Fail the run when POST /orders takes longer than"),
+      screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
       {
         target: { value: "550.5" },
       },
@@ -139,7 +139,7 @@ describe("ResponseTimeCheckDialog", () => {
     expect(addResponseTimeCheck).not.toHaveBeenCalled();
 
     fireEvent.change(
-      screen.getByLabelText("Fail the run when POST /orders takes longer than"),
+      screen.getByLabelText("Fail the run when POST /orders takes longer than (ms)"),
       {
         target: { value: "600000" },
       },
