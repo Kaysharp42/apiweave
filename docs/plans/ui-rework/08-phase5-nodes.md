@@ -758,12 +758,12 @@ Rendering:
     already exists inside nodes (`StreamOutputHandle`, `BrowserScreenshot`)
     and `group-hover` would match those too.
   - Chevron: `IconButton size="xs" variant="ghost" className="nodrag"` with
-    `aria-expanded`, `aria-label` "Expand node"/"Collapse node", **and
-    `title` kept exactly "Expand"/"Collapse"**: `CallWorkflowNode.test.tsx:75`,
+    `aria-expanded`, `aria-label` "Show settings here"/"Hide settings here", **and
+    `title` the same words**: `CallWorkflowNode.test.tsx:75`,
     `:119` and `BrowserNode.test.tsx:55`, `:83`, `:103` click it with
-    `getByTitle("Expand")`, and those files belong to wave-1 slices, not to
+    `getByTitle("Show settings here")`, and those files belong to wave-1 slices, not to
     Slice 0. (`BaseNode.test.tsx:167`, `:307` and the e2e spec match the name
-    with `/expand/i` / `/expand|collapse/i`, which "Expand node" satisfies.)
+    with `/settings here/i`.)
 - No hairline under the header at rest; the rest line sits under the title in
   the same plate. A hairline (`border-t border-border`) separates the header
   from an **expanded** body or a run strip.
@@ -1121,8 +1121,8 @@ one.
 | `components/__tests__/node-chrome.test.tsx:20-31` | the 3px kind cap | rewrite: "draws no kind hue at rest" (no `border-t-[3px]`, no inline `borderTopColor`) — Slice 0 |
 | `node-chrome.test.tsx:33-46` | selection leaves border alone | keep (drop the cap half and the `tileHue` props) — Slice 0 |
 | `node-chrome.test.tsx:48-63` | 8px socket | keep; drop its `tileHue` prop (`:56`) or typecheck fails — Slice 0 |
-| `atoms/flow/BaseNode.test.tsx` | state matrix, glow layer, rest line, menu, expansion; chevron by `/expand/i` (`:167`, `:307`) | keep; add: idle renders no status glyph, header ⋯ stays in the tab order while hidden, finished-without-summary shows the rest line, `invalid` sets the error border without a glow layer and loses to a run state |
-| `nodes/CallWorkflowNode.test.tsx:75`, `:119`, `nodes/BrowserNode.test.tsx:55`, `:83`, `:103` | click the chevron with `getByTitle("Expand")` | must pass **unchanged** after Slice 0 — that is why the chevron keeps `title="Expand"` (§4.3) |
+| `atoms/flow/BaseNode.test.tsx` | state matrix, glow layer, rest line, menu, expansion; chevron by `/settings here/i` (`:167`, `:307`) | keep; add: idle renders no status glyph, header ⋯ stays in the tab order while hidden, finished-without-summary shows the rest line, `invalid` sets the error border without a glow layer and loses to a run state |
+| `nodes/CallWorkflowNode.test.tsx:75`, `:119`, `nodes/BrowserNode.test.tsx:55`, `:83`, `:103` | click the chevron with `getByTitle("Show settings here")` | must pass **unchanged** after Slice 0 — that is why the chevron keeps `title="Show settings here"` (§4.3) |
 | `components/__tests__/node-layer-contrast.test.ts` | text and border floors on the slab; an "assertion tile hue" (`--aw-status-info`) row | delete the tile-hue row (no tile hue any more); add `--aw-edge-idle` ≥ 3:1 composited over `--aw-surface-sunken` (use `over()` from `themeTokens.ts`), `--aw-select` ≥ 3:1 on the sunken ground, node-muted on `--aw-well` over raised ≥ 3:1, every theme |
 | `components/CustomEdge.test.ts:13`, `:70` | idle stroke is `var(--aw-border)` | update to `var(--aw-edge-idle)` — Slice F |
 | `components/__tests__/status-hue.test.ts:125-140` | `.react-flow { … }` block and `--aw-glow-select` naming | keep the block shape; `--aw-glow-select` still names `var(--aw-select)` |

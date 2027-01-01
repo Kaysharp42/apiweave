@@ -640,7 +640,7 @@ describe("BaseNode", () => {
         body
       </BaseNode>,
     );
-    const button = screen.getByRole("button", { name: /expand/i });
+    const button = screen.getByRole("button", { name: "Show settings here" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
@@ -651,7 +651,7 @@ describe("BaseNode", () => {
     // No title → no h3, no collapse button
     expect(container.querySelector("h3")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /expand|collapse/i }),
+      screen.queryByRole("button", { name: /settings here/i }),
     ).toBeNull();
   });
 });

@@ -63,7 +63,7 @@ test.describe("Edit on a step", () => {
     await page.keyboard.press("Space");
     await expect(node).toHaveClass(/selected/);
 
-    await node.getByRole("button", { name: /expand/i }).click();
+    await node.getByRole("button", { name: "Show settings here" }).click();
     const field = node.getByLabel("Request URL");
     await field.waitFor({ state: "visible" });
     await field.focus();

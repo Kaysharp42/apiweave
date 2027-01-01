@@ -264,7 +264,7 @@ A project run started by a schedule says **Schedule** or **Project run · schedu
 
 1. Run a workflow whose Assertion node checks `status equals 200` against an endpoint that now answers 500. The run fails at the assertion, and the rest of that branch does not run.
 2. Open the **Runs** tab from the toolbar. The failed run is the first row. Select it; its results load onto the canvas and the run view opens.
-3. Find the Assertion node on the canvas and click its **Expand node** chevron. Each rule shows **Passed**, **Failed** or **Skipped**; the failed row carries its message, path, operator and expected value, as the run saw them.
+3. Find the Assertion node on the canvas and click its **Show settings here** chevron. Each rule shows **Passed**, **Failed** or **Skipped**; the failed row carries its message, path, operator and expected value, as the run saw them.
 4. Fix the cause. If the endpoint was changed, correct the expected value; if the request was wrong, fix the request.
 5. Open **Run options** beside **Run** and choose **Rerun failed branches**. The rerun keeps the earlier steps' results, runs the assertion and what follows, and appears at the top of the list marked **Rerun of** the failed run.
 

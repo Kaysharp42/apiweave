@@ -368,8 +368,8 @@ export function BaseNode({
                     variant="ghost"
                     className="nodrag"
                     aria-expanded={isExpanded}
-                    aria-label={isExpanded ? "Collapse node" : "Expand node"}
-                    title={isExpanded ? "Collapse" : "Expand"}
+                    aria-label={isExpanded ? "Hide settings here" : "Show settings here"}
+                    title={isExpanded ? "Hide settings here" : "Show settings here"}
                     onClick={() => setIsExpanded(!isExpanded)}
                   >
                     {isExpanded ? (
