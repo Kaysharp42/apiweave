@@ -558,6 +558,9 @@ function WorkflowCanvas({
   // reach this canvas's graph. Every mounted canvas subscribes; the one that
   // owns the node renders it.
   const nodeMenu = useCanvasStore((state) => state.nodeMenu);
+  const revealExpandedNodeId = useCanvasStore(
+    (state) => state.revealExpandedNodeId,
+  );
   const menuNodeExpanded = useCanvasStore(
     (state) =>
       state.nodeMenu !== null &&
@@ -1282,6 +1285,30 @@ function WorkflowCanvas({
     [reveal, setNodes, suspendFollow],
   );
   showStepRef.current = selectAndFrame;
+
+  // A step opened by its arrow may have grown past the viewport; bring it
+  // back with Show's framing only when part of it is clipped. Measuring waits
+  // one frame so ReactFlow has re-measured the taller node.
+  useEffect(() => {
+    if (revealExpandedNodeId === null) return;
+    const frame = requestAnimationFrame(() => {
+      useCanvasStore.getState().setRevealExpandedNode(null);
+      const node = document.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${revealExpandedNodeId}"]`,
+      );
+      const canvas = canvasRef.current;
+      if (!node || !canvas) return;
+      const rect = node.getBoundingClientRect();
+      const view = canvas.getBoundingClientRect();
+      const clipped =
+        rect.left < view.left ||
+        rect.right > view.right ||
+        rect.top < view.top ||
+        rect.bottom > view.bottom;
+      if (clipped) showStepRef.current(revealExpandedNodeId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealExpandedNodeId]);
 
   const frameActions = useMemo(
     () => ({

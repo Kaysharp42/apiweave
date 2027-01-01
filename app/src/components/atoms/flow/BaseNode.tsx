@@ -370,7 +370,13 @@ export function BaseNode({
                     aria-expanded={isExpanded}
                     aria-label={isExpanded ? "Hide settings here" : "Show settings here"}
                     title={isExpanded ? "Hide settings here" : "Show settings here"}
-                    onClick={() => setIsExpanded(!isExpanded)}
+                    onClick={() => {
+                      const next = !isExpanded;
+                      setIsExpanded(next);
+                      if (next && nodeId) {
+                        useCanvasStore.getState().setRevealExpandedNode(nodeId);
+                      }
+                    }}
                   >
                     {isExpanded ? (
                       <ChevronUp className="w-4 h-4" />

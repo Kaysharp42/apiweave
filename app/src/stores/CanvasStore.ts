@@ -34,6 +34,7 @@ const useCanvasStore = create<CanvasState>()((set) => ({
   pendingFocus: null,
   nodeMenu: null,
   expandedNodeIds: new Set<string>(),
+  revealExpandedNodeId: null,
 
   openNodeMenu: (request) => set({ nodeMenu: request }),
 
@@ -50,8 +51,14 @@ const useCanvasStore = create<CanvasState>()((set) => ({
       return { expandedNodeIds: next };
     }),
 
+  setRevealExpandedNode: (nodeId) => set({ revealExpandedNodeId: nodeId }),
+
   resetCanvasNodeUi: () =>
-    set({ nodeMenu: null, expandedNodeIds: new Set<string>() }),
+    set({
+      nodeMenu: null,
+      expandedNodeIds: new Set<string>(),
+      revealExpandedNodeId: null,
+    }),
 
   duplicateNode: (nodeId: string) => {
     const action = {

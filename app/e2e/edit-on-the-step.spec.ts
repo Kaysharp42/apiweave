@@ -54,6 +54,44 @@ test.describe("Edit on a step", () => {
     await expect(node).toBeFocused();
   });
 
+  test("at 1024 x 700 the arrow brings a clipped step into view", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await openWorkflow(page);
+    // Pan the canvas until the step is near the bottom edge, then open it:
+    // its address field would sit below the window without the reveal.
+    await page.mouse.move(500, 250);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(500, 600, { steps: 6 });
+    await page.mouse.up({ button: "middle" });
+
+    const node = requestNode(page);
+    await node.getByRole("button", { name: "Show settings here" }).click();
+    const field = node.getByLabel("Request URL");
+    await expect
+      .poll(async () => {
+        const box = await field.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= 700;
+      })
+      .toBe(true);
+
+    const transform = () =>
+      page
+        .locator(".react-flow__viewport")
+        .evaluate((element) => (element as HTMLElement).style.transform);
+    const moved = await transform();
+    await node.getByRole("button", { name: "Hide settings here" }).click();
+    await node.getByRole("button", { name: "Show settings here" }).click();
+    await expect
+      .poll(async () => {
+        const box = await field.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= 700;
+      })
+      .toBe(true);
+    expect(await transform()).toBe(moved);
+  });
+
   test("Space on a focused step selects it, and Enter in a field does not open the editor", async ({
     page,
   }) => {
