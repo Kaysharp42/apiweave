@@ -134,6 +134,8 @@ export class CollectionRepository {
     if (!moveToWorkspace(this.store, "collections", collectionId, workspaceId, this.notifyChanged)) return undefined
     // Branch names belong to the workspace left behind: kept, they would hide the history in the new one.
     this.store.set("UPDATE project_runs SET branch = NULL WHERE project_id = ?", [collectionId])
+    // Its schedule's environment and what it allowed to be sent are of the old workspace too.
+    this.store.set("UPDATE project_schedules SET enabled = 0, next_at = NULL, consent_json = '[]' WHERE project_id = ?", [collectionId])
     return this.getById(collectionId)
   }
 

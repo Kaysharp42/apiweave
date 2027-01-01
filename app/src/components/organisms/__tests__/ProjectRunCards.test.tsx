@@ -13,6 +13,7 @@ function projectRun(overrides: Partial<ProjectRun> = {}): ProjectRun {
     projectId: "p-1",
     workspaceId: "ws-1",
     environmentId: "env-staging",
+    trigger: "manual",
     status: "running",
     startedAt: "2026-10-07T10:00:00.000Z",
     finishedAt: null,

@@ -76,7 +76,7 @@ export function refuseMissingInputs(
 }
 
 /** What `runs.create` takes: a run row's fields, one data row for `{{data.<column>}}`, and a rerun request. */
-export type RunCreateInput = Omit<RunCreate, "workspaceId"> & {
+export type RunCreateInput = Omit<RunCreate, "workspaceId" | "trigger"> & {
   readonly data?: Readonly<Record<string, JsonValue>>
   readonly resume?: RunResumeRequest
 }
@@ -815,7 +815,6 @@ function canonicalCreateRequest(input: RunCreateInput): string {
   return JSON.stringify({
     workflowId: input.workflowId,
     status: input.status ?? "pending",
-    trigger: input.trigger ?? "manual",
     variables: sortJsonValue(input.variables ?? {}),
     selectedEnvironmentId: input.selectedEnvironmentId ?? null,
     nodeStatuses: sortJsonValue(input.nodeStatuses ?? {}),

@@ -15,6 +15,8 @@ export const ProjectRunSchema = z
     workspaceId: z.string().min(1),
     /** Null when the project ran with no environment, or the environment was since deleted. */
     environmentId: z.string().nullable(),
+    /** `schedule`: the project's schedule started it. */
+    trigger: z.enum(["manual", "schedule"]),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
     startedAt: TimestampSchema,
     finishedAt: TimestampSchema.nullable(),

@@ -13,6 +13,7 @@ import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent"
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent"
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent"
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent"
+import type { ScheduleBridge } from "@shared/types/ScheduleBridge"
 import type { StorageBridge } from "@shared/types/StorageBridge"
 import type { UpdatesBridge } from "@shared/types/UpdateStatus"
 import type { WebInterfaceBridge } from "@shared/types/WebInterfaceBridge"
@@ -38,6 +39,8 @@ import {
   RUN_INPUTS_MISSING_CHANNEL,
   RUN_STARTED_CHANNEL,
   runProgressChannel,
+  SCHEDULE_CHANNELS,
+  SCHEDULE_OPEN_CHANNEL,
   STORAGE_CHANNELS,
   UPDATE_STATUS_CHANGED_CHANNEL,
   WEB_INTERFACE_CHANNELS,
@@ -79,6 +82,7 @@ export interface Bridges {
   readonly storage: StorageBridge
   readonly web: WebInterfaceBridge
   readonly browser: BrowserBridge
+  readonly schedule: ScheduleBridge
   readonly git: GitBridge
 }
 
@@ -198,6 +202,13 @@ export function createBridges({ call, subscribe }: BridgeTransport): Bridges {
     onRecording: on(BROWSER_RECORDING_CHANNEL),
     onFirefoxInstallStatus: on(BROWSER_INSTALL_STATUS_CHANNEL),
   }
+  const schedule: ScheduleBridge = {
+    get: forward(SCHEDULE_CHANNELS.get),
+    preview: forward(SCHEDULE_CHANNELS.preview),
+    save: forward(SCHEDULE_CHANNELS.save),
+    remove: forward(SCHEDULE_CHANNELS.remove),
+    onOpen: on(SCHEDULE_OPEN_CHANNEL),
+  }
   const git: GitBridge = {
     status: forward(GIT_CHANNELS.status),
     statusAll: forward(GIT_CHANNELS.statusAll),
@@ -252,5 +263,5 @@ export function createBridges({ call, subscribe }: BridgeTransport): Bridges {
       }),
     onEditsSettleEnded: on(GIT_EDITS_SETTLE_ENDED_CHANNEL),
   }
-  return { events, background, mcp, updates, agents, oauth, network, storage, web, browser, git }
+  return { events, background, mcp, updates, agents, oauth, network, storage, web, browser, schedule, git }
 }

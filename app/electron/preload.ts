@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld("__APIWEAVE_STORAGE__", bridges.storage)
 contextBridge.exposeInMainWorld("__APIWEAVE_WEB__", bridges.web)
 contextBridge.exposeInMainWorld("__APIWEAVE_BROWSER__", bridges.browser)
 contextBridge.exposeInMainWorld("__APIWEAVE_GIT__", bridges.git)
+contextBridge.exposeInMainWorld("__APIWEAVE_SCHEDULE__", bridges.schedule)
 
 /**
  * The one thing that cannot travel over `contextBridge`: a session's output port.

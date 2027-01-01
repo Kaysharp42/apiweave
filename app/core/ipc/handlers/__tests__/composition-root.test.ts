@@ -157,6 +157,13 @@ describe("composition root — the wiring main.ts performs", () => {
     expect(await waitForStatus(run.runId, ["completed", "failed"])).toBe("completed")
   })
 
+  it("runs.create takes no trigger: only the schedule's own start makes a run a scheduled one", async () => {
+    const ws = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const payload = { workspaceId: ws.workspaceId, workflowId: seedWorkflow(ws.workspaceId), trigger: "schedule" }
+
+    await expect(router.dispatch({ domain: "runs", action: "create", payload })).resolves.toMatchObject({ ok: false, error: { code: "validation" } })
+  })
+
   it("runs.createIterations runs the workflow once per row, in order, never storing the rows", async () => {
     const ws = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflowId = seedWorkflow(ws.workspaceId)

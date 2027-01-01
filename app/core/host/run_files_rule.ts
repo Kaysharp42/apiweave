@@ -43,7 +43,7 @@ export function hostRunFiles(runFiles: HostRunFiles | undefined, dataDir: string
     const inFolder = await folderTest(runFiles, request.workspaceId)
     // Already the files that are read, with links followed: a second look could find another.
     const files = request.files.filter((file) => inFolder?.(file) !== true)
-    return files.length === 0 || answer(() => runFiles.ask({ ...request, files }, signal, waiting), signal)
+    return files.length === 0 || (!request.unattended && answer(() => runFiles.ask({ ...request, files }, signal, waiting), signal))
   }
 }
 

@@ -58,6 +58,7 @@ import {
   GIT_EDITS_SETTLE_REPLY_CHANNEL,
   NETWORK_CHANNELS,
   RUN_INPUTS_MISSING_CHANNEL,
+  SCHEDULE_OPEN_CHANNEL,
   SCREEN_READER_ARG,
   UPDATE_STATUS_CHANGED_CHANNEL,
   WINDOW_CLOSE_ACK_CHANNEL,
@@ -89,6 +90,10 @@ import {
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin, setTrayMenu } from "./background"
 import { devProfile, enterDevProfile, isDevBuild } from "./dev_profile"
+import { notifyScheduleFailed } from "./schedule_notification"
+import type { ProjectScheduleService } from "../core/services/project_schedule_service"
+import type { ProjectRun } from "@shared/types/ProjectRun"
+import type { ScheduleOpenEvent } from "@shared/types/ScheduleOpenEvent"
 import { findLaunchNode } from "../core/mcp/connect/node_runtime"
 import { codexEntry } from "../core/agents/mcp_ask"
 import { installMcpLauncher } from "./mcp_launcher"
@@ -233,6 +238,7 @@ let agentProcesses: AgentProcessManager | null = null
 // Module scope for the same reason, and because the repositories built before
 // it already report their writes to it.
 let gitSync: GitSyncService | null = null
+let schedules: ProjectScheduleService | null = null
 // A sign-in's gh or glab waits up to 15 minutes for its code; quitting stops it.
 let gitSignIns: GitSignIns | null = null
 // Quitting closes a recording's browser, waiting briefly for the canvas to save
@@ -752,6 +758,17 @@ if (!hasSingleInstanceLock) {
       if (client.kind === "window" && client.isOpen()) mainWindow?.focus()
     }
     const hostCli = new HostCliService()
+    // The window alone is asked to open the project: a click on this computer's notification moves no browser tab.
+    const scheduledRunFailed = (projectRun: ProjectRun, projectName: string): void => {
+      const appId = isDevBuild() ? "com.kaysharp.apiweave.dev" : "com.kaysharp.apiweave"
+      notifyScheduleFailed(projectName, appId, path.join(__dirname, "icon.png"), () => {
+        const workspace = core?.workspaces.getById(projectRun.workspaceId)
+        showMainWindow()
+        if (workspace !== undefined) {
+          windowClient.send(SCHEDULE_OPEN_CHANNEL, { workspaceSlug: workspace.slug, projectId: projectRun.projectId } satisfies ScheduleOpenEvent)
+        }
+      })
+    }
     const core = createCore({
       database,
       userData,
@@ -771,6 +788,7 @@ if (!hasSingleInstanceLock) {
       allowFiles,
       certificatePaths: true,
       hostCli,
+      scheduledRunFailed,
       // Unpacked from app.asar: a worker's entry is read outside Electron's asar shim.
       gitWorkerFile: path.join(__dirname, "git-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
       agents: {
@@ -795,6 +813,7 @@ if (!hasSingleInstanceLock) {
     browserRecording = core.recordingService
     pendingLayouts = core.pendingLayouts
     gitSync = core.gitSync
+    schedules = core.schedules
 
     let verifiedFirefoxVersion = ""
     const verifyFirefox = async (): Promise<void> => {
@@ -1256,6 +1275,8 @@ if (!hasSingleInstanceLock) {
       .catch(() => false)
       .then(() => core.gitSync.start())
       .catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
+    // A hidden start, and one whose window failed to load, run schedules too. After a quit this does nothing.
+    void windowLoaded.catch(() => false).then(() => core.schedules.start())
     const hasUserDataDir =
       app.commandLine.hasSwitch("user-data-dir") ||
       process.argv.some((arg) => arg === "--user-data-dir" || arg.startsWith("--user-data-dir="))
@@ -1333,6 +1354,9 @@ function shutdownActiveScheduler(): Promise<unknown>[] {
 
 const permitQuit = createQuitCoordinator({
   shutdown: () => {
+    // First: nothing starts while the app quits.
+    schedules?.dispose()
+    schedules = null
     void mcpHost?.stop()
     mcpHost = null
     void webInterface?.stop()

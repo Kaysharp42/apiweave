@@ -13,6 +13,7 @@ import { ListRow } from "../components/molecules/ListRow";
 import { PromptDialog } from "../components/molecules/PromptDialog";
 import { RowList } from "../components/molecules/RowList";
 import { ProjectRunCards } from "../components/organisms/ProjectRunCards";
+import { ProjectScheduleCard } from "../components/organisms/ProjectScheduleCard";
 import { RunFilmDialog } from "../components/organisms/RunFilmDialog";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
@@ -339,6 +340,12 @@ export function WorkspaceProjectPage() {
               if (opened) useCanvasStore.getState().focusNode(workflowId, nodeId);
             });
           }}
+        />
+        <ProjectScheduleCard
+          workspaceId={wsId}
+          projectId={projectId ?? ""}
+          environments={projectRun.environments}
+          backgroundHref={`/${orgSlugValue}/${wsSlugValue}/settings/background`}
         />
 
         <Card

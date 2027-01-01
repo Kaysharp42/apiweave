@@ -9,6 +9,8 @@ export interface RunFilesRequest {
   readonly workflowName: string
   /** The agent that started the run, by its own name for itself. */
   readonly agent?: string
+  /** A scheduled run: nobody is there to ask, so only what an "always" answer covers is read. */
+  readonly unattended?: true
   /** Real paths, links followed. */
   readonly files: readonly string[]
   /** The hosts they go to, as `scheme://host:port`. One that is only known while the workflow runs stands as written, and is asked about again then. */
@@ -39,6 +41,7 @@ export class RunFilePermissions {
   async allow(request: RunFilesRequest, signal: AbortSignal): Promise<boolean> {
     const open = this.unanswered(request)
     if (open === undefined) return true
+    if (request.unattended) return false
     const group = request.startedTogether
     const key = JSON.stringify([group, open.files, open.destinations])
     let answer = this.answers.get(key)

@@ -39,6 +39,7 @@ export const CALLS = [
   "git:statusAll", "git:switchBranch", "git:syncNow", "git:track", "git:untrack", "git:untrackLoss", "git:updateFromBase",
   "network:get", "network:save",
   "oauth:authorize", "oauth:clear", "oauth:status",
+  "schedule:get", "schedule:preview", "schedule:remove", "schedule:save",
   "storage:compact", "storage:getSettings", "storage:preview", "storage:purge", "storage:saveSettings", "storage:usage",
 ]
 

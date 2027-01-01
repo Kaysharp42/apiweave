@@ -25,13 +25,17 @@ export class ProjectRunService {
    */
   async start(workspaceId: string, projectId: string, environmentId: string | null, agent?: string): Promise<ProjectRun> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    if (this.inputs !== undefined) {
-      const inputs = this.inputs
-      const { name, items } = this.runner.planFor(workspaceId, projectId)
-      const checks = await Promise.all(items.map((item) => inputs.check(workspaceId, item.workflowId, environmentId)))
-      refuseMissingInputs(inputs, { kind: "project", name }, checks, agent)
-    }
+    await this.assertInputs(workspaceId, projectId, environmentId, agent)
     return this.runner.start({ workspaceId, projectId, environmentId, ...(agent !== undefined ? { agent } : {}) }).projectRun
+  }
+
+  /** Throws when any workflow a run of the project would run lacks a value it reads. */
+  async assertInputs(workspaceId: string, projectId: string, environmentId: string | null, agent?: string): Promise<void> {
+    const inputs = this.inputs
+    if (inputs === undefined) return
+    const { name, items } = this.runner.planFor(workspaceId, projectId)
+    const checks = await Promise.all(items.map((item) => inputs.check(workspaceId, item.workflowId, environmentId)))
+    refuseMissingInputs(inputs, { kind: "project", name }, checks, agent)
   }
 
   /** Asks a live project run to stop and returns its record; the cancelled state follows once its current workflow run stops. */
