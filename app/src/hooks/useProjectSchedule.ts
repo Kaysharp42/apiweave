@@ -54,6 +54,12 @@ export function useProjectSchedule(workspaceId: string, projectId: string) {
     };
   }, [workspaceId, projectId, reload]);
 
+  useEffect(() => {
+    if (current?.enabled !== true) return;
+    const reading = setInterval(() => void reload(), 30_000);
+    return () => clearInterval(reading);
+  }, [current?.enabled, reload]);
+
   const save = useCallback(
     async (input: ScheduleSave): Promise<ProjectSchedule> => {
       const saved = await schedule.save({ workspaceId, projectId, ...input });

@@ -1,5 +1,5 @@
 import "../../__tests__/setup";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,17 +44,28 @@ function installBridge() {
   vi.stubGlobal("__APIWEAVE_DESKTOP__", { getBackground });
 }
 
-function renderCard(environments: readonly ScopedEnvironment[] = [environment]) {
-  return render(
+function card(
+  environments: readonly ScopedEnvironment[] = [environment],
+  environmentsLoaded = true,
+) {
+  return (
     <MemoryRouter>
       <ProjectScheduleCard
         workspaceId="ws-1"
         projectId="p-1"
         environments={environments}
+        environmentsLoaded={environmentsLoaded}
         backgroundHref="/personal/ws/settings/background"
       />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+function renderCard(
+  environments: readonly ScopedEnvironment[] = [environment],
+  environmentsLoaded = true,
+) {
+  return render(card(environments, environmentsLoaded));
 }
 
 beforeEach(() => {
@@ -75,13 +86,26 @@ afterEach(() => {
 });
 
 describe("ProjectScheduleCard", () => {
-  it("shows the empty state and the tray sentence with its link while the tray is off", async () => {
+  it("shows the empty state without the tray sentence", async () => {
     getBackground.mockResolvedValue({ closeToTray: false, openAtLogin: false });
     renderCard();
 
     expect(await screen.findByText("This project runs only when you start it.")).toBeInTheDocument();
+    await waitFor(() => expect(getBackground).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByRole("button", { name: "Schedule…" })).toBeInTheDocument();
-    expect(await screen.findByText("Runs only while APIWeave is open.")).toBeInTheDocument();
+    expect(screen.queryByText(/Runs only while APIWeave is open/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Keep it in the tray" })).not.toBeInTheDocument();
+  });
+
+  it("shows the tray sentence with its link while the tray is off", async () => {
+    getSchedule.mockResolvedValue(schedule());
+    getBackground.mockResolvedValue({ closeToTray: false, openAtLogin: false });
+    renderCard();
+    await screen.findByText("Every weekday at 08:00 · Staging");
+    expect(await screen.findByText(/Runs only while APIWeave is open\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Keep it in the tray" })).toHaveAttribute(
       "href",
       "/personal/ws/settings/background",
@@ -89,9 +113,11 @@ describe("ProjectScheduleCard", () => {
   });
 
   it("shows the sentence without a link where getBackground is absent", async () => {
+    getSchedule.mockResolvedValue(schedule());
     vi.stubGlobal("__APIWEAVE_DESKTOP__", undefined);
     renderCard();
-    expect(await screen.findByText("Runs only while APIWeave is open.")).toBeInTheDocument();
+    await screen.findByText("Every weekday at 08:00 · Staging");
+    expect(await screen.findByText(/Runs only while APIWeave is open\./)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Keep it in the tray" })).not.toBeInTheDocument();
   });
 
@@ -109,11 +135,11 @@ describe("ProjectScheduleCard", () => {
     expect(screen.queryByText("Runs only while APIWeave is open.")).not.toBeInTheDocument();
   });
 
-  it("shows Off for an off schedule", async () => {
+  it("shows Off for an off schedule and calls the switch On", async () => {
     getSchedule.mockResolvedValue(schedule({ enabled: false, nextAt: null }));
     renderCard();
     expect(await screen.findByText("Off", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Off" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "On" })).not.toBeChecked();
   });
 
   it.each<[string, ProjectSchedule["missed"], string]>([
@@ -134,13 +160,23 @@ describe("ProjectScheduleCard", () => {
     expect(screen.getByText("Every weekday at 08:00")).toBeInTheDocument();
   });
 
+  it("does not warn about a missing environment until the workspace's environments are loaded", async () => {
+    getSchedule.mockResolvedValue(schedule({ environmentId: "env-gone" }));
+    const { rerender } = renderCard([], false);
+    expect(await screen.findByText("Every weekday at 08:00")).toBeInTheDocument();
+    expect(screen.queryByText("Its environment was deleted. Choose another one.")).not.toBeInTheDocument();
+
+    rerender(card([], true));
+    expect(await screen.findByText("Its environment was deleted. Choose another one.")).toBeInTheDocument();
+  });
+
   it("switching on asks to open the dialog and sends nothing", async () => {
     getSchedule.mockResolvedValue(schedule({ enabled: false, nextAt: null }));
     const user = userEvent.setup();
     renderCard();
     await screen.findByText("Off", { selector: "p" });
 
-    await user.click(screen.getByRole("switch", { name: "Off" }));
+    await user.click(screen.getByRole("switch", { name: "On" }));
     expect(saveSchedule).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Change…" })).toHaveAttribute("aria-expanded", "true");
   });

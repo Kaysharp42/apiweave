@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
 import type { ProjectScheduleSave } from "@shared/types/ProjectScheduleSave";
@@ -59,6 +59,10 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue(undefined);
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("useProjectSchedule", () => {
   it("stays unloaded without the desktop bridge", async () => {
     mocks.isAvailable.mockReturnValue(false);
@@ -102,6 +106,48 @@ describe("useProjectSchedule", () => {
       window.dispatchEvent(new Event("focus"));
     });
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(calls + 2));
+  });
+
+  it("reads again every 30 seconds while enabled, and stops after unmount", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    mocks.get.mockResolvedValue(schedule({ enabled: true }));
+    const { result, unmount } = renderHook(() => useProjectSchedule("ws-1", "p-1"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.loaded).toBe(true);
+    const calls = mocks.get.mock.calls.length;
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.get).toHaveBeenCalledTimes(calls + 1);
+
+    unmount();
+    vi.advanceTimersByTime(30_000);
+    await Promise.resolve();
+    expect(mocks.get).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("does not read every 30 seconds while the schedule is off", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    mocks.get.mockResolvedValue(schedule({ enabled: false, nextAt: null }));
+    const { result } = renderHook(() => useProjectSchedule("ws-1", "p-1"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.loaded).toBe(true);
+    const calls = mocks.get.mock.calls.length;
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await Promise.resolve();
+    });
+    expect(mocks.get).toHaveBeenCalledTimes(calls);
   });
 
   it("saves for the current project and updates what is shown", async () => {

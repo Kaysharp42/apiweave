@@ -17,6 +17,7 @@ interface ProjectScheduleCardProps {
   readonly workspaceId: string;
   readonly projectId: string;
   readonly environments: readonly ScopedEnvironment[];
+  readonly environmentsLoaded: boolean;
   readonly backgroundHref: string;
 }
 
@@ -29,6 +30,7 @@ export function ProjectScheduleCard({
   workspaceId,
   projectId,
   environments,
+  environmentsLoaded,
   backgroundHref,
 }: ProjectScheduleCardProps) {
   const { schedule, loaded, save, remove } = useProjectSchedule(workspaceId, projectId);
@@ -109,17 +111,17 @@ export function ProjectScheduleCard({
               Schedule…
             </Button>
           </div>
-          {trayLine}
         </div>
       </Card>
     );
   }
 
-  const environmentName =
-    schedule.environmentId === null
+  const environmentName = !environmentsLoaded
+    ? null
+    : schedule.environmentId === null
       ? "No environment"
       : (environments.find((environment) => environment.environmentId === schedule.environmentId)?.name ?? null);
-  const environmentGone = schedule.environmentId !== null && environmentName === null;
+  const environmentGone = environmentsLoaded && schedule.environmentId !== null && environmentName === null;
   const timing =
     environmentName === null
       ? timingText(schedule.timing)
@@ -138,7 +140,7 @@ export function ProjectScheduleCard({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Toggle
-              label={schedule.enabled ? "On" : "Off"}
+              label="On"
               checked={schedule.enabled}
               onChange={(event) => {
                 if (event.target.checked) setDialogOpen(true);

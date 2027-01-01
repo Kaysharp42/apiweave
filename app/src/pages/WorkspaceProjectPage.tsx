@@ -23,6 +23,7 @@ import { NO_ENVIRONMENT, useProjectRun } from "../hooks/useProjectRun";
 import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
+import useEnvironmentStore from "../stores/EnvironmentStore";
 import { useShowWorkflow } from "../hooks/useShowWorkflow";
 import { toast } from "sonner";
 import useCanvasStore from "../stores/CanvasStore";
@@ -69,6 +70,9 @@ export function WorkspaceProjectPage() {
   const wsId = currentWorkspace?.workspaceId ?? "";
 
   const projectRun = useProjectRun(wsId, projectId ?? "");
+  const environmentsLoaded = useEnvironmentStore(
+    (state) => state.loadedWorkspaceId === wsId,
+  );
   const openWorkflow = useOpenWorkflowRun(wsId);
   const [watchedRunId, setWatchedRunId] = useState<string | null>(null);
 
@@ -345,6 +349,7 @@ export function WorkspaceProjectPage() {
           workspaceId={wsId}
           projectId={projectId ?? ""}
           environments={projectRun.environments}
+          environmentsLoaded={environmentsLoaded}
           backgroundHref={`/${orgSlugValue}/${wsSlugValue}/settings/background`}
         />
 
