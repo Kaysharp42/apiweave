@@ -2487,6 +2487,8 @@ export class WorkflowExecutor {
       })
     }
     const { call, extractors, expectedStatus } = prepared
+    // As for a single call: a run held to some hosts reaches no other.
+    this.deps.http.assertHostAllowed(call.target)
     const config = node.config ?? {}
     return {
       adapter: new GrpcStreamAdapter({

@@ -11,10 +11,10 @@ afterEach(async () => {
   server = undefined
 })
 
-function executor(): WorkflowExecutor {
+function executor(http = new SafeHttp()): WorkflowExecutor {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
-  return new WorkflowExecutor({ clock, rng, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng) })
+  return new WorkflowExecutor({ clock, rng, http, functions: new DynamicFunctions(clock, rng) })
 }
 
 /** A server-streaming call whose Ready and Complete outputs each lead to their own end node. */
@@ -68,6 +68,13 @@ describe("WorkflowExecutor — gRPC server streaming", () => {
     expect(result.response.trailers["x-trailer"]).toBe("done")
     expect(output.nodeStatuses["ready-end"]).toBe("passed")
     expect(output.nodeStatuses["complete-end"]).toBe("passed")
+  })
+
+  it("calls no host outside those the run was allowed to reach", async () => {
+    server = await startGrpcServer()
+    const restricted = new SafeHttp().restrictedTo(["api.example.com:50051"])
+    const output = await executor(restricted).executeWorkflow(workflow({ target: server.target }))
+    expect(resultOf(output).error).toMatch(/not among the hosts this run was allowed to reach/)
   })
 
   it("closes the call on a finish rule and keeps the terminal message", async () => {
