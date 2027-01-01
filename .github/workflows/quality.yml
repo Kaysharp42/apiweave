@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,7 +211,7 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
       - name: Run desktop renderer E2E
-        run: npm run qa:ui -- --shard="$SHARD/2"
+        run: npm run qa:ui -- --shard="$SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
 
@@ -227,7 +227,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -249,7 +249,7 @@ jobs:
         run: |
           mapfile -t files < <(grep -rlE 'findTestBrowser|APIWEAVE_TEST_BROWSER' core --include='*.test.ts')
           test "${#files[@]}" -gt 0
-          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 --shard="$SHARD/3" "${files[@]}"
+          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 --shard="$SHARD/4" "${files[@]}"
 
   # Branch protection requires "quality". It always runs, because a skipped job
   # would count as passing.
