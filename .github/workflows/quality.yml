@@ -48,7 +48,34 @@ jobs:
         with:
           args: -color
 
+  # Each shard runs its own third of the test files, so together they run every one.
   tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test -- --shard="$SHARD/3"
+        env:
+          APIWEAVE_TEST_BROWSER: chrome
+          SHARD: ${{ matrix.shard }}
+
+  # Everything that is not a test suite: types, lint, the command line as users
+  # run it, and the built interface on a Node.js host.
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -62,10 +89,6 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Run tests
-        run: npm test
-        env:
-          APIWEAVE_TEST_BROWSER: chrome
       - name: Audit type organization
         run: npm run audit:types
       - name: Type check
@@ -98,7 +121,7 @@ jobs:
           grep -q 'name="Billing: List invoices"' "$RUNNER_TEMP/apiweave-repo-junit.xml"
           grep -q 'name="Shop API: Health check"' "$RUNNER_TEMP/apiweave-repo-junit.xml"
           # Browser steps on the runner's preinstalled Google Chrome: the
-          # Playwright browser is installed only in the renderer job, so this proves
+          # Playwright browser is installed only after this step, so this proves
           # a browser workflow needs no browser install on GitHub's Ubuntu image.
           # Once passing, then once failing, which must leave the failed step's
           # screenshot and ARIA snapshot behind and never leak the password.
@@ -134,6 +157,13 @@ jobs:
           prefix="$RUNNER_TEMP/apiweave-cli"
           npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
           node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Build
+        run: npm run build:renderer
+      # The built interface, served by a host on Node.js alone.
+      - name: Run the interface against a Node.js host
+        run: npm run qa:host
       # The lowest Node.js the CLI declares. Both ways to trust a CA of one's own
       # need a function that came with it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -163,6 +193,10 @@ jobs:
   renderer:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,12 +211,9 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
       - name: Run desktop renderer E2E
-        run: npm run qa:ui
-      - name: Build
-        run: npm run build:renderer
-      # The built interface, served by a host on Node.js alone.
-      - name: Run the interface against a Node.js host
-        run: npm run qa:host
+        run: npm run qa:ui -- --shard="$SHARD/3"
+        env:
+          SHARD: ${{ matrix.shard }}
 
   # The browser suites in Firefox, on the same runner type and in parallel
   # with the tests job (which runs the browser tests on the runner's installed
@@ -193,6 +224,10 @@ jobs:
   browser-firefox:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -210,15 +245,16 @@ jobs:
         env:
           APIWEAVE_TEST_BROWSER: firefox
           APIWEAVE_TEST_HEADED: "1"
+          SHARD: ${{ matrix.shard }}
         run: |
           mapfile -t files < <(grep -rlE 'findTestBrowser|APIWEAVE_TEST_BROWSER' core --include='*.test.ts')
           test "${#files[@]}" -gt 0
-          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 "${files[@]}"
+          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 --shard="$SHARD/4" "${files[@]}"
 
   # Branch protection requires "quality". It always runs, because a skipped job
   # would count as passing.
   quality:
-    needs: [workflows, tests, renderer, browser-firefox]
+    needs: [workflows, tests, checks, renderer, browser-firefox]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -229,8 +265,8 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "workflows, tests, renderer, browser-firefox: $RESULTS"
-          test "$RESULTS" = "success success success success"
+          echo "workflows, tests, checks, renderer, browser-firefox: $RESULTS"
+          test "$RESULTS" = "success success success success success"
 
   # A workspace bound to a git account pushes with a credential handed to one
   # git process through a `!` credential helper, and Git for Windows runs those
