@@ -9,6 +9,7 @@ function mark(runId: string, status: RunOverviewMark["status"], workflowRev: num
     runId,
     projectRunId: null,
     status,
+    trigger: "manual",
     at: "2026-12-16T09:00:00.000Z",
     durationMs: 100,
     environmentId: null,

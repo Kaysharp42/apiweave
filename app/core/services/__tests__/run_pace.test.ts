@@ -30,6 +30,7 @@ function mark(status: RunOverviewMark["status"], at: string, extra: Partial<RunO
     runId: status === "skipped" ? null : `run-${at}`,
     projectRunId: null,
     status,
+    trigger: "manual",
     at,
     durationMs: status === "skipped" ? null : 100,
     environmentId: "staging",

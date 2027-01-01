@@ -15,6 +15,7 @@ function mark(overrides: Partial<RunOverviewMark> = {}): RunOverviewMark {
     runId: "run-1",
     projectRunId: null,
     status: "running",
+    trigger: "manual",
     at: "2026-12-15T10:00:00.000Z",
     durationMs: null,
     environmentId: "env-1",

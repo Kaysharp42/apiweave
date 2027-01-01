@@ -15,6 +15,7 @@ function mark(status: RunOverviewMark["status"], at = "2026-12-15T10:00:00.000Z"
     runId: status === "skipped" ? null : `run-${at}`,
     projectRunId: null,
     status,
+    trigger: "manual",
     at,
     durationMs: 100,
     environmentId: null,

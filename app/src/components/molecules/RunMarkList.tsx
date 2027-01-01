@@ -94,7 +94,7 @@ export function RunMarkList({
                 {formatRunClock(mark.at)}
               </span>
               <RunStatusGlyph status={mark.status} />
-              <TruncatedText className="text-text-secondary">{startedByLabel(mark.startedBy) ?? "—"}</TruncatedText>
+              <TruncatedText className="text-text-secondary">{startedByLabel(mark.startedBy, mark.trigger) ?? "—"}</TruncatedText>
               <span className={`${WIDE_ONLY} min-w-0`}>
                 <TruncatedText className="block text-text-muted">{environmentName(mark.environmentId) ?? "No environment"}</TruncatedText>
               </span>

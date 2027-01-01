@@ -77,6 +77,7 @@ function mark(status: RunOverviewMark["status"], runId: string | null, at: strin
     runId,
     projectRunId: null,
     status,
+    trigger: "manual",
     at,
     durationMs: 1200,
     environmentId: "env-staging",
@@ -274,6 +275,27 @@ describe("HomePage", () => {
     await user.keyboard("o");
     await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
     expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" });
+  });
+
+  it("says Project run · schedule where Home names who started a scheduled project run", async () => {
+    const withSchedule = overview();
+    withSchedule.groups[0]!.workflows[0]!.marks[0] = mark(
+      "completed",
+      "run-1",
+      "2026-12-15T09:40:00.000Z",
+      { trigger: "schedule", startedBy: { kind: "project", projectRunId: "pr-1" } },
+    );
+    apiMock.runs.overview.mockResolvedValue(withSchedule);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+
+    const rows = within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button");
+    expect(rows[1]).toHaveTextContent("Project run · schedule");
+    await user.click(rows[1]!);
+    expect(screen.getByRole("region", { name: /^Run at / })).toHaveTextContent(
+      "Project run · schedule",
+    );
   });
 
   it("moves the chart's chosen run with ←/→ and Home/End, updating the list and opened run", async () => {

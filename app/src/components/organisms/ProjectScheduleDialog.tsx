@@ -54,6 +54,7 @@ function parseTime(value: string): { hour: number; minute: number } | null {
 }
 
 /** The fields of a project schedule, the secrets it would send, and Save as the consent. */
+// fallow-ignore-next-line complexity -- the dialog is one coordinator for the form fields, the preview read and its race, save refusal and the shown list; its pure rules live in the helpers above.
 export function ProjectScheduleDialog({
   workspaceId, projectId, projectName, environments, defaultEnvironmentId, schedule,
   enabled, trayOff, onSave, onSaved, onClose,

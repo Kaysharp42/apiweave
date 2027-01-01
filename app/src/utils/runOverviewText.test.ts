@@ -5,6 +5,7 @@ import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import {
+  describeRunMark,
   describeRunOverview,
   formatRunClock,
   groupStatus,
@@ -26,6 +27,7 @@ function mark(status: RunOverviewMark["status"], at = "2026-12-15T10:00:00.000Z"
     runId: status === "skipped" ? null : `run-${at}`,
     projectRunId: null,
     status,
+    trigger: "manual",
     at,
     durationMs: 100,
     environmentId: null,
@@ -240,12 +242,23 @@ describe("row text", () => {
     expect(needsAttention(group([withPace(workflow("A", [mark("failed")]), { slower: true })]))).toBe(true);
   });
 
-  it("names who started a run", () => {
+  it("names who started a run, and Schedule for a scheduled one", () => {
     expect(startedByLabel({ kind: "user" })).toBe("You");
     expect(startedByLabel({ kind: "agent", name: "claude-code" })).toBe("claude-code");
     expect(startedByLabel({ kind: "project", projectRunId: "pr", agent: "codex" })).toBe("Project run · codex");
+    expect(startedByLabel({ kind: "project", projectRunId: "pr" }, "schedule")).toBe("Project run · schedule");
+    expect(startedByLabel(null, "schedule")).toBe("Schedule");
     expect(startedByLabel({ kind: "call", parentRunId: "r" })).toBe("Called by a workflow");
     expect(startedByLabel(null)).toBeNull();
+    expect(
+      describeRunMark(
+        mark("completed", undefined, {
+          trigger: "schedule",
+          startedBy: { kind: "project", projectRunId: "pr" },
+        }),
+        () => null,
+      ),
+    ).toContain("Project run · schedule");
   });
 });
 

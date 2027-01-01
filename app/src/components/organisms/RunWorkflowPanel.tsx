@@ -153,7 +153,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             </span>
             <span className="flex min-w-0 flex-1">
               <TruncatedText className="text-xs text-text-secondary">
-                {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
+                {[startedByLabel(chosen.startedBy, chosen.trigger), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
               </TruncatedText>
             </span>
             {/* The actions wrap as one group, so a narrow window never strands Open on canvas on a line of its own. */}

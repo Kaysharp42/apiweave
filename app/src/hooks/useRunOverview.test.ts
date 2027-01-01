@@ -25,7 +25,7 @@ function workflow(workflowId: string, lastRunAt: string | null): RunOverviewWork
     name: workflowId,
     lastRunAt,
     marks: lastRunAt === null ? [] : [{
-      runId: `run-${workflowId}-${lastRunAt}`, projectRunId: null, status: "completed", at: lastRunAt, durationMs: 10,
+      runId: `run-${workflowId}-${lastRunAt}`, projectRunId: null, status: "completed", trigger: "manual", at: lastRunAt, durationMs: 10,
       environmentId: "env-1", startedBy: null, failureMessage: null, workflowRev: 1, iterationCount: 1,
     }],
     pace: PACE,

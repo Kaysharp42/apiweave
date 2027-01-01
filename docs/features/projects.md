@@ -16,6 +16,7 @@
 - [Ordering Workflows](#ordering-workflows)
 - [Enabled and Continue/Stop](#enabled-and-continuestop)
 - [Running a Project](#running-a-project)
+- [Run on a schedule](#run-on-a-schedule)
 - [Reading a Project Run](#reading-a-project-run)
 - [Watch a Project Run](#watch-a-project-run)
 - [Export and Import (.aweproject)](#export-and-import-aweproject)
@@ -151,6 +152,16 @@ If every row is disabled, **Run project** refuses with `This project has no enab
 The run executes the enabled workflows one at a time, in the saved order. A workflow added after the order was last saved runs after the ordered ones. Every workflow runs against the chosen environment and starts from its own variables; values do not pass between workflows.
 
 Before anything is sent, APIWeave checks every workflow the run would start. If one references an environment variable or secret that is not set, the run is refused and **Missing environment variables and secrets** lists what each workflow lacks. Fill those in, then start the run again.
+
+## Run on a schedule
+
+A project can run by itself at a local time chosen on its **Schedule** card, under the runs. One schedule belongs to each project. Pick **Every hour** (with a minute), **Every day**, **Every weekday**, or **Every week** on a day, at the local time of this computer. Choose one environment or **No environment**; the environment is part of the schedule. An environment that was deleted stops the run and is never replaced by **No environment**.
+
+The schedule runs only while APIWeave is running, with the window open or in the tray. A time that passes while APIWeave is closed or the computer is asleep is not caught up: the card shows **Missed on …: APIWeave was not running.** A time that falls while the project is still running is missed too, and the card says the last run was still going. However many times were missed, the card shows one line. A failed scheduled run sends a system notification, **<project name> failed on schedule**; clicking it opens the project.
+
+Before a schedule is saved, **Sent while nobody is here** lists each workflow that would send secrets, with its secret names, the destinations it sends them to, and a line when its scripts can read them. Saving that list is consent for exactly that list. If the project's workflows change afterwards so that a workflow sends another secret, reaches another destination, or adds a script, that workflow is refused without a question, and its run says why until the schedule is saved again. If a workflow's files are not covered by an **always** answer, the run is refused as well; no question is asked while nobody is there. A scheduled run uses the browser headless.
+
+A schedule stays on this computer. It is not in an export, a git repository or a project bundle, and a cloned workspace never starts runs by itself. Only a person can make, change or remove a schedule; agents and MCP tools cannot.
 
 ## Reading a Project Run
 

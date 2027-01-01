@@ -44,7 +44,7 @@ export function BackgroundSettingsPanel() {
             title="Keep running in the tray"
             description={
               "Closing the window hides it to the system tray instead of quitting, " +
-              "so agents can still reach the MCP server. Quit from the tray menu."
+              "so agents can still reach the MCP server and schedules can still run. Quit from the tray menu."
             }
             checked={settings?.closeToTray ?? false}
             disabled={settings === null}

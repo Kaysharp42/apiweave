@@ -18,6 +18,8 @@ export const RunOverviewMarkSchema = z
     /** The project run this mark belongs to, when it is one or was part of one. */
     projectRunId: z.string().min(1).nullable(),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted", "skipped"]),
+    /** Whether the run or project run was started by a person or by the schedule. */
+    trigger: z.enum(["manual", "schedule"]),
     /** When it started, or was queued if it has not started yet. */
     at: TimestampSchema,
     durationMs: z.number().int().nonnegative().nullable(),

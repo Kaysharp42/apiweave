@@ -254,6 +254,8 @@ An agent's run started over MCP is an ordinary run: it appears in the workflow's
 
 A project run is grouped on its project page, not in a workflow's **Runs** tab. **Run project** starts it, the **Latest run** card lists each workflow with its status and duration, and **Open run** opens that workflow's canvas with its **Runs** tab on that workflow run. The card also lists the project's earlier runs under **Run history**; choosing one shows it as **Earlier run**. Reports for the project run are under **Report** on the card.
 
+A project run started by a schedule says **Schedule** or **Project run · schedule** where the app says who started it. See [Run on a schedule](projects.md#run-on-a-schedule).
+
 ## Worked Example: Fix a Failed Assertion and Rerun
 
 1. Run a workflow whose Assertion node checks `status equals 200` against an endpoint that now answers 500. The run fails at the assertion, and the rest of that branch does not run.
