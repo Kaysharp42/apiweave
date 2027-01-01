@@ -287,6 +287,56 @@ describe("ProjectScheduleCard", () => {
     expect(screen.queryByRole("heading", { name: "Schedule" })).not.toBeInTheDocument();
   });
 
+  it("shows the changed notice with Look at the list…, which opens the dialog", async () => {
+    getSchedule.mockResolvedValue(
+      schedule({
+        changed: true,
+        missed: { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "refused" },
+      }),
+    );
+    const user = userEvent.setup();
+    renderCard();
+
+    expect(
+      await screen.findByText(
+        "What this project sends has changed since the schedule was saved. The next run is refused until you look at the list and save again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Not run on/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Look at the list…" }));
+    expect(screen.getByText('Schedule "Checkout API"')).toBeInTheDocument();
+    expect(previewSchedule).toHaveBeenCalled();
+  });
+
+  it("does not show the changed notice without changed or while the environment is gone", async () => {
+    getSchedule.mockResolvedValue(schedule());
+    renderCard();
+    expect(await screen.findByText("Every weekday at 08:00 · Staging")).toBeInTheDocument();
+    expect(screen.queryByText(/What this project sends has changed/)).not.toBeInTheDocument();
+
+    cleanup();
+    getSchedule.mockResolvedValue(schedule({ changed: true, environmentId: "env-gone" }));
+    renderCard();
+    expect(await screen.findByText("Its environment was deleted. Choose another one.")).toBeInTheDocument();
+    expect(screen.queryByText(/What this project sends has changed/)).not.toBeInTheDocument();
+  });
+
+  it("puts the changed notice above another missed line", async () => {
+    getSchedule.mockResolvedValue(
+      schedule({
+        changed: true,
+        missed: { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "closed" },
+      }),
+    );
+    renderCard();
+
+    const changed = await screen.findByText(/What this project sends has changed/);
+    const missed = screen.getByText(/Missed on/);
+    expect(
+      changed.compareDocumentPosition(missed) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("turns off at once with enabled false and an empty shown list", async () => {
     getSchedule.mockResolvedValue(schedule());
     const user = userEvent.setup();

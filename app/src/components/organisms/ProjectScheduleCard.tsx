@@ -49,9 +49,15 @@ function missedNotice(
   schedule: ProjectSchedule,
   environment: { readonly name: string | null },
   environmentGone: boolean,
+  changed: boolean,
 ): string | null {
   if (schedule.missed === null) return null;
-  if (environmentGone && schedule.missed.reason === "refused") return null;
+  if (
+    schedule.missed.reason === "refused" &&
+    (environmentGone || changed)
+  ) {
+    return null;
+  }
   return missedText(
     schedule.missed,
     schedule.environmentId === null ? null : environment,
@@ -222,7 +228,13 @@ export function ProjectScheduleCard({
       : `${timingText(schedule.timing)} · ${environment.name}`;
   const next =
     schedule.enabled && schedule.nextAt !== null ? nextText(schedule.nextAt, new Date()) : "Off";
-  const missed = missedNotice(schedule, environment, environment.gone);
+  const changed = schedule.changed && !environment.gone;
+  const missed = missedNotice(
+    schedule,
+    environment,
+    environment.gone,
+    schedule.changed,
+  );
 
   return (
     <Card title="Schedule">
@@ -266,6 +278,25 @@ export function ProjectScheduleCard({
         </div>
         {environment.gone && (
           <Notice tone="warning">Its environment was deleted. Choose another one.</Notice>
+        )}
+        {changed && (
+          <Notice
+            tone="warning"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-haspopup="dialog"
+                aria-expanded={dialog !== null}
+                onClick={(event) => openDialog(schedule.enabled, event.currentTarget)}
+              >
+                Look at the list…
+              </Button>
+            }
+          >
+            What this project sends has changed since the schedule was saved. The
+            next run is refused until you look at the list and save again.
+          </Notice>
         )}
         {missed !== null && <Notice tone="warning">{missed}</Notice>}
         {trayLine}

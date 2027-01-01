@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduleTiming } from "@shared/types/ScheduleTiming";
-import { missedText, nextText, timingText } from "./scheduleText";
+import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse";
+import type { ProjectSchedule } from "@shared/types/ProjectSchedule";
+import { addedSince, missedText, nextText, timingText } from "./scheduleText";
 
 const localIso = (
   year: number,
@@ -39,5 +41,32 @@ describe("scheduleText", () => {
     ["none", null, undefined, null],
   ])("missedText: %s", (_name, missed, environment, expected) => {
     expect(missedText(missed, environment)).toBe(expected);
+  });
+});
+
+describe("addedSince", () => {
+  const allowed: ProjectSchedule["allowed"] = [
+    { workflowId: "wf-1", secretNames: ["A", "B"], destinations: ["https://a"], runsScripts: false },
+    { workflowId: "wf-quiet", secretNames: [], destinations: [], runsScripts: true },
+  ];
+  const use = (over: Partial<ScheduleSecretUse> = {}): ScheduleSecretUse => ({
+    workflowId: "wf-1",
+    workflowName: "One",
+    secretNames: ["A", "B"],
+    destinations: ["https://a"],
+    runsScripts: false,
+    ...over,
+  });
+
+  it.each<[string, ScheduleSecretUse, ReturnType<typeof addedSince>]>([
+    ["unchanged", use(), { workflow: false, secretNames: [], destinations: [], scripts: false }],
+    ["a whole new workflow", use({ workflowId: "wf-new", workflowName: "New" }), { workflow: true, secretNames: [], destinations: [], scripts: false }],
+    ["a new secret", use({ secretNames: ["A", "B", "C"] }), { workflow: false, secretNames: ["C"], destinations: [], scripts: false }],
+    ["a new address", use({ destinations: ["https://a", "https://b"] }), { workflow: false, secretNames: [], destinations: ["https://b"], scripts: false }],
+    ["a script that is new", use({ runsScripts: true }), { workflow: false, secretNames: [], destinations: [], scripts: true }],
+    ["scripts already allowed", use({ workflowId: "wf-quiet", secretNames: [], destinations: [], runsScripts: true }), { workflow: false, secretNames: [], destinations: [], scripts: false }],
+    ["a secret that is gone", use({ secretNames: ["A"] }), { workflow: false, secretNames: [], destinations: [], scripts: false }],
+  ])("finds what is new: %s", (_name, current, expected) => {
+    expect(addedSince(allowed, current)).toEqual(expected);
   });
 });

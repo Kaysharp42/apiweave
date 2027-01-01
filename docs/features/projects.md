@@ -161,6 +161,8 @@ The schedule runs only while APIWeave is running, with the window open or in the
 
 Before a schedule is saved, **Secrets sent while nobody is here** lists each workflow that would send secrets, with its secret names, the destinations it sends them to, and a line when its scripts can read them. **Saving allows exactly this. If it changes, the run is refused until you save the schedule again.** If the project's workflows change afterwards so that a workflow sends another secret, reaches another destination, or adds a script, that workflow is refused without a question, and its run says why until the schedule is saved again. If a workflow's files are not covered by an **always** answer, the run is refused as well; no question is asked while nobody is there. A scheduled run uses the browser headless.
 
+Before the next run, the card says what changed and offers **Look at the list…**: **What this project sends has changed since the schedule was saved. The next run is refused until you look at the list and save again.** In the dialog, **New since the last save is marked.** and entries with something new come first.
+
 A schedule stays on this computer. It is not in an export, a git repository or a project bundle, and a cloned workspace never starts runs by itself. Only a person can make, change or remove a schedule; agents and MCP tools cannot.
 
 ## Reading a Project Run
