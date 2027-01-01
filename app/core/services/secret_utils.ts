@@ -8,7 +8,6 @@
  * of run results is the runner's job: see `core/runner/secret_masker.ts`.
  */
 
-import { randomBytes } from "node:crypto"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { containsCredentialMaterial, containsJwt, containsIndirectionRef, isCredentialFreeReference, isDigitTokenCount, isReferenceOnlyValue, isSecretKey, isSyncSensitiveKey, isTokenCount, REF_SPAN_RE, runWithReferences } from "@shared/credentials/credentials"
 import { findMarkedPlaces, hideFragment, hideWorkflowCredentials } from "@shared/credentials/hide_workflow"
@@ -678,7 +677,7 @@ function exportFragment(address: string, fragment: string, isSensitiveKey: (key:
 /** Swap `{{...}}` reference spans for per-call tokens a `URL` round-trip won't mangle. */
 function tokenizeUrlReferences(value: string): { tokenized: string; restore: (text: string) => string } {
   const references: string[] = []
-  const stem = `${URL_REFERENCE_TOKEN_STEM}${randomBytes(4).toString("hex")}-`
+  const stem = `${URL_REFERENCE_TOKEN_STEM}${crypto.getRandomValues(new Uint32Array(2)).join("")}-`
   const tokenPattern = new RegExp(`${stem}(\\d+)`, "g")
   const tokenized = value.replace(REF_SPAN_RE, (match) => {
     const token = `${stem}${references.length}`
