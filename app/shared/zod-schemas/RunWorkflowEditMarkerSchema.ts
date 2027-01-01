@@ -15,7 +15,7 @@ export const RunWorkflowEditMarkerSchema = z
     afterRunId: z.string().min(1),
     beforeRev: RevisionSchema,
     afterRev: RevisionSchema,
-    source: z.string().regex(/^(canvas|cloud|git|import|restore|agent:.+)$/).nullable(),
+    source: z.string().regex(/^(canvas|home|cloud|git|import|restore|agent:.+)$/).nullable(),
     at: TimestampSchema.nullable(),
     approximate: z.boolean(),
   })

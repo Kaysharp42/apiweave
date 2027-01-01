@@ -24,6 +24,8 @@ export function revisionSourceLabel(source: string): string {
   switch (source) {
     case "canvas":
       return "canvas edits";
+    case "home":
+      return "Home";
     case "cloud":
       return "cloud sync";
     case "git":
