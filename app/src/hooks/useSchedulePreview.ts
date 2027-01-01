@@ -21,6 +21,7 @@ export function useSchedulePreview(
   workspaceId: string,
   projectId: string,
   environmentId: string | null,
+  read = true,
 ) {
   const [state, setState] = useState<PreviewState>({
     reading: true,
@@ -34,6 +35,12 @@ export function useSchedulePreview(
 
   useEffect(() => {
     const id = ++request.current;
+    if (!read) {
+      setState({ reading: false, uses: null, error: null });
+      return () => {
+        request.current += 1;
+      };
+    }
     const requested = environmentId;
     setState({ reading: true, uses: null, error: null });
     void scheduleClient.preview({ workspaceId, projectId, environmentId: requested }).then(
@@ -55,7 +62,7 @@ export function useSchedulePreview(
     return () => {
       request.current += 1;
     };
-  }, [workspaceId, projectId, environmentId, attempt]);
+  }, [workspaceId, projectId, environmentId, read, attempt]);
 
   const readAgain = useCallback(() => {
     setState((value) => ({ ...value, reading: true }));

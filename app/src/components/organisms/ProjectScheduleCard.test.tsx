@@ -130,7 +130,7 @@ describe("ProjectScheduleCard", () => {
 
     expect(await screen.findByText("Every weekday at 08:00 · Staging")).toBeInTheDocument();
     expect(screen.getByText("Next: today, 08:00")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "On" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Schedule" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Change…" })).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More schedule actions" }));
@@ -138,17 +138,17 @@ describe("ProjectScheduleCard", () => {
     expect(screen.queryByText("Runs only while APIWeave is open.")).not.toBeInTheDocument();
   });
 
-  it("shows Off for an off schedule and calls the switch On", async () => {
+  it("shows Off for an off schedule and names the switch Schedule", async () => {
     getSchedule.mockResolvedValue(schedule({ enabled: false, nextAt: null }));
     renderCard();
     expect(await screen.findByText("Off", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "On" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Schedule" })).not.toBeChecked();
   });
 
   it.each<[string, ProjectSchedule["missed"], string]>([
-    ["closed", { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "closed" }, "Missed on Friday 1 January, 08:00: APIWeave was not running."],
+    ["closed", { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "closed" }, "Missed on Friday 1 January, 08:00: APIWeave was not running, or the computer was asleep."],
     ["running", { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "running" }, "Missed on Friday 1 January, 08:00: the last run was still going."],
-    ["refused", { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "refused" }, "Not run on Friday 1 January, 08:00: it could not start. Run the project to see why."],
+    ["refused", { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "refused" }, "Not run on Friday 1 January, 08:00: it could not start. Run the project with Staging to see why."],
   ])("shows the missed line for %s as a warning", async (_name, missed, text) => {
     getSchedule.mockResolvedValue(schedule({ missed }));
     renderCard();
@@ -180,7 +180,7 @@ describe("ProjectScheduleCard", () => {
     renderCard();
     await screen.findByText("Off", { selector: "p" });
 
-    await user.click(screen.getByRole("switch", { name: "On" }));
+    await user.click(screen.getByRole("switch", { name: "Schedule" }));
     expect(saveSchedule).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Change…" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText('Schedule "Checkout API"')).toBeInTheDocument();
@@ -200,10 +200,10 @@ describe("ProjectScheduleCard", () => {
     await screen.findByText("This project runs only when you start it.");
 
     await user.click(screen.getByRole("button", { name: "Schedule…" }));
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("switch", { name: "On" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Schedule" })).toHaveFocus());
   });
 
   it("returns focus to the Change button that opened the dialog after a save", async () => {
@@ -214,7 +214,7 @@ describe("ProjectScheduleCard", () => {
 
     const change = screen.getByRole("button", { name: "Change…" });
     await user.click(change);
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(change).toHaveFocus());
@@ -226,7 +226,7 @@ describe("ProjectScheduleCard", () => {
     renderCard();
     await screen.findByText("Every weekday at 08:00 · Staging");
     await user.click(screen.getByRole("button", { name: "Change…" }));
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
 
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:30" } });
     getSchedule.mockResolvedValue(
@@ -239,13 +239,59 @@ describe("ProjectScheduleCard", () => {
     expect(screen.getByLabelText("Time")).toHaveValue("09:30");
   });
 
+  it("names the environment in a refused time", async () => {
+    getSchedule.mockResolvedValue(
+      schedule({
+        environmentId: null,
+        missed: { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "refused" },
+      }),
+    );
+    renderCard();
+    expect(
+      await screen.findByText(
+        "Not run on Friday 1 January, 08:00: it could not start. Run the project without an environment to see why.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows only the deleted-environment notice when a refused time's environment is gone", async () => {
+    getSchedule.mockResolvedValue(
+      schedule({
+        environmentId: "env-gone",
+        missed: { at: new Date(2027, 0, 1, 8, 0).toISOString(), reason: "refused" },
+      }),
+    );
+    renderCard();
+    expect(await screen.findByText("Its environment was deleted. Choose another one.")).toBeInTheDocument();
+    expect(screen.queryByText(/Not run on/)).not.toBeInTheDocument();
+  });
+
+  it("shows a Try again card when the schedule cannot be read, and only the missing bridge hides it", async () => {
+    getSchedule.mockRejectedValueOnce(new Error("no schedule")).mockResolvedValueOnce(null);
+    const user = userEvent.setup();
+    renderCard();
+
+    expect(await screen.findByText("The schedule could not be read.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("This project runs only when you start it.")).toBeInTheDocument();
+
+    cleanup();
+    vi.stubGlobal("__APIWEAVE_SCHEDULE__", undefined);
+    renderCard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The schedule could not be read.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Schedule" })).not.toBeInTheDocument();
+  });
+
   it("turns off at once with enabled false and an empty shown list", async () => {
     getSchedule.mockResolvedValue(schedule());
     const user = userEvent.setup();
     renderCard();
     await screen.findByText("Every weekday at 08:00 · Staging");
 
-    await user.click(screen.getByRole("switch", { name: "On" }));
+    await user.click(screen.getByRole("switch", { name: "Schedule" }));
     await waitFor(() =>
       expect(saveSchedule).toHaveBeenCalledWith({
         workspaceId: "ws-1",
@@ -274,5 +320,6 @@ describe("ProjectScheduleCard", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(removeSchedule).toHaveBeenCalledWith({ workspaceId: "ws-1", projectId: "p-1" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Schedule…" })).toHaveFocus());
   });
 });

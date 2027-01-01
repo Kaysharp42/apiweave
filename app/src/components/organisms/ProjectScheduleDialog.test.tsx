@@ -170,12 +170,31 @@ describe("ProjectScheduleDialog", () => {
     expect(onSaved).toHaveBeenCalledOnce();
   });
 
-  it("says when the workflows send no secrets", async () => {
+  it("says when the workflows send no secrets, and that saving allows the list", async () => {
     renderDialog();
 
-    expect(await screen.findByText("These workflows send no secrets.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("With this environment, these workflows send no secrets."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
-    expect(screen.queryByText(/If this changes/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "If this changes, the run is refused until you save the schedule again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says when there is no environment that the workflows send no secrets", async () => {
+    renderDialog({ schedule: schedule({ environmentId: null }), defaultEnvironmentId: null });
+
+    expect(
+      await screen.findByText("Without an environment, these workflows send no secrets."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "If this changes, the run is refused until you save the schedule again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("asks again for another environment and never lets an older answer replace a newer one", async () => {
@@ -234,8 +253,13 @@ describe("ProjectScheduleDialog", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("These workflows send no secrets.")).toBeInTheDocument();
+    expect(await screen.findByText("With this environment, these workflows send no secrets.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Secrets sent while nobody is here" }),
+      ).toHaveFocus(),
+    );
   });
 
   it("keeps what was typed when save is refused for a changed list, and reads the list again", async () => {
@@ -355,7 +379,7 @@ describe("ProjectScheduleDialog", () => {
 
   it("shows the tray sentence near Save as text only", async () => {
     renderDialog({ trayOff: true });
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Runs only while APIWeave is open.")).toBeInTheDocument();
@@ -364,7 +388,7 @@ describe("ProjectScheduleDialog", () => {
 
   it("ties a field error to the Input it belongs to", async () => {
     renderDialog();
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
 
     const time = screen.getByLabelText("Time");
     fireEvent.change(time, { target: { value: "" } });
@@ -380,7 +404,7 @@ describe("ProjectScheduleDialog", () => {
     const onSave = vi.fn().mockResolvedValue(schedule());
     renderDialog({ onSave, schedule: schedule({ timing: { every: "day", hour: 8, minute: 0 } }) });
     const user = userEvent.setup();
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
     expect(screen.queryByRole("combobox", { name: "Day" })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Runs" }), "week");
@@ -410,7 +434,7 @@ describe("ProjectScheduleDialog", () => {
     const onSave = vi.fn().mockResolvedValue(schedule());
     renderDialog({ onSave });
     const user = userEvent.setup();
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Runs" }), "hour");
     expect(screen.queryByLabelText("Time")).not.toBeInTheDocument();
@@ -429,7 +453,7 @@ describe("ProjectScheduleDialog", () => {
   it("starts new schedules with the environment chosen on the page", async () => {
     preview.mockResolvedValue([]);
     renderDialog({ schedule: null, defaultEnvironmentId: "env-2" });
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
     expect(screen.getByRole("combobox", { name: "Environment" })).toHaveValue("env-2");
     expect(preview).toHaveBeenCalledWith({
       workspaceId: "ws-1",
@@ -458,9 +482,12 @@ describe("ProjectScheduleDialog", () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
+    const error = await screen.findByText("Could not save the schedule");
+    expect(error).toBeInTheDocument();
     expect(
-      await screen.findByText("Could not save the schedule"),
-    ).toBeInTheDocument();
+      error.compareDocumentPosition(screen.getByRole("list")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.queryByText(
         "What this project sends has changed. Look at the list and save again.",
@@ -474,7 +501,7 @@ describe("ProjectScheduleDialog", () => {
       environments: [],
       environmentsLoaded: false,
     });
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
     const options = () =>
       Array.from(
         screen
@@ -518,11 +545,41 @@ describe("ProjectScheduleDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not ask for a preview of a deleted environment and says so without Try again", async () => {
+    renderDialog({ environments: [environment("env-2", "Production")] });
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("This environment was deleted. Choose another one."),
+      ).toHaveLength(2),
+    );
+    expect(preview).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it.each<[string, Options, string | null]>([
+    ["off schedule via Change", { schedule: schedule({ enabled: false, nextAt: null }), enabled: false }, "It stays off until you turn it on."],
+    ["off schedule via the switch", { schedule: schedule({ enabled: false, nextAt: null }), enabled: true }, "Saving turns it on."],
+    ["new schedule", { schedule: null }, "Saving turns it on."],
+    ["schedule that is on", { schedule: schedule(), enabled: true }, null],
+  ])("says in the footer what Save does to the switch: %s", async (_name, options, expected) => {
+    renderDialog(options);
+    await screen.findByText("With this environment, these workflows send no secrets.");
+
+    if (expected === null) {
+      expect(screen.queryByText("It stays off until you turn it on.")).not.toBeInTheDocument();
+      expect(screen.queryByText("Saving turns it on.")).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    }
+  });
+
   it("keeps the schedule it opened with when new schedule data arrives", async () => {
     preview.mockResolvedValue([]);
     const { view } = renderDialog();
     const user = userEvent.setup();
-    await screen.findByText("These workflows send no secrets.");
+    await screen.findByText("With this environment, these workflows send no secrets.");
 
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:15" } });
     await user.selectOptions(screen.getByRole("combobox", { name: "Environment" }), "env-2");

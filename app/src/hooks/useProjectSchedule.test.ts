@@ -73,6 +73,20 @@ describe("useProjectSchedule", () => {
     expect(mocks.get).not.toHaveBeenCalled();
   });
 
+  it("reports a failed first read, and clears it when a later read works", async () => {
+    mocks.get.mockRejectedValueOnce(new Error("no schedule")).mockResolvedValueOnce(schedule());
+    const { result } = renderHook(() => useProjectSchedule("ws-1", "p-1"));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.loaded).toBe(false);
+
+    await act(async () => {
+      await result.current.reload();
+    });
+    expect(result.current.failed).toBe(false);
+    expect(result.current.loaded).toBe(true);
+    expect(result.current.schedule).toEqual(schedule());
+  });
+
   it("loads the project's schedule and marks it loaded even when there is none", async () => {
     const { result } = renderHook(() => useProjectSchedule("ws-1", "p-1"));
     await waitFor(() => expect(result.current.loaded).toBe(true));

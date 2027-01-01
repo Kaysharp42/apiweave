@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ScheduleSecretUse } from "@shared/types/ScheduleSecretUse";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
@@ -9,6 +9,8 @@ interface ScheduleSecretListProps {
   readonly uses: readonly ScheduleSecretUse[] | null;
   readonly error: string | null;
   readonly readAgain: () => void;
+  readonly environmentMissing: boolean;
+  readonly hasEnvironment: boolean;
 }
 
 const SECTION_HEADING = "mb-2 text-xs font-semibold text-text-secondary";
@@ -19,14 +21,44 @@ export function ScheduleSecretList({
   uses,
   error,
   readAgain,
+  environmentMissing,
+  hasEnvironment,
 }: ScheduleSecretListProps) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusHeading = useRef(false);
+
+  useEffect(() => {
+    if (reading || !focusHeading.current) return;
+    focusHeading.current = false;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [reading]);
+
+  const retry = () => {
+    focusHeading.current = true;
+    readAgain();
+  };
+
+  const heading = (
+    <h3 ref={headingRef} id={headingId} tabIndex={-1} className={SECTION_HEADING}>
+      Secrets sent while nobody is here
+    </h3>
+  );
+
+  if (environmentMissing) {
+    return (
+      <section aria-labelledby={headingId}>
+        {heading}
+        <Notice tone="warning">
+          This environment was deleted. Choose another one.
+        </Notice>
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} className={SECTION_HEADING}>
-        Secrets sent while nobody is here
-      </h3>
+      {heading}
       {reading ? (
         <p
           role="status"
@@ -39,17 +71,24 @@ export function ScheduleSecretList({
         <Notice
           tone="error"
           action={
-            <Button variant="secondary" size="sm" onClick={readAgain}>
+            <Button variant="secondary" size="sm" onClick={retry}>
               Try again
             </Button>
           }
         >
           {error}
         </Notice>
-      ) : uses !== null && uses.length === 0 ? (
-        <p className="text-body text-text-secondary">
-          These workflows send no secrets.
-        </p>
+      ) : !uses?.length ? (
+        <>
+          <p className="text-body text-text-secondary">
+            {hasEnvironment
+              ? "With this environment, these workflows send no secrets."
+              : "Without an environment, these workflows send no secrets."}
+          </p>
+          <p className="mt-2 text-xs text-text-secondary">
+            If this changes, the run is refused until you save the schedule again.
+          </p>
+        </>
       ) : (
         <>
           <ul className="space-y-2">

@@ -82,6 +82,28 @@ function environmentOptionsFor(
   ];
 }
 
+function isTypingTarget(active: Element | null): boolean {
+  return (
+    active instanceof HTMLElement &&
+    (active.tagName === "INPUT" ||
+      active.tagName === "TEXTAREA" ||
+      active.tagName === "SELECT" ||
+      active.isContentEditable)
+  );
+}
+
+function turnOnNoteFor(
+  schedule: ProjectSchedule | null,
+  enabled: boolean,
+): string | null {
+  if (enabled) {
+    return schedule === null || !schedule.enabled ? "Saving turns it on." : null;
+  }
+  return schedule !== null && !schedule.enabled
+    ? "It stays off until you turn it on."
+    : null;
+}
+
 function canSaveSchedule(
   preview: {
     readonly reading: boolean;
@@ -101,8 +123,8 @@ function canSaveSchedule(
 }
 
 interface ScheduleDialogFooterProps {
-  readonly reading: boolean;
-  readonly error: string | null;
+  readonly reason: string | null;
+  readonly note: string | null;
   readonly trayOff: boolean;
   readonly saving: boolean;
   readonly canSave: boolean;
@@ -111,8 +133,8 @@ interface ScheduleDialogFooterProps {
 }
 
 function ScheduleDialogFooter({
-  reading,
-  error,
+  reason,
+  note,
   trayOff,
   saving,
   canSave,
@@ -122,11 +144,8 @@ function ScheduleDialogFooter({
   return (
     <>
       <div className="mr-auto min-w-0 space-y-0.5 text-xs text-text-secondary">
-        {reading ? (
-          <p>Save is off while the list is read.</p>
-        ) : (
-          error !== null && <p>Save is off until the list is read.</p>
-        )}
+        {reason !== null && <p>{reason}</p>}
+        {note !== null && <p>{note}</p>}
         {trayOff && <p>Runs only while {appName()} is open.</p>}
       </div>
       <Button variant="ghost" onClick={onClose} disabled={saving}>
@@ -168,25 +187,24 @@ export function ProjectScheduleDialog({
   const [conflict, setConflict] = useState<string | null>(null);
   const conflictRef = useRef<HTMLDivElement | null>(null);
   const focusConflict = useRef(false);
+  const environmentMissing =
+    environmentsLoaded &&
+    environment !== NO_ENVIRONMENT &&
+    !environments.some((item) => item.environmentId === environment);
   const preview = useSchedulePreview(
     workspaceId,
     projectId,
     environment === NO_ENVIRONMENT ? null : environment,
+    !environmentMissing,
   );
   const timing = buildTiming(every, weekday, time, minute);
-  const canSave = canSaveSchedule(preview, timing, saving);
+  const canSave =
+    !environmentMissing && canSaveSchedule(preview, timing, saving);
 
   useEffect(() => {
     if (!focusConflict.current || preview.reading || conflict === null) return;
     focusConflict.current = false;
-    const active = document.activeElement;
-    const typing =
-      active instanceof HTMLElement &&
-      (active.tagName === "INPUT" ||
-        active.tagName === "TEXTAREA" ||
-        active.tagName === "SELECT" ||
-        active.isContentEditable);
-    if (typing) return;
+    if (isTypingTarget(document.activeElement)) return;
     conflictRef.current?.scrollIntoView?.({ block: "nearest" });
     conflictRef.current?.focus({ preventScroll: true });
   }, [preview.reading, conflict]);
@@ -238,6 +256,14 @@ export function ProjectScheduleDialog({
     environments,
     environmentsLoaded,
   );
+  const blockedReason = environmentMissing
+    ? "This environment was deleted. Choose another one."
+    : preview.reading
+      ? "Save is off while the list is read."
+      : preview.error !== null
+        ? "Save is off until the list is read."
+        : null;
+  const turnOnNote = turnOnNoteFor(schedule, enabled);
 
   return (
     <Modal
@@ -247,8 +273,8 @@ export function ProjectScheduleDialog({
       size="md"
       footer={
         <ScheduleDialogFooter
-          reading={preview.reading}
-          error={preview.error}
+          reason={blockedReason}
+          note={turnOnNote}
           trayOff={trayOff}
           saving={saving}
           canSave={canSave}
@@ -305,6 +331,8 @@ export function ProjectScheduleDialog({
           uses={preview.uses}
           error={preview.error}
           readAgain={preview.readAgain}
+          environmentMissing={environmentMissing}
+          hasEnvironment={environment !== NO_ENVIRONMENT}
         />
       </form>
     </Modal>

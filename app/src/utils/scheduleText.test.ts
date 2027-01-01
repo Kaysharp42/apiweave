@@ -28,12 +28,16 @@ describe("scheduleText", () => {
     expect(nextText(localIso(2027, 1, 4, 16, 30), new Date(2027, 0, 1, 12, 0))).toBe("Next: Monday 4 January, 16:30");
   });
 
-  it.each<[string, Parameters<typeof missedText>[0], string | null]>([
-    ["closed", { at: localIso(2027, 1, 1, 8, 0), reason: "closed" }, "Missed on Friday 1 January, 08:00: APIWeave was not running."],
-    ["running", { at: localIso(2027, 1, 1, 8, 0), reason: "running" }, "Missed on Friday 1 January, 08:00: the last run was still going."],
-    ["refused", { at: localIso(2027, 1, 1, 8, 0), reason: "refused" }, "Not run on Friday 1 January, 08:00: it could not start. Run the project to see why."],
-    ["none", null, null],
-  ])("missedText: %s", (_name, missed, expected) => {
-    expect(missedText(missed)).toBe(expected);
+  it.each<
+    [string, Parameters<typeof missedText>[0], Parameters<typeof missedText>[1], string | null]
+  >([
+    ["closed", { at: localIso(2027, 1, 1, 8, 0), reason: "closed" }, undefined, "Missed on Friday 1 January, 08:00: APIWeave was not running, or the computer was asleep."],
+    ["running", { at: localIso(2027, 1, 1, 8, 0), reason: "running" }, undefined, "Missed on Friday 1 January, 08:00: the last run was still going."],
+    ["refused with an environment", { at: localIso(2027, 1, 1, 8, 0), reason: "refused" }, { name: "Staging" }, "Not run on Friday 1 January, 08:00: it could not start. Run the project with Staging to see why."],
+    ["refused without an environment", { at: localIso(2027, 1, 1, 8, 0), reason: "refused" }, null, "Not run on Friday 1 January, 08:00: it could not start. Run the project without an environment to see why."],
+    ["refused while the environment name is unknown", { at: localIso(2027, 1, 1, 8, 0), reason: "refused" }, { name: null }, "Not run on Friday 1 January, 08:00: it could not start. Run the project to see why."],
+    ["none", null, undefined, null],
+  ])("missedText: %s", (_name, missed, environment, expected) => {
+    expect(missedText(missed, environment)).toBe(expected);
   });
 });

@@ -66,14 +66,23 @@ export function nextText(nextAt: string, now: Date): string {
 }
 
 /** The last time a schedule could not run, or null when none was missed. */
-export function missedText(missed: ProjectSchedule["missed"]): string | null {
+export function missedText(
+  missed: ProjectSchedule["missed"],
+  environment?: { readonly name: string | null } | null,
+): string | null {
   if (missed === null) return null;
   const at = dayTimeText(new Date(missed.at));
   if (missed.reason === "closed") {
-    return `Missed on ${at}: ${appName()} was not running.`;
+    return `Missed on ${at}: ${appName()} was not running, or the computer was asleep.`;
   }
   if (missed.reason === "running") {
     return `Missed on ${at}: the last run was still going.`;
+  }
+  if (environment === null) {
+    return `Not run on ${at}: it could not start. Run the project without an environment to see why.`;
+  }
+  if (environment !== undefined && environment.name !== null) {
+    return `Not run on ${at}: it could not start. Run the project with ${environment.name} to see why.`;
   }
   return `Not run on ${at}: it could not start. Run the project to see why.`;
 }

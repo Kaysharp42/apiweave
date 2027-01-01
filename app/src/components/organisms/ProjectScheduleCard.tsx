@@ -30,6 +30,34 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function scheduleEnvironment(
+  schedule: ProjectSchedule,
+  environments: readonly ScopedEnvironment[],
+  loaded: boolean,
+): { readonly name: string | null; readonly gone: boolean } {
+  if (!loaded) return { name: null, gone: false };
+  if (schedule.environmentId === null) {
+    return { name: "No environment", gone: false };
+  }
+  const name =
+    environments.find((item) => item.environmentId === schedule.environmentId)
+      ?.name ?? null;
+  return { name, gone: name === null };
+}
+
+function missedNotice(
+  schedule: ProjectSchedule,
+  environment: { readonly name: string | null },
+  environmentGone: boolean,
+): string | null {
+  if (schedule.missed === null) return null;
+  if (environmentGone && schedule.missed.reason === "refused") return null;
+  return missedText(
+    schedule.missed,
+    schedule.environmentId === null ? null : environment,
+  );
+}
+
 /** The project's schedule: its timing, next run, missed time and the controls for it. */
 export function ProjectScheduleCard({
   workspaceId,
@@ -40,12 +68,13 @@ export function ProjectScheduleCard({
   defaultEnvironmentId,
   backgroundHref,
 }: ProjectScheduleCardProps) {
-  const { schedule, loaded, save, remove } = useProjectSchedule(workspaceId, projectId);
+  const { schedule, loaded, failed, save, remove, reload } = useProjectSchedule(workspaceId, projectId);
   const [dialog, setDialog] = useState<{ enabled: boolean; schedule: ProjectSchedule | null } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [tray, setTray] = useState<{ off: boolean; link: boolean } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const switchArea = useRef<HTMLDivElement | null>(null);
+  const scheduleButton = useRef<HTMLButtonElement | null>(null);
   const focusTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => {
@@ -89,6 +118,19 @@ export function ProjectScheduleCard({
     };
   }, [loaded]);
 
+  if (!loaded && failed) {
+    return (
+      <Card title="Schedule">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-body text-text-secondary">The schedule could not be read.</p>
+          <Button variant="secondary" size="sm" onClick={() => void reload()}>
+            Try again
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
   if (!loaded) return null;
 
   const switchOff = async () => {
@@ -108,6 +150,10 @@ export function ProjectScheduleCard({
   const removeSchedule = async () => {
     try {
       await remove();
+      if (focusTimer.current !== undefined) window.clearTimeout(focusTimer.current);
+      focusTimer.current = window.setTimeout(() => {
+        scheduleButton.current?.focus({ preventScroll: true });
+      }, 250);
     } catch (error) {
       toast.error(errorMessage(error, "Failed to remove the schedule"));
     }
@@ -149,6 +195,7 @@ export function ProjectScheduleCard({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body text-text-secondary">This project runs only when you start it.</p>
             <Button
+              ref={scheduleButton}
               variant="secondary"
               size="sm"
               aria-haspopup="dialog"
@@ -164,19 +211,18 @@ export function ProjectScheduleCard({
     );
   }
 
-  const environmentName = !environmentsLoaded
-    ? null
-    : schedule.environmentId === null
-      ? "No environment"
-      : (environments.find((environment) => environment.environmentId === schedule.environmentId)?.name ?? null);
-  const environmentGone = environmentsLoaded && schedule.environmentId !== null && environmentName === null;
+  const environment = scheduleEnvironment(
+    schedule,
+    environments,
+    environmentsLoaded,
+  );
   const timing =
-    environmentName === null
+    environment.name === null
       ? timingText(schedule.timing)
-      : `${timingText(schedule.timing)} · ${environmentName}`;
+      : `${timingText(schedule.timing)} · ${environment.name}`;
   const next =
     schedule.enabled && schedule.nextAt !== null ? nextText(schedule.nextAt, new Date()) : "Off";
-  const missed = missedText(schedule.missed);
+  const missed = missedNotice(schedule, environment, environment.gone);
 
   return (
     <Card title="Schedule">
@@ -189,6 +235,7 @@ export function ProjectScheduleCard({
           <div ref={switchArea} className="flex flex-wrap items-center gap-2">
             <Toggle
               label="On"
+              aria-label="Schedule"
               checked={schedule.enabled}
               onChange={(event) => {
                 if (event.target.checked) openDialog(true, event.target);
@@ -217,7 +264,9 @@ export function ProjectScheduleCard({
             />
           </div>
         </div>
-        {environmentGone && <Notice tone="warning">Its environment was deleted. Choose another one.</Notice>}
+        {environment.gone && (
+          <Notice tone="warning">Its environment was deleted. Choose another one.</Notice>
+        )}
         {missed !== null && <Notice tone="warning">{missed}</Notice>}
         {trayLine}
       </div>
