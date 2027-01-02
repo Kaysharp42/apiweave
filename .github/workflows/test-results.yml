@@ -1,0 +1,111 @@
+# The interface tests once more, with their results sent to the maintainers' own
+# test server, which keeps them with a film of each run in the browser. Nothing
+# here decides anything: "Quality" does. A fork and Dependabot get no secrets, so
+# for them it does not run.
+name: Test results
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: test-results-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # A secret only so that the logs do not show it.
+  APIWEAVE_SERVER_URL: ${{ secrets.APIWEAVE_SERVER_URL }}
+
+jobs:
+  open:
+    if: >-
+      github.repository == 'Kaysharp42/apiweave' && github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # So that the server knows of a new attempt, and of how many jobs there are,
+      # before the first result.
+      - name: Say that results will come
+        env:
+          APIWEAVE_TOKEN: ${{ secrets.APIWEAVE_TOKEN }}
+          DOWNLOAD_KEY: ${{ secrets.APIWEAVE_DOWNLOAD_KEY }}
+        run: |
+          get() { curl -fsSL --retry 3 -H "Authorization: Bearer $DOWNLOAD_KEY" "$APIWEAVE_SERVER_URL/download/$1"; }
+          get apiweave-ci/linux-amd64 > apiweave-ci
+          get apiweave-ci/linux-amd64.sha256 | sha256sum -c -
+          chmod +x apiweave-ci
+          ./apiweave-ci pipeline open --shards 4
+
+  test:
+    needs: [open]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1 to 3: the Playwright tests. 4: the tests written as workflows.
+        part: [1, 2, 3, 4]
+    env:
+      PART: ${{ matrix.part }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Install the test program
+        env:
+          DOWNLOAD_KEY: ${{ secrets.APIWEAVE_DOWNLOAD_KEY }}
+          SHA256: ${{ vars.APIWEAVE_TEST_SHA256 }}
+        run: |
+          file="$RUNNER_TEMP/apiweave-test.tgz"
+          curl -fsSL --retry 3 -o "$file" -H "Authorization: Bearer $DOWNLOAD_KEY" \
+            "$APIWEAVE_SERVER_URL/download/apiweave-test.tgz"
+          echo "$SHA256  $file" | sha256sum -c -
+          npm install -g --offline "$file"
+
+      - name: Run the Playwright tests
+        if: matrix.part != 4
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/junit.xml
+          PLAYWRIGHT_JUNIT_INCLUDE_RETRIES: "1"
+        run: |
+          npx playwright install --with-deps chromium
+          npm run qa:ui -- --shard="$PART/3" --reporter=list,junit
+      - name: Turn their results into a run bundle
+        if: matrix.part != 4 && !cancelled()
+        run: |
+          apiweave-test convert "$RUNNER_TEMP/junit.xml" --project "Interface (Playwright)" --env CI \
+            --shard "$PART/4" --bundle "$RUNNER_TEMP/results.awb"
+
+      - name: Run the workflows
+        if: matrix.part == 4
+        run: |
+          npm run build:renderer
+          npx tsx e2e/live/serve.ts &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in $(seq 60); do curl -sf http://127.0.0.1:4700/ready && break; sleep 0.5; done
+          apiweave-test run e2e/live/workspace --env CI --browser chrome \
+            --shard "$PART/4" --bundle "$RUNNER_TEMP/results.awb"
+
+      - name: Send the results
+        if: ${{ !cancelled() }}
+        env:
+          APIWEAVE_TOKEN: ${{ secrets.APIWEAVE_TOKEN }}
+        run: apiweave-test upload "$RUNNER_TEMP/results.awb"

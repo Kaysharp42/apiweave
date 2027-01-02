@@ -11,6 +11,7 @@
     "core/git/tree_worker.ts",
     "core/mcp/launcher/bin.ts",
     "core/runner/script_worker.ts",
+    "e2e/live/serve.ts",
     "scripts/check-cli.mjs",
     "scripts/embed-appimage-update-info.mjs",
     "scripts/generate-update-signing-key.mjs",

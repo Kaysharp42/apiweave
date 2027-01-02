@@ -1,0 +1,123 @@
+{
+  "workflowId": "wf_theme",
+  "projectId": "prj_start",
+  "name": "The app can be dark",
+  "description": "Chooses the dark theme in the settings.",
+  "selectedEnvironmentId": "env_ci",
+  "tags": [],
+  "variables": {},
+  "nodes": [
+    {
+      "nodeId": "start",
+      "type": "start",
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "nodeId": "s1",
+      "type": "browser",
+      "label": "Open a new app",
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "config": {
+        "action": "navigate",
+        "url": "{{env.APP_URL}}/"
+      }
+    },
+    {
+      "nodeId": "s2",
+      "type": "browser",
+      "label": "Press Appearance",
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Appearance",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s3",
+      "type": "browser",
+      "label": "Choose Dark",
+      "position": {
+        "x": 720,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "radio",
+          "name": "Dark",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s4",
+      "type": "browser",
+      "label": "The app says that it is dark",
+      "position": {
+        "x": 960,
+        "y": 0
+      },
+      "config": {
+        "action": "expect-visible",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Theme: Dark",
+          "exact": true
+        },
+        "timeoutMs": 15000
+      }
+    },
+    {
+      "nodeId": "end",
+      "type": "end",
+      "position": {
+        "x": 1200,
+        "y": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "e1",
+      "source": "start",
+      "target": "s1"
+    },
+    {
+      "edgeId": "e2",
+      "source": "s1",
+      "target": "s2"
+    },
+    {
+      "edgeId": "e3",
+      "source": "s2",
+      "target": "s3"
+    },
+    {
+      "edgeId": "e4",
+      "source": "s3",
+      "target": "s4"
+    },
+    {
+      "edgeId": "end",
+      "source": "s4",
+      "target": "end"
+    }
+  ],
+  "nodeTemplates": []
+}

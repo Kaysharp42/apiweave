@@ -1,0 +1,191 @@
+{
+  "workflowId": "wf_first_run",
+  "projectId": "prj_start",
+  "name": "A new workflow runs",
+  "description": "Makes a workflow in an empty app and runs it.",
+  "selectedEnvironmentId": "env_ci",
+  "tags": [],
+  "variables": {},
+  "nodes": [
+    {
+      "nodeId": "start",
+      "type": "start",
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "nodeId": "s1",
+      "type": "browser",
+      "label": "Open a new app",
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "config": {
+        "action": "navigate",
+        "url": "{{env.APP_URL}}/"
+      }
+    },
+    {
+      "nodeId": "s2",
+      "type": "browser",
+      "label": "Press Create workflow",
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Create workflow",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s3",
+      "type": "browser",
+      "label": "Type its name",
+      "position": {
+        "x": 720,
+        "y": 0
+      },
+      "config": {
+        "action": "fill",
+        "locator": {
+          "kind": "role",
+          "role": "textbox",
+          "name": "New workflow",
+          "exact": true
+        },
+        "value": "Check the shop"
+      }
+    },
+    {
+      "nodeId": "s4",
+      "type": "browser",
+      "label": "Press Create",
+      "position": {
+        "x": 960,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Create",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s5",
+      "type": "browser",
+      "label": "Press Run",
+      "position": {
+        "x": 1200,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Run",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s6",
+      "type": "browser",
+      "label": "The run passed",
+      "position": {
+        "x": 1440,
+        "y": 0
+      },
+      "config": {
+        "action": "expect-visible",
+        "locator": {
+          "kind": "text",
+          "value": "Last run passed"
+        },
+        "timeoutMs": 15000
+      }
+    },
+    {
+      "nodeId": "s7",
+      "type": "browser",
+      "label": "Open Runs",
+      "position": {
+        "x": 1680,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Runs",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "end",
+      "type": "end",
+      "position": {
+        "x": 1920,
+        "y": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "e1",
+      "source": "start",
+      "target": "s1"
+    },
+    {
+      "edgeId": "e2",
+      "source": "s1",
+      "target": "s2"
+    },
+    {
+      "edgeId": "e3",
+      "source": "s2",
+      "target": "s3"
+    },
+    {
+      "edgeId": "e4",
+      "source": "s3",
+      "target": "s4"
+    },
+    {
+      "edgeId": "e5",
+      "source": "s4",
+      "target": "s5"
+    },
+    {
+      "edgeId": "e6",
+      "source": "s5",
+      "target": "s6"
+    },
+    {
+      "edgeId": "e7",
+      "source": "s6",
+      "target": "s7"
+    },
+    {
+      "edgeId": "end",
+      "source": "s7",
+      "target": "end"
+    }
+  ],
+  "nodeTemplates": []
+}

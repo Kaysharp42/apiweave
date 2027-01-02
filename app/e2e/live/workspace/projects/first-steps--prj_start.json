@@ -1,0 +1,23 @@
+{
+  "projectId": "prj_start",
+  "name": "First steps",
+  "description": "What somebody does in the first minutes",
+  "color": "#6366f1",
+  "workflowOrder": [
+    {
+      "continueOnFail": true,
+      "enabled": true,
+      "workflowId": "wf_first_run"
+    },
+    {
+      "continueOnFail": true,
+      "enabled": true,
+      "workflowId": "wf_project"
+    },
+    {
+      "continueOnFail": true,
+      "enabled": true,
+      "workflowId": "wf_theme"
+    }
+  ]
+}
