@@ -1,0 +1,10 @@
+{
+  "environmentId": "env_ci",
+  "name": "CI",
+  "description": null,
+  "swaggerDocUrl": null,
+  "isDefault": true,
+  "variables": {
+    "APP_URL": "http://127.0.0.1:4700"
+  }
+}

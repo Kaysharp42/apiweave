@@ -30,6 +30,22 @@ navigation, and screenshot capture. Unknown IPC operations fail with
 `not_found`; add an explicit fixture response when a new screen needs another
 desktop operation.
 
+## Tests written as workflows
+
+`live/workspace/` holds tests that are APIWeave workflows themselves. They use
+the built interface on a real host, not the mocked bridge: each visit to
+`http://127.0.0.1:4700/` starts an app of its own with an empty data folder.
+
+```bash
+npm run build:renderer
+npx tsx e2e/live/serve.ts          # leave it running
+# In another terminal:
+apiweave run e2e/live/workspace --env CI
+```
+
+The workflow `Test results` runs them and the Playwright tests in CI, and sends
+the results to the maintainers' test server. It blocks nothing.
+
 ## Evidence
 
 - **Screenshots**: `.omo/evidence/*.png`

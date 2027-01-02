@@ -27,7 +27,8 @@ void startHost({
   browserOnThisComputer: false,
   signInsEndWithHost: process.env.HOST_SIGN_INS_END_WITH_HOST === "1",
   openExternal: async () => undefined,
-  brand: { name: "Zed", logo: logoFile },
+  // A name of its own shows a test where the page says another one. Without it the page says its own.
+  ...(process.env.HOST_BRAND === "none" ? {} : { brand: { name: "Zed", logo: logoFile } }),
   memory: {
     read: () => (fs.existsSync(memoryFile) ? fs.readFileSync(memoryFile, "utf8") : undefined),
     write: (text) => fs.writeFileSync(memoryFile, text),

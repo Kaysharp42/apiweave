@@ -1,0 +1,310 @@
+{
+  "workflowId": "wf_answer",
+  "projectId": "prj_requests",
+  "name": "A request gets its answer",
+  "description": "Asks the address directly, then makes and runs the same request in the app.",
+  "selectedEnvironmentId": "env_ci",
+  "tags": [],
+  "variables": {},
+  "nodes": [
+    {
+      "nodeId": "start",
+      "type": "start",
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "nodeId": "s1",
+      "type": "http-request",
+      "label": "Ask the address",
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "config": {
+        "method": "GET",
+        "url": "{{env.APP_URL}}/ready"
+      }
+    },
+    {
+      "nodeId": "s2",
+      "type": "assertion",
+      "label": "It answers 200",
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "config": {
+        "assertions": [
+          {
+            "source": "status",
+            "path": "",
+            "operator": "equals",
+            "expectedValue": "200"
+          }
+        ]
+      }
+    },
+    {
+      "nodeId": "s3",
+      "type": "browser",
+      "label": "Open a new app",
+      "position": {
+        "x": 720,
+        "y": 0
+      },
+      "config": {
+        "action": "navigate",
+        "url": "{{env.APP_URL}}/"
+      }
+    },
+    {
+      "nodeId": "s4",
+      "type": "browser",
+      "label": "Press Create workflow",
+      "position": {
+        "x": 960,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Create workflow",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s5",
+      "type": "browser",
+      "label": "Type its name",
+      "position": {
+        "x": 1200,
+        "y": 0
+      },
+      "config": {
+        "action": "fill",
+        "locator": {
+          "kind": "role",
+          "role": "textbox",
+          "name": "New workflow",
+          "exact": true
+        },
+        "value": "Check the shop"
+      }
+    },
+    {
+      "nodeId": "s6",
+      "type": "browser",
+      "label": "Press Create",
+      "position": {
+        "x": 1440,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Create",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s7",
+      "type": "browser",
+      "label": "Press the plus on the line",
+      "position": {
+        "x": 1680,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Add a step here",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s8",
+      "type": "browser",
+      "label": "Choose GET request",
+      "position": {
+        "x": 1920,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "menuitem",
+          "name": "GET GET request",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s9",
+      "type": "browser",
+      "label": "Type the address",
+      "position": {
+        "x": 2160,
+        "y": 0
+      },
+      "config": {
+        "action": "fill",
+        "locator": {
+          "kind": "role",
+          "role": "combobox",
+          "name": "Request URL",
+          "exact": true
+        },
+        "value": "{{env.APP_URL}}/ready"
+      }
+    },
+    {
+      "nodeId": "s10",
+      "type": "browser",
+      "label": "Save the step",
+      "position": {
+        "x": 2400,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Save",
+          "exact": true,
+          "within": {
+            "kind": "role",
+            "role": "dialog",
+            "name": "Edit GET request",
+            "exact": true
+          }
+        }
+      }
+    },
+    {
+      "nodeId": "s11",
+      "type": "browser",
+      "label": "Press Run",
+      "position": {
+        "x": 2640,
+        "y": 0
+      },
+      "config": {
+        "action": "click",
+        "locator": {
+          "kind": "role",
+          "role": "button",
+          "name": "Run",
+          "exact": true
+        }
+      }
+    },
+    {
+      "nodeId": "s12",
+      "type": "browser",
+      "label": "The run passed",
+      "position": {
+        "x": 2880,
+        "y": 0
+      },
+      "config": {
+        "action": "expect-visible",
+        "locator": {
+          "kind": "text",
+          "value": "Last run passed"
+        },
+        "timeoutMs": 15000
+      }
+    },
+    {
+      "nodeId": "end",
+      "type": "end",
+      "position": {
+        "x": 3120,
+        "y": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "e1",
+      "source": "start",
+      "target": "s1"
+    },
+    {
+      "edgeId": "e2",
+      "source": "s1",
+      "target": "s2"
+    },
+    {
+      "edgeId": "e3",
+      "source": "s2",
+      "target": "s3",
+      "sourceHandle": "pass"
+    },
+    {
+      "edgeId": "e4",
+      "source": "s3",
+      "target": "s4"
+    },
+    {
+      "edgeId": "e5",
+      "source": "s4",
+      "target": "s5"
+    },
+    {
+      "edgeId": "e6",
+      "source": "s5",
+      "target": "s6"
+    },
+    {
+      "edgeId": "e7",
+      "source": "s6",
+      "target": "s7"
+    },
+    {
+      "edgeId": "e8",
+      "source": "s7",
+      "target": "s8"
+    },
+    {
+      "edgeId": "e9",
+      "source": "s8",
+      "target": "s9"
+    },
+    {
+      "edgeId": "e10",
+      "source": "s9",
+      "target": "s10"
+    },
+    {
+      "edgeId": "e11",
+      "source": "s10",
+      "target": "s11"
+    },
+    {
+      "edgeId": "e12",
+      "source": "s11",
+      "target": "s12"
+    },
+    {
+      "edgeId": "end",
+      "source": "s12",
+      "target": "end"
+    }
+  ],
+  "nodeTemplates": []
+}

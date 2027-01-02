@@ -1,0 +1,18 @@
+{
+  "projectId": "prj_requests",
+  "name": "Requests",
+  "description": "A workflow that sends a request, made and run in the app",
+  "color": "#10b981",
+  "workflowOrder": [
+    {
+      "continueOnFail": true,
+      "enabled": true,
+      "workflowId": "wf_answer"
+    },
+    {
+      "continueOnFail": true,
+      "enabled": true,
+      "workflowId": "wf_no_answer"
+    }
+  ]
+}
